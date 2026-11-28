@@ -1401,3 +1401,12 @@ approved_change_backlog:
 # 2026-11-27 Story 16.3 owner decisions: align Hexalith.Builds before qualifying a fresh candidate.
 # The Architect and Release Owner retained all four failed graph comparisons. Recovery stays open pending a passing actual base/candidate comparison and affected-module evidence.
 # 16.3 and Epic 16 remain in-progress. G-3 stays open. Source: spec-16-3-approve-or-reject-the-exact-runtime-migration.md#owner-decisions-after-local-graph-verification--2026-11-27.
+
+# 2026-11-28 Story 16.3 local reconciliation at 782e40e036d742b16579c876594395d3afdedb1e. Hosted dependency recovery and authenticated native mutation evidence remain open.
+# November 30 plan remains superseded. Story 16.1 and 16.2 are done (16.2 not invoked), 16.3 and Epic 16 are in-progress, and G-3 remains open.
+# Source: spec-16-3-approve-or-reject-the-exact-runtime-migration.md#local-reconciliation-after-the-dependency-and-mutation-changes--2026-11-28.
+
+# 2026-11-28 Story 16.3 requires agreement on the proposed Builds v6.10.1 delivery and exact hosted recovery evidence.
+# Mutation run 46171136100 attempt 1 held a provenance-only Happy-path failure and a running Error-handling cohort at the check.
+# 16.3 and Epic 16 remain in-progress. G-3 remains open.
+# Source: spec-16-3-approve-or-reject-the-exact-runtime-migration.md#builds-delivery-decision-and-hosted-mutation-check--2026-11-28.

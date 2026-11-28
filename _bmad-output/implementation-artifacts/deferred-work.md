@@ -11900,3 +11900,15 @@ status: open
 - source_spec: `_bmad-output/implementation-artifacts/spec-source-tools-fresh-mutation-controls.md`
   summary: Record the owner-approved nonprogress deferral for namespace collision mutant `14194`. Review any future native allowance separately.
   evidence: The isolated literal replay exceeded the 25-second bound because the collision loop reused the same occupied root. See the [decision record](spec-source-tools-fresh-mutation-controls.md#owner-approved-deferrals) for native statuses and replay evidence.
+
+## Epic 16 local prerequisite reconciliation — 2026-11-28
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-16-3-approve-or-reject-the-exact-runtime-migration.md`
+  summary: Continue the existing G-3 readiness residual. The Architect and Release Owner own recovery acceptance for the actual hosted dependency comparison and required affected-module results, with CiCd delivery coordinates. The FrontComposer maintainer and Architect own authenticated native replay with the new controls and disposition of remaining mutation gate refusals.
+  evidence: The [local reconciliation](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#local-reconciliation-after-the-dependency-and-mutation-changes--2026-11-28) records the 76-edge local validation, exact passing and refused comparisons, and the scope of the SourceTools controls. After prerequisite integration, the Release Owner with Architect involvement owns a separately authorized preflight. G-3 requires timely Story 16.1 evidence on its exact candidate, three separate role decisions and the durable final Release Owner comparison.
+
+## Epic 16 hosted prerequisite follow-up — 2026-11-28
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-16-3-approve-or-reject-the-exact-runtime-migration.md`
+  summary: Continue the existing G-3 residual. CiCd and the FrontComposer maintainer own the exact Builds delivery and preset decision. The Architect and Release Owner own projection review and acceptance of the actual hosted recovery and affected-module evidence. The FrontComposer maintainer and Architect own the Happy-path initial test failure, the pending Error-handling result and paired native gate evidence.
+  evidence: The [Story 16.3 check](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#builds-delivery-decision-and-hosted-mutation-check--2026-11-28) records the proposed exact Builds revision and versions, the verified provenance-only artifact, and the pending cohort and aggregate outcomes. G-3 stays open for separately authorized preflight, timely exact-candidate evidence, three role decisions and the durable Release Owner comparison.
