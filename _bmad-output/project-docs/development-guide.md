@@ -53,20 +53,45 @@ Build invariants ([Directory.Build.props](Directory.Build.props)): `LangVersion=
 
 ## Test
 
-> **Divergence from the EventStore submodule:** FrontComposer runs **solution-level `dotnet test`** with **trait filters** (all tests are one tier). This is the opposite of `Hexalith.EventStore`, which runs per-project. Follow FrontComposer's model in this repo.
+Run test projects individually from the repository root with Microsoft.Testing.Platform's `dotnet test --project`. Use the solution file for restore and build.
 
 ```bash
-# Default blocking lane — unit + bUnit, with coverage.
-# DiffEngine_Disabled=true is REQUIRED so a Verify snapshot mismatch doesn't launch a diff tool and hang.
-DiffEngine_Disabled=true dotnet test Hexalith.FrontComposer.slnx --configuration Release --no-build \
-  --filter "Category!=Performance&Category!=e2e-palette&Category!=NightlyProperty&Category!=Quarantined" \
-  --collect:"XPlat Code Coverage"
+# Default unit and bUnit lane example, after a Release build.
+# DiffEngine_Disabled=true keeps Verify from opening a diff tool on a snapshot mismatch.
+DiffEngine_Disabled=true dotnet test \
+  --project tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj \
+  --configuration Release --no-build \
+  --filter-not-trait "Category=GovernanceBuild" \
+  --filter-not-trait "Category=Performance" \
+  --filter-not-trait "Category=e2e-palette" \
+  --filter-not-trait "Category=NightlyProperty" \
+  --filter-not-trait "Category=Quarantined" \
+  --coverage --coverage-output-format cobertura
 
-# Single project (e.g. the generator tests)
-DiffEngine_Disabled=true dotnet test tests/Hexalith.FrontComposer.SourceTools.Tests/Hexalith.FrontComposer.SourceTools.Tests.csproj
+# Build and run one test project in Debug, such as the source generator tests.
+DiffEngine_Disabled=true dotnet test \
+  --project tests/Hexalith.FrontComposer.SourceTools.Tests/Hexalith.FrontComposer.SourceTools.Tests.csproj
 ```
 
-**Trait categories** used as filters: `Governance`, `Contract`, `Performance`, `e2e-palette`, `NightlyProperty`, `Quarantined`. CI runs Governance and the default lane as **blocking**; palette/perf/quarantine lanes are advisory/warning-only.
+Repeat the default lane command for each Release test project you want to run. Keep any test artifacts separate per project when setting `--results-directory`. Run the source-only UI test project in Debug.
+
+Run ordinary governance checks and Shell analyzer build proofs in separate lanes. The analyzer build proofs start their own solution builds.
+
+```bash
+# Ordinary governance checks, after a Release build.
+DiffEngine_Disabled=true dotnet test \
+  --project tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj \
+  --configuration Release --no-build \
+  --filter-trait "Category=Governance" --filter-not-trait "Category=GovernanceBuild"
+
+# Shell analyzer build proofs, after a Release build.
+DiffEngine_Disabled=true dotnet test \
+  --project tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj \
+  --configuration Release --no-build \
+  --filter-trait "Category=GovernanceBuild"
+```
+
+For other dedicated lanes, select the trait with `--filter-trait "Category=Contract"` or substitute `Performance`, `e2e-palette`, `NightlyProperty`, or `Quarantined` in a project that contains that category. CI blocks on governance, analyzer build proofs, and the default unit/bUnit lane. The palette, performance, and quarantine lanes are advisory.
 
 **Test stack:** xUnit **v3** (`xunit.v3` 4.0.0), Shouldly 4.3.0 (assertions — never raw `Assert.*`), NSubstitute 6.2.0 (mocks), bUnit 2.11.3 (Blazor components), Verify 33.0.2 (snapshots; `Verify.XunitV3`, not `Verify.Xunit`), FsCheck.Xunit.v3 3.4.0 (property tests), PactNet 5.0.1 (consumer contracts), BenchmarkDotNet 0.15.8 (in a **separate** `Shell.Tests.Bench` exe), coverlet 10.0.1.
 

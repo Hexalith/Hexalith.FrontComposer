@@ -27,7 +27,7 @@
 | **MCP entry** | `src/Hexalith.FrontComposer.Mcp/Extensions/...` → `AddFrontComposerMcp()` / `MapFrontComposerMcp()` |
 | **CLI** | `frontcomposer inspect` · `frontcomposer migrate` |
 | **Build** | `dotnet build Hexalith.FrontComposer.slnx -c Release` |
-| **Test (default lane)** | `DiffEngine_Disabled=true dotnet test Hexalith.FrontComposer.slnx -c Release --filter "Category!=Performance&Category!=e2e-palette&Category!=NightlyProperty&Category!=Quarantined"` |
+| **Test (default lane)** | Run each project with `dotnet test --project`. See the [per-project test commands](./development-guide.md#test). |
 | **Release** | exact-SHA operator dispatch → unsigned NuGet candidates; NuGet.org repository signatures verified after publication (no containers) |
 
 ## Generated documentation
