@@ -732,6 +732,53 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         });
     }
 
+    /// <summary>Verifies that a shared field and role resolve a slot only in its declaring projection.</summary>
+    [Fact]
+    public async Task CounterCountSlotStaysIsolatedFromSiblingStatusViewAsync()
+    {
+        UseFakeTime(s_fixedNow);
+        _ = Services.AddSlotOverride<CounterProjection, int, CounterCountSlot>(row => row.Count);
+        await InitializeStoreAsync();
+        IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
+        dispatcher.Dispatch(new CounterProjectionLoadedAction("counter-slot-isolation",
+            [new CounterProjection { Id = "counter-1", Count = 42, LastUpdated = s_lastUpdated }])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+        dispatcher.Dispatch(new StatusCountProjectionLoadedAction("status-slot-isolation",
+            [new StatusCountProjection { Id = "status-1", Count = 73 }])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+
+        IRenderedComponent<IComponent> cut = Render(builder =>
+        {
+            builder.OpenComponent<CounterProjectionView>(0);
+            builder.CloseComponent();
+            builder.OpenComponent<StatusCountProjectionView>(1);
+            builder.CloseComponent();
+        });
+        await FillGridViewportAsync<CounterProjection>(cut);
+        await FillGridViewportAsync<StatusCountProjection>(cut);
+        IRenderedComponent<CounterProjectionView> counter = cut.FindComponent<CounterProjectionView>();
+        IRenderedComponent<StatusCountProjectionView> status = cut.FindComponent<StatusCountProjectionView>();
+
+        await cut.WaitForAssertionAsync(() =>
+        {
+            const string field = nameof(CounterProjection.Count);
+            CounterCountSlot countSlot = counter.FindComponent<CounterCountSlot>().Instance;
+            countSlot.Context.ProjectionRole.ShouldBeNull();
+            countSlot.Context.Value.ShouldBe(42);
+
+            IProjectionSlotRegistry registry = Services.GetRequiredService<IProjectionSlotRegistry>();
+            registry.Resolve(typeof(CounterProjection), role: null, field)
+                .ShouldNotBeNull().ComponentType.ShouldBe(typeof(CounterCountSlot));
+            registry.Resolve(typeof(StatusCountProjection), role: null, field).ShouldBeNull();
+
+            status.FindComponents<CounterCountSlot>().ShouldBeEmpty();
+            status.FindComponents<FcFieldSlotHost<StatusCountProjection, int>>().ShouldBeEmpty();
+            status.FindComponent<FluentDataGrid<StatusCountProjection>>()
+                .FindAll("td, [role='gridcell']")
+                .ShouldContain(cell => cell.TextContent.Trim() == "73");
+        });
+    }
+
     [Fact]
     public async Task CounterProjectionView_Level3Slot_ReplacesOneFieldAndLeavesAdjacentFieldsGenerated() {
         UseFakeTime(s_fixedNow);
