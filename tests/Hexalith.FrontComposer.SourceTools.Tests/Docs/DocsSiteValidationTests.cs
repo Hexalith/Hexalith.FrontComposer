@@ -534,12 +534,19 @@ public sealed partial class DocsSiteValidationTests {
     [InlineData("RunbookMissingPage")]
     [InlineData("RunbookMissingDocfx")]
     [InlineData("RunbookExcludedDocfx")]
+    [InlineData("RunbookArrayDocfxSrc")]
     [InlineData("RunbookMissingToc")]
     [InlineData("RunbookWrongTocParent")]
+    [InlineData("RunbookNamedSiblingTocParent")]
+    [InlineData("RunbookEmptyTocItemName")]
+    [InlineData("RunbookMalformedToc")]
+    [InlineData("RunbookDuplicateKeyToc")]
     [InlineData("RunbookMissingHowToIndex")]
     [InlineData("RunbookIndexImage")]
     [InlineData("RunbookIndexInlineCode")]
     [InlineData("RunbookIndexFencedCode")]
+    [InlineData("RunbookIndexEmptyLabel")]
+    [InlineData("RunbookIndexHiddenBlock")]
     [InlineData("RunbookIndexReferenceLink")]
     public async Task ReleaseIncidentRunbookPublicationCommandChecksWiringAsync(string scenario)
     {
@@ -555,12 +562,17 @@ public sealed partial class DocsSiteValidationTests {
     [InlineData("toc")]
     [InlineData("index")]
     [InlineData("page")]
+    [InlineData("dangling-links")]
     [InlineData("stale-toc")]
     [InlineData("stale-index")]
     [InlineData("root-absolute-index")]
     [InlineData("wrong-toc-parent")]
     [InlineData("hidden-index-link")]
     [InlineData("hidden-index-ancestor")]
+    [InlineData("template-index-ancestor")]
+    [InlineData("noscript-index-ancestor")]
+    [InlineData("empty-index-label")]
+    [InlineData("missing-html-parser")]
     public async Task RenderedReleaseRunbookRequiresPageAndBothNavigationLinksAsync(string scenario)
     {
         string root = NewFluentFixtureRoot();
@@ -577,7 +589,12 @@ public sealed partial class DocsSiteValidationTests {
                 """);
             string toc = "- name: How-to\n  href: how-to/index.md\n";
             string index = "# How-to\n";
-            if (scenario != "page")
+            if (scenario == "dangling-links")
+            {
+                toc += "  items:\n  - name: Runbook\n    href: release-incident-response.html\n";
+                index += "[Runbook](../release-incident-response.html)";
+            }
+            else if (scenario != "page")
             {
                 File.WriteAllText(Path.Combine(docs, "release-incident-response.md"), "# Release incident response");
                 const string runbookItem = "  - name: Runbook\n    href: release-incident-response.md\n";
@@ -593,6 +610,9 @@ public sealed partial class DocsSiteValidationTests {
                     "root-absolute-index" => "[Runbook](/release-incident-response.html)",
                     "hidden-index-link" => """<a hidden href="../release-incident-response.html">Runbook</a>""",
                     "hidden-index-ancestor" => """<div hidden><a href="../release-incident-response.html">Runbook</a></div>""",
+                    "template-index-ancestor" => """<template><a href="../release-incident-response.html">Runbook</a></template>""",
+                    "noscript-index-ancestor" => """<noscript><a href="../release-incident-response.html">Runbook</a></noscript>""",
+                    "empty-index-label" => """<a href="../release-incident-response.html">   </a>""",
                     _ => "[Runbook](../release-incident-response.md)",
                 };
             }
@@ -602,23 +622,45 @@ public sealed partial class DocsSiteValidationTests {
             string siteHowTo = Directory.CreateDirectory(Path.Combine(site, "how-to")).FullName;
             File.WriteAllText(Path.Combine(site, "release-incident-response.html"), "stale output");
             File.WriteAllText(Path.Combine(site, "toc.html"), "<a href=\"release-incident-response.html\">stale</a>");
+            File.WriteAllText(Path.Combine(site, "toc.json"), """{"items":[{"name":"How-to","items":[{"name":"Runbook","href":"release-incident-response.html"}]}]}""");
             File.WriteAllText(Path.Combine(siteHowTo, "index.html"), "<a href=\"../release-incident-response.html\">stale</a>");
 
-            string[] failures = await RunDocsCheckAsync(root, "Build-DocsSite");
+            IReadOnlyDictionary<string, string>? environment = null;
+            if (scenario == "missing-html-parser")
+            {
+                _ = Directory.CreateDirectory(Path.Combine(root, "empty-private-package-cache"));
+                environment = new Dictionary<string, string> { ["NUGET_PACKAGES"] = "empty-private-package-cache" };
+            }
+
+            string[] failures = await RunDocsCheckAsync(root, "Build-DocsSite", environment);
             string[] expected = scenario switch
             {
-                "toc" or "wrong-toc-parent" => ["docs/_site/toc.html is missing a link to release-incident-response.html."],
-                "index" or "root-absolute-index" or "hidden-index-link" or "hidden-index-ancestor" => ["docs/_site/how-to/index.html is missing a link to release-incident-response.html."],
-                "stale-toc" => ["docs/_site/toc.html was not generated."],
+                "toc" or "wrong-toc-parent" => [
+                    "docs/_site/toc.json is missing a link to release-incident-response.html.",
+                    "docs/_site/toc.html is missing a link to release-incident-response.html."
+                ],
+                "index" or "root-absolute-index" or "hidden-index-link" or "hidden-index-ancestor" or "template-index-ancestor" or "noscript-index-ancestor" or "empty-index-label" => ["docs/_site/how-to/index.html is missing a link to release-incident-response.html."],
+                "stale-toc" => [
+                    "docs/_site/toc.json was not generated.",
+                    "docs/_site/toc.html was not generated."
+                ],
                 "stale-index" => ["docs/_site/how-to/index.html was not generated."],
+                "dangling-links" => ["docs/_site/release-incident-response.html was not generated."],
+                "missing-html-parser" => ["Pinned DocFX HTML parser is unavailable; run dotnet tool restore."],
                 "page" => [
                     "docs/_site/release-incident-response.html was not generated.",
+                    "docs/_site/toc.json is missing a link to release-incident-response.html.",
                     "docs/_site/toc.html is missing a link to release-incident-response.html.",
                     "docs/_site/how-to/index.html is missing a link to release-incident-response.html."
                 ],
                 _ => [],
             };
             failures.ShouldBe(expected);
+            foreach (string failure in failures)
+            {
+                failure.ShouldNotContain(root);
+                failure.ShouldNotContain("empty-private-package-cache");
+            }
         }
         finally { DeleteFluentFixture(root); }
     }
@@ -774,22 +816,37 @@ public sealed partial class DocsSiteValidationTests {
                 string config = Path.Combine(root, "docs", "docfx.json");
                 File.WriteAllText(config, File.ReadAllText(config).Replace("\"release-incident-response.md\",", "", StringComparison.Ordinal));
             }
+            if (scenario == "RunbookArrayDocfxSrc")
+            {
+                string config = Path.Combine(root, "docs", "docfx.json");
+                System.Text.Json.Nodes.JsonNode json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(config))!;
+                json["build"]!["content"]![0]!["src"] = System.Text.Json.Nodes.JsonNode.Parse("""[".", "other"]""");
+                File.WriteAllText(config, json.ToJsonString());
+            }
             if (scenario == "RunbookMissingToc")
             {
                 string toc = Path.Combine(root, "docs", "toc.yml");
                 File.WriteAllText(toc, File.ReadAllText(toc).Replace("    href: release-incident-response.md", "    # href: release-incident-response.md", StringComparison.Ordinal));
             }
-            if (scenario == "RunbookWrongTocParent")
+            if (scenario is "RunbookWrongTocParent" or "RunbookNamedSiblingTocParent" or "RunbookEmptyTocItemName" or "RunbookMalformedToc" or "RunbookDuplicateKeyToc")
             {
                 string toc = Path.Combine(root, "docs", "toc.yml");
                 string text = File.ReadAllText(toc).Replace("\r\n", "\n", StringComparison.Ordinal);
                 const string runbookItem = "  - name: Release incident response\n    href: release-incident-response.md\n";
                 text.ShouldContain(runbookItem);
-                text = text.Replace(runbookItem, "", StringComparison.Ordinal)
-                    .Replace("- name: Reference\n", "- items:\n" + runbookItem + "- name: Reference\n", StringComparison.Ordinal);
+                text = scenario switch
+                {
+                    "RunbookWrongTocParent" => text.Replace(runbookItem, "", StringComparison.Ordinal)
+                        .Replace("- name: Reference\n", "- items:\n" + runbookItem + "- name: Reference\n", StringComparison.Ordinal),
+                    "RunbookNamedSiblingTocParent" => text.Replace(runbookItem, "", StringComparison.Ordinal)
+                        .Replace("  - name: Diagnostics\n", runbookItem + "  - name: Diagnostics\n", StringComparison.Ordinal),
+                    "RunbookEmptyTocItemName" => text.Replace("  - name: Release incident response\n", "  - name: \"\"\n", StringComparison.Ordinal),
+                    "RunbookMalformedToc" => text.Replace("    href: release-incident-response.md\n", "   href: release-incident-response.md\n", StringComparison.Ordinal),
+                    _ => text.Replace("    href: release-incident-response.md\n", "    href: release-incident-response.md\n    href: release-incident-response.md\n", StringComparison.Ordinal),
+                };
                 File.WriteAllText(toc, text);
             }
-            if (scenario is "RunbookMissingHowToIndex" or "RunbookIndexImage" or "RunbookIndexInlineCode" or "RunbookIndexFencedCode" or "RunbookIndexReferenceLink")
+            if (scenario is "RunbookMissingHowToIndex" or "RunbookIndexImage" or "RunbookIndexInlineCode" or "RunbookIndexFencedCode" or "RunbookIndexEmptyLabel" or "RunbookIndexHiddenBlock" or "RunbookIndexReferenceLink")
             {
                 string howToIndex = Path.Combine(root, "docs", "how-to", "index.md");
                 const string original = "- [Respond to a release incident](../release-incident-response.md)";
@@ -798,6 +855,8 @@ public sealed partial class DocsSiteValidationTests {
                     "RunbookIndexImage" => "![Runbook](../release-incident-response.md)",
                     "RunbookIndexInlineCode" => "`[Runbook](../release-incident-response.md)`",
                     "RunbookIndexFencedCode" => "\n```markdown\n[Runbook](../release-incident-response.md)\n```",
+                    "RunbookIndexEmptyLabel" => "- [   ](../release-incident-response.md)",
+                    "RunbookIndexHiddenBlock" => "<div hidden>\n\n- [Runbook](../release-incident-response.md)\n\n</div>",
                     "RunbookIndexReferenceLink" => "- [Runbook][incident]\n\n[incident]: ../release-incident-response.md",
                     _ => "",
                 };
@@ -823,7 +882,7 @@ public sealed partial class DocsSiteValidationTests {
                 exitCode.ShouldBe(0, output + error);
                 failures.ShouldBeEmpty();
             }
-            else if (scenario == "RecursiveMarkdownExclusion")
+            else if (scenario is "RecursiveMarkdownExclusion" or "RunbookArrayDocfxSrc")
             {
                 exitCode.ShouldNotBe(0, output + error);
                 failures.ShouldBe([
@@ -836,8 +895,7 @@ public sealed partial class DocsSiteValidationTests {
             {
                 exitCode.ShouldNotBe(0, output + error);
                 failures.ShouldBe([
-                    "Pinned DocFX glob matcher is unavailable; run dotnet tool restore before documentation validation (including -SkipDocFx).",
-                    "Pinned DocFX navigation parsers are unavailable; run dotnet tool restore before documentation validation (including -SkipDocFx)."
+                    "Pinned DocFX glob matcher is unavailable; run dotnet tool restore before documentation validation (including -SkipDocFx)."
                 ]);
                 (output + error).ShouldNotContain(root);
                 (output + error).ShouldNotContain("empty-private-package-cache");
@@ -854,12 +912,14 @@ public sealed partial class DocsSiteValidationTests {
                     "RunbookMissingMetadata" => "docs/release-incident-response.md is missing required front matter 'reviewed'.",
                     "RunbookMissingPage" => "docs/release-incident-response.md: missing release incident runbook page.",
                     "RunbookMissingDocfx" or "RunbookExcludedDocfx" => "docs/docfx.json: must publish the release incident runbook page at its documentation path.",
-                    "RunbookMissingToc" or "RunbookWrongTocParent" => "docs/toc.yml: missing release incident runbook page under How-to.",
-                    "RunbookMissingHowToIndex" or "RunbookIndexImage" or "RunbookIndexInlineCode" or "RunbookIndexFencedCode" => "docs/how-to/index.md: missing link to ../release-incident-response.md.",
+                    "RunbookMissingToc" or "RunbookWrongTocParent" or "RunbookNamedSiblingTocParent" or "RunbookEmptyTocItemName" => "docs/toc.yml: missing release incident runbook page under How-to.",
+                    "RunbookMalformedToc" or "RunbookDuplicateKeyToc" => "docs/toc.yml: unable to parse release incident runbook navigation.",
+                    "RunbookMissingHowToIndex" or "RunbookIndexImage" or "RunbookIndexInlineCode" or "RunbookIndexFencedCode" or "RunbookIndexEmptyLabel" or "RunbookIndexHiddenBlock" => "docs/how-to/index.md: missing link to ../release-incident-response.md.",
                     _ => "docs/fluent-ui-v5-contingency.md: version for Microsoft.FluentUI.AspNetCore.Components" + (scenario == "IconsDrift" ? ".Icons" : "") + " must match the root HEAD-selected catalog.",
                 };
                 failures[0].ShouldBe(expected);
                 failures[0].ShouldNotContain(root);
+                (output + error).ShouldNotContain(root);
             }
         }
         finally { DeleteFluentFixture(root); }
@@ -901,7 +961,7 @@ public sealed partial class DocsSiteValidationTests {
         await RunFluentGitAsync(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=", "commit", "--quiet", "-m", "test: seed catalog fixture").ConfigureAwait(false);
     }
 
-    private static async Task<string[]> RunDocsCheckAsync(string root, string check)
+    private static async Task<string[]> RunDocsCheckAsync(string root, string check, IReadOnlyDictionary<string, string>? environment = null)
     {
         string runner = Path.Combine(root, "docs-check.ps1");
         await File.WriteAllTextAsync(runner, """
@@ -920,7 +980,7 @@ public sealed partial class DocsSiteValidationTests {
             & $Check $FixtureRoot $failures
             ConvertTo-Json -InputObject $failures.ToArray() -Compress
             """, CancellationToken.None).ConfigureAwait(false);
-        (int exitCode, string output, string error) = await RunFluentProcessAsync(root, "pwsh", "-NoProfile", "-File", runner, Path.Combine(ProjectRoot(), "eng", "validate-docs.ps1"), root, check).ConfigureAwait(false);
+        (int exitCode, string output, string error) = await RunFluentProcessWithEnvironmentAsync(root, "pwsh", environment, "-NoProfile", "-File", runner, Path.Combine(ProjectRoot(), "eng", "validate-docs.ps1"), root, check).ConfigureAwait(false);
         exitCode.ShouldBe(0, error + output);
         return JsonSerializer.Deserialize<string[]>(output)!;
     }

@@ -503,6 +503,7 @@ function Import-DocFxAssembly([string]$Name, [string]$Root = $null) {
         $packageRoot = [regex]::Match($location, '(?m)^global-packages: (.+?)\r?$').Groups[1].Value
     }
     if ([string]::IsNullOrWhiteSpace($packageRoot)) { throw 'DocFX package cache is unavailable.' }
+    $packageRoot = [System.IO.Path]::GetFullPath($packageRoot, $Root)
     $toolsPath = Join-Path $packageRoot "docfx/$($version.ToLowerInvariant())/tools"
     if (-not (Test-Path -LiteralPath $toolsPath -PathType Container)) { throw 'Pinned DocFX tools are unavailable.' }
     $assemblies = @(Get-ChildItem -LiteralPath $toolsPath -Filter $Name -Recurse -File -ErrorAction Stop |
@@ -544,9 +545,11 @@ function Assert-FluentContingencyPublication([System.Collections.Generic.List[st
     try {
         $config = Get-Content -LiteralPath (Join-Path $DocsRoot 'docfx.json') -Raw | ConvertFrom-Json -AsHashtable
         $entries = @($config.build.content | Where-Object {
-            @($_.files | Where-Object { $_ -ceq $page }).Count -eq 1 -and
-            (-not $_.ContainsKey('src') -or $_.src -ceq '.') -and
-            (-not $_.ContainsKey('dest') -or $_.dest -ceq '.') -and
+            $_ -is [System.Collections.IDictionary] -and
+            $_.ContainsKey('files') -and
+            @($_.files | Where-Object { $_ -is [string] -and $_ -ceq $page }).Count -eq 1 -and
+            (-not $_.ContainsKey('src') -or ($_.src -is [string] -and $_.src -ceq '.')) -and
+            (-not $_.ContainsKey('dest') -or ($_.dest -is [string] -and $_.dest -ceq '.')) -and
             (-not $_.ContainsKey('exclude') -or -not (Test-DocFxExclusion $page @($_.exclude) $RepoRoot))
         })
         if ($entries.Count -ne 1) { throw 'Missing publication mapping.' }
@@ -567,9 +570,11 @@ function Assert-ReleaseIncidentRunbookPublication([System.Collections.Generic.Li
     try {
         $config = Get-Content -LiteralPath (Join-Path $DocsRoot 'docfx.json') -Raw | ConvertFrom-Json -AsHashtable
         $entries = @($config.build.content | Where-Object {
-            @($_.files | Where-Object { $_ -ceq $page }).Count -eq 1 -and
-            (-not $_.ContainsKey('src') -or $_.src -ceq '.') -and
-            (-not $_.ContainsKey('dest') -or $_.dest -ceq '.') -and
+            $_ -is [System.Collections.IDictionary] -and
+            $_.ContainsKey('files') -and
+            @($_.files | Where-Object { $_ -is [string] -and $_ -ceq $page }).Count -eq 1 -and
+            (-not $_.ContainsKey('src') -or ($_.src -is [string] -and $_.src -ceq '.')) -and
+            (-not $_.ContainsKey('dest') -or ($_.dest -is [string] -and $_.dest -ceq '.')) -and
             (-not $_.ContainsKey('exclude') -or -not (Test-DocFxExclusion $page @($_.exclude) $RepoRoot))
         })
         if ($entries.Count -ne 1) { throw 'Missing publication mapping.' }
@@ -583,52 +588,435 @@ function Assert-ReleaseIncidentRunbookPublication([System.Collections.Generic.Li
     }
 }
 
-function Assert-ReleaseIncidentRunbookNavigation([string]$Page, [System.Collections.Generic.List[string]]$Failures) {
-    try {
-        Import-DocFxAssembly 'YamlDotNet.dll' $RepoRoot
-        Import-DocFxAssembly 'Markdig.dll' $RepoRoot
+function Parse-TocScalar([string]$Raw) {
+    $value = $Raw.Trim()
+    if ([string]::IsNullOrEmpty($value) -or $value.StartsWith('#')) {
+        return [pscustomobject]@{ IsScalar = $false; IsBlockScalar = $false; IsEmpty = $true; Value = $null }
     }
-    catch {
-        Add-Failure $Failures 'Pinned DocFX navigation parsers are unavailable; run dotnet tool restore before documentation validation (including -SkipDocFx).'
-        return
+    if ($value -cmatch '^[|>][+-]?[1-9]?[+-]?(?:[ \t]+#.*)?$') {
+        return [pscustomobject]@{ IsScalar = $false; IsBlockScalar = $true; IsEmpty = $false; Value = $null }
+    }
+    if ($value.StartsWith('"')) {
+        if ($value -cnotmatch '^"((?:[^"\\]|\\.)*)"(?:[ \t]+#.*)?$') {
+            throw 'Malformed double-quoted YAML scalar.'
+        }
+        $unescaped = [regex]::Replace($Matches[1], '\\(.)', { param($m)
+            switch ($m.Groups[1].Value) {
+                'n' { "`n" }
+                'r' { "`r" }
+                't' { "`t" }
+                '"' { '"' }
+                '\' { '\' }
+                default { $m.Groups[1].Value }
+            }
+        })
+        return [pscustomobject]@{ IsScalar = $true; IsBlockScalar = $false; IsEmpty = $false; Value = $unescaped }
+    }
+    if ($value.StartsWith("'")) {
+        if ($value -cnotmatch "^'((?:[^']|'')*)'(?:[ \t]+#.*)?$") {
+            throw 'Malformed single-quoted YAML scalar.'
+        }
+        return [pscustomobject]@{ IsScalar = $true; IsBlockScalar = $false; IsEmpty = $false; Value = $Matches[1].Replace("''", "'") }
+    }
+    if ($value.StartsWith('[')) {
+        if ($value -cnotmatch '^\[.*\](?:[ \t]+#.*)?$') { throw 'Malformed flow sequence.' }
+        return [pscustomobject]@{ IsScalar = $false; IsBlockScalar = $false; IsEmpty = $false; Value = $null }
+    }
+    if ($value.StartsWith('{')) {
+        if ($value -cnotmatch '^\{.*\}(?:[ \t]+#.*)?$') { throw 'Malformed flow mapping.' }
+        return [pscustomobject]@{ IsScalar = $false; IsBlockScalar = $false; IsEmpty = $false; Value = $null }
+    }
+    $plain = ($value -replace '[ \t]+#.*$', '').TrimEnd()
+    if ($plain -cmatch '^[&*!@`?%,]' -or $plain -cmatch ':(?:[ \t]|$)') {
+        throw 'Malformed plain YAML scalar.'
+    }
+    if ($plain -cin @('~', 'null', 'Null', 'NULL')) {
+        return [pscustomobject]@{ IsScalar = $false; IsBlockScalar = $false; IsEmpty = $true; Value = $null }
+    }
+    return [pscustomobject]@{ IsScalar = $true; IsBlockScalar = $false; IsEmpty = $false; Value = $plain }
+}
+
+function Test-TocHasReleaseIncidentRunbook([string]$TocPath, [string]$Page) {
+    $text = [System.IO.File]::ReadAllText($TocPath, [System.Text.Encoding]::UTF8)
+    $lines = $text -split "\r?\n"
+    $sections = [System.Collections.Generic.List[object]]::new()
+    $currentSection = $null
+    $currentItem = $null
+    $blockScalarIndent = -1
+    $pendingValueIndent = -1
+
+    $newSection = {
+        @{
+            Keys = @{}
+            Name = $null
+            NameIsScalar = $false
+            PropIndent = -1
+            InItems = $false
+            ItemsKeyIndent = -1
+            ChildDashIndent = -1
+            Items = [System.Collections.Generic.List[object]]::new()
+        }
+    }
+    $newItem = {
+        @{
+            Keys = @{}
+            Name = $null
+            NameIsScalar = $false
+            Href = $null
+            HrefIsScalar = $false
+            PropIndent = -1
+            InNestedItems = $false
+            NestedItemsIndent = -1
+        }
+    }
+    $applyKey = {
+        param($Target, [string]$Key, [string]$RawValue, [int]$LineIndent, [int]$KeyCol, [bool]$IsSection)
+        if ($Target.Keys.ContainsKey($Key)) {
+            throw "Duplicate YAML key '$Key'."
+        }
+        $Target.Keys[$Key] = $true
+        $parsed = Parse-TocScalar $RawValue
+        if ($parsed.IsBlockScalar) {
+            return [pscustomobject]@{ Action = 'block'; Indent = $LineIndent }
+        }
+        if ($Key -ceq 'items') {
+            if ($parsed.IsEmpty) {
+                return [pscustomobject]@{ Action = 'items'; Indent = $KeyCol }
+            }
+            return [pscustomobject]@{ Action = 'none'; Indent = -1 }
+        }
+        if ($Key -ceq 'name' -and $parsed.IsScalar) {
+            $Target.Name = $parsed.Value
+            $Target.NameIsScalar = $true
+        }
+        elseif (-not $IsSection -and $Key -ceq 'href' -and $parsed.IsScalar) {
+            $Target.Href = $parsed.Value
+            $Target.HrefIsScalar = $true
+        }
+        if ($parsed.IsEmpty) {
+            return [pscustomobject]@{ Action = 'pending'; Indent = $KeyCol }
+        }
+        return [pscustomobject]@{ Action = 'none'; Indent = -1 }
     }
 
-    $tocPath = Join-Path $DocsRoot 'toc.yml'
-    $tocLinked = $false
-    try {
-        if (Test-Path -LiteralPath $tocPath -PathType Leaf) {
-            $deserializer = [YamlDotNet.Serialization.DeserializerBuilder]::new().WithDuplicateKeyChecking().Build()
-            $toc = $deserializer.Deserialize([System.IO.File]::ReadAllText($tocPath))
-            if ($toc -is [System.Collections.IList]) {
-                foreach ($section in $toc) {
-                    if ($section -isnot [System.Collections.IDictionary] -or $section['name'] -cne 'How-to' -or
-                        $section['items'] -isnot [System.Collections.IList]) { continue }
-                    foreach ($entry in $section['items']) {
-                        if ($entry -is [System.Collections.IDictionary] -and $entry['href'] -ceq $Page) {
-                            $tocLinked = $true
-                        }
+    foreach ($line in $lines) {
+        if ($blockScalarIndent -ge 0) {
+            if ($line -cmatch '^[ \t]*$') { continue }
+            if ($line -cmatch '^ *\t') { throw 'Tab indentation is invalid in YAML.' }
+            $indent = ($line -replace '^([ ]*).*', '$1').Length
+            if ($indent -gt $blockScalarIndent) { continue }
+            $blockScalarIndent = -1
+        }
+
+        if ($line -cmatch '^[ \t]*(?:#.*)?$') { continue }
+        if ($line -cmatch '^ *\t') { throw 'Tab indentation is invalid in YAML.' }
+
+        $indent = ($line -replace '^([ ]*).*', '$1').Length
+        $content = $line.Substring($indent)
+
+        if ($indent -eq 0 -and ($content -cmatch '^---(?:[ \t]+#.*)?$' -or $content -cmatch '^\.\.\.(?:[ \t]+#.*)?$')) {
+            continue
+        }
+
+        if ($pendingValueIndent -ge 0) {
+            if ($indent -gt $pendingValueIndent -or ($indent -eq $pendingValueIndent -and $content -cmatch '^-(?:[ \t]|$)')) {
+                continue
+            }
+            $pendingValueIndent = -1
+        }
+
+        if ($indent -eq 0) {
+            if ($content -cnotmatch '^-(?:[ \t]+(.*)|[ \t]*)$') {
+                throw 'Expected top-level sequence entry.'
+            }
+            $afterDash = if ($Matches.ContainsKey(1)) { $Matches[1] } else { '' }
+            $currentItem = $null
+            $currentSection = & $newSection
+            $sections.Add($currentSection) | Out-Null
+            if (-not [string]::IsNullOrWhiteSpace($afterDash) -and -not $afterDash.TrimStart().StartsWith('#')) {
+                if ($afterDash -cnotmatch '^([A-Za-z_][A-Za-z0-9_-]*)[ \t]*:(?:[ \t]+(.*)|[ \t]*)$') {
+                    throw 'Malformed top-level mapping entry.'
+                }
+                $key = $Matches[1]
+                $val = if ($Matches.ContainsKey(2)) { $Matches[2] } else { '' }
+                $keyCol = ($line -replace '^(-[ ]*).*', '$1').Length
+                $currentSection.PropIndent = $keyCol
+                $res = & $applyKey $currentSection $key $val 0 $keyCol $true
+                if ($res.Action -ceq 'block') { $blockScalarIndent = $res.Indent }
+                elseif ($res.Action -ceq 'items') { $currentSection.InItems = $true; $currentSection.ItemsKeyIndent = $res.Indent }
+                elseif ($res.Action -ceq 'pending') { $pendingValueIndent = $res.Indent }
+            }
+            continue
+        }
+
+        if ($null -eq $currentSection) {
+            throw 'Unexpected indentation before top-level item.'
+        }
+
+        if ($null -ne $currentItem -and $currentItem.InNestedItems) {
+            if ($indent -gt $currentItem.NestedItemsIndent -or
+                ($indent -eq $currentItem.NestedItemsIndent -and $content -cmatch '^-(?:[ \t]|$)')) {
+                continue
+            }
+            $currentItem.InNestedItems = $false
+        }
+
+        if ($currentSection.InItems) {
+            if ($content -cmatch '^-(?:[ \t]+(.*)|[ \t]*)$') {
+                if ($indent -lt $currentSection.ItemsKeyIndent) {
+                    throw 'Malformed indentation in section items.'
+                }
+                if ($currentSection.ChildDashIndent -eq -1) {
+                    $currentSection.ChildDashIndent = $indent
+                }
+                elseif ($indent -ne $currentSection.ChildDashIndent) {
+                    throw 'Inconsistent item indentation in section.'
+                }
+                $afterDash = if ($Matches.ContainsKey(1)) { $Matches[1] } else { '' }
+                $currentItem = & $newItem
+                $currentSection.Items.Add($currentItem) | Out-Null
+                if (-not [string]::IsNullOrWhiteSpace($afterDash) -and -not $afterDash.TrimStart().StartsWith('#')) {
+                    if ($afterDash -cnotmatch '^([A-Za-z_][A-Za-z0-9_-]*)[ \t]*:(?:[ \t]+(.*)|[ \t]*)$') {
+                        throw 'Malformed item mapping entry.'
                     }
+                    $key = $Matches[1]
+                    $val = if ($Matches.ContainsKey(2)) { $Matches[2] } else { '' }
+                    $keyCol = ($line -replace '^([ ]*-[ ]*).*', '$1').Length
+                    $currentItem.PropIndent = $keyCol
+                    $res = & $applyKey $currentItem $key $val $indent $keyCol $false
+                    if ($res.Action -ceq 'block') { $blockScalarIndent = $res.Indent }
+                    elseif ($res.Action -ceq 'items') { $currentItem.InNestedItems = $true; $currentItem.NestedItemsIndent = $res.Indent }
+                    elseif ($res.Action -ceq 'pending') { $pendingValueIndent = $res.Indent }
+                }
+                continue
+            }
+
+            if ($null -ne $currentItem -and $indent -gt $currentSection.ChildDashIndent) {
+                if ($currentItem.PropIndent -eq -1) {
+                    $currentItem.PropIndent = $indent
+                }
+                elseif ($indent -ne $currentItem.PropIndent) {
+                    throw 'Malformed item property indentation.'
+                }
+                if ($content -cnotmatch '^([A-Za-z_][A-Za-z0-9_-]*)[ \t]*:(?:[ \t]+(.*)|[ \t]*)$') {
+                    throw 'Malformed item property.'
+                }
+                $key = $Matches[1]
+                $val = if ($Matches.ContainsKey(2)) { $Matches[2] } else { '' }
+                $res = & $applyKey $currentItem $key $val $indent $indent $false
+                if ($res.Action -ceq 'block') { $blockScalarIndent = $res.Indent }
+                elseif ($res.Action -ceq 'items') { $currentItem.InNestedItems = $true; $currentItem.NestedItemsIndent = $res.Indent }
+                elseif ($res.Action -ceq 'pending') { $pendingValueIndent = $res.Indent }
+                continue
+            }
+
+            if ($indent -eq $currentSection.PropIndent) {
+                $currentSection.InItems = $false
+                $currentItem = $null
+            }
+            else {
+                throw 'Malformed indentation in section items.'
+            }
+        }
+
+        if ($currentSection.PropIndent -eq -1) {
+            $currentSection.PropIndent = $indent
+        }
+        elseif ($indent -ne $currentSection.PropIndent) {
+            throw 'Malformed section property indentation.'
+        }
+        if ($content -cnotmatch '^([A-Za-z_][A-Za-z0-9_-]*)[ \t]*:(?:[ \t]+(.*)|[ \t]*)$') {
+            throw 'Malformed section property.'
+        }
+        $key = $Matches[1]
+        $val = if ($Matches.ContainsKey(2)) { $Matches[2] } else { '' }
+        $res = & $applyKey $currentSection $key $val $indent $indent $true
+        if ($res.Action -ceq 'block') { $blockScalarIndent = $res.Indent }
+        elseif ($res.Action -ceq 'items') { $currentSection.InItems = $true; $currentSection.ItemsKeyIndent = $res.Indent }
+        elseif ($res.Action -ceq 'pending') { $pendingValueIndent = $res.Indent }
+    }
+
+    foreach ($section in $sections) {
+        if (-not $section.NameIsScalar -or $section.Name -cne 'How-to') { continue }
+        foreach ($item in $section.Items) {
+            if ($item.NameIsScalar -and -not [string]::IsNullOrWhiteSpace($item.Name) -and
+                $item.HrefIsScalar -and $item.Href -ceq $Page) {
+                return $true
+            }
+        }
+    }
+    return $false
+}
+
+function Remove-HiddenHtmlElements([string]$Text) {
+    $openPattern = [regex]::new('(?is)<(?<tag>[A-Za-z][A-Za-z0-9-]*)(?<attrs>(?:\s+(?:[^>"''/]|"[^"]*"|''[^'']*'')*)?)\s*(?<self>/?)>')
+    $attrPattern = [regex]::new('(?is)\s+([A-Za-z_:][A-Za-z0-9_.:-]*)(?:\s*=\s*(?:"[^"]*"|''[^'']*''|[^\s"''=<>`]+))?')
+    $pos = 0
+    $sb = [System.Text.StringBuilder]::new($Text.Length)
+    while ($pos -lt $Text.Length) {
+        $match = $openPattern.Match($Text, $pos)
+        if (-not $match.Success) {
+            $sb.Append($Text, $pos, $Text.Length - $pos) | Out-Null
+            break
+        }
+        $tag = $match.Groups['tag'].Value
+        $attrs = $match.Groups['attrs'].Value
+        $isHidden = $tag.Equals('template', [System.StringComparison]::OrdinalIgnoreCase) -or
+            $tag.Equals('noscript', [System.StringComparison]::OrdinalIgnoreCase)
+        if (-not $isHidden -and -not [string]::IsNullOrEmpty($attrs)) {
+            foreach ($attr in $attrPattern.Matches($attrs)) {
+                if ($attr.Groups[1].Value.Equals('hidden', [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $isHidden = $true
+                    break
                 }
             }
+        }
+        if (-not $isHidden) {
+            $nextPos = $match.Index + $match.Length
+            $sb.Append($Text, $pos, $nextPos - $pos) | Out-Null
+            $pos = $nextPos
+            continue
+        }
+        $sb.Append($Text, $pos, $match.Index - $pos) | Out-Null
+        if ($match.Groups['self'].Value -eq '/') {
+            $pos = $match.Index + $match.Length
+            continue
+        }
+        $escapedTag = [regex]::Escape($tag)
+        $tagScan = [regex]::new('(?is)<(?<close>/?)' + $escapedTag + '(?=\s|/|>)(?:[^>"''/]|"[^"]*"|''[^'']*''|/(?!>))*(?<self>/?)>')
+        $depth = 1
+        $scanPos = $match.Index + $match.Length
+        while ($depth -gt 0 -and $scanPos -lt $Text.Length) {
+            $nextTag = $tagScan.Match($Text, $scanPos)
+            if (-not $nextTag.Success) {
+                $scanPos = $Text.Length
+                break
+            }
+            if ($nextTag.Groups['close'].Value -eq '/') { $depth-- }
+            elseif ($nextTag.Groups['self'].Value -ne '/') { $depth++ }
+            $scanPos = $nextTag.Index + $nextTag.Length
+        }
+        $pos = $scanPos
+    }
+    return $sb.ToString()
+}
+
+function Test-HowToIndexHasReleaseIncidentLink([string]$Body, [string]$Page) {
+    $normalized = ($Body -replace "`r`n", "`n") -replace "`r", "`n"
+    $strippedLines = [System.Collections.Generic.List[string]]::new()
+    $fenceChar = $null
+    $fenceLen = 0
+    foreach ($line in ($normalized -split "`n")) {
+        if ($null -eq $fenceChar) {
+            if ($line -cmatch '^[ ]{0,3}(`{3,}|~{3,})(.*)$') {
+                $candidate = $Matches[1]
+                $info = $Matches[2]
+                if ($candidate[0] -eq '~' -or -not $info.Contains('`')) {
+                    $fenceChar = $candidate[0]
+                    $fenceLen = $candidate.Length
+                    continue
+                }
+            }
+            $strippedLines.Add($line) | Out-Null
+        }
+        else {
+            if ($line -cmatch ('^[ ]{0,3}' + [regex]::Escape([string]$fenceChar) + "{$fenceLen,}[ \t]*$")) {
+                $fenceChar = $null
+                $fenceLen = 0
+            }
+        }
+    }
+
+    $text = $strippedLines -join "`n"
+    $text = [regex]::Replace($text, '(?s)(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)', '')
+    $text = [regex]::Replace($text, '(?s)<!--.*?-->', '')
+    $text = Remove-HiddenHtmlElements $text
+
+    $expectedTarget = "../$Page"
+    $refDefs = @{}
+    $refDefPattern = [regex]::new('(?m)^[ ]{0,3}\[(?<label>(?:[^\[\]\\]|\\.)+)\]:[ \t]*(?:\n[ \t]*)?(?:<(?<angle>[^>\r\n]+)>|(?<bare>[^\s<>]+))(?:[ \t]+(?:"[^"\r\n]*"|''[^''\r\n]*''|\([^\)\r\n]*\)))?[ \t]*$')
+    foreach ($m in $refDefPattern.Matches($text)) {
+        $refKey = ([regex]::Replace($m.Groups['label'].Value.Trim(), '\s+', ' ')).ToLowerInvariant()
+        if (-not [string]::IsNullOrEmpty($refKey) -and -not $refDefs.ContainsKey($refKey)) {
+            $rawUrl = if ($m.Groups['angle'].Success) { $m.Groups['angle'].Value } else { $m.Groups['bare'].Value }
+            $refDefs[$refKey] = $rawUrl.Trim()
+        }
+    }
+    $textWithoutDefs = $refDefPattern.Replace($text, '')
+
+    $hasVisibleText = {
+        param([string]$Label)
+        $plain = [regex]::Replace($Label, '(?s)<[^>]+>', '')
+        return -not [string]::IsNullOrWhiteSpace($plain)
+    }
+    $matchesTarget = {
+        param([string]$Url)
+        return ($Url.Trim() -csplit '[?#]', 2)[0] -ceq $expectedTarget
+    }
+
+    $inlinePattern = [regex]::new('(?<!\!)\[(?<label>(?:[^\[\]\\]|\\.)*)\]\([ \t]*(?:<(?<angle>[^>\r\n]+)>|(?<bare>[^\s\)]+))(?:[ \t]+(?:"[^"\r\n]*"|''[^''\r\n]*''|\([^\)\r\n]*\)))?[ \t]*\)')
+    foreach ($m in $inlinePattern.Matches($textWithoutDefs)) {
+        $url = if ($m.Groups['angle'].Success) { $m.Groups['angle'].Value } else { $m.Groups['bare'].Value }
+        if ((& $hasVisibleText $m.Groups['label'].Value) -and (& $matchesTarget $url)) {
+            return $true
+        }
+    }
+
+    $fullRefPattern = [regex]::new('(?<!\!)\[(?<label>(?:[^\[\]\\]|\\.)*)\]\[(?<ref>(?:[^\[\]\\]|\\.)*)\]')
+    foreach ($m in $fullRefPattern.Matches($textWithoutDefs)) {
+        $label = $m.Groups['label'].Value
+        $rawRef = if ([string]::IsNullOrEmpty($m.Groups['ref'].Value)) { $label } else { $m.Groups['ref'].Value }
+        $refKey = ([regex]::Replace($rawRef.Trim(), '\s+', ' ')).ToLowerInvariant()
+        if ($refDefs.ContainsKey($refKey) -and (& $hasVisibleText $label) -and (& $matchesTarget $refDefs[$refKey])) {
+            return $true
+        }
+    }
+
+    $shortcutRefPattern = [regex]::new('(?<!\!)\[(?<label>(?:[^\[\]\\]|\\.)*)\](?!\s*[\[\(:])')
+    foreach ($m in $shortcutRefPattern.Matches($textWithoutDefs)) {
+        $label = $m.Groups['label'].Value
+        $refKey = ([regex]::Replace($label.Trim(), '\s+', ' ')).ToLowerInvariant()
+        if ($refDefs.ContainsKey($refKey) -and (& $hasVisibleText $label) -and (& $matchesTarget $refDefs[$refKey])) {
+            return $true
+        }
+    }
+
+    return $false
+}
+
+function Assert-ReleaseIncidentRunbookNavigation([string]$Page, [System.Collections.Generic.List[string]]$Failures) {
+    $tocPath = Join-Path $DocsRoot 'toc.yml'
+    $tocLinked = $false
+    $tocParseFailed = $false
+    try {
+        if (Test-Path -LiteralPath $tocPath -PathType Leaf) {
+            $tocLinked = Test-TocHasReleaseIncidentRunbook $tocPath $Page
         }
     }
     catch {
         # YAML parser errors can include source text and local paths.
         Add-Failure $Failures 'docs/toc.yml: unable to parse release incident runbook navigation.'
+        $tocParseFailed = $true
     }
-    if (-not $tocLinked) {
+    if (-not $tocParseFailed -and -not $tocLinked) {
         Add-Failure $Failures 'docs/toc.yml: missing release incident runbook page under How-to.'
     }
 
     $indexPath = Join-Path $DocsRoot 'how-to/index.md'
-    if (Test-Path -LiteralPath $indexPath -PathType Leaf) {
-        $index = [Markdig.Markdown]::Parse((Get-FrontMatter $indexPath).Body)
-        $links = [Markdig.Syntax.MarkdownObjectExtensions]::Descendants[Markdig.Syntax.Inlines.LinkInline]($index)
-        foreach ($link in $links) {
-            if (-not $link.IsImage -and ($link.Url -csplit '[?#]', 2)[0] -ceq "../$Page") { return }
+    $indexLinked = $false
+    $indexReadFailed = $false
+    try {
+        if (Test-Path -LiteralPath $indexPath -PathType Leaf) {
+            $indexLinked = Test-HowToIndexHasReleaseIncidentLink (Get-FrontMatter $indexPath).Body $Page
         }
     }
-    Add-Failure $Failures "docs/how-to/index.md: missing link to ../$Page."
+    catch {
+        Add-Failure $Failures 'docs/how-to/index.md: unable to read release incident runbook link.'
+        $indexReadFailed = $true
+    }
+    if (-not $indexReadFailed -and -not $indexLinked) {
+        Add-Failure $Failures "docs/how-to/index.md: missing link to ../$Page."
+    }
 }
 
 function Get-ComponentSection([string]$Text, [string]$Heading) {
@@ -985,19 +1373,66 @@ function Invoke-Process([string]$FileName, [string[]]$Arguments, [string]$Workin
 function Build-DocsSite([string]$RepoRoot, [System.Collections.Generic.List[string]]$Failures) {
     $siteRoot = Join-Path $RepoRoot 'docs/_site'
     $runbook = 'release-incident-response.html'
+    $tocJson = 'toc.json'
     $navigation = [ordered]@{
-        'toc.html' = "//div[@id='toc']/ul/li[a[normalize-space(.)='How-to']]/ul/li/a[@href]"
-        'how-to/index.html' = '//article[@data-uid]//a[@href]'
+        'toc.html' = "//div[@id='toc']/ul/li[a[normalize-space(.)='How-to']]/ul/li/a[@href][normalize-space(.)!='']"
+        'how-to/index.html' = "//article[@data-uid]//a[@href][normalize-space(.)!='']"
     }
-    # A page left over from an earlier build must not satisfy the publication check.
-    foreach ($relative in @($runbook) + @($navigation.Keys)) {
+    # A page or navigation file left over from an earlier build must not satisfy the publication check.
+    foreach ($relative in @($runbook, $tocJson) + @($navigation.Keys)) {
         $path = Join-Path $siteRoot $relative
         if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force }
     }
 
     Invoke-Process 'dotnet' @('docfx', 'build', 'docs/docfx.json') $RepoRoot | Out-Null
-    if (-not (Test-Path -LiteralPath (Join-Path $siteRoot $runbook) -PathType Leaf)) {
+    $runbookPath = Join-Path $siteRoot $runbook
+    if (-not (Test-Path -LiteralPath $runbookPath -PathType Leaf) -or (Get-Item -LiteralPath $runbookPath).Length -le 0) {
         Add-Failure $Failures "docs/_site/$runbook was not generated."
+    }
+
+    # Resolve links as if the site were deployed under a repository subdirectory.
+    $siteUri = [uri]'https://docs.invalid/FrontComposer/'
+    $target = [uri]::new($siteUri, $runbook)
+    $tocJsonPath = Join-Path $siteRoot $tocJson
+    if (-not (Test-Path -LiteralPath $tocJsonPath -PathType Leaf)) {
+        Add-Failure $Failures "docs/_site/$tocJson was not generated."
+    }
+    else {
+        $tocJsonLinked = $false
+        $tocJsonParseFailed = $false
+        try {
+            $tocData = [System.IO.File]::ReadAllText($tocJsonPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json -AsHashtable
+            $tocSource = [uri]::new($siteUri, $tocJson)
+            if ($tocData -is [System.Collections.IDictionary] -and $tocData.ContainsKey('items') -and $tocData['items'] -is [System.Collections.IList]) {
+                foreach ($section in $tocData['items']) {
+                    if ($section -isnot [System.Collections.IDictionary] -or
+                        -not $section.ContainsKey('name') -or $section['name'] -isnot [string] -or $section['name'] -cne 'How-to' -or
+                        -not $section.ContainsKey('items') -or $section['items'] -isnot [System.Collections.IList]) {
+                        continue
+                    }
+                    foreach ($entry in $section['items']) {
+                        if ($entry -isnot [System.Collections.IDictionary] -or
+                            -not $entry.ContainsKey('name') -or $entry['name'] -isnot [string] -or [string]::IsNullOrWhiteSpace($entry['name']) -or
+                            -not $entry.ContainsKey('href') -or $entry['href'] -isnot [string]) {
+                            continue
+                        }
+                        $url = $null
+                        if ([uri]::TryCreate($tocSource, $entry['href'], [ref]$url) -and $url.GetLeftPart([UriPartial]::Path) -ceq $target.AbsoluteUri) {
+                            $tocJsonLinked = $true
+                            break
+                        }
+                    }
+                    if ($tocJsonLinked) { break }
+                }
+            }
+        }
+        catch {
+            Add-Failure $Failures "docs/_site/$tocJson could not be parsed."
+            $tocJsonParseFailed = $true
+        }
+        if (-not $tocJsonParseFailed -and -not $tocJsonLinked) {
+            Add-Failure $Failures "docs/_site/$tocJson is missing a link to $runbook."
+        }
     }
 
     try {
@@ -1007,9 +1442,6 @@ function Build-DocsSite([string]$RepoRoot, [System.Collections.Generic.List[stri
         Add-Failure $Failures 'Pinned DocFX HTML parser is unavailable; run dotnet tool restore.'
         return
     }
-    # Resolve links as if the site were deployed under a repository subdirectory.
-    $siteUri = [uri]'https://docs.invalid/FrontComposer/'
-    $target = [uri]::new($siteUri, $runbook)
     foreach ($relative in $navigation.Keys) {
         $path = Join-Path $siteRoot $relative
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
@@ -1018,16 +1450,19 @@ function Build-DocsSite([string]$RepoRoot, [System.Collections.Generic.List[stri
         }
 
         $html = [HtmlAgilityPack.HtmlDocument]::new()
-        $html.Load($path)
+        $html.Load($path, [System.Text.Encoding]::UTF8)
         $source = [uri]::new($siteUri, $relative)
         $linked = $false
         $visible = '[not(ancestor-or-self::*[@hidden or self::template or self::noscript])]'
-        foreach ($anchor in $html.DocumentNode.SelectNodes($navigation[$relative] + $visible)) {
-            $href = [System.Net.WebUtility]::HtmlDecode($anchor.GetAttributeValue('href', ''))
-            $url = $null
-            if ([uri]::TryCreate($source, $href, [ref]$url) -and $url.GetLeftPart([UriPartial]::Path) -ceq $target.AbsoluteUri) {
-                $linked = $true
-                break
+        $anchors = $html.DocumentNode.SelectNodes($navigation[$relative] + $visible)
+        if ($null -ne $anchors) {
+            foreach ($anchor in $anchors) {
+                $href = [System.Net.WebUtility]::HtmlDecode($anchor.GetAttributeValue('href', ''))
+                $url = $null
+                if ([uri]::TryCreate($source, $href, [ref]$url) -and $url.GetLeftPart([UriPartial]::Path) -ceq $target.AbsoluteUri) {
+                    $linked = $true
+                    break
+                }
             }
         }
         if (-not $linked) { Add-Failure $Failures "docs/_site/$relative is missing a link to $runbook." }
