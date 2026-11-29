@@ -48,7 +48,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: '07-05-2026 17:13'
-last_updated: 11-29-2026 11:24
+last_updated: 11-29-2026 13:24
 project: frontcomposer
 project_key: NOKEY
 tracking_system: file-system
@@ -303,9 +303,10 @@ development_status:
   17-13-a-rel-ledger-1-accept-the-release-ledger-state-model: backlog
   17-14-i-rel-ledger-2-complete-evidence-backed-release-ledger-rows: backlog
   17-15-a-rel-a3-app-1-decide-the-sample-host-container-boundary: backlog
-  # 2026-11-29: OI-16 requires the focused FL-1, FL-2, and F3 evidence from Story 17.17 before final readiness.
+  # 2026-11-29: OI-16 requires focused FL-1/FL-2/F3 evidence from Story 17.17 and SS-50/AM-32 evidence from Story 17.18 before final readiness.
   17-16-a-prd-app-1-record-final-product-readiness: backlog
   17-17-i-fix-navigation-status-labels-and-pending-command-text: backlog
+  17-18-i-show-terminal-projection-disconnection-truthfully: backlog
   epic-17-retrospective: optional
 action_items:
   - epic: 2

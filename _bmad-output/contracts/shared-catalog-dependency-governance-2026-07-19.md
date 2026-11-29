@@ -26,7 +26,7 @@ architectureSpine: _bmad-output/planning-artifacts/architecture/architecture-gov
 
 > **Approved amendment:** Administrator ratified the complete decision below as Architect and Release
 > Owner on 2026-07-19. It supersedes the former unbounded complete-reachable interpretation of v1.
-> The finalized 2026-09-09 GOV-1 spine is now authoritative for AD-1 through AD-19, whose IDs remain
+> The finalized 2026-11-29 GOV-1 spine is now authoritative for AD-1 through AD-19, whose IDs remain
 > stable. Administrator adopted that architecture direction; Product Owner and Release Owner acceptance
 > of the new publication boundary and halt posture remains open and is not inferred from the 2026-07-19
 > approval.
@@ -151,9 +151,11 @@ does not, by itself, state whether a catalog satisfies a consumer contract.
     separately authorized incident-recovery path and immutable reserved-namespace evidence Release.
 16. **`[ADOPTED AD-16]` Owner-accepted Builds lineage.** The 2026-08-08 owner-accepted revision
     `a8a50859fa2f27f511a9470dfe1e3ae54d0ebc1a` roots the accepted BUILD-REL-1 lineage; it is a
-    predecessor, not evidence that the split reusable exists. CI and Release pins may differ but must be
+    predecessor, not evidence that the owner-accepted AD-19 `Hexalith.Builds` implementation-actions
+    revision (`EXT-BUILDS-1`) exists. CI and Release pins may differ but must be
     in that lineage and present in the active policy through delayed activation. A new immutable Builds
-    revision implementing AD-19 must be accepted into the lineage before FrontComposer selects it. No
+    actions revision supporting FrontComposer's AD-19 split workflow topology must be accepted into the
+    lineage before FrontComposer selects it. No
     integration, completion claim, release eligibility, or local contingency exists outside this rule.
 17. **`[ADOPTED AD-17]` Manifest v4 provenance.** Manifest v4 binds the complete dependency graph,
     active policy, authenticated CI handoff hash and run, selected quality run, exact Release
@@ -167,15 +169,23 @@ does not, by itself, state whether a catalog satisfies a consumer contract.
     capability and one authenticated Release run/attempt; expiry, retry, candidate, CI, policy,
     workflow, graph, or package-set drift invalidates it. Incident recovery is a separate protected,
     candidate-free, reserved-namespace evidence writer with no product-publication credential.
-19. **`[ADOPTED AD-19]` Split publication and implementation gate.** `split-publication-v1` contains
-    exactly one secretless `build-publication-candidate` role and one protected candidate-free
-    `publish-publication-candidate` role in the selected immutable reusable. The builder produces the
+19. **`[ADOPTED AD-19]` Split publication and implementation gate.** Under the selected 2026-11-19
+    FrontComposer Trusted Publishing topology, `split-publication-v1` contains
+    exactly one secretless `build-publication-candidate` role in FrontComposer's `.github/workflows/release.yml`
+    and one protected candidate-free `publish-publication-candidate` role in FrontComposer's same-repository
+    `.github/workflows/release-publish.yml` under `production`, invoking only the owner-accepted pinned
+    `Hexalith.Builds` implementation actions (`EXT-BUILDS-1`) authorized in the active policy (the earlier
+    cross-repository Builds `domain-release.yml` two-job reusable is historical context only). The builder produces the
     closed `hexalith.publication-candidate.v1` archive and can only deny early. The publisher
     authenticates every byte as data, mints/verifies attestation or validates the run-bound fallback,
     prepares and seals manifest v4, completes offline/live classification, and alone may publish. The
     GOV-1 split implementation gate is the exact canonical conformance packet, authenticated review,
-    and approval-projection protocol in the spine; all required register rows must be closed and any
-    stale/mixed/unavailable evidence or unprotected history fails the gate.
+    and owner-count approval protocol in the spine (one unchanged protected-main PR with a
+    GitHub-verified sole-owner approval commit when `len(release_owner_logins) == 1`, or an unchanged
+    evidence PR with independent Release Owner review followed by a distinct approval-projection PR
+    when `len(release_owner_logins) >= 2`); all required register rows must be closed and any
+    stale/mixed/unavailable evidence, unsigned/unverified single-owner commit, or unprotected history
+    fails the gate.
 
 ## Current Identities and Caller (reconciled 2026-11-16, Story 17.1)
 
@@ -209,29 +219,44 @@ This section projects current state; it amends none of the decisions above. The
   CI `7d2019adf4591a2c320a9288f76fc5f0f6905f65`.
 - **Builds catalog gitlink:** read with `git ls-tree <commit> references/Hexalith.Builds`. Dated
   snapshot 2026-11-16: `65fd22f37b9fad64b595841923cdbe050563ab99`. It need not equal any execution pin.
-- **Future split revision:** EXT-BUILDS-1. It is the owner-accepted immutable `split-publication-v1`
-  successor required by decisions 16 and 19, and it does not yet exist.
+- **Future Builds actions revision:** EXT-BUILDS-1. It is the owner-accepted immutable `Hexalith.Builds`
+  implementation-actions revision supporting FrontComposer's `split-publication-v1` topology
+  (`release.yml` builder + same-repository `release-publish.yml` protected OIDC publisher) required by
+  decisions 16 and 19, and it does not yet exist.
 - **Candidate identities:** each is bound to its own evidence. No G-8 publication candidate is selected.
 
 The active caller is **legacy and not G-8 conformant**. `release.yml` delegates to the
 repository-owned `release-publish.yml`, whose protected `production` job checks out the candidate and
 runs the Builds `prepare-domain-release` action and Semantic Release while it holds publication
-credentials. That job is not the split reusable of decision 19 (nonconformance register NC-34).
+credentials. That job executes candidate code under `production` and is not the candidate-free
+same-repository protected publisher plus pinned `Hexalith.Builds` implementation actions closure of
+decision 19 (nonconformance register NC-34).
 
 ## Unresolved Owner Decisions
 
 - Product Owner and Release Owner acceptance of AD-19, the production-release halt, and the current
   no-exception posture remains open under PRD D-16/G-8.
-- Release Owner or repository-administrator action to set `HEXALITH_RELEASE_PUBLISH_ENABLED` to literal
-  `false` and preserve an authenticated API observation remains open. The value is deny-only: literal
-  `false` stops publication and `true` never authorizes it. **Observed nonconformance (authenticated API
-  read 2026-11-16T15:55:29Z):** the variable reads `true` (updated 2026-10-05T06:13:40Z); v4.5.0
-  (2026-09-19) and v4.6.0 through v6.0.0 were published after the 2026-09-09 halt adoption without an
-  approved exception. Register rows NC-35 and NC-36 route this to the Release Owner. Incident handling belongs to Story 17.2 and ledger rows to Story 17.14.
-- Hexalith.Builds owner and Release Owner acceptance of the immutable split-reusable successor
-  (EXT-BUILDS-1, which does not yet exist) entering AD-16 lineage remains open.
-- Product Owner and Release Owner approval of a measurable incident acknowledgement/containment target
-  and the `docs/release-incident-response.md` runbook remains open.
+- Release Owner or repository-administrator action to maintain `HEXALITH_RELEASE_PUBLISH_ENABLED` at
+  literal `false` and capture a fresh pre-G-8 authenticated API observation remains open. The value is
+  deny-only: literal `false` stops publication and `true` never authorizes it. **Observed nonconformance
+  and dated readbacks:** the 2026-11-16T15:55:29Z authenticated read returned `true` (updated
+  2026-10-05T06:13:40Z); on 2026-11-19 an administrator set literal `false`, confirmed by authenticated
+  API readbacks at `2026-11-19T09:36:24Z` and `2026-11-19T09:40:24Z` UTC (satisfying NC-35 as of those
+  timestamps). However, four additional legacy release tags (`v6.0.1`, `v6.1.0`, `v6.2.0`, `v6.3.0`;
+  `PUBLISHED_BASELINE_VERSION = "6.2.0"`) were subsequently published after 2026-11-19T09:40Z without a
+  recorded exception or re-enable decision. All post-halt legacy publications (`v4.5.0` through `v6.3.0`;
+  18 missing tags total from `v4.2.0` through `v6.3.0`) retain their NC-36 incident history and Story
+  17.14 ledger obligations, and a fresh authenticated NC-35 literal-`false` readback is required before
+  G-8 qualification while keeping the latest `Hexalith.Builds` revision.
+- Hexalith.Builds owner and Release Owner acceptance of the immutable `Hexalith.Builds`
+  implementation-actions revision (`EXT-BUILDS-1`, which does not yet exist) supporting FrontComposer's
+  `release.yml` builder and same-repository `release-publish.yml` protected OIDC publisher entering
+  AD-16 lineage remains open.
+- Product Owner and Release Owner approval of the `docs/release-incident-response.md` runbook and
+  measurable targets (15-minute acknowledgement / 60-minute containment): the 2026-11-17 tabletop
+  exercised the procedure and the 2026-11-29 digest-bound receipt approved the current runbook
+  ([November 29 runbook approval](../implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md#revised-runbook-approval-and-verification-confirmation--2026-11-29));
+  GOV-I remains in review and Story 17.8 independent immutable preservation verification remains open.
 - Release Owner confirmation of the no-bypass protected-main ruleset required by the conformance and
   ledger approval protocols remains open.
 - No bounded risk exception is authorized. Any future exception requires a separate dated Product
@@ -250,9 +275,13 @@ credentials. That job is not the split reusable of decision 19 (nonconformance r
 - CI gains targeted graph-diff and affected-module cost only when pointers change.
 - Trust/profile/command expansion takes two changes: land reviewed inactive policy, then use it from a
   later base revision.
-- Production publication must remain halted until the split reusable, owner decisions, incident
-  runbook and response target, and GOV-1 split implementation gate close. Observation 2026-11-16: the halt is not in effect
-  (NC-35, NC-36).
+- Production publication must remain halted until the owner-accepted `Hexalith.Builds` implementation
+  actions (`EXT-BUILDS-1`), FrontComposer's candidate-free same-repository publisher, owner decisions,
+  GOV-I / Story 17.8 incident-preservation verification, and the GOV-1 split implementation gate close.
+  Dated observations: 2026-11-16 read `true`; 2026-11-19 `09:36`/`09:40 UTC` readbacks confirmed literal
+  `false` (NC-35 at that time), after which four additional legacy release tags (`v6.0.1`–`v6.3.0`;
+  `v4.5.0` through `v6.3.0` post-halt, NC-36) were published without a recorded exception or re-enable
+  decision, so a fresh authenticated NC-35 literal-`false` readback is required before G-8 qualification.
   `HEXALITH_RELEASE_PUBLISH_ENABLED=false` is the required deny-only emergency stop while the halt
   requirement applies and can never authorize publication.
 - Literal hashes prove identity only; the immutable base/before policy is the independent authorization
@@ -299,7 +328,8 @@ credentials. That job is not the split reusable of decision 19 (nonconformance r
 - Every attempt maps to one closed ledger disposition; incident observations are append-only and
   incomplete publication is durably preserved before retry.
 - The GOV-1 split implementation gate fails on an open nonconformance row, stale spine hash, mixed or
-  unavailable evidence, unprotected/direct-push history, or missing authenticated approval projection.
+  unavailable evidence, unprotected/direct-push history, or missing/unverified owner-count approval
+  evidence.
 - Pre- and post-publication verification bind the same sealed graph.
 - No recursive submodule initialization command is introduced.
 

@@ -566,3 +566,19 @@ The nine Git-clean working-tree identities below record the PRD validation follo
 | `_bmad-output/planning-artifacts/architecture/architecture-gov-1-2026-07-19/nonconformance-register-2026-09-08.md` | `8a708d40f465580dcd1de0d34c9403bc421b326fa81b608af35427a248b0e30a` | `07db58dbc934fb57f0e0c53fc328eb664ff98a4c` |
 | `_bmad-output/implementation-artifacts/gov-1-validate-shared-catalog-compatibility-and-seal-dependency-provenance.md` | `c4e9b6665c88523b89e6d71d202aa36cf21a1316911eda040c9f04330a5993ce` | `d1a39cef7d522aac93d9d89f235d3872c5878c99` |
 | `docs/release-trusted-publishing.md` | `f78e8d3a7efa4f1a9514663098a693e1aa212a0bd4010be4657aad3305753d7c` | `56efbc8bbfdf2156676fb861ff667c52e5b355f7` |
+
+## Source digests after the 2026-11-29 readiness reconciliation
+
+The nine Git-clean working-tree identities below record the approved 2026-11-29 readiness-reconciliation and post-validation architecture-spine update edits on base `3534155e6721b5f8b8ae2f8f7527eddba150ca6b`. They supersede the earlier November 29 PRD-update snapshot for Story 17.12. For GOV-ACCEPT-2, the Product Owner and Release Owner identify the commit containing the reviewed sources, reproduce each digest and blob there, and record their dated decision. Refresh this register after changes to any listed source. [Approved course correction](../planning-artifacts/sprint-change-proposal-2026-11-29-readiness-reconciliation.md) · [Story 17.12](../planning-artifacts/epics.md#story-1712-a--gov-accept-2-accept-reconciled-governance-sources)
+
+| Source | SHA-256 of Git blob bytes | Git blob |
+| --- | --- | --- |
+| `_bmad-output/planning-artifacts/prd.md` | `c0696b6192f5d75046b957076dc8d993005b1d7ae8bc66bcc8df669cf66c5b9e` | `9b92fa0227e69caa244ef9e0fa8dd3fe8972d204` |
+| `_bmad-output/planning-artifacts/prd-addendum-2026-09-08.md` | `a613a0cf2bcd32f4821e8f78f61ea2a921b5fc197aa8c8caf15771315ac5a77e` | `229a44d7b66dced6815499b06a4066312e1e58a4` |
+| `_bmad-output/planning-artifacts/architecture.md` | `c792ffea9cd7da331508d64cccbfccd4b02af74bf25fbfb4aeea38c1a2426ea3` | `f500ac2505434f2ec966314efd404b08ba25cc30` |
+| `_bmad-output/contracts/shared-catalog-dependency-governance-2026-07-19.md` | `87e23710e9ee2e3ead4e29ea0e64ceeeedea006f7e44b894b392c78ad2be9f66` | `3fe0c82c1b630a2d00694d4467c39bc9a553d501` |
+| `_bmad-output/planning-artifacts/g2-hexalith-builds-inline-pre-publish-gate-request.md` | `e92be2838f62facbb3d66ccf8d86d860b69890b6a14cb1429b681dead8922b28` | `6cb490dfb939ceb74a558c767c8fd97efbc126ca` |
+| `_bmad-output/planning-artifacts/architecture/architecture-gov-1-2026-07-19/ARCHITECTURE-SPINE.md` | `63d51e7ffbd940de10fedf41bb28ad3ffa14f6066c21c91fbe5c5413ab4ec0fa` | `a0dcc17cb7fd7fde351ee9565d5ffc8821df2120` |
+| `_bmad-output/planning-artifacts/architecture/architecture-gov-1-2026-07-19/nonconformance-register-2026-09-08.md` | `d7fd049e3bc8753a41d1707d7a53f66771c28352ad9faa79d89fda3abdf81c0f` | `711f6b92fdfbce33b01594237d7a84dc787ce791` |
+| `_bmad-output/implementation-artifacts/gov-1-validate-shared-catalog-compatibility-and-seal-dependency-provenance.md` | `748ea84cd1286f02e7cbd4f9107f5f9c0b2b9a255f85bb74dcf744931d009cd1` | `74904ceb1575b1e0a1b65117f9faeefb2629b279` |
+| `docs/release-trusted-publishing.md` | `f78e8d3a7efa4f1a9514663098a693e1aa212a0bd4010be4657aad3305753d7c` | `56efbc8bbfdf2156676fb861ff667c52e5b355f7` |

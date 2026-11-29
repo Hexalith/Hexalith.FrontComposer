@@ -174,10 +174,10 @@ NFR13: Establish shared-catalog compatibility from versioned semantic profiles a
 - Give the builder no environment, publication credentials, OIDC/attestation authority, or write scope; it may execute only the authenticated candidate to create and validate one closed publication-candidate artifact.
 - Let only the protected publisher mutate NuGet or GitHub Release state; it must execute pinned active-policy-authorized owner code, treat candidate packages as non-executable data, independently validate provenance/fallback, and require publish_authorized=true before the first side effect.
 - Keep GitHub package assets byte-identical to sealed candidates; for NuGet downloads allow only the valid root repository signature entry and require every other normalized ZIP member to remain byte-equivalent.
-- Emit an always-uploaded authenticated release-verification handoff and a total attempt classification covering gate-frozen, no-releasable, rejected, compliant, deferred, missing-artifact, partial-publish, and other non-compliant outcomes.
+- Upload one release-verification handoff artifact under an always-run condition. Use the v3 handoff with its authenticated CI copy when CI authentication succeeds, or the sole normative deferred sentinel when no CI handoff was authenticated. Classify every attempt under AD-15.
 - Keep release-ledger observations append-only and attempt-keyed; a rerun or later verification may append evidence but may never replace, weaken, or relabel an incident.
 - Keep production releases halted while the legacy publication-capable path is selected; HEXALITH_RELEASE_PUBLISH_ENABLED=false is a deny-only emergency stop and cannot authorize publication.
-- Close the GOV-1 split implementation gate only with the canonical conformance JSON, authenticated live checks, five review lenses, a closed nonconformance register, an unchanged evidence PR, and a distinct approval-projection PR; stale or mixed evidence, direct push, squash, or rebase fails the gate.
+- Close the GOV-1 split implementation gate only with the canonical conformance JSON, authenticated live checks, five review lenses, a closed nonconformance register, and the spine's owner-count approval protocol (one unchanged protected-main PR with a GitHub-verified sole-owner approval commit when the active policy names one Release Owner, or an unchanged evidence PR with independent Release Owner approval followed by a distinct approval-projection PR when it names two or more Release Owners); stale or mixed evidence, unsigned or unverified single-owner approval, direct push, squash, or rebase fails the gate.
 - Freeze each EventStore successor identity as an exact tuple of FrontComposer HEAD, EventStore gitlink, Builds gitlink, catalog package, provider/AppHost evidence, and artifact hashes; tuple drift creates a new record rather than rewriting history.
 - Separate EVT-ID-1 evidence capture from EVT-APP-1 migration approval; require EventStore maintainer, FrontComposer maintainer, and Release Owner signatures, or first record an explicit Product/Architecture EVT-XFER-1 ownership transfer.
 - Preserve the approved residual work boundaries: implementation precedes independent acceptance for MCP security; FrontComposer owns the adopter kit while the selected adopter owns external proof; upstream Builds acceptance, GOV implementation, evidence, and owner approval remain separate statuses.
@@ -390,7 +390,7 @@ Release owners can authorize and verify exact package bytes through a privilege-
 
 **Implementation notes:** Track two independently visible completion streams. The publication-boundary stream contains EXT-BUILDS-1, GOV-B through GOV-H, GOV-J, GOV-SRC-1, and GOV-ACCEPT-1/2. The release-evidence/decision stream contains GOV-I, REL-LEDGER-1/2, REL-A3-APP-1 owned by the Release Owner, and PRD-APP-1. Upstream acceptance, implementation, deterministic evidence, independent approval, publication authorization, post-publication verification, and milestone reapproval remain separate statuses; Product reapproval never authorizes publication.
 
-Story 17.17 owns the three November 21 UX regressions under the existing FR8, FR10–FR12, and FR15 obligations. Its evidence is due before Story 17.16 assesses OI-16. [November 29 course correction](sprint-change-proposal-2026-11-29.md)
+Story 17.17 owns the three November 21 UX regressions under the existing FR8, FR10–FR12, and FR15 obligations. Story 17.18 owns the FR12/NFR8/SM-8 terminal projection disconnection visible copy and single polite announcement when fallback polling is disabled (`SS-50`/`AM-32`). Evidence from both Stories 17.17 and 17.18 is due before Story 17.16 assesses OI-16. [November 29 course correction](sprint-change-proposal-2026-11-29.md) · [2026-11-29 readiness reconciliation](sprint-change-proposal-2026-11-29-readiness-reconciliation.md)
 
 ### Epic Allocation and Closure Guardrails
 
@@ -663,7 +663,9 @@ secretless candidate-builder and protected candidate-free publisher split, advan
 Release-to-verifier handoff to v3 and the manifest to v4, binds fallback authorization to one Release
 run/attempt, and requires append-only attempt evidence plus immutable incident recovery. BUILD-CAT-1
 still owns the semantic catalog marker. Hexalith.Builds revision `a8a50859…` is the accepted AD-16
-lineage predecessor, not the split-reusable revision. Release remains ineligible until owner
+lineage predecessor, not the owner-accepted pinned `Hexalith.Builds` implementation-actions revision
+(`EXT-BUILDS-1`) supporting FrontComposer's `release.yml` builder and same-repository
+`release-publish.yml` protected publisher (AD-19). Release remains ineligible until owner
 acceptance, implementation convergence, and the spine-defined GOV-1 split implementation gate pass.
 Source of record:
 `_bmad-output/contracts/shared-catalog-dependency-governance-2026-07-19.md`; focused spine:
@@ -3109,7 +3111,7 @@ The approved 2026-09-22 correction decomposes this parent obligation without mar
 
 | Alias | Class | Independently completable boundary |
 | --- | --- | --- |
-| EXT-BUILDS-1 | External dependency | Hexalith.Builds owner accepts an immutable split-reusable revision before FrontComposer activation. |
+| EXT-BUILDS-1 | External dependency | Hexalith.Builds owner and Release Owner accept an immutable `Hexalith.Builds` implementation-actions revision for FrontComposer's `release.yml` builder and same-repository `release-publish.yml` protected publisher before FrontComposer activation. |
 | GOV-B | Implementable | Caller pins the accepted revision and implements the exact two-job topology with delayed activation and rollback proof. |
 | GOV-C | Implementable | Candidate/build execution has no production environment, publication secret, write scope, OIDC/attestation authority, signing material, or equivalent ambient capability. |
 | GOV-D | Implementable | One authenticated run-bound publication candidate passes replay, mutation, and hostile-candidate fixtures. |
@@ -3165,7 +3167,9 @@ CI, Release, post-release, and incident-recovery evaluator sources each project 
 closure; sealed but unapproved literal revisions fail closed.
 
 **Given** the authenticated candidate is ready for release preparation,
-**When** the selected `split-publication-v1` reusable runs,
+**When** FrontComposer's `release.yml` builder and same-repository `release-publish.yml` protected
+publisher run with the owner-accepted pinned `Hexalith.Builds` implementation actions
+(`split-publication-v1`),
 **Then** candidate-controlled code executes only in the secretless/read-only
 `build-publication-candidate` job and crosses into the protected stage only as the authenticated
 `hexalith.publication-candidate.v1` archive. The candidate-free
@@ -3192,8 +3196,10 @@ immutable incident-evidence preservation path before retry.
 
 **Given** the owner-accepted Hexalith.Builds revision `a8a50859…` is only the AD-16 lineage predecessor,
 **When** GOV-1 delivery is assessed,
-**Then** the Hexalith.Builds owner and Release Owner must accept a later immutable split-reusable
-revision into that lineage before FrontComposer activates it. GOV-1 remains in-progress until the eight
+**Then** the Hexalith.Builds owner and Release Owner must accept a later immutable `Hexalith.Builds`
+implementation-actions revision (`EXT-BUILDS-1`) supporting FrontComposer's `release.yml` builder and
+same-repository `release-publish.yml` protected publisher into that lineage before FrontComposer
+activates it. GOV-1 remains in-progress until the eight
 implementation closure bundles, incident runbook, owner decisions, and the exact spine-defined split
 implementation gate pass. FrontComposer does not edit the Builds submodule or infer a contingency.
 
@@ -4218,31 +4224,31 @@ So that partial publication or credential exposure can be contained without dest
 **Then** those mechanisms are referenced rather than wrapped in a second evidence system
 **And** no live publication, real credential exposure, or package mutation is required.
 
-**External dependency — [X · EXT-BUILDS-1]:** The Hexalith.Builds owner must publish and accept one immutable revision implementing the split-publication reusable contract in the approved lineage. FrontComposer may reconcile sources and perform other unblocked work, but Story 17.3 and caller activation remain blocked until this external revision and its owner acceptance exist.
+**External dependency — [X · EXT-BUILDS-1]:** The Hexalith.Builds owner and Release Owner must publish and accept one immutable Builds actions revision in the approved AD-16 lineage supporting FrontComposer's split `release.yml` builder and same-repository `release-publish.yml` protected publisher (AD-19). FrontComposer may reconcile sources and perform other unblocked work, but Story 17.3 and caller activation remain blocked until this external actions revision and its owner acceptance exist.
 
-**2026-11-19 credential design.** Story 17.3 targets the FrontComposer-owned protected publisher and owner-accepted Builds actions, with the same delayed activation, two-role boundary, and rollback proof. [GOV-1 amendment](architecture/architecture-gov-1-2026-07-19/ARCHITECTURE-SPINE.md#frontcomposer-trusted-publishing-amendment--2026-11-19)
+**2026-11-19 credential design.** Story 17.3 targets FrontComposer's `release.yml` read-only builder and same-repository `release-publish.yml` protected publisher invoking the owner-accepted pinned Builds actions (`EXT-BUILDS-1`), with the same delayed activation, two-role boundary, and rollback proof. [GOV-1 amendment](architecture/architecture-gov-1-2026-07-19/ARCHITECTURE-SPINE.md#frontcomposer-trusted-publishing-amendment--2026-11-19)
 
 ### Story 17.3: [I · GOV-B] Select the Accepted Split Publication Topology
 
-**Dependency qualification, November 29.** The Architect and Release Owner accepted the hosted dependency recovery under Story 16.3. Commit `2abe157d` retired the consumed policy transition and passed hosted verification. `EXT-BUILDS-1` remains the external prerequisite for Story 17.3 and caller activation. G-3 remains open for its separate exact-candidate evidence and approvals. [Recovery acceptance and retirement](../implementation-artifacts/spec-16-3-approve-or-reject-the-exact-runtime-migration.md#hosted-recovery-acceptance-and-policy-retirement--2026-11-29)
+**Dependency qualification, November 29.** The Architect and Release Owner accepted the hosted dependency recovery under Story 16.3. Commit `2abe157d` retired the consumed Story 16.3 policy transition and passed hosted verification; subsequently, commit `49d7a9f7` staged the active Platform/Builds `consumer_projection_transition` currently present in `eng/dependency-graph-policy.json` (keeping the latest `Hexalith.Builds` version). `EXT-BUILDS-1` remains the external prerequisite for Story 17.3 and caller activation. G-3 remains open for its separate exact-candidate evidence and approvals. [Recovery acceptance and retirement](../implementation-artifacts/spec-16-3-approve-or-reject-the-exact-runtime-migration.md#hosted-recovery-acceptance-and-policy-retirement--2026-11-29)
 
 As a Release Owner,
-I want the FrontComposer caller pinned to the accepted immutable two-job Builds revision,
+I want FrontComposer's `release.yml` builder and same-repository `release-publish.yml` protected publisher wired to the owner-accepted immutable Builds actions revision under AD-19,
 So that candidate construction and protected publication execute under structurally separate authority.
 
 **Acceptance Criteria:**
 
-**Given** EXT-BUILDS-1 supplies an owner-accepted immutable split revision
-**When** the FrontComposer release caller is updated
-**Then** it pins that exact revision and selects the fixed build-publication-candidate and publish-publication-candidate topology
-**And** no branch, tag, floating label, ambient checkout, or unaccepted revision can replace it.
+**Given** EXT-BUILDS-1 supplies an owner-accepted immutable Builds actions revision in AD-16 lineage
+**When** FrontComposer's `release.yml` (read-only `build-publication-candidate` role) and same-repository `release-publish.yml` (protected `publish-publication-candidate` role under `production`) are updated
+**Then** both FrontComposer workflow blobs and every invoked Builds action pin and `.hexalith/builds-execution` checkout ref in the Release closure bind that exact accepted actions revision through AD-12 delayed policy activation
+**And** no branch, tag, floating label, ambient checkout, cross-repository two-job Builds reusable substitution, or unaccepted revision can replace them.
 
 **Given** release is dispatched
 **When** the unprotected gate selects a candidate
 **Then** it requires refs/heads/main, a lowercase 40-hex commit matching the live main ref, exactly one successful push CI run, and one successful quality run for that SHA
 **And** it fetches only the authenticated run/attempt-named handoff through read-only APIs.
 
-**Given** the new mode is not fully accepted or validation fails
+**Given** the new FrontComposer workflow and Builds actions closure is not fully accepted or validation fails
 **When** activation is evaluated
 **Then** the caller remains on the halted deny-only posture and no product-publication side effect occurs
 **And** delayed activation and rollback to the prior non-publishing state are tested.
@@ -4311,15 +4317,16 @@ So that failures, retries, deferrals, and partial effects cannot disappear or be
 
 **Acceptance Criteria:**
 
-**Given** any authenticated Release run, including failure, cancellation, rejection, no-releasable, or publication paths
-**When** the workflow completes or terminates
-**Then** it uploads hexalith.release-verification-handoff.v3 under an always-run condition
-**And** the handoff records selected quality/CI coordinates, candidate and policy identity, publication-candidate coordinates, release state, denial reason, evaluator, and available manifest/asset data.
+**Given** an authenticated Release run, including failure, cancellation, rejection, no-releasable, or publication paths
+**When** the always-run upload step executes
+**Then** it uploads exactly one `release-verification-handoff-<run_id>-<run_attempt>` artifact
+**And** when the CI handoff was authenticated, the archive contains `release-verification-handoff.json` (`hexalith.release-verification-handoff.v3`) and the exact authenticated CI copy `dependency-release-handoff.json`. The v3 handoff records the selected Quality and CI coordinates, candidate and policy identity, publication-candidate coordinates, release state, denial reason, evaluator, and available manifest and asset data
+**And** when no CI handoff was authenticated, the sole normative archive member is `release-verification-handoff.deferred.json` (`hexalith.release-verification-handoff-deferred.v1`).
 
-**Given** a valid or malformed handoff
-**When** the total classifier evaluates it
-**Then** it assigns exactly one permitted state such as gate-frozen, no-releasable, rejected, compliant, deferred, missing-artifact, partial-publish, or other non-compliant
-**And** once higher-priority incident and authenticated deferral checks have been evaluated, a missing, duplicate, malformed or unauthenticated required artifact follows AD-15’s Priority 3 conditions for `missing-artifact`. [AD-15](architecture/architecture-gov-1-2026-07-19/ARCHITECTURE-SPINE.md#ad-15--adopted-release-to-verifier-handoff-preserves-the-original-candidate)
+**Given** a present, missing, or malformed handoff
+**When** the total classifier evaluates the attempt
+**Then** it applies AD-15’s ordered predicates and assigns exactly one permitted disposition. A Priority 1 trigger with failed full compliant-candidate verification yields `partial-publish-incident`, including when `publication_started=true`, external inspection finds zero published bytes, and a required archive is missing
+**And** when Priority 1 leaves the disposition undecided, a sole deferred sentinel must pass AD-15’s coordinate and release-state checks to yield `deferred-no-ci-handoff`. Missing, duplicate, malformed or unauthenticated required evidence follows AD-15’s Priority 3 conditions for `missing-artifact`. [AD-15](architecture/architecture-gov-1-2026-07-19/ARCHITECTURE-SPINE.md#ad-15--adopted-release-to-verifier-handoff-preserves-the-original-candidate)
 
 **Given** publication is about to mutate NuGet or GitHub Release state
 **When** the first product-publication action begins
@@ -4412,7 +4419,7 @@ So that one manifest entry cannot overwrite or masquerade as another package or 
 
 ### Story 17.10: [A · GOV-J] Revalidate GOV-1 on One Unchanged Candidate
 
-**Evidence decision, November 21.** CI retains the packet, raw outputs, five reports and their sidecars through both reviews. Git retains their identities, hashes and the approval. [Storage decision and acceptance checks](sprint-change-proposal-2026-11-21.md#2-decide-where-story-1710-keeps-conformance-evidence)
+**Evidence retention.** CI retains the original packet, raw outputs, five reviewer reports and their sidecars through the applicable approval window plus a review margin. Git retains their identities, hashes and approval evidence. The governing approval path follows the owner count in the packet’s active policy. [November 21 storage decision](sprint-change-proposal-2026-11-21.md#2-decide-where-story-1710-keeps-conformance-evidence) · [GOV-1 approval protocol](architecture/architecture-gov-1-2026-07-19/ARCHITECTURE-SPINE.md#deferred)
 
 As the Architect, Release Owner, and Security reviewer,
 I want deterministic checks and all required review lenses applied to one unchanged authenticated candidate,
@@ -4435,11 +4442,18 @@ So that publication conformance cannot be assembled from mixed revisions or sele
 **Then** each review cites that same candidate and every finding receives a recorded disposition
 **And** any unresolved Critical or High finding blocks acceptance.
 
-**Given** the evidence candidate is submitted through the protected-main protocol
-**When** the evidence and approval projection are reviewed
-**Then** the owning spec in the first PR records exact candidate, policy, producer run/attempt, artifact and member coordinates and hashes. The independent Release Owner approves the unchanged head. The second protected PR appends the authenticated review coordinate
-**And** each required check downloads and authenticates the same original CI packet and members, including five report/sidecar pairs. A missing or expired artifact, changed bytes, mixed attempts or a stale approval fails. A later qualification needs fresh complete evidence and reviews
-**And** direct push, squash, rebase, or candidate mutation fails the gate.
+**Given** a packet that names one Release Owner in its active policy
+**When** the evidence and approval are submitted
+**Then** one protected-main PR updates only the owning spec with the exact candidate, policy and spine identities, the producer run and attempt, artifact and member coordinates and hashes, and the canonical approval payload naming the sole Release Owner. The approval commit carries that owner’s GitHub-verified signature on the unchanged PR head.
+
+**Given** a packet that names two or more Release Owners in its active policy
+**When** the evidence and approval are submitted
+**Then** the first protected-main PR records the same evidence identities and hashes in the owning spec. A Release Owner distinct from the packet author approves the unchanged head using the canonical approval payload. After that merge, a second protected-main PR appends the authenticated review coordinates.
+
+**Given** either approval path
+**When** each required live check runs
+**Then** it downloads and authenticates the same original CI packet, raw outputs and five report/sidecar pairs. Missing or expired evidence, changed bytes, mixed attempts, or invalid approval evidence fails the gate. A later qualification needs fresh complete evidence and reviews
+**And** the applicable PRs merge unchanged through protected main. Direct push, squash, rebase, or candidate mutation fails the gate. [GOV-1 approval protocol](architecture/architecture-gov-1-2026-07-19/ARCHITECTURE-SPINE.md#deferred)
 
 **Given** the focused checks and five reviews produce their authenticated CI artifacts
 **When** GOV-J is recorded
@@ -4478,7 +4492,7 @@ So that future execution begins from one agreed publication-safety contract.
 **Acceptance Criteria:**
 
 **Given** GOV-SRC-1 has reconciled all canonical publication sources
-**When** the Product Owner and Release Owner review the [nine source identities](../implementation-artifacts/spec-17-1-reconcile-publication-governance-sources.md#source-digests-after-the-2026-11-29-prd-update), they reproduce every SHA-256 from its Git blob at the reviewed commit
+**When** the Product Owner and Release Owner review the [nine source identities](../implementation-artifacts/spec-17-1-reconcile-publication-governance-sources.md#source-digests-after-the-2026-11-29-readiness-reconciliation), they reproduce every SHA-256 from its Git blob at the reviewed commit
 **Then** a dated decision cites each exact source path and digest and states accept or reject
 **And** labels, summaries, or later branch content cannot substitute for the reviewed bytes.
 
@@ -4585,7 +4599,7 @@ So that document approval, milestone status, and publication authorization canno
 **Then** the dated record names each satisfied, rejected, and still-open gate and cites its minimum-sufficient immutable evidence or approval
 **And** a missing external receipt, owner decision, focused proof, or unresolved Critical/High reviewer finding remains visibly open.
 
-**Given** OI-4, OI-10, OI-16, OI-19, the required UX/documentation decisions, and the digest-bound reviewer gate are complete, with focused evidence for FL-1, FL-2, and F3 from [Story 17.17](#story-1717-i-fix-navigation-status-labels-and-pending-command-text)
+**Given** OI-4, OI-10, OI-16, OI-19, the required UX/documentation decisions, and the digest-bound reviewer gate are complete, with focused evidence for FL-1, FL-2, and F3 from [Story 17.17](#story-1717-i-fix-navigation-status-labels-and-pending-command-text) and terminal projection disconnection (SS-50/AM-32) from [Story 17.18](#story-1718-i-show-terminal-projection-disconnection-truthfully)
 **When** the Product Owner approves the exact document pair
 **Then** product_approval may change to approved for those digests
 **And** any later digest change requires a new decision.
@@ -4625,6 +4639,30 @@ So that I can navigate and understand outcomes with the keyboard and across disp
 **Given** all three behaviors are corrected
 **When** UX and QA recheck the affected Counter.Web surfaces
 **Then** the story or spec records focused deterministic results for each finding, the tested source revision and applicable CI links for OI-16 review under PRD §7.
+
+### Story 17.18: [I] Show Terminal Projection Disconnection Truthfully
+
+As an operator viewing a projection with fallback polling disabled,
+I want terminal SignalR disconnection to display truthful status text and announce once through the polite status channel,
+So that I know live updates are unavailable without misleading polling copy, announcement noise, or background recovery requests.
+
+**Owner** — FrontComposer Framework maintainer, with UX and QA verification. Complete this story before Story 17.16 evaluates OI-16. Covers FR-12, NFR-8, SM-8, [UX-SS-1 (`SS-50`)](ux-design.md#ux-ss-1---state-by-surface-acceptance-matrix), and [UX-AM-1 (`AM-32`)](ux-design.md#ux-am-1---announcement-matrix).
+
+**Acceptance Criteria:**
+
+**Given** a projection surface configured with `ProjectionFallbackPollingIntervalSeconds = 0`
+**When** the SignalR hub reaches terminal close and transitions into `Disconnected`
+**Then** the surface renders localized truthful visible status conveying that live updates are unavailable (without polling-active copy), keeps safe reading available, and preserves manual refresh where supported
+**And** zero fallback polls and zero automatic hub restarts occur for that connection. [SS-50](ux-design.md#ux-ss-1---state-by-surface-acceptance-matrix)
+
+**Given** that terminal `Disconnected` transition occurs with fallback polling disabled
+**When** status announcements are observed for that surface and connection epoch
+**Then** the polite status channel emits `"Live updates are unavailable."` (or its localized equivalent) exactly once on entry into terminal `Disconnected`
+**And** repeated closed-state notifications or re-renders within the same connection epoch produce zero additional announcements. [AM-32](ux-design.md#ux-am-1---announcement-matrix)
+
+**Given** both visible copy and announcement behavior are implemented
+**When** UX and QA verify the acceptance case on the candidate through focused bUnit/deterministic tests
+**Then** the story or spec records the test commands, pass/fail counts, tested source revision, and applicable CI links for OI-16 review under PRD §7 before Story 17.16 evaluates OI-16.
 
 ## Approved Epic 16 disposition — 2026-11-15
 

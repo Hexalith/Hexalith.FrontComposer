@@ -1,6 +1,6 @@
 ---
 created: 2026-07-19
-updated: 2026-11-16
+updated: 2026-11-29
 story: GOV-1
 owner: Product Owner + Architect + Developer + Release Owner
 source_proposal: _bmad-output/planning-artifacts/sprint-change-proposal-2026-07-19.md
@@ -49,9 +49,13 @@ advanced to handoff v3 and manifest v4, and the spine's exact implementation gat
   Administrator adopted the 2026-09-09 architecture direction, but Product Owner and Release Owner
   acceptance of AD-19 and the halt/no-exception posture remains open.
 - Hexalith.Builds revision `a8a50859fa2f27f511a9470dfe1e3ae54d0ebc1a` is the accepted AD-16
-  lineage anchor/predecessor. A later owner-accepted immutable revision must implement
-  `split-publication-v1` before FrontComposer selects it.
-- Production releases must remain halted; the halt is currently not in effect (NC-35, NC-36).
+  lineage anchor/predecessor. A later owner-accepted immutable Builds actions revision (`EXT-BUILDS-1`)
+  must support FrontComposer's AD-19 split workflow topology before FrontComposer activates it.
+- Production releases must remain halted. The 2026-11-19 authenticated readbacks (09:36/09:40 UTC)
+  confirmed literal `false` at those times (NC-35), but four additional legacy release tags (`v6.0.1`,
+  `v6.1.0`, `v6.2.0`, `v6.3.0`; `PUBLISHED_BASELINE_VERSION = "6.2.0"`) were subsequently published
+  without a recorded exception or re-enable decision; a fresh authenticated NC-35 literal-`false`
+  readback is required before G-8 qualification while keeping the latest `Hexalith.Builds` revision.
   `HEXALITH_RELEASE_PUBLISH_ENABLED` must be literal `false` as a deny-only emergency stop and can
   never authorize publication. No bounded risk exception exists.
 - **Identities (reconciled 2026-11-16, Story 17.1).** The [identity register](../planning-artifacts/prd-addendum-2026-09-08.md#2-dependency-governance-mechanism-moved-from-nfr-13--7--d-11) keeps five identities
@@ -82,10 +86,17 @@ advanced to handoff v3 and manifest v4, and the spine's exact implementation gat
 - **Active caller.** `release.yml` delegates to the repository-owned `release-publish.yml`, whose
   protected job runs the Builds `prepare-domain-release` action over the checked-out candidate. It is
   legacy and **not G-8 conformant** (nonconformance register NC-34).
-- **Observed nonconformance (authenticated API read 2026-11-16T15:55:29Z).** The flag reads `true`
-  (updated 2026-10-05T06:13:40Z); v4.5.0 (2026-09-19) and v4.6.0 through v6.0.0 were published
-  after the 2026-09-09 halt adoption without an approved exception. Rows NC-35 and NC-36 route this to
-  the Release Owner. Incident handling belongs to Story 17.2 and ledger rows to Story 17.14. `true` never authorizes.
+- **Observed nonconformance and dated stop readbacks.** The authenticated API read at
+  `2026-11-16T15:55:29Z` returned `true` (updated `2026-10-05T06:13:40Z`); on 2026-11-19 an
+  administrator set literal `false`, confirmed by authenticated readbacks at `2026-11-19T09:36:24Z` and
+  `2026-11-19T09:40:24Z` UTC (satisfying NC-35 as of those timestamps). However, four additional legacy
+  release tags (`v6.0.1`, `v6.1.0`, `v6.2.0`, `v6.3.0`; `PUBLISHED_BASELINE_VERSION = "6.2.0"`) were
+  subsequently published after 2026-11-19T09:40Z without a recorded exception or re-enable decision. All
+  post-halt legacy publications (`v4.5.0` through `v6.3.0`; 18 missing tags total from `v4.2.0` through
+  `v6.3.0`) retain their NC-36 incident history and Story 17.14 ledger obligations, and a fresh
+  authenticated NC-35 literal-`false` readback is required before G-8 qualification while keeping the
+  latest `Hexalith.Builds` revision. Rows NC-35 and NC-36 route this to the Release Owner. Incident
+  handling belongs to Story 17.2 and ledger rows to Story 17.14. `true` never authorizes.
 
 ## Acceptance Criteria
 
@@ -106,8 +117,11 @@ advanced to handoff v3 and manifest v4, and the spine's exact implementation gat
    evaluator. No tag, ambient checkout, second-hop SHA, later default branch, or diagnostic source proof
    can replace it.
 
-4. **Privilege-separated publication.** The selected immutable Builds reusable exposes exactly one
-   `build-publication-candidate` job and one `publish-publication-candidate` job. Candidate-controlled
+4. **Privilege-separated publication.** Under AD-19, FrontComposer owns both workflows:
+   `.github/workflows/release.yml` runs the secretless/read-only `build-publication-candidate` job and
+   the called same-repository `.github/workflows/release-publish.yml` runs the protected
+   `publish-publication-candidate` job under `production`, invoking only the owner-accepted pinned
+   Builds actions revision (`EXT-BUILDS-1`) authorized in the active policy. Candidate-controlled
    code executes only in the secretless/read-only builder and crosses the boundary only through the
    authenticated `hexalith.publication-candidate.v1` archive. Builder output may deny early but cannot
    become a final seal, classification, authorization, or executable publisher input. The protected
@@ -135,11 +149,15 @@ advanced to handoff v3 and manifest v4, and the spine's exact implementation gat
    quarantined evidence in an immutable reserved-namespace prerelease before any retry.
 
 8. **Split implementation gate.** GOV-1 completes only when the spine-defined
-   `frontcomposer.gov1-split-conformance.v1` packet and approval projection pass live authentication,
-   all eight closure bundles and every required register row are closed, five reviewer lenses report
-   PASS with zero Critical/High findings, and both unchanged evidence/approval PRs merge through the
-   required no-bypass protected-main process. Stale spine hashes, mixed identities, unavailable source
-   evidence, direct pushes, squash/rebase, or an open row fail the gate.
+   `frontcomposer.gov1-split-conformance.v1` packet and owner-count approval protocol pass live
+   authentication, all eight closure bundles and every required register row are closed, five reviewer
+   lenses report PASS with zero Critical/High findings, and the applicable unchanged protected-main
+   PR(s) merge through the required no-bypass protected-main process (one PR with the sole Release
+   Owner's GitHub-verified approval commit when `len(release_owner_logins) == 1`, or an unchanged
+   evidence PR with independent Release Owner review followed by a distinct approval-projection PR
+   when `len(release_owner_logins) >= 2`). Stale spine hashes, mixed identities, unavailable source
+   evidence, unsigned or unverified single-owner commits, direct pushes, squash/rebase, or an open row
+   fail the gate.
 
 ## Implementation Work Remaining
 
@@ -148,27 +166,36 @@ advanced to handoff v3 and manifest v4, and the spine's exact implementation gat
   nonconformance register with the spine.
 - [ ] Record Product Owner and Release Owner acceptance of AD-19, the production-release halt, and the
   current no-exception posture.
-- [ ] Set `HEXALITH_RELEASE_PUBLISH_ENABLED` to literal `false` and capture an authenticated API
-  observation. This is a Release Owner or repository-administrator action, not part of this document
-  update.
-- [ ] Obtain the owner-accepted Hexalith.Builds split-reusable revision and activate its exact closure
-  through the AD-12/AD-16 two-phase process.
+- [ ] Capture a fresh authenticated API observation confirming `HEXALITH_RELEASE_PUBLISH_ENABLED` is
+  literal `false` before G-8 qualification (the 2026-11-19 09:36/09:40 UTC readbacks confirmed literal
+  `false` at those times, but four subsequent legacy release tags `v6.0.1`–`v6.3.0` were published
+  afterwards without a recorded exception or re-enable decision). This is a Release Owner or
+  repository-administrator action, not part of this document update.
+- [ ] Obtain the owner-accepted Hexalith.Builds actions revision (`EXT-BUILDS-1`) and activate the
+  FrontComposer workflow and Builds actions closure through the AD-12/AD-16 two-phase process.
 - [ ] Close the eight implementation bundles in the nonconformance register:
-  1. split reusable and delayed activation;
-  2. caller switch and exact two-job topology;
+  1. owner-accepted Builds actions revision (`EXT-BUILDS-1`) and delayed activation;
+  2. authorized FrontComposer `release.yml` builder and same-repository `release-publish.yml`
+     protected publisher implementing the exact two-role topology;
   3. removal of `production` from candidate/build jobs;
   4. publication-candidate production/authentication and hostile-candidate proof;
   5. handoff-v3, total classifier, and typed-ledger migration;
   6. candidate-free attestation/fallback, final manifest-v4 classification, and publication;
   7. pinned post-release helper execution without ambient/candidate code; and
   8. duplicate destination asset-name rejection.
-- [ ] Publish and approve `docs/release-incident-response.md`, including the measurable Product/Release
-  acknowledgement and containment target, immutable evidence preservation, credential rotation,
-  external-effect inventory, unlisting preference, new-version correction, and re-enable approval.
+- [ ] Complete GOV-I and Story 17.8 incident readiness: `docs/release-incident-response.md` and the
+  15-minute acknowledgement / 60-minute containment targets were exercised in the 2026-11-17 tabletop and
+  approved by the 2026-11-29 digest-bound receipt ([November 29 runbook approval](spec-17-2-publish-and-exercise-the-release-incident-runbook.md#revised-runbook-approval-and-verification-confirmation--2026-11-29));
+  GOV-I remains in review and independent verification of immutable incident preservation, credential
+  rotation, external-effect inventory, unlisting preference, new-version correction, and re-enable
+  approval remains open under Story 17.8.
 - [ ] Establish and verify the no-bypass protected-main ruleset required for conformance and append-only
   ledger approvals.
-- [ ] Produce the canonical conformance packet, authenticated run/check/reviewer evidence, Release Owner
-  approval PR, and distinct approval-projection PR; pass the live validator and close GOV-1.
+- [ ] Produce the canonical conformance packet, authenticated run/check/reviewer evidence, and
+  owner-count approval PR(s) (one unchanged PR with the sole Release Owner's GitHub-verified approval
+  commit when `len(release_owner_logins) == 1`, or an unchanged evidence PR with independent Release
+  Owner approval plus a distinct approval-projection PR when `len(release_owner_logins) >= 2`); pass
+  the live validator and close GOV-1.
 
 Existing graph/catalog implementation and historical test evidence may be reused only after it is
 revalidated against the finalized spine and included in the gate packet. Prior checkmarks or green runs
@@ -179,19 +206,24 @@ do not substitute for current conformance evidence.
 The exact schema, equality map, validator command, allowed checks, reviewer sidecars, evidence runs,
 approval review body, merge requirements, and negative fixtures are defined only in the spine's
 Deferred section. CI retains the original packet, raw outputs and all five reviewer reports and sidecars.
-The first protected PR records the tested commit, policy, authenticated CI coordinates and hashes in
-the owning spec. The second appends the authenticated approval. Each check retrieves the original
-bytes and verifies the run/attempt, archive and member digests before accepting its unchanged head.
-Expiry requires a fresh qualification and reviews. Release remains ineligible until that gate and every adoption
-condition pass.
+Under the spine's owner-count approval protocol, when `len(release_owner_logins) == 1`, one unchanged
+protected-main PR records the tested commit, policy, authenticated CI coordinates, hashes, and the
+canonical approval payload in the owning spec with a GitHub-verified commit signature by the sole
+Release Owner; no second projection PR is required. When `len(release_owner_logins) >= 2`, the first
+protected-main PR records those evidence identities and hashes in the owning spec for an independent
+Release Owner `APPROVED` review, and a second protected-main projection PR appends the authenticated
+review coordinates after the first merge. Each required live check retrieves the original bytes and
+verifies the run/attempt, archive and member digests before accepting its unchanged head. Expiry
+requires a fresh qualification and reviews. Release remains ineligible until that gate and every
+adoption condition pass.
 
 ## Unresolved Owner Decisions
 
 | Decision | Owner | Current disposition | Closure evidence |
 | --- | --- | --- | --- |
 | Accept AD-19, the production-release halt, and the no-exception posture | Product Owner + Release Owner | Open; architecture adoption does not imply acceptance | Dated decision citing AD-19 and PRD D-16/G-8 |
-| Accept the immutable split-reusable successor into AD-16 lineage | Hexalith.Builds owner + Release Owner | Open; the successor is EXT-BUILDS-1, which does not yet exist; `a8a50859fa2f27f511a9470dfe1e3ae54d0ebc1a` is predecessor only | Accepted revision and exact closure evidence |
-| Apply and verify the literal-false emergency stop | Release Owner or repository administrator | Open. The authenticated read at 2026-11-16T15:55:29Z returned literal `true`, updated 2026-10-05T06:13:40Z. v4.5.0 (2026-09-19) and v4.6.0 through v6.0.0 were published after the 2026-09-09 halt adoption without an approved exception (NC-35, NC-36) | Authenticated API value and server timestamp |
+| Accept the immutable Builds actions revision into AD-16 lineage | Hexalith.Builds owner + Release Owner | Open; the successor is EXT-BUILDS-1, which does not yet exist; `a8a50859fa2f27f511a9470dfe1e3ae54d0ebc1a` is predecessor only | Accepted actions revision and exact closure evidence |
+| Apply and verify the literal-false emergency stop | Release Owner or repository administrator | Open for fresh pre-G-8 readback. The 2026-11-16T15:55:29Z read returned `true` (updated 2026-10-05T06:13:40Z); on 2026-11-19 authenticated API readbacks at 09:36:24Z and 09:40:24Z UTC confirmed literal `false` (NC-35 at those times), after which four additional legacy release tags (`v6.0.1`, `v6.1.0`, `v6.2.0`, `v6.3.0`; `PUBLISHED_BASELINE_VERSION = "6.2.0"`) were published without a recorded exception or re-enable decision. All post-halt legacy publications (`v4.5.0` through `v6.3.0`; 18 missing tags total from `v4.2.0` through `v6.3.0`) retain NC-36 incident and Story 17.14 ledger obligations, and a fresh authenticated NC-35 literal-`false` readback is required before G-8 qualification while keeping the latest `Hexalith.Builds` revision | Preserved 2026-11-19 readbacks plus fresh pre-G-8 authenticated API value and server timestamp |
 | Approve and exercise the incident targets and runbook | Product Owner + Release Owner | The November 17 tabletop is the rehearsal evidence. The November 29 receipt approves the current runbook. GOV-I remains in review, with independent immutable preservation verification assigned to Story 17.8. | [November 29 runbook approval](spec-17-2-publish-and-exercise-the-release-incident-runbook.md#revised-runbook-approval-and-verification-confirmation--2026-11-29) and verified preservation evidence |
 | Establish the no-bypass protected-main process | Release Owner | Open | Authenticated ruleset/protection evidence |
 | Authorize a bounded risk exception | Product Owner + Release Owner + Architect | No exception authorized | Separate dated decision with scope, expiry, evidence, compensating controls, and revocation trigger |

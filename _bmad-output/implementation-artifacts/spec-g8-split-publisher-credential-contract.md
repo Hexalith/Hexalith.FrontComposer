@@ -52,7 +52,7 @@ handles an unset execution marker and still refuses a present marker.
 
 - [ ] Record the Architect and Release Owner credential decision and exact workflow ownership. Reconcile the affected ADs and source digests for GOV-ACCEPT-1 and GOV-ACCEPT-2.
 - [ ] Qualify the selected exact Builds code and publish the owner acceptance with closure digests. Add the no-bypass main ruleset after CODEOWNERS lands, allowing merge commits that preserve approved evidence heads. Install incident preservation and pre-authorize the exact workflow closure before the separate caller activation.
-- [ ] Complete GOV-B through GOV-J and the two protected-main conformance PRs under the selected policy. Use a PR author distinct from the authorized Release Owner for the packet requiring that owner's approval.
+- [ ] Complete GOV-B through GOV-J and the applicable protected-main conformance PR protocol under the selected policy (2026-11-29 owner-count protocol: when `len(release_owner_logins) == 1`, a single unchanged non-squashed protected-main PR carrying a GitHub-verified sole-owner approval commit with no second projection PR required; when `len(release_owner_logins) >= 2`, two protected-main PRs — an unchanged evidence PR with an approving Release Owner distinct from the packet author, followed by a distinct approval-projection PR). Ensure `release.yml` executes an unprotected pre-call policy check verifying both `candidate:.github/workflows/release.yml` and `candidate:.github/workflows/release-publish.yml` against the active prior-base policy before scheduling `release-publish.yml`, and enforce constant concurrency `governed-release-nuget-production` (`cancel-in-progress: false`, zero candidate inputs into `release-publish.yml`).
 
 **Acceptance criteria**
 
@@ -64,7 +64,7 @@ handles an unset execution marker and still refuses a present marker.
 
 NuGet's [GitHub token policy validator](https://github.com/NuGet/NuGetGallery/blob/main/src/NuGetGallery.Services/Authentication/Federated/GitHubTokenPolicyValidator.cs) checks the calling repository and the prefix and filename in `job_workflow_ref`. [Cross-repository reusable workflow support](https://github.com/NuGet/NuGetGallery/issues/11000) is open. The earlier proposal to add `NuGet/login` directly to the Builds reusable cannot meet that policy check.
 
-Production remained halted after the authenticated flag update and readback on 2026-11-19. The release nonconformance register contains the NC-35 observation. Ruleset and CODEOWNERS activation remain pending. GitHub reported no effective rule for `main` and an unprotected branch at this baseline.
+The authenticated flag update and readbacks on 2026-11-19 (09:36/09:40 UTC) confirmed literal `false` at those times, but four subsequent legacy release tags (`v6.0.1`, `v6.1.0`, `v6.2.0`, `v6.3.0`; `PUBLISHED_BASELINE_VERSION = "6.2.0"`) were published afterwards without a recorded exception or re-enable decision; all post-halt legacy publications (`v4.5.0` through `v6.3.0`) retain NC-36 incident history, and a fresh authenticated NC-35 literal-`false` readback is required before G-8 qualification while keeping the latest `Hexalith.Builds` revision. The release nonconformance register contains the NC-35 and NC-36 observations. Ruleset and CODEOWNERS activation remain pending. GitHub reported no effective rule for `main` and an unprotected branch at this baseline.
 
 ### Local implementation evidence
 

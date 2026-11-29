@@ -41,7 +41,7 @@ The Shell source architecture guard enforces namespace/folder agreement, the Sta
 
 - `SourceTools` references only the `Contracts` kernel and stays netstandard2.0-clean.
 - No Blazor/Fluent/runtime/testing implementation types are added to `Contracts`; rendering contracts live in Contracts.UI, runtime options/registries/actions in Shell, and `InMemoryStorageService` in Testing.
-- `ProjectionQuery` owns query criteria. `QueryRequest.Create` composes it with transport/cache metadata while HFC0001/CS0618 preserves the v1.12 flattened source and flat JSON compatibility surface throughout 2.x, with removal targeted for `3.0.0`.
+- `ProjectionQuery` owns query criteria. `QueryRequest.Create` composes it with transport/cache metadata, while the `[Obsolete(..., DiagnosticId = "HFC0001")]` flat source and flat JSON compatibility surface remains available at `v6.3.0` (the earlier `3.0.0` removal target noted in the obsolete message is historical pending an owner decision).
 - No Roslyn `ISymbol` escapes the SourceTools parse stage.
 - The compiler and local CLI share `obj/{Config}/{TFM}/generated/HexalithFrontComposer/` as the public output root. For a selected project target, inspection recognizes the flat layout and Roslyn’s assembly/generator subdirectories and excludes unrelated generators. [Generated output contract](../../docs/reference/generated-output.md)
 - Schema canonicalization pins encoder, sentinel, source-gen context, and ordinal comparison.
@@ -130,14 +130,9 @@ not be conflated:
 - **Provenance:** record the exact repository identity, owner/path edge, 40-hex commit, depth, and Builds
   catalog SHA-256 fingerprint in deterministic review and release evidence.
 
-**Build and checkout identity.** At FrontComposer `61dcd07f`, `global.json` selects SDK 11.0.100 and the root build requires EventStore 5.4.0 in source and package modes. Debug normally follows the root project references. Release normally restores the published module packages. In both modes the AppHost compiles the two approved Platform Dapr helper files and references the root Builds tooling project. The Platform projection binds those inputs, the root selectors and the consumer build configuration. [Build configuration](../../Directory.Build.props) · [EventStore guard](../../Directory.Build.targets) · [AppHost](../../src/Hexalith.FrontComposer.AppHost/Hexalith.FrontComposer.AppHost.csproj)
+**Build and checkout identity.** At FrontComposer `3534155e`, `global.json` selects SDK `11.0.100` (`latestPatch`), `Directory.Build.targets` requires EventStore `5.7.1` in source and package modes, and `FrontComposerPackageValidationBaselineVersion` / `PUBLISHED_BASELINE_VERSION` pin the package-validation baseline to `6.2.0`. Debug normally follows the root project references. Release normally restores the published module packages. In both modes the AppHost compiles the two approved Platform Dapr helper files and references the root Builds tooling project. The Platform projection binds those inputs, the root selectors and the consumer build configuration. [Build configuration](../../Directory.Build.props) · [EventStore guard](../../Directory.Build.targets) · [Compatibility policy](../../eng/release_compatibility.py) · [AppHost](../../src/Hexalith.FrontComposer.AppHost/Hexalith.FrontComposer.AppHost.csproj)
 
-**Dependency check on November 21.** The committed FrontComposer tree, its policy, and the local submodule checkouts have distinct identities. Running `python3 eng/dependency_graph.py validate --commit 61dcd07fb412acf2feb66d8ee61513c16ef6ec4d` fails with `consumer source projection owner pin changed`. The commit selects Platform `54d90be3` and Builds `70ce9cb3`. Its policy still binds Platform `9c39cd58` and Builds `6548f248`. The fast-forwarded checkouts were Platform `abb62da8` and Builds `e1380b81`. All ten direct checkouts advanced beyond the superproject’s recorded gitlinks. The committed graph therefore remains unqualified. AD-12 requires a reviewed change and subsequent base-policy activation before a new selection can supply release evidence. [Executable policy](../../eng/dependency-graph-policy.json) · [Previous selection record](../../eng/dependency-governance.md#2026-11-20-frontcomposer-eventstore-selection)
-
-The approved AD-12a upgrade stages a single old-to-new projection in the prior policy, then moves
-the selectors and retires the authorization. The current tree `a9e755da` selects Platform `550b896d`
-against the older seal `9c39cd58`. Its recovery still requires a specific Architecture and Release
-decision. [November 21 disposition](sprint-change-proposal-2026-11-21.md) · [Projection contract](architecture/architecture-gov-1-2026-07-19/ARCHITECTURE-SPINE.md)
+**Dependency check at `3534155e` (2026-11-29).** Running `python3 eng/dependency_graph.py validate --commit 3534155e6721b5f8b8ae2f8f7527eddba150ca6b` passes (`ok: true`, `76` edges and `9` selectors validated). After `2abe157d` retired the accepted Story 16.3 transition, commit `49d7a9f7` staged the active AD-12a `consumer_projection_transition` in `eng/dependency-graph-policy.json` from Platform `d72ec18a` / Builds `55d26d55` to Platform `76e63499` / Builds `e66d782a` while keeping the latest `Hexalith.Builds` revision. Promoting the transition into `consumer_source_projections` and retiring `consumer_projection_transition` follows AD-12 delayed activation (superseding the earlier November 21 failure at `61dcd07f` / `a9e755da`). [Executable policy](../../eng/dependency-graph-policy.json) · [November 21 disposition](sprint-change-proposal-2026-11-21.md) · [Projection contract](architecture/architecture-gov-1-2026-07-19/ARCHITECTURE-SPINE.md)
 
 Pointer-change CI compares the base and candidate dependency graphs and runs the affected module's
 supported standalone restore/build gate. Repository resolution is closed-world from the active
@@ -279,26 +274,31 @@ is a diagnostic only and never authorizes preparation.
 Release is operator-controlled through `workflow_dispatch`. Its unprotected gate requires the dispatch
 ref to be exactly `refs/heads/main`, requires the dispatched value to be a lowercase 40-hex commit,
 re-reads the live main ref, and selects exactly one completed successful push CI run for that same SHA.
-It also requires one completed successful push run of `quality.yml` for that SHA, then fetches only
+It also requires one completed successful push run of `quality.yml` for that SHA, fetches only
 the run/attempt-named `dependency-release-handoff` through read-only Actions APIs and verifies it
-offline and live. Missing, failed,
+offline and live, and runs an unprotected pre-call policy check verifying both
+`candidate:.github/workflows/release.yml` and `candidate:.github/workflows/release-publish.yml`
+against the active prior-base policy before scheduling `release:`. Missing, failed,
 truncated, paginated, duplicated, or malformed responses fail before the protected job. No tag,
 ambient checkout, default-branch value, or later workflow-run head may replace the dispatched candidate.
 
 FrontComposer’s selected design places the read-only builder under `release.yml` and the protected job in its same-repository `release-publish.yml`. The builder may execute the authenticated candidate to restore, build, pack and validate it, then upload one run-bound `hexalith.publication-candidate.v1` artifact. Its token grants read access only. All publication credentials, write permissions and attestation authority belong to the distinct protected job. [November 19 credential decision](../implementation-artifacts/spec-g8-split-publisher-credential-contract.md#decision)
 
 The publisher is the only product-publication actor. It runs under the protected `production`
-environment, executes only the active-policy-authorized candidate-free owner closure, downloads the
+environment with constant concurrency `governed-release-nuget-production` and zero candidate inputs,
+executes only the active-policy-authorized candidate-free owner closure, downloads the
 raw publication-candidate ZIP through the authenticated Actions API, enforces AD-7 before extraction,
 and treats every candidate byte as non-executable data. It independently obtains and verifies the
 required GitHub provenance attestation, or validates AD-9's approved-unsupported fallback; prepares and
-seals manifest v4; completes offline/live verification and classification; and requires
-`publish_authorized=true` before its first NuGet or GitHub Release mutation. Attestation minting over
-authenticated package digests is evidence registration, not package/Release publication, and cannot
-authorize by itself. Author signing, production PFX custody, and RFC 3161 author timestamps are not
-requirements; candidates are author-unsigned and NuGet.org repository-signs uploaded packages.
+seals manifest v4; completes offline/live verification and classification; uploads run-bound
+`release-publisher-evidence-*` under `if: always()` (so failure outcomes survive dropped
+`workflow_call.outputs`) and `publication-started-*` immediately before its first external mutation;
+and requires `publish_authorized=true` before its first NuGet or GitHub Release mutation. Attestation
+minting over authenticated package digests is evidence registration, not package/Release publication,
+and cannot authorize by itself. Author signing, production PFX custody, and RFC 3161 author timestamps
+are not requirements; candidates are author-unsigned and NuGet.org repository-signs uploaded packages.
 
-The target v4 manifest binds the FrontComposer caller and local publisher workflow blobs at the authenticated candidate. That same-repository job supplies the signer identity. Its separate `builds_execution_sha` identifies the accepted, pinned Builds actions. The Release Owner and Builds owner must accept that exact action revision, and its authorized closure must enter the AD-16 lineage through an active base policy before use. The protected publisher exchanges OIDC for a one-hour NuGet key only after verification and authorization. The catalog gitlink identifies the source of build inputs. [GOV-1 amendment](architecture/architecture-gov-1-2026-07-19/ARCHITECTURE-SPINE.md#frontcomposer-trusted-publishing-amendment--2026-11-19)
+The target v4 manifest binds the FrontComposer caller and local publisher workflow blobs at the authenticated candidate. That same-repository job supplies the signer identity. Its separate `builds_execution_sha` identifies the accepted, pinned Builds actions. The Release Owner and Builds owner must accept that exact action revision, and AD-16 admission requires all three conditions: FrontComposer first-parent active-base policy history (under merge-commits-only `main`), `Hexalith.Builds` Git ancestry from `a8a50859fa2f27f511a9470dfe1e3ae54d0ebc1a`, and pinning every Release Builds implementation action from the closed qualifying action-path allowlist (`release_implementation_action_paths`). The protected publisher exchanges OIDC for a one-hour NuGet key only after verification and authorization. The catalog gitlink identifies the source of build inputs. [GOV-1 amendment](architecture/architecture-gov-1-2026-07-19/ARCHITECTURE-SPINE.md#frontcomposer-trusted-publishing-amendment--2026-11-19)
 
 **Identity authorities and the active caller (reconciled 2026-11-16, Story 17.1).** The
 [identity register](prd-addendum-2026-09-08.md#2-dependency-governance-mechanism-moved-from-nfr-13--7--d-11) keeps five identities apart:
@@ -335,20 +335,20 @@ The target v4 manifest binds the FrontComposer caller and local publisher workfl
 
 **Active implementation (NC-34).** The checked-in `release.yml` already delegates to FrontComposer’s `release-publish.yml`. Its protected `production` job checks out the candidate, runs the Builds preparation action and invokes Semantic Release. G-8 requires that candidate execution move into the separate read-only builder. The same workflow filename and OIDC identity alone cannot establish that isolation. [Protected workflow](../../.github/workflows/release-publish.yml)
 
-Under the G-8 design, every authenticated Release run uploads `hexalith.release-verification-handoff.v3` under `if: always()` (or, solely when no CI handoff was authenticated, the closed coordinate-checked `hexalith.release-verification-handoff-deferred.v1` sentinel `release-verification-handoff.deferred.json`; malformed or mismatched sentinels follow AD-15’s Priority 3 conditions for `missing-artifact` after the higher-priority incident and authenticated deferral checks).
+Under the G-8 design, every authenticated Release run uploads `hexalith.release-verification-handoff.v3` under `if: always()` (or, solely when no CI handoff was authenticated, the closed coordinate-checked `hexalith.release-verification-handoff-deferred.v1` sentinel `release-verification-handoff.deferred.json`; malformed or mismatched sentinels follow AD-15’s Priority 3 conditions for `missing-artifact` after the higher-priority incident and authenticated deferral checks), while the protected publisher separately owns run-bound `publication-started-*` and `if: always()` `release-publisher-evidence-*` artifacts so failure outcomes survive dropped `workflow_call.outputs`.
 It carries the selected quality run, original CI handoff, candidate, policy, publication-candidate
 coordinates, release state, final manifest v4, attestation/fallback, assets, denial reason, and Release
 evaluator. The total AD-15 classifier distinguishes gate-frozen, no-releasable, rejected, compliant,
 deferred, missing-artifact, partial-publish, and other non-compliant attempts under one strict ordered
-precedence. The `publication_started` marker is set immediately before the first product-publication
-mutation; attestation registration and protected-job start do not set it. Any attempt with
-`publication_started=true` or external bytes that does not pass full compliant verification—including
-zero external bytes after `publication_started=true` and/or a concurrent missing required artifact—
-classifies as `partial-publish-incident` first and requires immutable incident preservation. In
-`frontcomposer.release-ledger-record.v2`, verified skipped-publisher attempts (such as `gate-frozen`
-and `no-releasable-commits`) record `actors.environment.review_state: "not-requested"` with
-`approvers: []` and `incident: null`, distinct from unavailable API data (`actors.environment: null`)
-and from missing Release Owner approval when the protected publisher ran (`review_state:
+precedence. The `publication_started` marker (`publication-started-*`) is uploaded immediately before
+the first product-publication mutation; attestation registration and protected-job start do not set it.
+Any attempt with `publication_started=true` or external bytes that does not pass full compliant
+verification—including zero external bytes after `publication_started=true` and/or a concurrent missing
+required artifact—classifies as `partial-publish-incident` first and requires immutable incident
+preservation. In `frontcomposer.release-ledger-record.v2`, verified skipped-publisher attempts (such as
+`gate-frozen` and `no-releasable-commits`) record `actors.environment.review_state: "not-requested"`
+with `approvers: []` and `incident: null`, distinct from unavailable API data (`actors.environment:
+null`) and from missing Release Owner approval when the protected publisher ran (`review_state:
 "missing-approval"`, failing closed).
 
 After publication, that independent verifier downloads NuGet and GitHub assets. GitHub package bytes
@@ -377,13 +377,14 @@ Ownership boundaries:
 
 ### GOV-1 Adoption And Split Implementation Gate
 
-Production publication is halted. The November 19 authenticated read returned `HEXALITH_RELEASE_PUBLISH_ENABLED=false` at 09:36:24 UTC, and the second read confirmed it. Those observations satisfy NC-35 as of that date. The earlier November 16 true reading and publications through v6.0.0 remain in the incident history under NC-36. The flag can deny a release. Enabling publication requires a separate Release Owner decision after conformance and incident obligations are met. [NC-35 readback](architecture/architecture-gov-1-2026-07-19/nonconformance-register-2026-09-08.md#nc-35-stop-observation-on-2026-11-19)
+Production publication is halted. The November 19 authenticated reads returned `HEXALITH_RELEASE_PUBLISH_ENABLED=false` at 09:36:24 UTC and 09:40:24 UTC, satisfying NC-35 at those times. Four additional legacy release tags (`v6.0.1`, `v6.1.0`, `v6.2.0`, `v6.3.0`; `PUBLISHED_BASELINE_VERSION = "6.2.0"`) were subsequently published after 2026-11-19T09:40Z without a recorded exception or re-enable decision; the earlier November 16 true reading and all post-halt legacy publications (`v4.5.0` through `v6.3.0`, 18 missing tags total from `v4.2.0` through `v6.3.0`) remain in the incident history under NC-36, and a fresh authenticated NC-35 literal-`false` readback is required before G-8 qualification while keeping the latest `Hexalith.Builds` revision. The flag can only deny a release. Enabling publication requires a separate Release Owner decision after conformance and incident obligations are met. [NC-35 readback](architecture/architecture-gov-1-2026-07-19/nonconformance-register-2026-09-08.md#nc-35-stop-observation-on-2026-11-19)
 
 The **GOV-1 split implementation gate** is the canonical packet and approval protocol in the
 spine's Deferred section. It requires
 a CI-retained packet, authenticated live checks, five reviewer reports and a closed nonconformance register.
 Its equality map scopes evaluator bindings per stage—CI handoff to its active-policy CI evaluator,
-gate-frozen Release handoff to the packet's Release `builds_commit` and `caller_blob_sha256`, and
+gate-frozen Release handoff to the packet's Release `builds_commit`, `caller_blob_sha256`, and
+`publisher_blob_sha256`, and
 verification to the authenticated Release run and independent `post_release` evaluator—so distinct
 active-policy CI and Release Builds pins remain valid under AD-13.
 Approval follows `len(release_owner_logins)` (mirroring AD-15 and AD-18): in multi-owner mode
@@ -394,13 +395,16 @@ single-owner mode (`len == 1`, where GitHub rejects self-approval with HTTP 422)
 protected-main PR with a GitHub-verified commit signature by the sole Release Owner records the
 coordinates, hashes, and canonical approval payload, passes the required live `GOV-1 split
 conformance` check that retrieves and rehashes the original CI bytes and verifies the signature, and
-merges unchanged through the no-bypass `main` ruleset (`require_signed_commits: true`, PR + required
-checks, no direct push; `production` still enforces `can_admins_bypass: false` and UI approval). If a
+merges unchanged through the no-bypass `main` ruleset (PR + required checks, merge-commits-only
+`allowed_merge_methods: ["merge"]`, GitHub Rulesets rule `{"type": "required_signatures"}`, no direct
+push or squash/rebase; `production` enforces `can_admins_bypass: false`, `protected_branches: false`,
+`custom_branch_policies: true` with exact single policy `{"name": "main", "type": "branch"}`, and UI
+approval). If a
 required artifact has expired, qualify a fresh complete set and obtain fresh reviews. A stale
 spine hash, mixed candidate/Builds/policy/evaluator evidence, unavailable source evidence, unsigned
 or unverified single-owner commit, any open row, direct push, or squash/rebase fails the gate.
 
-The November 17 tabletop exercised the 15-minute acknowledgement and 60-minute containment targets. The November 29 digest-bound receipt approves the current runbook, and GOV-I remains in review. G-8 still needs verified immutable incident preservation, acceptance and activation of the exact Builds actions, the candidate-free publisher, protected-main evidence and formal GOV-ACCEPT-1/2. Release re-enable requires a separate Release Owner decision after G-8 and the runbook prerequisites. GOV-SRC-1 delivered the November 16 source reconciliation. The Product Owner and Release Owner reproduce the current source digests from the reviewed commit for GOV-ACCEPT-2. [November 29 runbook approval](../implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md#revised-runbook-approval-and-verification-confirmation--2026-11-29) · [Story 17.1 current source digests](../implementation-artifacts/spec-17-1-reconcile-publication-governance-sources.md#source-digests-after-the-2026-11-29-prd-update)
+The November 17 tabletop exercised the 15-minute acknowledgement and 60-minute containment targets. The November 29 digest-bound receipt approves the current runbook, and GOV-I remains in review. G-8 still needs verified immutable incident preservation, acceptance and activation of the exact Builds actions, the candidate-free publisher, protected-main evidence and formal GOV-ACCEPT-1/2. Release re-enable requires a separate Release Owner decision after G-8 and the runbook prerequisites. GOV-SRC-1 delivered the November 16 source reconciliation. The Product Owner and Release Owner reproduce the current source digests from the reviewed commit for GOV-ACCEPT-2. [November 29 runbook approval](../implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md#revised-runbook-approval-and-verification-confirmation--2026-11-29) · [Story 17.1 current source digests](../implementation-artifacts/spec-17-1-reconcile-publication-governance-sources.md#source-digests-after-the-2026-11-29-readiness-reconciliation)
 
 ## Epic 11 Release Readiness Remediation Program
 
