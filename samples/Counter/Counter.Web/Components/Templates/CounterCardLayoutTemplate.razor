@@ -2,7 +2,11 @@
 @using Hexalith.FrontComposer.Contracts.Rendering
 @using Microsoft.FluentUI.AspNetCore.Components
 
-@if (Context is not null && Context.Items.Count > 0)
+@{
+    ArgumentNullException.ThrowIfNull(Context);
+}
+
+@if (Context.Items.Count > 0)
 {
     <FluentStack Orientation="Orientation.Vertical" Style="gap: 12px;">
         <FluentText Size="TextSize.Size300" Weight="TextWeight.Semibold">
@@ -33,5 +37,5 @@
 }
 else
 {
-    @Context?.DefaultBody
+    @Context.DefaultBody
 }
