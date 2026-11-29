@@ -1,4 +1,3 @@
-#if DEBUG
 using Counter.Domain;
 
 using Hexalith.FrontComposer.Contracts.Rendering;
@@ -33,4 +32,3 @@ public sealed class CounterInteractiveCountSlot : ComponentBase
 
     private void Select() => _selected = true;
 }
-#endif

@@ -24,7 +24,7 @@ using Shouldly;
 
 namespace Hexalith.FrontComposer.Shell.Tests.Components.Rendering;
 
-public sealed class FcProjectionViewOverrideHostTests : BunitContext {
+public sealed partial class FcProjectionViewOverrideHostTests : BunitContext {
     private readonly ListLogger<FcProjectionViewOverrideHost<ViewProjection>> _logger = new();
 
     public FcProjectionViewOverrideHostTests() {

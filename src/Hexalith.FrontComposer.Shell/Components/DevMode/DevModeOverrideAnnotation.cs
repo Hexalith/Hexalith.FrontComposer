@@ -5,9 +5,11 @@ using Hexalith.FrontComposer.Shell.Services.DevMode;
 
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
+#endif
 
 namespace Hexalith.FrontComposer.Shell.Components.DevMode;
 
+#if DEBUG
 /// <summary>Renders the developer marker for an executed customization seam.</summary>
 internal static class DevModeOverrideAnnotation
 {

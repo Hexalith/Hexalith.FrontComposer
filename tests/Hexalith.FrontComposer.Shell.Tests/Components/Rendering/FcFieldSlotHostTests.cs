@@ -1,10 +1,13 @@
 using Bunit;
 
+using Counter.Domain;
+
 using Hexalith.FrontComposer.Contracts.Attributes;
 using Hexalith.FrontComposer.Contracts.Diagnostics;
 using Hexalith.FrontComposer.Contracts.DevMode;
 using Hexalith.FrontComposer.Shell.Services.DevMode;
 using Hexalith.FrontComposer.Contracts.Rendering;
+using Hexalith.FrontComposer.Shell.Components.DevMode;
 using Hexalith.FrontComposer.Shell.Components.Rendering;
 using Hexalith.FrontComposer.Shell.Services;
 using Hexalith.FrontComposer.Shell.Services.ProjectionSlots;
@@ -129,6 +132,29 @@ public sealed class FcFieldSlotHostTests : BunitContext {
 
         controller.Toggle();
         cut.WaitForAssertion(() => cut.FindAll(".fc-devmode-annotation").ShouldBeEmpty());
+    }
+#endif
+
+#if DEBUG
+    [Theory]
+    [InlineData(typeof(int?), "System.Nullable<System.Int32>")]
+    [InlineData(typeof(Dictionary<string, int?[]>), "System.Collections.Generic.Dictionary<System.String, System.Nullable<System.Int32>[]>")]
+    public void CopiedSlotStarterUsesTheActualFieldContract(Type fieldType, string expectedType)
+    {
+        DevModeOverlayController controller = new();
+        Services.AddSingleton<IDevModeOverlayController>(controller);
+        controller.Toggle();
+        IServiceProvider services = Services;
+        IRenderedComponent<IComponent> cut = Render(builder => DevModeOverrideAnnotation.Render(
+            builder, services, "field", typeof(CounterProjection), typeof(FcDevModeAnnotation),
+            role: null, registrationRole: null, CustomizationLevel.Level3, "Count", diagnosticId: null, fieldType));
+        cut.Find(".fc-devmode-annotation").Click();
+
+        ComponentTreeNode node = controller.SelectedNode.ShouldNotBeNull();
+        node.ContractTypeName.ShouldBe(expectedType);
+        string starter = new RazorEmitter().EmitStarterTemplate(node, CustomizationLevel.Level3);
+        starter.ShouldContain("FieldSlotContext<Counter.Domain.CounterProjection, " + expectedType + ">");
+        starter.ShouldContain("AddSlotOverride<Counter.Domain.CounterProjection, " + expectedType + ", CounterProjectionCountSlot>");
     }
 #endif
 

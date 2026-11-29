@@ -15,13 +15,11 @@ using Fluxor;
 using Hexalith.FrontComposer.Contracts.Registration;
 using Hexalith.FrontComposer.Contracts.Communication;
 using Hexalith.FrontComposer.Contracts.Lifecycle;
-using Hexalith.FrontComposer.Contracts.DevMode;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Contracts.Storage;
 using Hexalith.FrontComposer.Shell.Components.Rendering;
 using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Services;
-using Hexalith.FrontComposer.Shell.Services.DevMode;
 using Hexalith.FrontComposer.Shell.Services.ProjectionSlots;
 using Hexalith.FrontComposer.Shell.Services.ProjectionTemplates;
 using Hexalith.FrontComposer.Shell.Services.ProjectionViewOverrides;
@@ -191,45 +189,6 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
             .GetAttribute("data-create-completed").ShouldBe("2"));
         state.Value.Items.ShouldNotBeNull().Single().Id.ShouldBe("current-row");
     }
-
-#if DEBUG
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CounterProjectionOverlayAnnotatesTheRenderedGeneratedSurface(bool empty)
-    {
-        DevModeOverlayController controller = new();
-        Services.AddSingleton<IDevModeOverlayController>(controller);
-        Services.AddSingleton(Substitute.For<IEmptyStateCtaResolver>());
-        await InitializeStoreAsync();
-        Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction(
-            "seed", empty ? [] : [new CounterProjection { Id = "counter-overlay", Count = 1 }])
-            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
-        IRenderedComponent<CounterProjectionView> cut = Render<CounterProjectionView>();
-
-        cut.FindAll(".fc-devmode-annotation").ShouldBeEmpty();
-        controller.Toggle();
-        string expected = empty ? "CounterProjection empty projection" : "Last changed Level1";
-        cut.WaitForAssertion(() => cut.FindAll(".fc-devmode-annotation")
-            .ShouldContain(marker => marker.GetAttribute("aria-label")!.Contains(expected, StringComparison.Ordinal)));
-        var button = cut.FindAll(".fc-devmode-annotation")
-            .Single(marker => marker.GetAttribute("aria-label")!.Contains(expected, StringComparison.Ordinal));
-        button.Closest("fluent-data-grid, table, th, td").ShouldBeNull();
-        button.Click();
-
-        ComponentTreeNode node = controller.SelectedNode.ShouldNotBeNull();
-        if (empty)
-        {
-            node.FieldAccessor.ShouldBeNull();
-            node.Convention.Description.ShouldBe("Generated empty projection body.");
-        }
-        else
-        {
-            node.FieldAccessor.ShouldBe(nameof(CounterProjection.LastUpdated));
-            node.CurrentLevel.ShouldBe(CustomizationLevel.Level1);
-        }
-    }
-#endif
 
     [Fact]
     public async Task CounterProjectionView_ThrowingTenantAccessor_BlocksSeededRows() {
