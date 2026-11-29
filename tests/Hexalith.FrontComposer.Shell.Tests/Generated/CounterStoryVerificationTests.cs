@@ -507,12 +507,10 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
 
         await cut.WaitForAssertionAsync(() => {
             string markup = cut.Markup;
-            // Story 4-4 — Story 4.4's new envelope (data-fc-datagrid="...Counter..." attribute) introduces an
-            // earlier "Count" substring inside the host div's data-* attribute. Anchor the column-header search
-            // to the FluentDataGrid col-title-text marker so we keep the original ordering invariant.
-            int idHeader = markup.IndexOf(">Id<", StringComparison.Ordinal);
-            int countHeader = markup.IndexOf(">Count<", StringComparison.Ordinal);
-            int lastUpdatedHeader = markup.IndexOf(">Last changed<", StringComparison.Ordinal);
+            string[] headers = FindColumnHeaderLabels(cut);
+            int idHeader = Array.IndexOf(headers, "Id");
+            int countHeader = Array.IndexOf(headers, "Count");
+            int lastUpdatedHeader = Array.IndexOf(headers, "Last changed");
             idHeader.ShouldBeGreaterThanOrEqualTo(0);
             countHeader.ShouldBeGreaterThanOrEqualTo(0);
             lastUpdatedHeader.ShouldBeGreaterThanOrEqualTo(0);
@@ -730,7 +728,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
             markup.ShouldContain("fc-selected-template");
             markup.ShouldContain("sections:3");
             markup.ShouldContain("1,234");
-            markup.ShouldNotContain("fluent-data-grid");
+            cut.FindComponents<FluentDataGrid<CounterProjection>>().ShouldBeEmpty();
         });
     }
 
@@ -773,9 +771,10 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
 
             // GC-P3 / GC-P8 — column headers (including the slot's own column) remain
             // generated. Slot replaces cell content only; header is part of grid metadata.
-            markup.ShouldContain(">Id<");
-            markup.ShouldContain(">Count<");
-            markup.ShouldContain(">Last changed<");
+            string[] headers = FindColumnHeaderLabels(cut);
+            headers.ShouldContain("Id");
+            headers.ShouldContain("Count");
+            headers.ShouldContain("Last changed");
         });
 
         // GC-P9 — visible-label invariant from Spec line 328 ("slot replacing a badge-like
@@ -823,7 +822,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         await cut.WaitForAssertionAsync(() => {
             cut.Find(".counter-count-slot__label").TextContent.ShouldBe(expectedCountLabel);
             cut.Find(".counter-timestamp-slot-label").TextContent.ShouldBe("Last changed");
-            cut.Markup.ShouldContain(">Count<");
+            FindColumnHeaderLabels(cut).ShouldContain("Count");
         });
         CounterCountSlot countSlot = cut.FindComponent<CounterCountSlot>().Instance;
         CounterTimestampLabelSlot timestampSlot = cut.FindComponent<CounterTimestampLabelSlot>().Instance;
@@ -883,7 +882,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
 
             // Generated default still renders the field.
             markup.ShouldContain("1,234");
-            markup.ShouldContain(">Count<");
+            FindColumnHeaderLabels(cut).ShouldContain("Count");
         });
 
         // HFC1039 fired through the support-safe generated event contract.
@@ -938,7 +937,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
 
             // Level 2 template owns the body — selected-template marker present, no FluentDataGrid.
             markup.ShouldContain("fc-selected-template");
-            markup.ShouldNotContain("fluent-data-grid");
+            cut.FindComponents<FluentDataGrid<CounterProjection>>().ShouldBeEmpty();
 
             // Level 2 template's FieldRenderer invocation for "Count" resolves through the
             // Level 3 slot per spec line 281 ("the helper checks a Level 3 slot descriptor for
@@ -969,8 +968,14 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         await cut.WaitForAssertionAsync(() =>
         {
             cut.Markup.ShouldContain("data-fc-datagrid");
-            cut.Markup.ShouldContain(templateThrows || incompatible ? "fluent-data-grid" : "fc-selected-template");
-            if (!templateThrows && !incompatible)
+            if (templateThrows || incompatible)
+            {
+                IRenderedComponent<FluentDataGrid<CounterProjection>> grid =
+                    cut.FindComponent<FluentDataGrid<CounterProjection>>();
+                grid.FindAll("td, [role='gridcell']").ShouldContain(cell =>
+                    string.Equals(cell.TextContent.Trim(), "synthetic-row-001", StringComparison.Ordinal));
+            }
+            else
             {
                 cut.Find(".fc-selected-template").TextContent.ShouldContain(7319.ToString("N0", CultureInfo.CurrentCulture));
             }
@@ -1065,7 +1070,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
             markup.ShouldContain("data-fc-datagrid");
             markup.ShouldContain("counter-full-view-heading");
             markup.ShouldNotContain("fc-selected-template");
-            markup.ShouldNotContain("fluent-data-grid");
+            cut.FindComponents<FluentDataGrid<CounterProjection>>().ShouldBeEmpty();
             cut.FindAll("[role='status'], [aria-live='polite']").Count.ShouldBe(1);
         });
     }
@@ -1103,7 +1108,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
             markup.ShouldContain("counter-full-view-heading");
 
             // Level 4 wins over generated DataGrid body by default.
-            markup.ShouldNotContain("fluent-data-grid");
+            cut.FindComponents<FluentDataGrid<CounterProjection>>().ShouldBeEmpty();
 
             // Lower-level rendering appears only through explicit safe delegates used by the
             // replacement. Count flows through the Level 3 slot; LastUpdated uses generated field rendering.
@@ -1199,7 +1204,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
 
         await cut.WaitForAssertionAsync(() => {
             string markup = cut.Markup;
-            markup.ShouldContain("fluent-data-grid");
+            cut.FindComponents<FluentDataGrid<CounterProjection>>().ShouldNotBeEmpty();
             markup.ShouldContain("1,234");
             markup.ShouldNotContain("INVALID-VIEW-RENDERED");
         });
@@ -1248,6 +1253,12 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(fake));
         return fake;
     }
+
+    private static string[] FindColumnHeaderLabels(IRenderedComponent<CounterProjectionView> cut)
+        => cut.Find("[data-fc-datagrid]")
+            .QuerySelectorAll("th[scope='col']:not([role]), thead tr > th:not([scope]):not([role]), [role='columnheader']")
+            .Select(header => header.TextContent.Trim())
+            .ToArray();
 
     private static string NormalizeGridMarkup(string markup) {
         string normalized = Regex.Replace(markup, "\\s+id=\"[^\"]+\"", string.Empty);
