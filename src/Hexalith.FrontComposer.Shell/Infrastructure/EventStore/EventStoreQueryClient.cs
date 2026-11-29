@@ -279,11 +279,9 @@ public sealed class EventStoreQueryClient(
                                 tenantContext,
                                 cancellationToken).ConfigureAwait(false);
 
-                            FrontComposerTelemetry.SetFailure(activity, ex.GetType().Name);
-                            FrontComposerLog.QuerySchemaMismatch(
-                                logger,
-                                diagnosticProjectionType,
-                                ex.GetType().Name);
+                            string failureCategory = body.Length == 0 ? "EmptyOkBody" : ex.GetType().Name;
+                            FrontComposerTelemetry.SetFailure(activity, failureCategory);
+                            FrontComposerLog.QuerySchemaMismatch(logger, diagnosticProjectionType, failureCategory);
                             throw new ProjectionSchemaMismatchException(diagnosticProjectionType, ex);
                         }
 

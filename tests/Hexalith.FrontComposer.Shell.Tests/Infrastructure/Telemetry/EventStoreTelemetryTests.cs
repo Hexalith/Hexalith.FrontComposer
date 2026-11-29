@@ -12,11 +12,14 @@ using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
 using Hexalith.FrontComposer.Shell.Infrastructure.Tenancy;
 using Hexalith.FrontComposer.Shell.Options;
 using Hexalith.FrontComposer.Shell.Services.Auth;
+using Hexalith.FrontComposer.Shell.State.ETagCache;
 using Hexalith.FrontComposer.Shell.Tests.Infrastructure.EventStore;
 
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+
+using NSubstitute;
 
 using Shouldly;
 
@@ -288,6 +291,42 @@ public sealed class EventStoreTelemetryTests {
             FrontComposerTelemetry.QueryExecuteOperation, secret, "'!'", "tenant-secret", "user-secret");
         activity.Status.ShouldBe(ActivityStatusCode.Error);
         activity.GetTagItem(FrontComposerTelemetry.FailureCategoryTag).ShouldBe(parserCategory);
+    }
+
+    [Fact]
+    public async Task EmptySuccessfulQueryBodyHasDedicatedFailureCategory() {
+        const string tenant = "tenant-secret";
+        const string user = "user-secret";
+        const string projection = "orders";
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        RecordingHandler handler = new(_ => new HttpResponseMessage(HttpStatusCode.OK) {
+            Content = new StringContent(string.Empty, Encoding.UTF8, "application/json"),
+        });
+        CapturingLogger<EventStoreQueryClient> logger = new();
+        IETagCache cache = Substitute.For<IETagCache>();
+        EventStoreQueryClient client = new(
+            new SingleClientFactory(handler), Options(), new TestUserContextAccessor(tenant, user),
+            EventStoreTestSupport.CreateClassifier(), cache,
+            new EventStoreTestSupport.RecordingAuthRedirector(), logger);
+        using var parent = new Activity(nameof(EmptySuccessfulQueryBodyHasDedicatedFailureCategory)).SetIdFormat(ActivityIdFormat.W3C).Start();
+        using var capture = ActivityCapture.Start();
+
+        var error = await Should.ThrowAsync<ProjectionSchemaMismatchException>(() =>
+            client.QueryAsync<OrderProjection>(
+                QueryRequest.Create(Criteria: new ProjectionQuery(projection), TenantId: null, Domain: "orders",
+                    AggregateId: "order-1", QueryType: "ReadOrders"),
+                cancellationToken));
+
+        error.ProjectionType.ShouldBe(projection);
+        error.InnerException.ShouldBeNull();
+        await cache.Received(1).RemoveByProjectionTypeAsync(tenant, user, projection, cancellationToken);
+        CapturedLogEntry warning = TelemetryRedactionAssertions.AssertLog(
+            logger.Entries, 5611, tenant, user);
+        warning.State["FailureCategory"].ShouldBe("EmptyOkBody");
+        Activity activity = TelemetryRedactionAssertions.AssertActivity(capture, parent.TraceId,
+            FrontComposerTelemetry.QueryExecuteOperation, tenant, user);
+        activity.Status.ShouldBe(ActivityStatusCode.Error);
+        activity.GetTagItem(FrontComposerTelemetry.FailureCategoryTag).ShouldBe("EmptyOkBody");
     }
 
     [Fact]
