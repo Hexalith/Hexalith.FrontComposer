@@ -328,7 +328,8 @@ public static class ServiceCollectionExtensions {
                 + "Singleton or Transient registration would cross-leak popovers between user circuits.");
         }
 
-        services.TryAddScoped<InlinePopoverRegistry>();
+        services.TryAddScoped<InlinePopoverRegistry>(sp =>
+            new InlinePopoverRegistry(sp.GetService<ILogger<InlinePopoverRegistry>>()));
         services.TryAddEnumerable(ServiceDescriptor.Scoped<CircuitHandler, InlinePopoverCircuitHandler>());
 
         // Default no-op ICommandPageContext — adopter-hosted pages override via scoped registration.

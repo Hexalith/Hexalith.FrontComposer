@@ -1,5 +1,8 @@
 using Hexalith.FrontComposer.Contracts.Rendering;
 
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
 namespace Hexalith.FrontComposer.Shell.Services;
 
 /// <summary>
@@ -7,10 +10,24 @@ namespace Hexalith.FrontComposer.Shell.Services;
 /// invariant. When a renderer opens its popover, the registry asks any currently-open popover to close.
 /// Registered as <c>Scoped</c> so each Blazor circuit gets its own instance.
 /// </summary>
-public sealed class InlinePopoverRegistry {
+public sealed partial class InlinePopoverRegistry {
     private readonly object _gate = new();
+    private readonly ILogger<InlinePopoverRegistry> _logger;
     // Blazor owns the renderer lifetime, including removal while a popover is open.
     private WeakReference<IInlinePopover>? _currentlyOpen;
+
+    /// <summary>Creates an inline popover registry without logging.</summary>
+    public InlinePopoverRegistry()
+        : this(null)
+    {
+    }
+
+    /// <summary>Creates an inline popover registry with optional diagnostics.</summary>
+    /// <param name="logger">The logger for best-effort close failures.</param>
+    internal InlinePopoverRegistry(ILogger<InlinePopoverRegistry>? logger)
+    {
+        _logger = logger ?? NullLogger<InlinePopoverRegistry>.Instance;
+    }
 
     /// <summary>
     /// Records <paramref name="popover"/> as the newly-open popover after closing any previously
@@ -29,12 +46,13 @@ public sealed class InlinePopoverRegistry {
             try {
                 await previous.ClosePopoverAsync().ConfigureAwait(false);
             }
-            catch (OperationCanceledException) {
-                throw;
-            }
-            catch (Exception) {
-                // Best-effort close — never block the new popover from opening on a stale handle.
-                // Sanitized observability for stale-close failures is tracked separately.
+            catch (Exception exception) when (exception is not OperationCanceledException && !ExceptionGuard.IsFatal(exception)) {
+                try {
+                    LogStalePopoverCloseFailed(_logger);
+                }
+                catch (Exception loggingException) when (!ExceptionGuard.IsFatal(loggingException)) {
+                    // The new popover can open even if the logging provider fails.
+                }
             }
         }
     }
@@ -72,4 +90,8 @@ public sealed class InlinePopoverRegistry {
             }
         }
     }
+
+    [LoggerMessage(EventId = 5858, EventName = "InlinePopoverStaleCloseFailed", Level = LogLevel.Warning,
+        Message = "Could not close the previous inline popover. The new popover can still open.")]
+    private static partial void LogStalePopoverCloseFailed(ILogger logger);
 }

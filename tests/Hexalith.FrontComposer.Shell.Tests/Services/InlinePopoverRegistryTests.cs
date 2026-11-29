@@ -3,9 +3,11 @@ using System.Runtime.CompilerServices;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Services;
+using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Telemetry;
 
 using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 using NSubstitute;
 
@@ -85,17 +87,75 @@ public sealed class InlinePopoverRegistryTests {
 
     [Fact]
     public async Task OpenAsync_PreviousCloseFails_NewPopoverStillOpens() {
-        InlinePopoverRegistry registry = new();
+        const string privateDetails = "private popover payload";
+        CapturingLogger<InlinePopoverRegistry> logger = new();
+        ServiceCollection services = [];
+        _ = services.AddSingleton<ILogger<InlinePopoverRegistry>>(logger);
+        _ = services.AddHexalithFrontComposerQuickstart();
+        using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using IServiceScope scope = provider.CreateScope();
+        InlinePopoverRegistry registry = scope.ServiceProvider.GetRequiredService<InlinePopoverRegistry>();
         IInlinePopover first = Substitute.For<IInlinePopover>();
         IInlinePopover second = Substitute.For<IInlinePopover>();
         IInlinePopover third = Substitute.For<IInlinePopover>();
-        first.ClosePopoverAsync().Returns(Task.FromException(new InvalidOperationException("stale")));
+        first.ClosePopoverAsync().Returns(Task.FromException(new InvalidOperationException(privateDetails)));
 
         await registry.OpenAsync(first).ConfigureAwait(true);
         await registry.OpenAsync(second).ConfigureAwait(true);
         await registry.OpenAsync(third).ConfigureAwait(true);
 
         await second.Received(1).ClosePopoverAsync().ConfigureAwait(true);
+
+        CapturedLogEntry entry = logger.Entries.ShouldHaveSingleItem();
+        entry.EventId.Id.ShouldBe(5858);
+        entry.EventId.Name.ShouldBe("InlinePopoverStaleCloseFailed");
+        entry.Level.ShouldBe(LogLevel.Warning);
+        entry.Message.ShouldNotContain(privateDetails);
+        entry.Exception.ShouldBeNull();
+        entry.State.Keys.ShouldHaveSingleItem().ShouldBe("{OriginalFormat}");
+        GC.KeepAlive(first);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OpenAsyncIsolatesOnlyNonfatalLoggerFailures(bool fatal)
+    {
+        Exception? fatalCause = fatal
+            ? (Exception)RuntimeHelpers.GetUninitializedObject(typeof(OutOfMemoryException))
+            : null;
+        InvalidOperationException failure = new("Logger failure", fatalCause);
+        ILogger<InlinePopoverRegistry> logger = Substitute.For<ILogger<InlinePopoverRegistry>>();
+        logger.IsEnabled(LogLevel.Warning).Returns(true);
+        int logAttempts = 0;
+        logger.WhenForAnyArgs(candidate => candidate.Log<Arg.AnyType>(default, default, default!, null, default!))
+            .Do(_ =>
+            {
+                logAttempts++;
+                throw failure;
+            });
+        InlinePopoverRegistry registry = new(logger);
+        IInlinePopover first = Substitute.For<IInlinePopover>();
+        IInlinePopover second = Substitute.For<IInlinePopover>();
+        first.ClosePopoverAsync().Returns(Task.FromException(new InvalidOperationException("Stale close failure")));
+
+        await registry.OpenAsync(first).ConfigureAwait(true);
+
+        if (fatal)
+        {
+            InvalidOperationException observed =
+                await Should.ThrowAsync<InvalidOperationException>(() => registry.OpenAsync(second)).ConfigureAwait(true);
+            observed.ShouldBeSameAs(failure);
+        }
+        else
+        {
+            await registry.OpenAsync(second).ConfigureAwait(true);
+            await registry.OpenAsync(Substitute.For<IInlinePopover>()).ConfigureAwait(true);
+            await second.Received(1).ClosePopoverAsync().ConfigureAwait(true);
+        }
+
+        logAttempts.ShouldBe(1);
+        GC.KeepAlive(first);
     }
 
     [Fact]
@@ -115,7 +175,8 @@ public sealed class InlinePopoverRegistryTests {
 
     [Fact]
     public async Task OpenAsync_PreviousCloseIsCanceled_PropagatesCancellation() {
-        InlinePopoverRegistry registry = new();
+        CapturingLogger<InlinePopoverRegistry> logger = new();
+        InlinePopoverRegistry registry = new(logger);
         IInlinePopover first = Substitute.For<IInlinePopover>();
         IInlinePopover second = Substitute.For<IInlinePopover>();
         first.ClosePopoverAsync().Returns(Task.FromCanceled(new CancellationToken(canceled: true)));
@@ -123,5 +184,27 @@ public sealed class InlinePopoverRegistryTests {
         await registry.OpenAsync(first).ConfigureAwait(true);
 
         _ = await Should.ThrowAsync<OperationCanceledException>(() => registry.OpenAsync(second)).ConfigureAwait(true);
+        logger.Entries.ShouldBeEmpty();
+        GC.KeepAlive(first);
+    }
+
+    [Fact]
+    public async Task OpenAsyncPropagatesWrappedFatalCloseFailure()
+    {
+        CapturingLogger<InlinePopoverRegistry> logger = new();
+        InlinePopoverRegistry registry = new(logger);
+        IInlinePopover first = Substitute.For<IInlinePopover>();
+        IInlinePopover second = Substitute.For<IInlinePopover>();
+        OutOfMemoryException fatal = (OutOfMemoryException)RuntimeHelpers.GetUninitializedObject(typeof(OutOfMemoryException));
+        InvalidOperationException failure = new("Fatal close failure", fatal);
+        first.ClosePopoverAsync().Returns(Task.FromException(failure));
+
+        await registry.OpenAsync(first).ConfigureAwait(true);
+
+        InvalidOperationException observed =
+            await Should.ThrowAsync<InvalidOperationException>(() => registry.OpenAsync(second)).ConfigureAwait(true);
+        observed.ShouldBeSameAs(failure);
+        logger.Entries.ShouldBeEmpty();
+        GC.KeepAlive(first);
     }
 }

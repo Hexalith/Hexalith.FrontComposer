@@ -19,7 +19,8 @@ public sealed partial class FatalExceptionGuardGovernanceTests {
     // DW-1102 guards reconnect dismissal failures before logging them.
     // DW-1187 preserves fatal causes before redacting both projection parse failures.
     // DW-1576 guards asynchronous cancellation and resource teardown.
-    private const int ExpectedCatchFilterCount = 91;
+    // DW-1590 guards best-effort inline popover closing and error reporting.
+    private const int ExpectedCatchFilterCount = 93;
     private const string ExceptionGuardPath = "Services/ExceptionGuard.cs";
     private static readonly HashSet<string> FatalTypeNames = new(StringComparer.Ordinal) {
         nameof(OutOfMemoryException),
@@ -53,7 +54,6 @@ public sealed partial class FatalExceptionGuardGovernanceTests {
         ["Services/Feedback/FcOptimisticReconciler.cs:ExecuteAsync/ObserveFallbackAsync"] = 1,
         ["Services/Feedback/FcOptimisticReconciler.cs:ExecuteAsync/ObserveRetriesAsync"] = 1,
         ["Services/Feedback/FcOptimisticReconciler.cs:ExecuteAsync/TryReconcileAsync"] = 2,
-        ["Services/InlinePopoverRegistry.cs:OpenAsync"] = 1,
         ["Services/ScopeBoundaryService.cs:OnAuthenticationStateChanged"] = 1,
         ["Shortcuts/ShortcutService.cs:TryInvokeBindingAsync"] = 1,
         ["State/CapabilityDiscovery/CapabilityDiscoveryEffects.cs:HandleCapabilityVisited"] = 1,
