@@ -413,6 +413,17 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
         };
     }
 
+    [Inject]
+    private global::System.IServiceProvider SlotServices { get; set; } = default!;
+
+    private string ResolveSlotDisplayName(string fieldName, string fallback)
+    {
+        var localizer = SlotServices.GetService(typeof(global::Microsoft.Extensions.Localization.IStringLocalizer<ActionQueueNoEnumProjection>)) as global::Microsoft.Extensions.Localization.IStringLocalizer<ActionQueueNoEnumProjection>;
+        var label = localizer?[fieldName];
+        return label is { ResourceNotFound: false } && !string.IsNullOrWhiteSpace(label.Value)
+            ? label.Value : fallback;
+    }
+
     private bool HasProjectionSlot(string fieldName)
         => ProjectionSlotRegistry.Resolve(typeof(ActionQueueNoEnumProjection), (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.ActionQueue, fieldName) is not null;
 
@@ -439,7 +450,7 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
                 Name: fieldName,
                 TypeName: typeof(TField).FullName ?? typeof(TField).Name,
                 IsNullable: System.Nullable.GetUnderlyingType(typeof(TField)) is not null || !typeof(TField).IsValueType,
-                DisplayName: displayName,
+                DisplayName: ResolveSlotDisplayName(fieldName, displayName),
                 Format: format,
                 Order: order,
                 IsReadOnly: isFieldReadOnly,

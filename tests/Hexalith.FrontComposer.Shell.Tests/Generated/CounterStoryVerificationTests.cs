@@ -34,6 +34,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.FluentUI.AspNetCore.Components;
@@ -785,6 +786,44 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
 
         // GC-P9 — exactly one slot rendered (one row × one slot field).
         cut.FindAll(".counter-count-slot").Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("en-US", "Current count")]
+    [InlineData("fr-FR", "Compteur actuel")]
+    [InlineData("de-DE", "Count")]
+    [InlineData("es-ES", "Count")]
+    public async Task CounterProjectionView_Level3Slot_UsesDomainCultureAndPreservesExplicitLabel(
+        string cultureName,
+        string expectedCountLabel) {
+        using CultureScope culture = new(CultureInfo.GetCultureInfo(cultureName));
+        IStringLocalizer<CounterProjection> localizer = Substitute.For<IStringLocalizer<CounterProjection>>();
+        localizer[nameof(CounterProjection.Count)].Returns(static _ => CultureInfo.CurrentUICulture.Name switch {
+            "en-US" => new LocalizedString(nameof(CounterProjection.Count), "Current count"),
+            "fr-FR" => new LocalizedString(nameof(CounterProjection.Count), "Compteur actuel"),
+            "es-ES" => new LocalizedString(nameof(CounterProjection.Count), " "),
+            _ => new LocalizedString(nameof(CounterProjection.Count), "Missing count key", resourceNotFound: true),
+        });
+        localizer[nameof(CounterProjection.LastUpdated)]
+            .Returns(new LocalizedString(nameof(CounterProjection.LastUpdated), "Should not replace Last changed"));
+        _ = Services.AddSingleton(localizer);
+        _ = Services.AddSlotOverride<CounterProjection, int, CounterCountSlot>(row => row.Count);
+        _ = Services.AddSlotOverride<CounterProjection, DateTimeOffset, CounterTimestampLabelSlot>(row => row.LastUpdated);
+
+        await InitializeStoreAsync();
+        Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction(
+            "localized-fields", [new CounterProjection { Id = "counter-1", Count = 2, LastUpdated = s_lastUpdated }]) {
+            ScopeTenantId = "test-tenant",
+            ScopeUserId = "test-user",
+        });
+
+        IRenderedComponent<CounterProjectionView> cut = await RenderVirtualizedAsync<CounterProjectionView, CounterProjection>();
+        await cut.WaitForAssertionAsync(() => {
+            cut.Find(".counter-count-slot__label").TextContent.ShouldBe(expectedCountLabel);
+            cut.Find(".counter-timestamp-slot-label").TextContent.ShouldBe("Last changed");
+            cut.Markup.ShouldContain(">Count<");
+        });
+        _ = localizer.DidNotReceive()[nameof(CounterProjection.LastUpdated)];
     }
 
     [Fact]

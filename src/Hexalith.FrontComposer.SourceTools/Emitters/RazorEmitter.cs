@@ -31,7 +31,12 @@ public static class RazorEmitter {
     /// </summary>
     /// <param name="model">The transform-stage Razor output model.</param>
     /// <returns>The generated C# source for <c>{TypeName}View</c>.</returns>
-    public static string Emit(RazorModel model) {
+    public static string Emit(RazorModel model) => Emit(model, default);
+
+    /// <summary>
+    /// Generates a projection view with the field label metadata from its parsed declaration.
+    /// </summary>
+    internal static string Emit(RazorModel model, EquatableArray<PropertyModel> properties) {
         StringBuilder sb = new(4096);
 
         EmitFileHeader(sb);
@@ -39,7 +44,7 @@ public static class RazorEmitter {
         EmitNamespaceOpening(sb, model);
         EmitClassHeader(sb, model);
         EmitInjections(sb, model);
-        EmitStrategyMembers(sb, model);
+        EmitStrategyMembers(sb, model, properties);
         EmitLifecycleHooks(sb, model);
         EmitFormatters(sb, model);
         EmitBuildRenderTree(sb, model);
@@ -267,7 +272,7 @@ public static class RazorEmitter {
         return false;
     }
 
-    private static void EmitStrategyMembers(StringBuilder sb, RazorModel model) {
+    private static void EmitStrategyMembers(StringBuilder sb, RazorModel model, EquatableArray<PropertyModel> properties) {
         _ = sb.AppendLine("    private int _disposed;");
         _ = sb.AppendLine();
 
@@ -378,7 +383,7 @@ public static class RazorEmitter {
         EmitTemplateFieldRenderer(sb, model);
         EmitTemplateRowRenderer(sb, model);
         EmitTemplateDetailSectionRenderer(sb, model);
-        EmitSlotFieldRenderer(sb, model);
+        EmitSlotFieldRenderer(sb, model, properties);
     }
 
     private static void EmitTemplateColumnDescriptors(StringBuilder sb, RazorModel model) {
@@ -705,7 +710,42 @@ public static class RazorEmitter {
         _ = sb.AppendLine();
     }
 
-    private static void EmitSlotFieldRenderer(StringBuilder sb, RazorModel model) {
+    private static void EmitSlotLabelResolver(StringBuilder sb, string projectionType, string[] explicitLabels) {
+        _ = sb.AppendLine("    [Inject]");
+        _ = sb.AppendLine("    private global::System.IServiceProvider SlotServices { get; set; } = default!;");
+        _ = sb.AppendLine();
+        _ = sb.AppendLine("    private string ResolveSlotDisplayName(string fieldName, string fallback)");
+        _ = sb.AppendLine("    {");
+        if (explicitLabels.Length != 0) {
+            _ = sb.AppendLine("        if (fieldName is " + string.Join(" or ", explicitLabels) + ")");
+            _ = sb.AppendLine("        {");
+            _ = sb.AppendLine("            return fallback;");
+            _ = sb.AppendLine("        }");
+            _ = sb.AppendLine();
+        }
+
+        string localizerType = "global::Microsoft.Extensions.Localization.IStringLocalizer<" + projectionType + ">";
+        _ = sb.AppendLine("        var localizer = SlotServices.GetService(typeof(" + localizerType + ")) as " + localizerType + ";");
+        _ = sb.AppendLine("        var label = localizer?[fieldName];");
+        _ = sb.AppendLine("        return label is { ResourceNotFound: false } && !string.IsNullOrWhiteSpace(label.Value)");
+        _ = sb.AppendLine("            ? label.Value : fallback;");
+        _ = sb.AppendLine("    }");
+        _ = sb.AppendLine();
+    }
+
+    private static void EmitSlotFieldRenderer(
+        StringBuilder sb,
+        RazorModel model,
+        EquatableArray<PropertyModel> properties) {
+        string[] explicitLabels = properties
+            .Where(property => !string.IsNullOrWhiteSpace(property.DisplayName))
+            .Select(property => "\"" + RoleBodyHelpers.EscapeString(property.Name) + "\"")
+            .ToArray();
+        bool localizesSlotLabels = explicitLabels.Length < properties.Count;
+        if (localizesSlotLabels) {
+            EmitSlotLabelResolver(sb, model.TypeReference, explicitLabels);
+        }
+
         string roleExpr = model.Strategy == ProjectionRenderStrategy.Default
             ? "(" + ProjectionRoleBodyEmitter.ContractsAttributesNamespace + ".ProjectionRole?)null"
             : "(" + ProjectionRoleBodyEmitter.ContractsAttributesNamespace + ".ProjectionRole?)"
@@ -746,7 +786,9 @@ public static class RazorEmitter {
         _ = sb.AppendLine("                Name: fieldName,");
         _ = sb.AppendLine("                TypeName: typeof(TField).FullName ?? typeof(TField).Name,");
         _ = sb.AppendLine("                IsNullable: System.Nullable.GetUnderlyingType(typeof(TField)) is not null || !typeof(TField).IsValueType,");
-        _ = sb.AppendLine("                DisplayName: displayName,");
+        _ = sb.AppendLine(localizesSlotLabels
+            ? "                DisplayName: ResolveSlotDisplayName(fieldName, displayName),"
+            : "                DisplayName: displayName,");
         _ = sb.AppendLine("                Format: format,");
         _ = sb.AppendLine("                Order: order,");
         _ = sb.AppendLine("                IsReadOnly: isFieldReadOnly,");

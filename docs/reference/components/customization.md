@@ -173,7 +173,16 @@ Development fault panels carry bounded What/Expected/Got/Fix/Fallback guidance a
 
 ## Localization (FC-L10N)
 
-Generated labels retain the current per-render localized context. Diagnostic panel chrome uses shell resources. Custom templates and replacements own their copy, labels and keyboard semantics; diagnostics are developer guidance and must never become operator data or a support payload channel.
+Level 3 slot contexts resolve `Field.DisplayName` when the slot renders. An explicit
+`[Display(Name = ...)]` label takes precedence. Otherwise an adopter can register
+`IStringLocalizer<TProjection>` and use the CLR property name as the resource key.
+A missing localizer, missing key, or blank translation uses the generated label.
+The same rule applies when a Level 2 template invokes a Level 3 slot through
+`FieldRenderer`.
+
+Diagnostic panel chrome uses shell resources. Custom templates and replacements
+own their copy, labels and keyboard semantics. Keep developer diagnostics out of
+operator data and support payloads.
 
 ## Related
 

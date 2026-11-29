@@ -215,7 +215,7 @@ public sealed class FrontComposerGenerator : IIncrementalGenerator {
                 string hintPrefix = result.Model.NestedProjection is { } nested
                     ? "--nested-projection-" + nested.EncodedName
                     : GetQualifiedHintPrefix(result.Model.Namespace, result.Model.TypeName);
-                spc.AddSource(hintPrefix + ".g.razor.cs", RazorEmitter.Emit(razorModel));
+                spc.AddSource(hintPrefix + ".g.razor.cs", RazorEmitter.Emit(razorModel, result.Model.Properties));
                 spc.AddSource(hintPrefix + "Feature.g.cs", FluxorFeatureEmitter.Emit(fluxorModel));
                 spc.AddSource(hintPrefix + "Actions.g.cs", FluxorActionsEmitter.EmitActions(fluxorModel));
                 spc.AddSource(hintPrefix + "Reducers.g.cs", FluxorActionsEmitter.EmitReducers(fluxorModel));
