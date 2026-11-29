@@ -13,11 +13,17 @@
             Counter cards (Level 2 template)
         </FluentText>
         <div class="counter-cards" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px;">
-            @foreach (var counter in Context.Items)
+            @for (int index = 0; index < Context.Items.Count; index++)
             {
-                <FluentCard role="article" Style="padding: 16px;">
+                CounterProjection counter = Context.Items[index];
+                string? labelId = string.IsNullOrWhiteSpace(counter.Id) ? null : $"{_cardLabelIdPrefix}-{index}";
+
+                <FluentCard role="article"
+                            aria-labelledby="@labelId"
+                            aria-label="@(labelId is null ? "Unnamed counter" : null)"
+                            Style="padding: 16px;">
                     <FluentStack Orientation="Orientation.Vertical" Style="gap: 6px;">
-                        <FluentText Size="TextSize.Size200" Weight="TextWeight.Semibold">
+                        <FluentText Id="@labelId" Size="TextSize.Size200" Weight="TextWeight.Semibold">
                             @Context.FieldRenderer(counter, nameof(CounterProjection.Id))
                         </FluentText>
                         <FluentText Size="TextSize.Size500" Weight="TextWeight.Bold">

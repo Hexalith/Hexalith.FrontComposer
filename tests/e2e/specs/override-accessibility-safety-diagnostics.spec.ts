@@ -96,8 +96,10 @@ test.describe('Story 6.4: override accessibility safety diagnostics', () => {
     await expect(fault).toBeVisible();
     await expect(fault).toHaveAttribute('data-fc-customization-level', 'Level4');
     await expect(fault).not.toContainText('Intentional Counter override fixture fault.');
-    await expect(grid.locator('.counter-cards')).toBeVisible();
-    await expect(grid.getByText('counter-1', { exact: true })).toBeVisible();
+    const cards = grid.locator('.counter-cards');
+    await expect(cards).toBeVisible();
+    await expect(cards.getByText('counter-1', { exact: true })).toBeVisible();
+    await expect(cards.getByRole('article')).toHaveAccessibleName('counter-1');
     await expect(grid.locator('.counter-count-slot strong')).toHaveText('2');
 
     await page.getByRole('tab', { name: 'Overview', exact: true }).click();

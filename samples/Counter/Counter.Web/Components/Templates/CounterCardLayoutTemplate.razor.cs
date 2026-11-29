@@ -16,6 +16,8 @@ namespace Counter.Web.Components.Templates;
 /// </summary>
 [ProjectionTemplate(typeof(CounterProjection), ProjectionTemplateContractVersion.Current)]
 public partial class CounterCardLayoutTemplate {
+    private readonly string _cardLabelIdPrefix = $"counter-card-label-{Guid.NewGuid():N}";
+
     [Parameter, EditorRequired]
     public ProjectionTemplateContext<CounterProjection> Context { get; set; } = default!;
 }
