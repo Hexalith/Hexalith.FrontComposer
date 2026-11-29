@@ -11,7 +11,7 @@ internal static class ProjectDocumentLoader {
     public static ProjectDocumentSet Load(string projectPath) {
         string projectFullPath = Path.GetFullPath(projectPath);
         string projectDirectory = Path.GetDirectoryName(projectFullPath)!;
-        XDocument? project = TryLoadProject(projectFullPath);
+        XElement? project = TryLoadProject(projectFullPath)?.Root;
         if (project is null) {
             return new ProjectDocumentSet(projectDirectory, []);
         }
@@ -27,13 +27,13 @@ internal static class ProjectDocumentLoader {
             .Where(x => !string.IsNullOrWhiteSpace(x.Item1))
             .ToList();
 
-        if (compileItems.Count == 0) {
-            documents.AddRange(EnumerateGlob(projectDirectory, "**/*.cs", "bin/**;obj/**", link: null));
+        XElement[] properties = [.. UnconditionalItems(project, "PropertyGroup")];
+        if (IncludesDefaultCompileItems(project, properties, compileItems.Count > 0)) {
+            documents.AddRange(EnumerateGlob(projectDirectory, "**/*.cs", DefaultCompileExcludes(project, properties), link: null));
         }
-        else {
-            foreach ((string include, string exclude, string? link) in compileItems) {
-                documents.AddRange(EnumerateGlob(projectDirectory, include, exclude, link));
-            }
+
+        foreach ((string include, string exclude, string? link) in compileItems) {
+            documents.AddRange(EnumerateGlob(projectDirectory, include, exclude, link));
         }
 
         return new ProjectDocumentSet(
@@ -44,6 +44,42 @@ internal static class ProjectDocumentLoader {
                 .OrderBy(x => x.RelativePath, StringComparer.Ordinal)
                 .ToArray());
     }
+
+    private static bool IncludesDefaultCompileItems(XElement project, XElement[] properties, bool hasExplicitCompileItems)
+    {
+        if (IsDisabled("EnableDefaultItems") || IsDisabled("EnableDefaultCompileItems"))
+        {
+            return false;
+        }
+
+        return !hasExplicitCompileItems
+            || !string.IsNullOrWhiteSpace((string?)project.Attribute("Sdk"))
+            || project.Elements(project.Name.Namespace + "Sdk").Any();
+
+        bool IsDisabled(string name) => string.Equals(
+            properties.LastOrDefault(property => string.Equals(property.Name.LocalName, name, StringComparison.OrdinalIgnoreCase))?.Value.Trim(),
+            "false",
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    // These declarations affect the implicit glob. Each explicit Include still has its own Exclude.
+    private static string DefaultCompileExcludes(XElement project, XElement[] properties)
+    {
+        IEnumerable<string> declaredExcludes = properties
+            .Where(property => property.Name.LocalName is "DefaultItemExcludes" or "DefaultExcludesInProjectFolder")
+            .Select(property => property.Value);
+        IEnumerable<string> removed = UnconditionalItems(project, "ItemGroup")
+            .Where(item => item.Name.LocalName == "Compile")
+            .Select(item => (string?)item.Attribute("Remove"))
+            .OfType<string>();
+        return string.Join(';', ["bin/**", "obj/**", .. declaredExcludes, .. removed]);
+    }
+
+    private static IEnumerable<XElement> UnconditionalItems(XElement project, string groupName)
+        => project.Elements(project.Name.Namespace + groupName)
+            .Where(group => group.Attribute("Condition") is null)
+            .SelectMany(group => group.Elements())
+            .Where(item => item.Attribute("Condition") is null);
 
     private static XDocument? TryLoadProject(string projectPath) {
         try {

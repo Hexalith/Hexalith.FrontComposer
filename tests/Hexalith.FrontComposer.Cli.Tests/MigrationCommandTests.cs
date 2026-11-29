@@ -1658,7 +1658,10 @@ public sealed class MigrationCommandTests {
         string include = directoryLink ? (nested ? "LinkedDirectory/Nested/Regular/Source.cs" : "LinkedDirectory/Source.cs") : "Linked.cs";
         File.WriteAllText(project, $$"""
             <Project Sdk="Microsoft.NET.Sdk">
-              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+              </PropertyGroup>
               <ItemGroup>
                 <Compile Include="{{include}}" Link="ReportedSource.cs" />
                 <Compile Include="Ordinary.cs" />
@@ -1799,6 +1802,57 @@ public sealed class MigrationCommandTests {
         linkInfo.Refresh();
         linkInfo.LinkTarget.ShouldBe(originalLinkTarget);
         result.Entries.Single(entry => entry.Kind == "failed").Path.ShouldBe(relativeSource);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("EnableDefaultCompileItems", false)]
+    [InlineData("EnableDefaultItems", false)]
+    public async Task MigrateApply_SdkDefaultsAndExplicitLinkedSource_SelectsOwnedSources(string? disabledProperty, bool usesDefaults)
+    {
+        using var fixture = CliFixture.Create();
+        string project = fixture.WriteProject("Acme.App", "net10.0");
+        string optOut = disabledProperty is null ? string.Empty : $"<{disabledProperty}>false</{disabledProperty}>";
+        File.WriteAllText(project, $$"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <DefaultItemExcludes>$(DefaultItemExcludes);Excluded/**</DefaultItemExcludes>
+                {{optOut}}
+              </PropertyGroup>
+              <ItemGroup>
+                <Compile Remove="Removed.cs" />
+                <Compile Include="Program.cs;../Outside/Source.cs" Exclude="Program.cs" Link="Linked.cs" />
+                <Compile Include="Excluded/Explicit.cs" />
+              </ItemGroup>
+            </Project>
+            """);
+        const string original = "services.AddFrontComposerDebugOverlay();";
+        string ordinary = fixture.WriteSource("Acme.App", "Program.cs", original);
+        string removed = fixture.WriteSource("Acme.App", "Removed.cs", original);
+        string excluded = fixture.WriteSource("Acme.App", "Excluded/Implicit.cs", original);
+        string explicitSource = fixture.WriteSource("Acme.App", "Excluded/Explicit.cs", original);
+        string external = fixture.WriteSource("Outside", "Source.cs", original);
+        string generated = fixture.WriteGenerated("Acme.App", "Debug", "net10.0", "Source.g.cs", original);
+
+        (int exitCode, string output, string error) = await RunMigrateCaptureAsync(project, ["--apply", "--format", "json"]);
+
+        exitCode.ShouldBe(ExitCodes.Success, output + error);
+        error.ShouldBeEmpty();
+        using var document = JsonDocument.Parse(output);
+        JsonElement summary = document.RootElement.GetProperty("summary");
+        summary.GetProperty("changed").GetInt32().ShouldBe(usesDefaults ? 2 : 1);
+        summary.GetProperty("skipped").GetInt32().ShouldBe(1);
+        JsonElement skipped = document.RootElement.GetProperty("entries").EnumerateArray()
+            .Single(entry => entry.GetProperty("kind").GetString() == "skipped");
+        skipped.GetProperty("path").GetString().ShouldBe("Linked.cs");
+        const string migrated = "services.AddFrontComposerDevMode();";
+        File.ReadAllText(ordinary).ShouldBe(usesDefaults ? migrated : original);
+        File.ReadAllText(removed).ShouldBe(original);
+        File.ReadAllText(excluded).ShouldBe(original);
+        File.ReadAllText(explicitSource).ShouldBe(migrated);
+        File.ReadAllText(external).ShouldBe(original);
+        File.ReadAllText(generated).ShouldBe(original);
     }
 
     [Fact]
