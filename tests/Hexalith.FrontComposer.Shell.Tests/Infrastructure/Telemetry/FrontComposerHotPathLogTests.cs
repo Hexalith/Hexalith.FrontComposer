@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
 
@@ -315,7 +316,9 @@ public sealed class FrontComposerHotPathLogTests
         logger.Entries[3].Message.ShouldContain("canceled by timeout");
     }
 
+    // Keep on-stack replacement of the measurement loop out of the allocation sample.
     [Fact]
+    [MethodImpl(MethodImplOptions.NoOptimization)]
     public void DisabledIdentifierEvent_AfterWarmup_AllocatesNothing()
     {
         DisabledLogger logger = new();
