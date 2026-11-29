@@ -6,10 +6,12 @@ using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Infrastructure.EventStore;
 using Hexalith.FrontComposer.Shell.Infrastructure.ProjectionConnection;
 using Hexalith.FrontComposer.Shell.State.ProjectionConnection;
+using Hexalith.FrontComposer.Shell.State.ReconnectionReconciliation;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 
 using NSubstitute;
 
@@ -81,6 +83,159 @@ public sealed class ProjectionSubscriptionServiceFaultTests {
         await harness.RaiseStateAsync(HarnessConnectionStates.Reconnected("conn-3")).ConfigureAwait(true);
         await harness.PublishNudgeAsync("orders", "acme").ConfigureAwait(true);
         refresh.NudgeRefreshes.ShouldBe([("orders", "acme")]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReconnectedRetriesGateTimeoutUnlessSuperseded(bool superseded)
+    {
+        await using FaultInjectingProjectionHubConnection harness = new();
+        using ProjectionConnectionStateService state = new(
+            TimeProvider.System,
+            NullLogger<ProjectionConnectionStateService>.Instance);
+        await using ProjectionSubscriptionService sut = CreateSut(harness, state: state);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan completionTimeout = TimeSpan.FromSeconds(8);
+        TaskCompletionSource gateTimedOut = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable observation = state.Subscribe(snapshot =>
+        {
+            if (snapshot.LastFailureCategory == "RejoinSkipped")
+            {
+                _ = gateTimedOut.TrySetResult();
+            }
+        });
+
+        await sut.SubscribeAsync("orders", "acme", cancellationToken).ConfigureAwait(true);
+        await sut.SubscribeAsync("billing", "acme", cancellationToken).ConfigureAwait(true);
+        HarnessCheckpoint leave = HarnessCheckpoint.Leave("billing", "acme");
+        harness.BlockUntil(leave);
+        Task unsubscribe = sut.UnsubscribeAsync("billing", "acme", cancellationToken);
+        Task reconnected = Task.CompletedTask;
+        try
+        {
+            await harness.WaitForAsync(leave, cancellationToken: cancellationToken)
+                .WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+            reconnected = harness.RaiseStateAsync(HarnessConnectionStates.Reconnected("conn-2"));
+            if (superseded)
+            {
+                await harness.RaiseStateAsync(HarnessConnectionStates.Reconnecting()).ConfigureAwait(true);
+                // Keep the gate occupied until the old callback has had a chance to clobber the new state.
+                await reconnected.WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+            }
+            else
+            {
+                await gateTimedOut.Task.WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+                state.Current.Status.ShouldBe(ProjectionConnectionStatus.Disconnected);
+            }
+        }
+        finally
+        {
+            harness.Release(leave);
+        }
+
+        await Task.WhenAll(unsubscribe, reconnected).WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+        state.Current.Status.ShouldBe(superseded
+            ? ProjectionConnectionStatus.Reconnecting
+            : ProjectionConnectionStatus.Connected);
+        harness.GetHitCount(HarnessCheckpoint.Join("orders", "acme")).ShouldBe(superseded ? 1 : 2);
+        harness.GetHitCount(HarnessCheckpoint.Join("billing", "acme")).ShouldBe(1);
+        harness.GetHitCount(HarnessCheckpoint.Start).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ReconnectedStopsWaitingWhenRecoveryWindowExpires()
+    {
+        await using FaultInjectingProjectionHubConnection harness = new();
+        FakeTimeProvider time = new();
+        TestProjectionConnectionState state = new();
+        await using ProjectionSubscriptionService sut = CreateSut(harness, state: state, timeProvider: time);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan completionTimeout = TimeSpan.FromSeconds(5);
+
+        await sut.SubscribeAsync("orders", "acme", cancellationToken).ConfigureAwait(true);
+        await sut.SubscribeAsync("billing", "acme", cancellationToken).ConfigureAwait(true);
+        HarnessCheckpoint leave = HarnessCheckpoint.Leave("billing", "acme");
+        harness.BlockUntil(leave);
+        Task unsubscribe = sut.UnsubscribeAsync("billing", "acme", cancellationToken);
+        try
+        {
+            await harness.WaitForAsync(leave, cancellationToken: cancellationToken)
+                .WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+            Task reconnected = harness.RaiseStateAsync(HarnessConnectionStates.Reconnected("conn-2"));
+            reconnected.IsCompleted.ShouldBeFalse();
+
+            time.Advance(TimeSpan.FromSeconds(10));
+            await reconnected.WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+            state.Current.Status.ShouldBe(ProjectionConnectionStatus.Disconnected);
+            state.Current.LastFailureCategory.ShouldBe("RejoinSkipped");
+        }
+        finally
+        {
+            harness.Release(leave);
+        }
+
+        await unsubscribe.WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+        harness.GetHitCount(HarnessCheckpoint.Join("orders", "acme")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ReconnectedLetsAcquiredJoinFinishAfterGateBudgetExpires()
+    {
+        await using FaultInjectingProjectionHubConnection harness = new();
+        FakeTimeProvider time = new();
+        TestProjectionConnectionState state = new();
+        await using ProjectionSubscriptionService sut = CreateSut(harness, state: state, timeProvider: time);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan completionTimeout = TimeSpan.FromSeconds(5);
+        await sut.SubscribeAsync("orders", "acme", cancellationToken).ConfigureAwait(true);
+
+        await harness.RaiseStateAsync(HarnessConnectionStates.Reconnecting()).ConfigureAwait(true);
+        HarnessCheckpoint join = HarnessCheckpoint.Join("orders", "acme");
+        harness.BlockUntil(join);
+        Task reconnected = harness.RaiseStateAsync(HarnessConnectionStates.Reconnected("conn-2"));
+        try
+        {
+            await harness.WaitForAsync(join, count: 2, cancellationToken)
+                .WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+            time.Advance(TimeSpan.FromSeconds(11));
+        }
+        finally
+        {
+            harness.Release(join);
+        }
+
+        await reconnected.WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+        state.Current.Status.ShouldBe(ProjectionConnectionStatus.Connected);
+        state.Current.LastFailureCategory.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ReconnectedSkipsReconciliationWhenPublicationIsSuperseded()
+    {
+        await using FaultInjectingProjectionHubConnection harness = new();
+        using ProjectionConnectionStateService state = new(
+            TimeProvider.System,
+            NullLogger<ProjectionConnectionStateService>.Instance);
+        IReconnectionReconciliationCoordinator coordinator = Substitute.For<IReconnectionReconciliationCoordinator>();
+        await using ProjectionSubscriptionService sut = CreateSut(harness, state: state, coordinator: coordinator);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await sut.SubscribeAsync("orders", "acme", cancellationToken).ConfigureAwait(true);
+
+        Task reconnecting = Task.CompletedTask;
+        using IDisposable observation = state.Subscribe(snapshot =>
+        {
+            if (snapshot.Status == ProjectionConnectionStatus.Connected)
+            {
+                reconnecting = harness.RaiseStateAsync(HarnessConnectionStates.Reconnecting());
+            }
+        }, replay: false);
+        await harness.RaiseStateAsync(HarnessConnectionStates.Reconnecting()).ConfigureAwait(true);
+        await harness.RaiseStateAsync(HarnessConnectionStates.Reconnected("conn-2")).ConfigureAwait(true);
+        await reconnecting.ConfigureAwait(true);
+
+        state.Current.Status.ShouldBe(ProjectionConnectionStatus.Reconnecting);
+        _ = await coordinator.DidNotReceive().ReconcileAsync(Arg.Any<CancellationToken>()).ConfigureAwait(true);
     }
 
     [Fact]
@@ -339,7 +494,9 @@ public sealed class ProjectionSubscriptionServiceFaultTests {
         IProjectionFallbackRefreshScheduler? scheduler = null,
         IProjectionChangeNotifier? notifier = null,
         ILogger<ProjectionSubscriptionService>? logger = null,
-        ProjectionFallbackPollingDriver? fallbackDriver = null) {
+        ProjectionFallbackPollingDriver? fallbackDriver = null,
+        TimeProvider? timeProvider = null,
+        IReconnectionReconciliationCoordinator? coordinator = null) {
         const string hubPath = "/hubs/projection-changes";
         EventStoreOptions options = new() {
             BaseAddress = new Uri("https://eventstore.test"),
@@ -355,7 +512,9 @@ public sealed class ProjectionSubscriptionServiceFaultTests {
             notifier ?? new TestNotifier(),
             logger ?? NullLogger<ProjectionSubscriptionService>.Instance,
             fallbackDriver: fallbackDriver,
-            userContextAccessor: new FixedUserContext());
+            reconciliationCoordinator: coordinator,
+            userContextAccessor: new FixedUserContext(),
+            timeProvider: timeProvider);
     }
 
     private sealed class FixedUserContext : IUserContextAccessor {

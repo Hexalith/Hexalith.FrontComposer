@@ -25,7 +25,8 @@ namespace Hexalith.FrontComposer.Shell.Infrastructure.EventStore;
 internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscription, IAsyncDisposable {
     private static readonly TimeSpan GateWaitTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan DisposalWaitTimeout = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan ClosedRestartTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan RecoveryAttemptTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan RecoveryRetryDelay = TimeSpan.FromSeconds(1);
 
     private readonly IProjectionHubConnection _connection;
     private readonly IProjectionConnectionState _connectionState;
@@ -37,6 +38,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
     private readonly FrontComposerAccessTokenProvider? _frontComposerAccessTokenProvider;
     private readonly bool _requireAccessToken;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _connectionEpochSync = new();
     private readonly ConcurrentDictionary<GroupKey, GroupState> _activeGroups = new();
     private readonly IDisposable _projectionChangedRegistration;
     private readonly IDisposable _projectionChangedDetailRegistration;
@@ -50,6 +52,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
     private Func<CancellationToken, ValueTask<string?>>? _connectionAccessTokenProvider;
     /// <summary>P2-P19 — debounces concurrent live-nudge invocations so a burst of N nudges produces at most one in-flight `PollOnceAsync`.</summary>
     private int _pendingPollInFlight;
+    private long _connectionEpoch;
     private int _closedRestartInFlight;
     private int _restartConnectedStateSuppression;
     private int _disposeStarted;
@@ -544,79 +547,147 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
         }
     }
 
-    private async Task OnConnectionStateChangedAsync(ProjectionHubConnectionStateChanged change) {
-        if (IsDisposed) {
-            return;
-        }
-
-        switch (change.State) {
-            case ProjectionHubConnectionState.Connected:
-                if (Interlocked.CompareExchange(ref _restartConnectedStateSuppression, 0, 1) == 1) {
-                    break;
-                }
-
-                _connectionState.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Connected));
-                break;
-
-            case ProjectionHubConnectionState.Reconnecting:
-                _connectionState.Apply(new ProjectionConnectionTransition(
-                    ProjectionConnectionStatus.Reconnecting,
-                    FailureCategory: change.Exception?.GetType().Name ?? "Reconnecting",
-                    ReconnectAttempt: 1));
-                break;
-
-            case ProjectionHubConnectionState.Reconnected:
-                await HandleReconnectedEpochAsync(_disposalToken).ConfigureAwait(false);
-                break;
-
-            case ProjectionHubConnectionState.Closed:
-                // P19 — preserve sticky InitialStartFailed category set inside SubscribeAsync,
-                // but do not suppress the Story 11.2 recovery attempt. A later Closed event after
-                // RestartFailed/RejoinSkipped is exactly the next recovery signal.
-                ProjectionConnectionSnapshot currentSnapshot = _connectionState.Current;
-                if (currentSnapshot.Status is not ProjectionConnectionStatus.Disconnected
-                    || string.IsNullOrEmpty(currentSnapshot.LastFailureCategory)) {
-                    _connectionState.Apply(new ProjectionConnectionTransition(
-                        ProjectionConnectionStatus.Disconnected,
-                        FailureCategory: change.Exception?.GetType().Name ?? "Closed"));
-                }
-
-                await RestartClosedConnectionAsync().ConfigureAwait(false);
-                break;
-        }
-    }
-
-    private async Task HandleReconnectedEpochAsync(CancellationToken cancellationToken) {
-        // DN3 — rejoin runs in the handler chain (so tests and adopters can observe
-        // completion deterministically) but takes the gate with a bounded timeout and the
-        // service disposal token. A blocked subscribe/unsubscribe on the same gate cannot
-        // hang rejoin indefinitely; disposal cancels the sweep promptly.
-        bool rejoined = await RejoinActiveGroupsAsync(cancellationToken).ConfigureAwait(false);
-        if (!rejoined) {
-            if (!IsDisposed && !cancellationToken.IsCancellationRequested) {
-                _connectionState.Apply(new ProjectionConnectionTransition(
-                    ProjectionConnectionStatus.Disconnected,
-                    FailureCategory: "RejoinSkipped"));
+    private Task OnConnectionStateChangedAsync(ProjectionHubConnectionStateChanged change)
+    {
+        long epoch;
+        lock (_connectionEpochSync)
+        {
+            if (IsDisposed
+                || (change.State == ProjectionHubConnectionState.Connected
+                    && Interlocked.CompareExchange(ref _restartConnectedStateSuppression, 0, 1) == 1))
+            {
+                return Task.CompletedTask;
             }
 
-            return;
+            epoch = Interlocked.Increment(ref _connectionEpoch);
+            switch (change.State)
+            {
+                case ProjectionHubConnectionState.Connected:
+                    _connectionState.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Connected));
+                    break;
+
+                case ProjectionHubConnectionState.Reconnecting:
+                    _connectionState.Apply(new ProjectionConnectionTransition(
+                        ProjectionConnectionStatus.Reconnecting,
+                        FailureCategory: change.Exception?.GetType().Name ?? "Reconnecting",
+                        ReconnectAttempt: 1));
+                    break;
+
+                case ProjectionHubConnectionState.Closed:
+                    // Preserve the sticky InitialStartFailed category and let closed recovery proceed.
+                    ProjectionConnectionSnapshot currentSnapshot = _connectionState.Current;
+                    if (currentSnapshot.Status is not ProjectionConnectionStatus.Disconnected
+                        || string.IsNullOrEmpty(currentSnapshot.LastFailureCategory))
+                    {
+                        _connectionState.Apply(new ProjectionConnectionTransition(
+                            ProjectionConnectionStatus.Disconnected,
+                            FailureCategory: change.Exception?.GetType().Name ?? "Closed"));
+                    }
+
+                    break;
+            }
         }
 
-        await CompleteReconnectedEpochAsync(cancellationToken).ConfigureAwait(false);
+        return change.State switch
+        {
+            ProjectionHubConnectionState.Reconnected => HandleReconnectedEpochAsync(epoch),
+            ProjectionHubConnectionState.Closed => RestartClosedConnectionAsync(),
+            _ => Task.CompletedTask,
+        };
     }
 
-    private async Task CompleteReconnectedEpochAsync(CancellationToken cancellationToken) {
-        // H-F6 — do not apply a Connected transition or reconcile once disposal has begun; the
-        // gate-free rejoin -> epoch handoff can race a concurrent DisposeAsync that already tore
-        // the service down, leaving the shared connection state stuck reporting Connected.
-        if (IsDisposed) {
-            return;
+    private async Task HandleReconnectedEpochAsync(long epoch)
+    {
+        using CancellationTokenSource timeout = new(RecoveryAttemptTimeout, _timeProvider);
+        using CancellationTokenSource gateWait = CancellationTokenSource.CreateLinkedTokenSource(_disposalToken, timeout.Token);
+        CancellationToken waitToken = gateWait.Token;
+
+        try
+        {
+            while (CanRejoinEpoch(epoch))
+            {
+                if (await _gate.WaitAsync(GateWaitTimeout, waitToken).ConfigureAwait(false))
+                {
+                    bool rejoined;
+                    try
+                    {
+                        // The retry budget bounds admission only. An acquired join retains its disposal lifetime.
+                        rejoined = !waitToken.IsCancellationRequested && CanRejoinEpoch(epoch)
+                            && await RejoinActiveGroupsCoreAsync(_disposalToken, epoch).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        _ = _gate.Release();
+                    }
+
+                    if (rejoined)
+                    {
+                        await CompleteReconnectedEpochAsync(_disposalToken, epoch).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        _ = ReportSkippedRejoin(epoch);
+                    }
+
+                    return;
+                }
+
+                if (!ReportSkippedRejoin(epoch))
+                {
+                    return;
+                }
+
+                FrontComposerHotPathLog.ProjectionReconnectRejoinGateUnavailable(_logger, "Timeout");
+                await Task.Delay(RecoveryRetryDelay, _timeProvider, waitToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (waitToken.IsCancellationRequested)
+        {
+            _ = ReportSkippedRejoin(epoch);
+        }
+    }
+
+    private bool CanRejoinEpoch(long epoch)
+        => !IsDisposed && Volatile.Read(ref _connectionEpoch) == epoch && _connection.IsConnected;
+
+    private bool IsRejoinSuperseded(long? epoch)
+        => epoch is long rejoinedEpoch && !CanRejoinEpoch(rejoinedEpoch);
+
+    private bool ReportSkippedRejoin(long epoch)
+    {
+        // A newer hub event can arrive while the old reconnect waits on the operation gate.
+        lock (_connectionEpochSync)
+        {
+            if (!CanRejoinEpoch(epoch))
+            {
+                return false;
+            }
+
+            _connectionState.Apply(new ProjectionConnectionTransition(
+                ProjectionConnectionStatus.Disconnected,
+                FailureCategory: "RejoinSkipped"));
+            return true;
+        }
+    }
+
+    private async Task CompleteReconnectedEpochAsync(CancellationToken cancellationToken, long? epoch = null) {
+        lock (_connectionEpochSync)
+        {
+            // Rejoin releases the operation gate before publication and reconciliation.
+            if (IsDisposed || IsRejoinSuperseded(epoch))
+            {
+                return;
+            }
+
+            _refreshScheduler.SetReconciliationGroupHealth(SnapshotGroupHealth());
+            // Per-group degradation surfaces through group health and per-lane reconciliation.
+            _connectionState.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Connected));
+            if (IsRejoinSuperseded(epoch))
+            {
+                return;
+            }
         }
 
-        _refreshScheduler.SetReconciliationGroupHealth(SnapshotGroupHealth());
-        // DN5=a — Apply Connected unconditionally; per-group degradation surfaces through
-        // GroupHealth.Degraded (Story 5-3 P9) and per-lane reconciliation failures.
-        _connectionState.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Connected));
         // P7 — re-check disposal/cancellation between rejoin completion and reconcile.
         if (_reconciliationCoordinator is null) {
             // P8 — log once when DI did not provide the coordinator so a regression is
@@ -625,7 +696,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
             return;
         }
 
-        if (IsDisposed || cancellationToken.IsCancellationRequested) {
+        if (IsDisposed || cancellationToken.IsCancellationRequested || IsRejoinSuperseded(epoch)) {
             return;
         }
 
@@ -656,7 +727,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
 
         try {
             while (CanRestartClosedConnection()) {
-                using CancellationTokenSource timeoutCts = new(ClosedRestartTimeout, _timeProvider);
+                using CancellationTokenSource timeoutCts = new(RecoveryAttemptTimeout, _timeProvider);
                 using CancellationTokenSource restartCts = CancellationTokenSource.CreateLinkedTokenSource(
                     _disposalToken,
                     timeoutCts.Token);
@@ -779,35 +850,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
             && CurrentShellOptions().ProjectionFallbackPollingIntervalSeconds > 0
             && !_activeGroups.IsEmpty;
 
-    private async Task<bool> RejoinActiveGroupsAsync(CancellationToken cancellationToken) {
-        bool gateAcquired;
-        try {
-            gateAcquired = await _gate.WaitAsync(GateWaitTimeout, cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
-            return false;
-        }
-
-        if (!gateAcquired) {
-            FrontComposerHotPathLog.ProjectionReconnectRejoinGateUnavailable(
-                _logger,
-                "Timeout");
-            return false;
-        }
-
-        try {
-            if (IsDisposed) {
-                return false;
-            }
-
-            return await RejoinActiveGroupsCoreAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally {
-            _ = _gate.Release();
-        }
-    }
-
-    private async Task<bool> RejoinActiveGroupsCoreAsync(CancellationToken cancellationToken) {
+    private async Task<bool> RejoinActiveGroupsCoreAsync(CancellationToken cancellationToken, long? epoch = null) {
         if (IsDisposed) {
             return false;
         }
@@ -819,7 +862,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
 
                 // P13 — re-check connection per-Join so a mid-loop disconnect stops the sweep
                 // instead of flooding logs with RejoinFailed for every remaining group.
-                if (!_connection.IsConnected) {
+                if (epoch is long rejoinedEpoch ? !CanRejoinEpoch(rejoinedEpoch) : !_connection.IsConnected) {
                     return false;
                 }
 
@@ -843,6 +886,11 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
                     }
 
                     await _connection.JoinGroupAsync(key.ProjectionType, key.TenantId, key.Scope, cancellationToken).ConfigureAwait(false);
+                    if (IsRejoinSuperseded(epoch))
+                    {
+                        return false;
+                    }
+
                     // P3/P4 — TryUpdate so a concurrent unsubscribe/reconnect does not
                     // resurrect a removed key. If the entry is gone, the rejoin is moot.
                     _ = _activeGroups.TryUpdate(key, state with { Health = GroupHealth.Active }, state);
@@ -852,6 +900,11 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
                     return false;
                 }
                 catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
+                    if (IsRejoinSuperseded(epoch))
+                    {
+                        return false;
+                    }
+
                     // DN2 — mark degraded; nudges skip until the next successful rejoin.
                     // P4 — TryUpdate so a concurrent unsubscribe doesn't resurrect a removed key.
                     if (_activeGroups.TryGetValue(key, out GroupState current)) {
@@ -986,10 +1039,10 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
 
     private async Task DelayClosedRestartRetryAsync(CancellationToken cancellationToken) {
         try {
-            await Task.Delay(TimeSpan.FromSeconds(1), _timeProvider, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(RecoveryRetryDelay, _timeProvider, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!_disposalToken.IsCancellationRequested) {
-            // H-F5 — the per-attempt restart timeout (ClosedRestartTimeout, not disposal) fired
+            // H-F5 — the per-attempt restart timeout (the recovery window, not disposal) fired
             // while backing off. Swallow it so the unbounded restart loop re-evaluates and retries
             // on the next iteration instead of the OperationCanceledException escaping to the outer
             // handler, which would apply RestartCanceled and permanently abandon realtime recovery.
