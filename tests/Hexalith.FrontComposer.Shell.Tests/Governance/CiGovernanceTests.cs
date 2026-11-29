@@ -1308,10 +1308,12 @@ public sealed class CiGovernanceTests {
             workflow.ShouldContain("run: ./eng/install-net11-runtime.ps1");
         }
         string runtimeInstaller = File.ReadAllText(Path.Combine(root, "eng", "install-net11-runtime.ps1"));
-        runtimeInstaller.ShouldContain("@('dotnet', 'aspnetcore')");
-        runtimeInstaller.ShouldContain("--version '11.0.0'");
-        runtimeInstaller.ShouldContain("-Version '11.0.0'");
+        runtimeInstaller.ShouldContain("$versions = @('10.0.15', '11.0.0')");
+        runtimeInstaller.ShouldContain("$runtimes = @('dotnet', 'aspnetcore')");
+        runtimeInstaller.ShouldContain("--runtime $runtime --version $version");
+        runtimeInstaller.ShouldContain("-Runtime $runtime -Version $version");
         runtimeInstaller.ShouldContain("--skip-non-versioned-files");
+        runtimeInstaller.ShouldContain("-SkipNonVersionedFiles");
 
         string quality = File.ReadAllText(Path.Combine(workflowsRoot, "quality.yml"));
         quality.ShouldNotContain("Install source-resource compatibility SDK");
