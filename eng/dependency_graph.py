@@ -1628,6 +1628,32 @@ _CATALOG_OPTIONAL_IMPORTS = (
 )
 
 
+_CATALOG_PROJECTS_COMPAT_IMPORT = {
+    "project": "Projects.PackageCompatibility.props",
+    "condition_normalized": (
+        "'$(UseHexalithProjectReferences)' != 'true' "
+        "and '$(MSBuildProjectExtension)' == '.csproj' "
+        "and Exists('$(_HexalithProjectsCatalogRoot)Hexalith.Projects.CI.slnx') "
+        "and $(MSBuildProjectDirectory.StartsWith('$(_HexalithProjectsCatalogRoot)')) "
+        "and $([System.Text.RegularExpressions.Regex]::IsMatch("
+        "'$(MSBuildProjectName)', '^Hexalith\\.(Projects|Tenants|Folders|EventStore)(\\.|$)'))"
+    ),
+    "path": "Props/Projects.PackageCompatibility.props",
+    "optional_target": False,
+    "shape": ("Project", {}, (("PropertyGroup", {}, (
+        ("_HexalithSelectCatalogEventStore", {"Condition": "'$(HexalithEventStoreVersion)' == ''"}, ()),
+        ("HexalithEventStoreVersion", {"Condition": "'$(HexalithEventStoreVersion)' == ''"}, ()),
+        ("HexalithConversationsVersion", {"Condition": "'$(HexalithConversationsVersion)' == ''"}, ()),
+    )),)),
+    "leaf_texts": {
+        "_HexalithSelectCatalogEventStore": frozenset({"true"}),
+        "HexalithEventStoreVersion": None,
+        "HexalithConversationsVersion": None,
+    },
+    "shape_error": "must contain only the closed Projects compatibility XML shape",
+}
+
+
 def _validate_catalog_logging_import(
     root: ET.Element, default: ET.Element, parents: dict[ET.Element, ET.Element],
     catalog_source: tuple[Path, str, int] | None, context: str,
@@ -1639,10 +1665,22 @@ def _validate_catalog_logging_import(
         raise GraphError(f"{context}: {contract} proof rejects implicit SDK imports")
     if not imports:
         return
-    if len(imports) > len(_CATALOG_OPTIONAL_IMPORTS):
-        raise GraphError(f"{context}: {contract} proof rejects unsupported, grouped or misplaced catalog imports")
     positions = {element: index for index, element in enumerate(root.iter())}
-    for index, imported in enumerate(imports):
+    checked_specs: list[dict[str, Any]] = []
+    trailing_imports = imports
+    first = imports[0]
+    if first.tag == "Import" and first.get("Project") == _CATALOG_PROJECTS_COMPAT_IMPORT["project"]:
+        normalized_condition = " ".join((first.get("Condition") or "").split())
+        if (set(first.attrib) != {"Project", "Condition"}
+                or normalized_condition != _CATALOG_PROJECTS_COMPAT_IMPORT["condition_normalized"]
+                or parents.get(first) is not root or positions[first] >= positions[default]
+                or list(first) or (first.text or "").strip()):
+            raise GraphError(f"{context}: {contract} proof rejects unsupported, grouped or misplaced catalog imports")
+        checked_specs.append(_CATALOG_PROJECTS_COMPAT_IMPORT)
+        trailing_imports = imports[1:]
+    if len(trailing_imports) > len(_CATALOG_OPTIONAL_IMPORTS):
+        raise GraphError(f"{context}: {contract} proof rejects unsupported, grouped or misplaced catalog imports")
+    for index, imported in enumerate(trailing_imports):
         spec = _CATALOG_OPTIONAL_IMPORTS[index]
         expected_import = {
             "Project": spec["project"],
@@ -1652,25 +1690,39 @@ def _validate_catalog_logging_import(
                 or parents.get(imported) is not root or positions[imported] <= positions[default]
                 or list(imported) or (imported.text or "").strip()):
             raise GraphError(f"{context}: {contract} proof rejects unsupported, grouped or misplaced catalog imports")
+        checked_specs.append(spec)
     if catalog_source is None:
         raise GraphError(f"{context}: {contract} logging import requires its exact committed Builds source")
     local_path, commit, max_bytes = catalog_source
     commit = require_commit(commit, f"{context}: logging import source commit")
 
-    def require_shape(element: ET.Element, expected_node: tuple, path: str, shape_error: str) -> None:
+    def require_shape(
+        element: ET.Element, expected_node: tuple, path: str, shape_error: str,
+        leaf_texts: dict[str, frozenset[str] | None] | None = None,
+    ) -> None:
         tag, attributes, children = expected_node
-        if (element.tag != tag or element.attrib != attributes or len(element) != len(children)
-                or (element.text or "").strip() or (element.tail or "").strip()):
+        if element.tag != tag or element.attrib != attributes or len(element) != len(children) or (element.tail or "").strip():
+            raise GraphError(f"{context}: {path} {shape_error}")
+        text = (element.text or "").strip()
+        if leaf_texts is not None and not children and tag in leaf_texts:
+            allowed = leaf_texts[tag]
+            if allowed is not None:
+                if text not in allowed:
+                    raise GraphError(f"{context}: {path} {shape_error}")
+            elif _NUGET_VERSION.fullmatch(text) is None:
+                raise GraphError(f"{context}: {path} {shape_error}")
+        elif text:
             raise GraphError(f"{context}: {path} {shape_error}")
         for child, expected_child in zip(element, children, strict=True):
-            require_shape(child, expected_child, path, shape_error)
+            require_shape(child, expected_child, path, shape_error, leaf_texts)
 
-    for index, _imported in enumerate(imports):
-        spec = _CATALOG_OPTIONAL_IMPORTS[index]
+    for spec in checked_specs:
         path = spec["path"]
         entry = _tree_entry(local_path, commit, path)
         if entry is None:
-            continue  # The exact Exists condition is false in this committed contract tree.
+            if spec.get("optional_target", True):
+                continue  # The exact Exists condition is false in this committed contract tree.
+            raise GraphError(f"{context}: {path} at {commit} is missing")
         mode, object_type, _object_id = entry
         if mode not in {"100644", "100755"} or object_type != "blob":
             raise GraphError(f"{context}: {path} at {commit} must be a regular committed blob, found {mode} {object_type}")
@@ -1678,7 +1730,7 @@ def _validate_catalog_logging_import(
         if blob is None:
             raise GraphError(f"{context}: {path} at {commit} disappeared during committed import inspection")
         target = parse_project_xml(blob, f"{context}: {path}@{commit}")
-        require_shape(target, spec["shape"], path, spec["shape_error"])
+        require_shape(target, spec["shape"], path, spec["shape_error"], spec.get("leaf_texts"))
 
 
 # Exact inactive SDK4.2 subjects in the qualified current catalog; no prefix admission.

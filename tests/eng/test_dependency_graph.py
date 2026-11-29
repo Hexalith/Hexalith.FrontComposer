@@ -2118,7 +2118,10 @@ class PolicyShapeTests(unittest.TestCase):
                 raise AssertionError(f"Fixture requires one unconditional package row for {package_id}")
         return catalog
 
-    def _evaluate_frontcomposer_profile(self, catalog: bytes, profile_name: str = "frontcomposer-catalog-v1", *, logging_target: bytes | None = None) -> dict:
+    def _evaluate_frontcomposer_profile(
+        self, catalog: bytes, profile_name: str = "frontcomposer-catalog-v1",
+        *, logging_target: bytes | None = None, compat_props: bytes | None = None,
+    ) -> dict:
         with tempfile.TemporaryDirectory(dir=self.tmp_path) as fixture_directory:
             fx = GraphFixture(pathlib.Path(fixture_directory))
 
@@ -2130,6 +2133,8 @@ class PolicyShapeTests(unittest.TestCase):
             builds.write_bytes("Props/Directory.Packages.props", catalog)
             if logging_target is not None:
                 builds.write_bytes("Props/Logging.Build.targets", logging_target)
+            if compat_props is not None:
+                builds.write_bytes("Props/Projects.PackageCompatibility.props", compat_props)
             builds_commit = builds.commit()
 
             fx.link("FrontComposer", "references/Hexalith.Builds", "Builds", builds_commit)
@@ -2146,9 +2151,12 @@ class PolicyShapeTests(unittest.TestCase):
             )
             return dg.evaluate_semantics(frontcomposer.root, fx.policy, envelope)
 
-    def _assert_frontcomposer_profile_failure(self, catalog: bytes, expected_diagnostic: str, *, logging_target: bytes | None = None) -> str:
+    def _assert_frontcomposer_profile_failure(
+        self, catalog: bytes, expected_diagnostic: str,
+        *, logging_target: bytes | None = None, compat_props: bytes | None = None,
+    ) -> str:
         with self.assertRaises(dg.GraphError) as ctx:
-            self._evaluate_frontcomposer_profile(catalog, logging_target=logging_target)
+            self._evaluate_frontcomposer_profile(catalog, logging_target=logging_target, compat_props=compat_props)
 
         message = str(ctx.exception)
         self.assertIn("github.com/test/frontcomposer@", message)
@@ -2510,10 +2518,91 @@ class PolicyShapeTests(unittest.TestCase):
         })
         return self._catalog_xml_bytes(root)
 
+    def _projects_compat_props(self) -> bytes:
+        return b"""<Project>
+  <PropertyGroup>
+    <_HexalithSelectCatalogEventStore Condition="'$(HexalithEventStoreVersion)' == ''">true</_HexalithSelectCatalogEventStore>
+    <HexalithEventStoreVersion Condition="'$(HexalithEventStoreVersion)' == ''">5.6.0</HexalithEventStoreVersion>
+    <HexalithConversationsVersion Condition="'$(HexalithConversationsVersion)' == ''">2.2.1</HexalithConversationsVersion>
+  </PropertyGroup>
+</Project>
+"""
+
+    def _sdk42_projects_compat_catalog(self) -> bytes:
+        root = ET.fromstring(self._sdk42_catalog_import_pair())
+        compat = ET.Element("Import", {
+            "Project": "Projects.PackageCompatibility.props",
+            "Condition": (
+                "'$(UseHexalithProjectReferences)' != 'true'\n"
+                "                  and '$(MSBuildProjectExtension)' == '.csproj'\n"
+                "                  and Exists('$(_HexalithProjectsCatalogRoot)Hexalith.Projects.CI.slnx')\n"
+                "                  and $(MSBuildProjectDirectory.StartsWith('$(_HexalithProjectsCatalogRoot)'))\n"
+                "                  and $([System.Text.RegularExpressions.Regex]::IsMatch("
+                "'$(MSBuildProjectName)', '^Hexalith\\.(Projects|Tenants|Folders|EventStore)(\\.|$)'))"
+            ),
+        })
+        root.insert(0, compat)
+        return self._catalog_xml_bytes(root)
+
     def test_sdk42_optional_catalog_imports_accept_logging_then_apphost(self) -> None:
         catalog = self._sdk42_catalog_import_pair()
         self.assertEqual(1, self._evaluate_frontcomposer_profile(
             catalog, logging_target=self._analyzer_logging_target())["selectors_validated"])
+
+    def test_projects_compat_leading_catalog_import_accepts_closed_shape_and_rejects_drift(self) -> None:
+        catalog = self._sdk42_projects_compat_catalog()
+        compat = self._projects_compat_props()
+        self.assertEqual(1, self._evaluate_frontcomposer_profile(
+            catalog, logging_target=self._analyzer_logging_target(), compat_props=compat)["selectors_validated"])
+
+        # Missing target file must fail closed (no Exists('Projects.PackageCompatibility.props') guard).
+        self._assert_frontcomposer_profile_failure(
+            catalog, "Props/Projects.PackageCompatibility.props", logging_target=self._analyzer_logging_target())
+
+        # Placement / condition / duplicate / extra-attribute mutations on the Import element.
+        for mutation in ("after-default", "changed-condition", "extra-attribute", "duplicate"):
+            with self.subTest(import_mutation=mutation):
+                root = ET.fromstring(catalog)
+                imported = root.find("Import")
+                if mutation == "after-default":
+                    root.remove(imported)
+                    root.append(imported)
+                elif mutation == "changed-condition":
+                    imported.set("Condition", "true")
+                elif mutation == "extra-attribute":
+                    imported.set("Label", "unexpected")
+                else:
+                    root.insert(1, copy.deepcopy(imported))
+                self._assert_frontcomposer_profile_failure(
+                    self._catalog_xml_bytes(root),
+                    "rejects unsupported, grouped or misplaced catalog imports",
+                    logging_target=self._analyzer_logging_target(),
+                    compat_props=compat,
+                )
+
+        # Shape / expression / extra-property mutations inside Props/Projects.PackageCompatibility.props.
+        for mutation in ("extra-property", "package-version", "dynamic-version", "wrong-bool", "nested-import"):
+            with self.subTest(compat_mutation=mutation):
+                doc = ET.fromstring(compat)
+                group = doc.find("PropertyGroup")
+                if mutation == "extra-property":
+                    ET.SubElement(group, "HexalithImmutableVersion").text = "10.0.0"
+                elif mutation == "package-version":
+                    ET.SubElement(ET.SubElement(doc, "ItemGroup"), "PackageVersion", {
+                        "Include": "System.Collections.Immutable", "Version": "10.0.0",
+                    })
+                elif mutation == "dynamic-version":
+                    group.find("HexalithEventStoreVersion").text = "$(OtherVersion)"
+                elif mutation == "wrong-bool":
+                    group.find("_HexalithSelectCatalogEventStore").text = "false"
+                else:
+                    ET.SubElement(doc, "Import", {"Project": "other.props"})
+                self._assert_frontcomposer_profile_failure(
+                    catalog,
+                    "closed Projects compatibility XML shape",
+                    logging_target=self._analyzer_logging_target(),
+                    compat_props=ET.tostring(doc, encoding="utf-8"),
+                )
 
     def test_sdk42_optional_logging_import_accepts_absence_and_committed_analyzer_target(self) -> None:
         catalog = self._sdk42_logging_import_catalog()
