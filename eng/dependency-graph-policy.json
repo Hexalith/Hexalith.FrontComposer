@@ -3520,9 +3520,9 @@
   },
   "consumer_source_projections": {
     "github.com/hexalith/hexalith.platform": {
-      "owner_commit": "d72ec18aa07250f632e5e23a43f0fa79931fe71a",
+      "owner_commit": "76e6349967f4166f1e384ec65219e601e7c3ae27",
       "gitmodules_sha256": "0e0b9eaf9e639f24cc4e9816aabbda14909358e70f3ab66d4714a99ae61897bd",
-      "inventory_sha256": "a26c3353d0e75206ff8762f3cc39289fd8461ac56d35b0be987fa56eeec78033",
+      "inventory_sha256": "cf01cbbcf535e50314fa978f29c2a9fd2899b72b5dc06da52200264b557429fe",
       "inventory_only_identities": [
         "github.com/hexalith/hexalith.agents",
         "github.com/hexalith/hexalith.chatbot",
@@ -3543,10 +3543,10 @@
         "DaprSelfHostedMtls.cs": "Platform/DaprSelfHostedMtls.cs",
         "DaprSelfHostedMtlsSubscriber.cs": "Platform/DaprSelfHostedMtlsSubscriber.cs"
       },
-      "builds_commit": "55d26d55dc7b27a6a274151e88fc5c7c816601a8",
+      "builds_commit": "e66d782a769ac98afca6ee347171de2df1137198",
       "builds_project": "src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj",
-      "root_selectors_sha256": "07baa0b90ac1c117fe06db37b5e1ac5e5d31b820c028c6bb50204f1dc2e5c1e0",
-      "consumer_configuration_sha256": "2222c1017c645baa5e4730be7b5ac3675a2f7db344af07827139559122ca8336"
+      "root_selectors_sha256": "62858d236e61fcfd0b627dc5a470ea2bee2735867019a04f64e110cfaa7b335c",
+      "consumer_configuration_sha256": "80fba1b949720d4e356107404aca477f3de5794eba85b54b95ec3e24443b37dc"
     }
   },
   "consumer_projection_transition": {
@@ -3578,7 +3578,7 @@
       "builds_commit": "e66d782a769ac98afca6ee347171de2df1137198",
       "builds_project": "src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj",
       "root_selectors_sha256": "62858d236e61fcfd0b627dc5a470ea2bee2735867019a04f64e110cfaa7b335c",
-      "consumer_configuration_sha256": "80fba1b949720d4e356107404aca477f3de5794eba85b54b95ec3e24443b37dc"
+      "consumer_configuration_sha256": "5bb169435cc83003b3a49b57b2b8d5c420db0b1c60cae7ae532424d9d271ae83"
     },
     "profiles": {}
   }
