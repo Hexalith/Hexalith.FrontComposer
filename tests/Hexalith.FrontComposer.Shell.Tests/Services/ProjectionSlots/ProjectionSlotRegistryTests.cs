@@ -1,6 +1,7 @@
 using Hexalith.FrontComposer.Contracts.Attributes;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Services.ProjectionSlots;
+using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Telemetry;
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
@@ -164,12 +165,27 @@ public sealed class ProjectionSlotRegistryTests {
         registry.Resolve(typeof(SlotProjection), null, "Priority").ShouldBeNull();
     }
 
-    [Fact]
-    public void Resolve_OpenGenericComponent_FallsBackToDefault() {
-        ProjectionSlotRegistry registry = NewRegistry(
-            Descriptor("Priority", typeof(int), null, typeof(OpenGenericSlot<>)));
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Resolve_OpenGenericComponent_FallsBackToDefault(bool useOpenConstructedType)
+    {
+        Type componentType = useOpenConstructedType
+            ? typeof(OpenGenericSlot<>).MakeGenericType(typeof(List<>))
+            : typeof(OpenGenericSlot<>);
+        CapturingLogger<ProjectionSlotRegistry> logger = new();
+        ProjectionSlotDescriptor descriptor = Descriptor(
+            nameof(SlotProjection.Priority), typeof(int), null, componentType);
+        ProjectionSlotRegistry registry = new(logger, [new ProjectionSlotDescriptorSource([descriptor])]);
 
-        registry.Resolve(typeof(SlotProjection), null, "Priority").ShouldBeNull();
+        CapturedLogEntry entry = logger.Entries.ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Warning);
+        entry.EventId.Id.ShouldBe(5826);
+        entry.EventId.Name.ShouldBe("ProjectionSlotInvalidComponent");
+        // This digest represents the registration reason "Component type is open generic."
+        entry.State["ReasonCategory"].ShouldBe("sha256:6e56c444cd6ae90c");
+
+        registry.Resolve(typeof(SlotProjection), null, nameof(SlotProjection.Priority)).ShouldBeNull();
     }
 
     [Fact]
