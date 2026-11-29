@@ -4319,7 +4319,7 @@ So that failures, retries, deferrals, and partial effects cannot disappear or be
 **Given** a valid or malformed handoff
 **When** the total classifier evaluates it
 **Then** it assigns exactly one permitted state such as gate-frozen, no-releasable, rejected, compliant, deferred, missing-artifact, partial-publish, or other non-compliant
-**And** a missing, duplicate, malformed, or unauthenticated artifact becomes missing-artifact rather than deferred.
+**And** once higher-priority incident and authenticated deferral checks have been evaluated, a missing, duplicate, malformed or unauthenticated required artifact follows AD-15’s Priority 3 conditions for `missing-artifact`. [AD-15](architecture/architecture-gov-1-2026-07-19/ARCHITECTURE-SPINE.md#ad-15--adopted-release-to-verifier-handoff-preserves-the-original-candidate)
 
 **Given** publication is about to mutate NuGet or GitHub Release state
 **When** the first product-publication action begins
@@ -4454,7 +4454,7 @@ So that implementation does not infer authority from architecture prose or envir
 
 **Acceptance Criteria:**
 
-**Given** AD-19, D-16, the legacy caller state, and the approved incident runbook
+**Given** AD-19, D-16, the legacy caller state and the runbook revision identified in the [November 29 runbook approval](../implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md#revised-runbook-approval-and-verification-confirmation--2026-11-29)
 **When** the named owners review the posture
 **Then** a dated decision addresses the secretless builder, candidate-free publisher, production halt, deny-only emergency stop, no-exception posture, and incident acknowledgement/containment target
 **And** it states accept or reject for the exact source identities reviewed.
@@ -4478,7 +4478,7 @@ So that future execution begins from one agreed publication-safety contract.
 **Acceptance Criteria:**
 
 **Given** GOV-SRC-1 has reconciled all canonical publication sources
-**When** the Product Owner and Release Owner review the [nine source identities](../implementation-artifacts/spec-17-1-reconcile-publication-governance-sources.md#source-digests-for-the-2026-11-29-course-correction), they reproduce every SHA-256 from its Git blob at the reviewed commit
+**When** the Product Owner and Release Owner review the [nine source identities](../implementation-artifacts/spec-17-1-reconcile-publication-governance-sources.md#source-digests-after-the-2026-11-29-prd-update), they reproduce every SHA-256 from its Git blob at the reviewed commit
 **Then** a dated decision cites each exact source path and digest and states accept or reject
 **And** labels, summaries, or later branch content cannot substitute for the reviewed bytes.
 
@@ -4508,7 +4508,8 @@ So that every publication-capable attempt has one durable state model before his
 **Given** deferred-no-ci-handoff
 **When** the accepted classifier evaluates it
 **Then** it is valid only as the sole deferred sentinel and remains terminal, incident-bearing, and permanent
-**And** missing, duplicated, malformed, or unauthenticated handoffs classify as missing-artifact instead.
+**And** the classifier applies AD-15’s ordered predicates first. A qualifying publication-start or external-effect case that fails any compliant-candidate requirement is `partial-publish-incident` and requires immutable incident preservation, including when no external bytes exist and a required archive is missing.
+**And** remaining missing, duplicate, malformed or unauthenticated handoff evidence uses AD-15’s Priority 3 conditions for `missing-artifact`. [AD-15](architecture/architecture-gov-1-2026-07-19/ARCHITECTURE-SPINE.md#ad-15--adopted-release-to-verifier-handoff-preserves-the-original-candidate)
 
 **Given** an incident or partial publication has been recorded
 **When** a rerun or later verification succeeds
