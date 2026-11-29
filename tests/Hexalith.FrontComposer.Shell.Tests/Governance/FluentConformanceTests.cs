@@ -1,5 +1,9 @@
 using System.Text.RegularExpressions;
 
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
 using Shouldly;
 
 namespace Hexalith.FrontComposer.Shell.Tests.Governance;
@@ -94,15 +98,15 @@ public sealed class FluentConformanceTests {
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Singleline);
 
     private static readonly Regex FluentComponentOpeningTag = new(
-        "<Fluent[A-Za-z0-9_]+\\b(?<attributes>[^>]*)>",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Singleline);
+        "@\\*(?s:.*?)\\*@|(?<tag><Fluent[A-Za-z0-9_]+(?=\\s|/|>))",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    private static readonly Regex ComponentClassAttribute = new(
-        "\\b(?:Class|class)\\s*=\\s*\"(?<value>[^\"]+)\"",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Singleline);
+    private static readonly Regex ComponentAttribute = new(
+        "\\G\\s+(?<name>[^\\s=/>]+)(?:\\s*=\\s*(?:(?<quote>[\"'])|[^\\s>]+))?",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex CssClassToken = new(
-        "(?<![-\\w])(?<class>[A-Za-z_][A-Za-z0-9_-]*)(?![-\\w])",
+        "(?:^|(?<=[ \\t\\r\\n\\f]))[A-Za-z_][A-Za-z0-9_-]*(?=$|[ \\t\\r\\n\\f])",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private static readonly Regex CssComments = new(
@@ -411,6 +415,66 @@ public sealed class FluentConformanceTests {
         "<div class=\"raw-root\"></div>",
         ".raw-root { min-height: 32px; }",
         false)]
+    [InlineData(
+        """<FluentButton Class="@("dead-root")" />""",
+        ".dead-root { min-height: 32px; }",
+        true)]
+    [InlineData(
+        """<FluentButton Title="a > b" Class="@(count > 1 ? "live-root" : "dead-root")" />""",
+        ".dead-root { min-height: 32px; }",
+        true)]
+    [InlineData(
+        """<FluentButton Class='@($"prefix-{Kind} dead-root {Extra}")' />""",
+        ".dead-root { min-height: 32px; }",
+        true)]
+    [InlineData(
+        """<FluentButton Class="@($"dead-root other-{Kind}")" />""",
+        ".host ::deep .dead-root { min-height: 32px; }",
+        false)]
+    [InlineData(
+        """<FluentButton Class="@CssClass" />""",
+        ".CssClass { min-height: 32px; }",
+        false)]
+    [InlineData(
+        """<FluentButton Class="@BuildClass("dead-root")" />""",
+        ".dead-root { min-height: 32px; }",
+        false)]
+    [InlineData(
+        """<FluentButton Class="@($"{Prefix}dead-root dead-root-{Suffix}")" />""",
+        ".dead-root, .dead-root- { min-height: 32px; }",
+        false)]
+    [InlineData(
+        """<FluentButton Class="@($"dead-root+{Suffix}")" />""",
+        ".dead-root { min-height: 32px; }",
+        false)]
+    [InlineData(
+        """<FluentButton Class="@(true ? "live-root" : "dead-root")" />""",
+        ".dead-root { min-height: 32px; }",
+        false)]
+    [InlineData(
+        """<FluentButton Title="@("Class='dead-root'")" data-class="dead-root" Class="live-root" />""",
+        ".dead-root { min-height: 32px; }",
+        false)]
+    [InlineData(
+        """<FluentButton Class='@((true) ? "live-root" : "dead-root")' />""",
+        ".dead-root { min-height: 32px; }",
+        false)]
+    [InlineData(
+        """<FluentButton Class='@((((false))) ? "dead-root" : "live-root")' />""",
+        ".dead-root { min-height: 32px; }",
+        false)]
+    [InlineData(
+        """@* <FluentButton Class='@("dead-root")' /> *@""",
+        ".dead-root { min-height: 32px; }",
+        false)]
+    [InlineData(
+        """
+        @* <FluentButton Class='@("live-root")' />
+           <FluentButton Class='@("live-root")' /> *@
+        <FluentButton Class='@("dead-root")' />
+        """,
+        ".dead-root { min-height: 32px; }",
+        true)]
     public void Scoped_css_guard_detects_dead_fluent_root_classes(
         string razor,
         string css,
@@ -687,19 +751,14 @@ public sealed class FluentConformanceTests {
 
         List<string> offenders = [];
         foreach (Match tagMatch in FluentComponentOpeningTag.Matches(razor)) {
-            Match classMatch = ComponentClassAttribute.Match(tagMatch.Groups["attributes"].Value);
-            if (!classMatch.Success) {
+            // The comment alternative consumes any apparent component tags within it.
+            if (!tagMatch.Groups["tag"].Success) {
                 continue;
             }
 
-            string classValue = classMatch.Groups["value"].Value;
-            if (classValue.Contains('@', StringComparison.Ordinal)) {
-                continue;
-            }
-
-            int line = razor.Take(tagMatch.Index).Count(c => c == '\n') + 1;
-            foreach (string className in SplitStaticCssClasses(classValue)) {
+            foreach (string className in FindFluentRootClasses(razor, tagMatch.Index + tagMatch.Length)) {
                 if (localScopedClasses.Contains(className)) {
+                    int line = razor.Take(tagMatch.Index).Count(c => c == '\n') + 1;
                     offenders.Add($"{displayPath}:{line} `{className}`");
                 }
             }
@@ -732,9 +791,114 @@ public sealed class FluentConformanceTests {
         return classes;
     }
 
-    private static IEnumerable<string> SplitStaticCssClasses(string classValue) {
-        foreach (Match match in CssClassToken.Matches(classValue)) {
-            yield return match.Groups["class"].Value;
+    private static IEnumerable<string> FindFluentRootClasses(string razor, int position)
+    {
+        // Read whole attributes so a quoted > or a nested C# string cannot end the tag early.
+        for (Match attribute = ComponentAttribute.Match(razor, position);
+            attribute.Success;
+            attribute = ComponentAttribute.Match(razor, position))
+        {
+            int valueStart = attribute.Index + attribute.Length;
+            position = valueStart;
+            Group quote = attribute.Groups["quote"];
+            if (!quote.Success || valueStart == razor.Length)
+            {
+                continue;
+            }
+
+            char delimiter = quote.ValueSpan[0];
+            bool isClass = attribute.Groups["name"].Value is "Class" or "class";
+            if (razor[valueStart] == '@' && !razor.AsSpan(valueStart).StartsWith("@@", StringComparison.Ordinal))
+            {
+                ExpressionSyntax expression = SyntaxFactory.ParseExpression(razor, valueStart + 1, consumeFullText: false);
+                int valueEnd = valueStart + 1 + expression.FullSpan.End;
+                if (expression.ContainsDiagnostics || valueEnd >= razor.Length || razor[valueEnd] != delimiter)
+                {
+                    return [];
+                }
+
+                if (isClass)
+                {
+                    return FindExpressionClasses(expression);
+                }
+
+                position = valueEnd + 1;
+                continue;
+            }
+
+            int closingQuote = razor.IndexOf(delimiter, valueStart);
+            if (closingQuote < 0)
+            {
+                return [];
+            }
+
+            if (isClass)
+            {
+                string classValue = razor[valueStart..closingQuote];
+                return classValue.Contains('@', StringComparison.Ordinal) ? [] : SplitLiteralCssClasses(classValue);
+            }
+
+            position = closingQuote + 1;
+        }
+
+        return [];
+    }
+
+    private static IEnumerable<string> FindExpressionClasses(ExpressionSyntax expression)
+        => UnwrapParentheses(expression) switch
+        {
+            LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.StringLiteralExpression)
+                => SplitLiteralCssClasses(literal.Token.ValueText),
+            ConditionalExpressionSyntax conditional => UnwrapParentheses(conditional.Condition).Kind() switch
+            {
+                SyntaxKind.TrueLiteralExpression => FindExpressionClasses(conditional.WhenTrue),
+                SyntaxKind.FalseLiteralExpression => FindExpressionClasses(conditional.WhenFalse),
+                _ => FindExpressionClasses(conditional.WhenTrue)
+                    .Concat(FindExpressionClasses(conditional.WhenFalse)).Distinct(StringComparer.Ordinal),
+            },
+            InterpolatedStringExpressionSyntax interpolated => FindInterpolatedClasses(interpolated),
+            _ => [],
+        };
+
+    private static ExpressionSyntax UnwrapParentheses(ExpressionSyntax expression)
+    {
+        while (expression is ParenthesizedExpressionSyntax parenthesized)
+        {
+            expression = parenthesized.Expression;
+        }
+
+        return expression;
+    }
+
+    private static IEnumerable<string> FindInterpolatedClasses(InterpolatedStringExpressionSyntax expression)
+    {
+        for (int index = 0; index < expression.Contents.Count; index++)
+        {
+            if (expression.Contents[index] is InterpolatedStringTextSyntax text)
+            {
+                // An interpolation can contribute any prefix or suffix to an adjacent token.
+                foreach (string className in SplitLiteralCssClasses(text.TextToken.ValueText,
+                    startsAfterInterpolation: index > 0,
+                    endsBeforeInterpolation: index < expression.Contents.Count - 1))
+                {
+                    yield return className;
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<string> SplitLiteralCssClasses(
+        string value,
+        bool startsAfterInterpolation = false,
+        bool endsBeforeInterpolation = false)
+    {
+        foreach (Match match in CssClassToken.Matches(value))
+        {
+            if ((!startsAfterInterpolation || match.Index > 0)
+                && (!endsBeforeInterpolation || match.Index + match.Length < value.Length))
+            {
+                yield return match.Value;
+            }
         }
     }
 
