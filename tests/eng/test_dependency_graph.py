@@ -3047,8 +3047,14 @@ class PolicyShapeTests(unittest.TestCase):
         with self.assertRaisesRegex(dg.GraphError, "literal NuGet version"):
             self._evaluate_frontcomposer_profile(catalog, profile_name="strict-catalog-v1")
         # The authored candidate's real package pins/import are checked without a rewrite.
-        actual = (ROOT / "references/Hexalith.Builds/Props/Directory.Packages.props").read_bytes()
-        self.assertEqual(1, self._evaluate_frontcomposer_profile(actual, logging_target=self._analyzer_logging_target())["selectors_validated"])
+        props = ROOT / "references/Hexalith.Builds/Props"
+        actual = (props / "Directory.Packages.props").read_bytes()
+        compatibility = props / "Projects.PackageCompatibility.props"
+        self.assertEqual(1, self._evaluate_frontcomposer_profile(
+            actual,
+            logging_target=self._analyzer_logging_target(),
+            compat_props=compatibility.read_bytes() if compatibility.is_file() else None,
+        )["selectors_validated"])
 
     def test_unified_sdk11_catalog_drops_net10_compatibility_views(self) -> None:
         catalog = ET.fromstring((ROOT / "references/Hexalith.Builds/Props/Directory.Packages.props").read_bytes())
