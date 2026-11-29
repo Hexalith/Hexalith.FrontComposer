@@ -33,7 +33,7 @@ public sealed class ProjectionTemplateAssemblySourceTests {
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Constructor_SnapshotsMutableDescriptorsInOrder(bool useArray) {
+    public void Constructor_StoresDescriptorList(bool useArray) {
         ProjectionTemplateDescriptor first = new(
             typeof(string),
             null,
@@ -54,7 +54,7 @@ public sealed class ProjectionTemplateAssemblySourceTests {
     }
 
     [Fact]
-    public void Descriptors_RejectsWritesThroughListInterface() {
+    public void DescriptorsRejectWritesThroughListInterface() {
         ProjectionTemplateDescriptor descriptor = new(
             typeof(string),
             null,

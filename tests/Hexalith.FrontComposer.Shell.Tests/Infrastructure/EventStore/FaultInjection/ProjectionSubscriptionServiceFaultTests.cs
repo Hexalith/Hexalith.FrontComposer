@@ -167,7 +167,7 @@ public sealed class ProjectionSubscriptionServiceFaultTests {
     }
 
     [Fact]
-    public async Task DisposeDuringBlockedSubscribe_ReturnsBeforeDeferredConnectionTeardown()
+    public async Task DisposeDuringBlockedSubscribe_CompletesWithinBoundedWait()
     {
         await using FaultInjectingProjectionHubConnection harness = new();
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -224,7 +224,7 @@ public sealed class ProjectionSubscriptionServiceFaultTests {
     }
 
     [Fact]
-    public async Task DisposeDuringBlockedCancellationCallback_DoesNotDelayTransportTeardown()
+    public async Task DisposeDuringBlockedCancellationCallbackDoesNotDelayTransportTeardown()
     {
         await using FaultInjectingProjectionHubConnection harness = new();
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;

@@ -946,7 +946,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
 
     /// <summary>Verifies that a slot render failure preserves the generated Counter row.</summary>
     [Fact]
-    public async Task CounterProjectionView_Level3Slot_RenderFaultKeepsGeneratedRow() {
+    public async Task CounterProjectionViewKeepsGeneratedRowWhenLevel3SlotFaults() {
         UseFakeTime(s_fixedNow);
         using CultureScope culture = new(CultureInfo.InvariantCulture);
         ListLogger<FcFieldSlotHost<CounterProjection, int>> slotLogger = new();
