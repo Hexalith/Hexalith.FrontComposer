@@ -20,11 +20,14 @@ namespace Hexalith.FrontComposer.Shell.Services.ProjectionTemplates;
 public sealed class ProjectionTemplateAssemblySource {
     public const string GeneratedTypeName = "__FrontComposerProjectionTemplatesRegistration";
 
+    /// <summary>Initializes the source with a snapshot of the descriptors in registration order.</summary>
+    /// <param name="descriptors">The descriptors supplied by the consuming assembly.</param>
     public ProjectionTemplateAssemblySource(IReadOnlyList<ProjectionTemplateDescriptor> descriptors) {
         ArgumentNullException.ThrowIfNull(descriptors);
-        Descriptors = descriptors;
+        Descriptors = Array.AsReadOnly(descriptors.ToArray());
     }
 
+    /// <summary>Gets the read-only snapshot of the descriptors supplied to this source.</summary>
     public IReadOnlyList<ProjectionTemplateDescriptor> Descriptors { get; }
 
     /// <summary>

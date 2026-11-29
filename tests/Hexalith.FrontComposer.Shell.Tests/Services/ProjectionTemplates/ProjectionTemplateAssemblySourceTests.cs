@@ -30,15 +30,39 @@ public sealed class ProjectionTemplateAssemblySourceTests {
     public void Constructor_NullDescriptors_Throws() => Should.Throw<ArgumentNullException>(() =>
             new ProjectionTemplateAssemblySource(null!));
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Constructor_SnapshotsMutableDescriptorsInOrder(bool useArray) {
+        ProjectionTemplateDescriptor first = new(
+            typeof(string),
+            null,
+            typeof(int),
+            ProjectionTemplateContractVersion.Current);
+        ProjectionTemplateDescriptor second = new(
+            typeof(int),
+            null,
+            typeof(string),
+            ProjectionTemplateContractVersion.Current);
+        ProjectionTemplateDescriptor[] expected = [first, second];
+        IReadOnlyList<ProjectionTemplateDescriptor> descriptors = useArray ? expected.ToArray() : expected.ToList();
+
+        ProjectionTemplateAssemblySource source = new(descriptors);
+        ((IList<ProjectionTemplateDescriptor>)descriptors)[0] = second;
+
+        source.Descriptors.ShouldBe(expected);
+    }
+
     [Fact]
-    public void Constructor_StoresDescriptorList() {
+    public void Descriptors_RejectsWritesThroughListInterface() {
         ProjectionTemplateDescriptor descriptor = new(
             typeof(string),
             null,
             typeof(int),
             ProjectionTemplateContractVersion.Current);
         ProjectionTemplateAssemblySource source = new([descriptor]);
-        source.Descriptors.Count.ShouldBe(1);
-        source.Descriptors[0].ShouldBe(descriptor);
+
+        Should.Throw<NotSupportedException>(
+            () => ((IList<ProjectionTemplateDescriptor>)source.Descriptors)[0] = descriptor);
     }
 }
