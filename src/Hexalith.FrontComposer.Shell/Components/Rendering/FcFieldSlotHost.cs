@@ -2,6 +2,9 @@ using Hexalith.FrontComposer.Contracts.Attributes;
 using Hexalith.FrontComposer.Contracts.DevMode;
 using Hexalith.FrontComposer.Contracts.Diagnostics;
 using Hexalith.FrontComposer.Contracts.Rendering;
+#if DEBUG
+using Hexalith.FrontComposer.Shell.Components.DevMode;
+#endif
 using Hexalith.FrontComposer.Shell.Components.Diagnostics;
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
 using Hexalith.FrontComposer.Shell.Services;
@@ -21,6 +24,9 @@ namespace Hexalith.FrontComposer.Shell.Components.Rendering;
 /// <typeparam name="TProjection">Projection type owning the field.</typeparam>
 /// <typeparam name="TField">Selected field type.</typeparam>
 public sealed class FcFieldSlotHost<TProjection, TField> : ComponentBase {
+#if DEBUG
+    private readonly string _annotationInstanceKey = Guid.NewGuid().ToString("N");
+#endif
     private ErrorBoundary? _boundary;
     private bool _publishedFault;
 
@@ -141,7 +147,21 @@ public sealed class FcFieldSlotHost<TProjection, TField> : ComponentBase {
 
         builder.AddAttribute(1, "Context", context);
         builder.CloseComponent();
+#if DEBUG
+        builder.AddContent(2, (RenderFragment)(annotation => RenderAnnotation(annotation, descriptor, context.Field.Name)));
+#endif
     }
+
+#if DEBUG
+    private void RenderAnnotation(
+        RenderTreeBuilder builder,
+        ProjectionSlotDescriptor descriptor,
+        string fieldName,
+        string? diagnosticId = null)
+        => DevModeOverrideAnnotation.Render(
+            builder, Services, _annotationInstanceKey, typeof(TProjection), descriptor.ComponentType,
+            ProjectionRole, CustomizationLevel.Level3, fieldName, diagnosticId);
+#endif
 
     private RenderFragment RenderFailure(
         Exception exception,
@@ -180,6 +200,9 @@ public sealed class FcFieldSlotHost<TProjection, TField> : ComponentBase {
             builder.AddAttribute(5, "ChildContent", (RenderFragment)(fallback =>
                 fallback.AddContent(0, RenderDefault?.Invoke(context))));
             builder.CloseComponent();
+#if DEBUG
+            builder.AddContent(6, (RenderFragment)(annotation => RenderAnnotation(annotation, descriptor, context.Field.Name, diagnostic.Id)));
+#endif
         };
 
     private void Recover() {

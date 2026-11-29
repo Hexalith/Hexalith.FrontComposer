@@ -2,6 +2,8 @@ using Bunit;
 
 using Hexalith.FrontComposer.Contracts.Attributes;
 using Hexalith.FrontComposer.Contracts.Diagnostics;
+using Hexalith.FrontComposer.Contracts.DevMode;
+using Hexalith.FrontComposer.Shell.Services.DevMode;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Components.Rendering;
 using Hexalith.FrontComposer.Shell.Services;
@@ -67,6 +69,68 @@ public sealed class FcFieldSlotHostTests : BunitContext {
 
         cut.Markup.ShouldContain("priority=7");
     }
+
+#if DEBUG
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OverlayInspectsSlotSelectionAndRenderFailure(bool throwsOnRender)
+    {
+        DevModeOverlayController controller = new();
+        Services.AddSingleton<IDevModeOverlayController>(controller);
+        ProjectionSlotRegistry registry = new(
+            NullLogger<ProjectionSlotRegistry>.Instance,
+            [new ProjectionSlotDescriptorSource([
+                new ProjectionSlotDescriptor(
+                    typeof(SlotProjection), nameof(SlotProjection.Priority), typeof(int), null,
+                    throwsOnRender ? typeof(ThrowingPrioritySlot) : typeof(EchoPrioritySlot),
+                    ProjectionSlotContractVersion.Current)])]);
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(registry));
+
+        IRenderedComponent<FcFieldSlotHost<SlotProjection, int>> cut = Render<FcFieldSlotHost<SlotProjection, int>>(parameters => parameters
+            .Add(p => p.Parent, new SlotProjection(7, "Row content"))
+            .Add(p => p.Value, 7)
+            .Add(p => p.Field, NewField(nameof(SlotProjection.Priority)))
+            .Add(p => p.ProjectionRole, ProjectionRole.DetailRecord)
+            .Add(p => p.RenderContext, NewRenderContext())
+            .Add(p => p.RenderDefault, _ => builder => builder.AddContent(0, "Generated slot fallback")));
+
+        cut.FindAll(".fc-devmode-annotation").ShouldBeEmpty();
+        controller.Toggle();
+        cut.WaitForAssertion(() => cut.FindAll(".fc-devmode-annotation").Count.ShouldBe(1));
+        cut.Find(".fc-devmode-annotation").Click();
+
+        ComponentTreeNode node = controller.SelectedNode.ShouldNotBeNull();
+        node.CurrentLevel.ShouldBe(CustomizationLevel.Level3);
+        node.Role.ShouldBe(ProjectionRole.DetailRecord);
+        node.FieldAccessor.ShouldBe(nameof(SlotProjection.Priority));
+        node.HasActiveOverride.ShouldBe(!throwsOnRender);
+        node.DiagnosticId.ShouldBe(throwsOnRender ? FcDiagnosticIds.HFC2115_CustomizationOverrideRenderFault : null);
+        cut.Markup.ShouldContain(throwsOnRender ? "Generated slot fallback" : "priority=7");
+
+        if (!throwsOnRender)
+        {
+            cut.Find(".fc-devmode-annotation-host").ParentElement
+                .ShouldBeSameAs(cut.Find("[data-priority]").ParentElement);
+            using IRenderedComponent<FcFieldSlotHost<SlotProjection, int>> second = Render<FcFieldSlotHost<SlotProjection, int>>(parameters => parameters
+                .Add(p => p.Parent, new SlotProjection(8, "Another row"))
+                .Add(p => p.Value, 8)
+                .Add(p => p.Field, NewField(nameof(SlotProjection.Priority)))
+                .Add(p => p.ProjectionRole, ProjectionRole.DetailRecord)
+                .Add(p => p.RenderContext, NewRenderContext()));
+            second.Find(".fc-devmode-annotation").Click();
+            ComponentTreeNode otherNode = controller.SelectedNode.ShouldNotBeNull();
+            otherNode.AnnotationKey.ShouldNotBe(node.AnnotationKey);
+            otherNode.SourceComponentIdentity.ShouldBe(node.SourceComponentIdentity);
+            otherNode.DescriptorHash.ShouldBe(node.DescriptorHash);
+            cut.Find(".fc-devmode-annotation").Click();
+            controller.SelectedNode.ShouldBe(node);
+        }
+
+        controller.Toggle();
+        cut.WaitForAssertion(() => cut.FindAll(".fc-devmode-annotation").ShouldBeEmpty());
+    }
+#endif
 
     [Fact]
     public void Render_NoDescriptor_FallsBackToRenderDefault() {

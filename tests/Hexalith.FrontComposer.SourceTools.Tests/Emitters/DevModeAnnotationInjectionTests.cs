@@ -36,6 +36,24 @@ public sealed class DevModeAnnotationInjectionTests {
     }
 
     [Fact]
+    public void ProjectionViewAnnotatesGridColumnsAndEmptyState()
+    {
+        ColumnModel prioritized = new("Name", "Name", TypeCategory.Text, null, false, EmptyBadges, priority: 1);
+        string source = RazorEmitter.Emit(Model(prioritized, Col("Count", TypeCategory.Numeric)));
+
+        source.ShouldContain("foreach (var __fcColumn in _templateColumnsDescriptor)");
+        source.ShouldContain("(__fcColumn.PropertyName is \"Name\") ? global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Level1");
+        source.ShouldContain("FieldAccessor: __fcColumn.PropertyName");
+        source.ShouldContain("AnnotationKey: \"OrderProjection-empty-state\"");
+
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        CSharpParseOptions debug = CSharpParseOptions.Default.WithPreprocessorSymbols("DEBUG");
+        CSharpSyntaxTree.ParseText(source, debug, cancellationToken: cancellationToken)
+            .GetDiagnostics(cancellationToken)
+            .ShouldBeEmpty();
+    }
+
+    [Fact]
     public void DevModeAnnotationInjection_ParsesAsValidCSharp() {
         string source = RazorEmitter.Emit(Model(Col("Name", TypeCategory.Text)));
 

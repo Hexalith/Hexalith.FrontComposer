@@ -85,6 +85,7 @@ public partial class DashboardWrongShapeProjectionView : ComponentBase, IAsyncDi
 #if DEBUG
     [Inject]
     private global::System.IServiceProvider DevModeServices { get; set; } = default!;
+    private readonly string _devModeAnnotationInstanceKey = System.Guid.NewGuid().ToString("N");
 #endif
 
     private int _disposed;
@@ -1276,6 +1277,29 @@ public partial class DashboardWrongShapeProjectionView : ComponentBase, IAsyncDi
             builder.AddAttribute(41, "CtaCommandName", (string?)null);
             builder.AddAttribute(42, "SuppressStandaloneStatus", true);
             builder.CloseComponent();
+            #if DEBUG
+            if (DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)
+            {
+                builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(43);
+                builder.AddAttribute(44, "Node", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(
+                    AnnotationKey: "DashboardWrongShapeProjection-empty-state" + _devModeAnnotationInstanceKey,
+                    Convention: new global::Hexalith.FrontComposer.Contracts.DevMode.ConventionDescriptor("DashboardWrongShapeProjection empty projection", "Generated empty projection body.", "Use the empty-state call-to-action annotation to configure the command.", global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Default),
+                    ContractTypeName: "DashboardWrongShapeProjection",
+                    CurrentLevel: global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Default,
+                    OriginatingProjectionTypeName: typeof(DashboardWrongShapeProjection).FullName ?? typeof(DashboardWrongShapeProjection).Name,
+                    Role: (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.Dashboard,
+                    FieldAccessor: (string?)null,
+                    Children: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode>.Empty,
+                    RenderEpoch: 0,
+                    ComponentTreeContractVersion: global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeContractVersion.Current,
+                    DescriptorHash: "DashboardWrongShapeProjection:DashboardWrongShapeProjection-empty-state",
+                    SourceComponentIdentity: "DashboardWrongShapeProjection.DashboardWrongShapeProjection-empty-state",
+                    StaleReasons: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeStaleReason>.Empty,
+                    IsUnsupported: false));
+                builder.AddAttribute(45, "CssClass", "fc-devmode-annotation");
+                builder.CloseComponent();
+            }
+            #endif
             return;
         }
 
@@ -1574,6 +1598,33 @@ public partial class DashboardWrongShapeProjectionView : ComponentBase, IAsyncDi
             builder.CloseElement();
         }));
         builder.CloseComponent();
+            #if DEBUG
+            if (DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)
+            {
+                foreach (var __fcColumn in _templateColumnsDescriptor)
+                {
+                    var __fcLevel = global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Default;
+                    string __fcProjectionName = typeof(DashboardWrongShapeProjection).FullName ?? typeof(DashboardWrongShapeProjection).Name;
+                    string __fcColumnKey = __fcProjectionName + ":grid-column:" + __fcColumn.PropertyName;
+                    builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(130);
+                    builder.SetKey(__fcColumnKey);
+                    builder.AddAttribute(131, "Node", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(
+                        AnnotationKey: __fcColumnKey + _devModeAnnotationInstanceKey,
+                        Convention: new global::Hexalith.FrontComposer.Contracts.DevMode.ConventionDescriptor(string.IsNullOrWhiteSpace(__fcColumn.Header) ? __fcColumn.PropertyName : __fcColumn.Header, "Generated grid column.", "Use field annotations to configure the column.", global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Level1),
+                        ContractTypeName: __fcProjectionName,
+                        CurrentLevel: __fcLevel,
+                        OriginatingProjectionTypeName: __fcProjectionName,
+                        Role: (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.Dashboard,
+                        FieldAccessor: __fcColumn.PropertyName,
+                        Children: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode>.Empty,
+                        RenderEpoch: 0,
+                        ComponentTreeContractVersion: global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeContractVersion.Current,
+                        DescriptorHash: __fcColumnKey,
+                        SourceComponentIdentity: __fcColumnKey));
+                    builder.CloseComponent();
+                }
+            }
+            #endif
         };
 
         builder.AddMarkupContent(100, "<!-- Phone-viewport layout (UX-DR7 phone variant) deferred to Story 10-2 -->");

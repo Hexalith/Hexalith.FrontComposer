@@ -6,6 +6,7 @@ using Hexalith.FrontComposer.Contracts.DevMode;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Components.Rendering;
 using Hexalith.FrontComposer.Shell.Services;
+using Hexalith.FrontComposer.Shell.Services.DevMode;
 using Hexalith.FrontComposer.Shell.Services.ProjectionTemplates;
 using Hexalith.FrontComposer.Shell.Components.Diagnostics;
 
@@ -53,6 +54,43 @@ public sealed class FcProjectionViewOverrideHostTests : BunitContext {
         cut.Markup.ShouldContain("Alpha");
         cut.Markup.ShouldContain("Beta");
     }
+
+#if DEBUG
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OverlayInspectsReplacementSelectionAndRenderFailure(bool throwsOnRender)
+    {
+        DevModeOverlayController controller = new();
+        Services.AddSingleton<IDevModeOverlayController>(controller);
+        Type component = throwsOnRender ? typeof(ThrowingReplacement) : typeof(EchoReplacement);
+
+        IRenderedComponent<FcProjectionViewOverrideHost<ViewProjection>> cut = Render<FcProjectionViewOverrideHost<ViewProjection>>(parameters => parameters
+            .Add(p => p.Descriptor, NewDescriptor(component))
+            .Add(p => p.Context, NewContext([new ViewProjection(1, "Visible row")], role: ProjectionRole.DetailRecord)));
+
+        cut.FindAll(".fc-devmode-annotation").ShouldBeEmpty();
+        controller.Toggle();
+        cut.WaitForAssertion(() => cut.FindAll(".fc-devmode-annotation").Count.ShouldBe(1));
+        cut.Find(".fc-devmode-annotation").Click();
+
+        ComponentTreeNode node = controller.SelectedNode.ShouldNotBeNull();
+        node.CurrentLevel.ShouldBe(CustomizationLevel.Level4);
+        node.Role.ShouldBe(ProjectionRole.DetailRecord);
+        node.FieldAccessor.ShouldBeNull();
+        node.HasActiveOverride.ShouldBe(!throwsOnRender);
+        node.DiagnosticId.ShouldBe(throwsOnRender ? FcDiagnosticIds.HFC2121_ProjectionViewOverrideRenderFault : null);
+        cut.Markup.ShouldContain(throwsOnRender ? "Generated fallback" : "Visible row");
+        if (!throwsOnRender)
+        {
+            cut.Find(".fc-devmode-annotation-host").ParentElement
+                .ShouldBeSameAs(cut.Find("[override-count]").ParentElement);
+        }
+
+        controller.Toggle();
+        cut.WaitForAssertion(() => cut.FindAll(".fc-devmode-annotation").ShouldBeEmpty());
+    }
+#endif
 
     [Fact]
     public void Render_RepeatedRendersWithDifferentItems_PassFreshContext() {

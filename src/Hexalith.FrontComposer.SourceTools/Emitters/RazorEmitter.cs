@@ -47,7 +47,7 @@ public static class RazorEmitter {
         EmitStrategyMembers(sb, model, properties);
         EmitLifecycleHooks(sb, model);
         EmitFormatters(sb, model);
-        EmitBuildRenderTree(sb, model);
+        EmitBuildRenderTree(sb, model, properties);
         EmitClassFooter(sb);
 
         // Story 11.21 ASP0006 — the emitters above write runtime `seq++` counters; the rewriter
@@ -199,6 +199,7 @@ public static class RazorEmitter {
         _ = sb.AppendLine("#if DEBUG");
         _ = sb.AppendLine("    [Inject]");
         _ = sb.AppendLine("    private global::System.IServiceProvider DevModeServices { get; set; } = default!;");
+        _ = sb.AppendLine("    private readonly string _devModeAnnotationInstanceKey = System.Guid.NewGuid().ToString(\"N\");");
         _ = sb.AppendLine("#endif");
         _ = sb.AppendLine();
 
@@ -858,7 +859,8 @@ public static class RazorEmitter {
         string? fieldAccessor,
         string? unsupportedTypeName,
         string currentLevel = "Default",
-        bool isUnsupported = false) {
+        bool isUnsupported = false,
+        bool distinguishViewInstance = false) {
         string roleExpr = RoleExpression(model);
         string fieldLiteral = fieldAccessor is null
             ? "(string?)null"
@@ -872,7 +874,9 @@ public static class RazorEmitter {
         _ = sb.AppendLine(indent + "{");
         _ = sb.AppendLine(indent + "    " + builderName + ".OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(" + seqVariable + "++);");
         _ = sb.AppendLine(indent + "    " + builderName + ".AddAttribute(" + seqVariable + "++, \"Node\", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(");
-        _ = sb.AppendLine(indent + "        AnnotationKey: \"" + RoleBodyHelpers.EscapeString(annotationKey) + "\",");
+        string annotationKeyLiteral = "\"" + RoleBodyHelpers.EscapeString(annotationKey) + "\"";
+        _ = sb.AppendLine(indent + "        AnnotationKey: " + annotationKeyLiteral
+            + (distinguishViewInstance ? " + _devModeAnnotationInstanceKey" : string.Empty) + ",");
         _ = sb.AppendLine(indent + "        Convention: new global::Hexalith.FrontComposer.Contracts.DevMode.ConventionDescriptor(\"" + RoleBodyHelpers.EscapeString(conventionName) + "\", \"" + RoleBodyHelpers.EscapeString(description) + "\", \"" + RoleBodyHelpers.EscapeString(recommendedOverride) + "\", global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel." + currentLevel + "),");
         _ = sb.AppendLine(indent + "        ContractTypeName: \"" + RoleBodyHelpers.EscapeString(contractTypeName) + "\",");
         _ = sb.AppendLine(indent + "        CurrentLevel: global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel." + currentLevel + ",");
@@ -2051,7 +2055,68 @@ public static class RazorEmitter {
         _ = sb.AppendLine();
     }
 
-    private static void EmitBuildRenderTree(StringBuilder sb, RazorModel model) {
+    private static void EmitGridColumnAnnotations(
+        StringBuilder sb, RazorModel model, EquatableArray<PropertyModel> properties) {
+        // Render one marker per visible column outside the data grid. This leaves Fluent's
+        // interactive headers and the virtualized rows independent of the developer overlay.
+        HashSet<string> labeledFields = new(
+            properties
+                .Where(static property => !string.IsNullOrWhiteSpace(property.DisplayName))
+                .Select(static property => property.Name),
+            StringComparer.Ordinal);
+        string[] annotatedFields = model.Columns
+            .Where(column => column.Priority.HasValue || column.DisplayFormat != FieldDisplayFormat.Default
+                || labeledFields.Contains(column.PropertyName))
+            .Select(static column => "\"" + RoleBodyHelpers.EscapeString(column.PropertyName) + "\"")
+            .ToArray();
+
+        const string levelType = "global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel";
+        string levelExpression = annotatedFields.Length == 0
+            ? levelType + ".Default"
+            : "(__fcColumn.PropertyName is " + string.Join(" or ", annotatedFields) + ") ? "
+                + levelType + ".Level1 : " + levelType + ".Default";
+        ColumnModel? statusColumn = model.Strategy == ProjectionRenderStrategy.StatusOverview
+            ? RoleBodyHelpers.ResolveStatusEnumColumn(model)
+            : null;
+
+        _ = sb.AppendLine("            #if DEBUG");
+        _ = sb.AppendLine("            if (DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)");
+        _ = sb.AppendLine("            {");
+        _ = sb.AppendLine("                foreach (var __fcColumn in _templateColumnsDescriptor)");
+        _ = sb.AppendLine("                {");
+        if (statusColumn is not null) {
+            _ = sb.AppendLine("                    if (__fcColumn.PropertyName != \"" + RoleBodyHelpers.EscapeString(statusColumn.PropertyName) + "\") { continue; }");
+        }
+        else if (model.Columns.Count > 15) {
+            _ = sb.AppendLine("                    if (hiddenColumnSet.Contains(__fcColumn.PropertyName)) { continue; }");
+        }
+
+        _ = sb.AppendLine("                    var __fcLevel = " + levelExpression + ";");
+        _ = sb.AppendLine("                    string __fcProjectionName = typeof(" + model.TypeReference + ").FullName ?? typeof(" + model.TypeReference + ").Name;");
+        _ = sb.AppendLine("                    string __fcColumnKey = __fcProjectionName + \":grid-column:\" + __fcColumn.PropertyName;");
+        _ = sb.AppendLine("                    builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(seq++);");
+        _ = sb.AppendLine("                    builder.SetKey(__fcColumnKey);");
+        _ = sb.AppendLine("                    builder.AddAttribute(seq++, \"Node\", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(");
+        _ = sb.AppendLine("                        AnnotationKey: __fcColumnKey + _devModeAnnotationInstanceKey,");
+        _ = sb.AppendLine("                        Convention: new global::Hexalith.FrontComposer.Contracts.DevMode.ConventionDescriptor(string.IsNullOrWhiteSpace(__fcColumn.Header) ? __fcColumn.PropertyName : __fcColumn.Header, \"Generated grid column.\", \"Use field annotations to configure the column.\", " + levelType + ".Level1),");
+        _ = sb.AppendLine("                        ContractTypeName: __fcProjectionName,");
+        _ = sb.AppendLine("                        CurrentLevel: __fcLevel,");
+        _ = sb.AppendLine("                        OriginatingProjectionTypeName: __fcProjectionName,");
+        _ = sb.AppendLine("                        Role: " + RoleExpression(model) + ",");
+        _ = sb.AppendLine("                        FieldAccessor: __fcColumn.PropertyName,");
+        _ = sb.AppendLine("                        Children: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode>.Empty,");
+        _ = sb.AppendLine("                        RenderEpoch: 0,");
+        _ = sb.AppendLine("                        ComponentTreeContractVersion: global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeContractVersion.Current,");
+        _ = sb.AppendLine("                        DescriptorHash: __fcColumnKey,");
+        _ = sb.AppendLine("                        SourceComponentIdentity: __fcColumnKey));");
+        _ = sb.AppendLine("                    builder.CloseComponent();");
+        _ = sb.AppendLine("                }");
+        _ = sb.AppendLine("            }");
+        _ = sb.AppendLine("            #endif");
+    }
+
+    private static void EmitBuildRenderTree(
+        StringBuilder sb, RazorModel model, EquatableArray<PropertyModel> properties) {
         bool isGrid = RoleBodyHelpers.IsGridRenderingStrategy(model.Strategy);
 
         _ = sb.AppendLine("    /// <inheritdoc />");
@@ -2134,6 +2199,9 @@ public static class RazorEmitter {
         _ = sb.AppendLine("            int seq = 100;");
 
         DispatchBody(sb, model);
+        if (isGrid && model.Columns.Count > 0) {
+            EmitGridColumnAnnotations(sb, model, properties);
+        }
 
         _ = sb.AppendLine("        };");
         _ = sb.AppendLine();
@@ -2522,6 +2590,21 @@ public static class RazorEmitter {
         // {ProjectionFqn}_EmptyStateSecondaryText convention key. The generator no longer emits
         // the per-view ResolveEmptyStateSecondaryText helper; the component owns the chain.
         _ = sb.AppendLine("            builder.CloseComponent();");
+        EmitDevModeAnnotation(
+            sb,
+            "builder",
+            "seq",
+            "            ",
+            model,
+            model.ArtifactName + "-empty-state",
+            model.TypeName + " empty projection",
+            "Generated empty projection body.",
+            "Use the empty-state call-to-action annotation to configure the command.",
+            model.TypeName,
+            fieldAccessor: null,
+            unsupportedTypeName: null,
+            currentLevel: model.EmptyStateCtaCommandName is null ? "Default" : "Level1",
+            distinguishViewInstance: true);
         _ = sb.AppendLine("            return;");
         _ = sb.AppendLine("        }");
         _ = sb.AppendLine();

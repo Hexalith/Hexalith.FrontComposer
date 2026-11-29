@@ -1,6 +1,9 @@
 using Hexalith.FrontComposer.Contracts.DevMode;
 using Hexalith.FrontComposer.Contracts.Diagnostics;
 using Hexalith.FrontComposer.Contracts.Rendering;
+#if DEBUG
+using Hexalith.FrontComposer.Shell.Components.DevMode;
+#endif
 using Hexalith.FrontComposer.Shell.Components.Diagnostics;
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
 using Hexalith.FrontComposer.Shell.Services;
@@ -34,6 +37,9 @@ namespace Hexalith.FrontComposer.Shell.Components.Rendering;
 public sealed class FcProjectionViewOverrideHost<TProjection> : ComponentBase, IAsyncDisposable {
     private const int RenderFailureCircuitBreaker = 3;
 
+#if DEBUG
+    private readonly string _annotationInstanceKey = Guid.NewGuid().ToString("N");
+#endif
     private ErrorBoundary? _boundary;
     private ProjectionViewOverrideDescriptor? _previousDescriptor;
     private RenderContext? _previousRenderContext;
@@ -123,7 +129,17 @@ public sealed class FcProjectionViewOverrideHost<TProjection> : ComponentBase, I
         builder.OpenComponent(0, Descriptor.ComponentType);
         builder.AddAttribute(1, "Context", Context);
         builder.CloseComponent();
+#if DEBUG
+        builder.AddContent(2, (RenderFragment)(annotation => RenderAnnotation(annotation)));
+#endif
     }
+
+#if DEBUG
+    private void RenderAnnotation(RenderTreeBuilder builder, string? diagnosticId = null)
+        => DevModeOverrideAnnotation.Render(
+            builder, Services, _annotationInstanceKey, typeof(TProjection), Descriptor.ComponentType,
+            Context.Role, CustomizationLevel.Level4, fieldName: null, diagnosticId);
+#endif
 
     private RenderFragment RenderFailure(Exception exception)
         => builder => {
@@ -171,6 +187,9 @@ public sealed class FcProjectionViewOverrideHost<TProjection> : ComponentBase, I
             builder.OpenComponent<FcCustomizationFallbackBoundary>(4);
             builder.AddAttribute(5, "ChildContent", (RenderFragment)RenderLowerLevel);
             builder.CloseComponent();
+#if DEBUG
+            builder.AddContent(6, (RenderFragment)(annotation => RenderAnnotation(annotation, diagnostic.Id)));
+#endif
         };
 
     private void RenderLowerLevel(RenderTreeBuilder builder)

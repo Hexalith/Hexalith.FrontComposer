@@ -55,6 +55,7 @@ public partial class TimelineProjectionView : ComponentBase, IDisposable
 #if DEBUG
     [Inject]
     private global::System.IServiceProvider DevModeServices { get; set; } = default!;
+    private readonly string _devModeAnnotationInstanceKey = System.Guid.NewGuid().ToString("N");
 #endif
 
     [CascadingParameter]
@@ -659,6 +660,29 @@ public partial class TimelineProjectionView : ComponentBase, IDisposable
             builder.AddAttribute(36, "CtaCommandName", (string?)null);
             builder.AddAttribute(37, "SuppressStandaloneStatus", true);
             builder.CloseComponent();
+            #if DEBUG
+            if (DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)
+            {
+                builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(38);
+                builder.AddAttribute(39, "Node", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(
+                    AnnotationKey: "TimelineProjection-empty-state" + _devModeAnnotationInstanceKey,
+                    Convention: new global::Hexalith.FrontComposer.Contracts.DevMode.ConventionDescriptor("TimelineProjection empty projection", "Generated empty projection body.", "Use the empty-state call-to-action annotation to configure the command.", global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Default),
+                    ContractTypeName: "TimelineProjection",
+                    CurrentLevel: global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Default,
+                    OriginatingProjectionTypeName: typeof(TimelineProjection).FullName ?? typeof(TimelineProjection).Name,
+                    Role: (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.Timeline,
+                    FieldAccessor: (string?)null,
+                    Children: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode>.Empty,
+                    RenderEpoch: 0,
+                    ComponentTreeContractVersion: global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeContractVersion.Current,
+                    DescriptorHash: "TimelineProjection:TimelineProjection-empty-state",
+                    SourceComponentIdentity: "TimelineProjection.TimelineProjection-empty-state",
+                    StaleReasons: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeStaleReason>.Empty,
+                    IsUnsupported: false));
+                builder.AddAttribute(40, "CssClass", "fc-devmode-annotation");
+                builder.CloseComponent();
+            }
+            #endif
             return;
         }
 

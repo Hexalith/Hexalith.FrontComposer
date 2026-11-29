@@ -1,14 +1,15 @@
 @namespace Hexalith.FrontComposer.Shell.Components.DevMode
 @using Hexalith.FrontComposer.Contracts.DevMode
 @using Hexalith.FrontComposer.Shell.Services.DevMode
+@using Microsoft.AspNetCore.Components.Web
 @using Microsoft.Extensions.DependencyInjection
 @using Microsoft.FluentUI.AspNetCore.Components
 @implements IAsyncDisposable
 @inject IServiceProvider Services
 
-@if (Controller?.IsActive == true && Node is not null)
+@if (_isActive && Node is not null)
 {
-    <span class="fc-devmode-annotation-host">
+    <span class="fc-devmode-annotation-host" @onclick:stopPropagation="true">
         <FluentButton Appearance="ButtonAppearance.Transparent"
                       Class="@CssClass"
                       aria-label="@AccessibleName"
@@ -20,9 +21,11 @@
 }
 
 @code {
+    private IDevModeOverlayController? _controller;
     private IDisposable? _registration;
-
-    private IDevModeOverlayController? Controller => Services.GetService<IDevModeOverlayController>();
+    private ComponentTreeNode? _registeredNode;
+    private bool _isActive;
+    private bool _disposed;
 
     [Parameter]
     public ComponentTreeNode? Node { get; set; }
@@ -40,22 +43,59 @@
                 ? $"{Node.Convention.Name} {Node.CurrentLevel}"
                 : $"{Node.Convention.Name} {Node.CurrentLevel} {UnsupportedTypeName}";
 
-    protected override void OnParametersSet()
+    protected override void OnInitialized()
     {
-        _registration?.Dispose();
-        _registration = null;
-
-        if (Controller?.IsActive == true && Node is not null)
+        _controller = Services.GetService<IDevModeOverlayController>();
+        if (_controller is not null)
         {
-            _registration = Controller.Register(Node);
+            _isActive = _controller.IsActive;
+            _controller.Changed += HandleOverlayChanged;
         }
+    }
+
+    protected override void OnParametersSet() => RefreshRegistration();
+
+    private void HandleOverlayChanged(object? sender, EventArgs args)
+    {
+        if (_controller?.IsActive == _isActive)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            // Registration also raises Changed. Defer visibility changes so a toggle
+            // cannot synchronously recurse through every annotation in a grid.
+            await Task.Yield();
+            if (_disposed || _controller is null || _controller.IsActive == _isActive)
+            {
+                return;
+            }
+
+            _isActive = _controller.IsActive;
+            RefreshRegistration();
+            StateHasChanged();
+        });
+    }
+
+    private void RefreshRegistration()
+    {
+        ComponentTreeNode? node = _isActive ? Node : null;
+        if (Equals(node, _registeredNode))
+        {
+            return;
+        }
+
+        _registration?.Dispose();
+        _registeredNode = node;
+        _registration = node is null ? null : _controller?.Register(node);
     }
 
     private Task OpenAsync()
     {
-        if (Controller is not null && Node is not null)
+        if (_controller is not null && Node is not null)
         {
-            _ = Controller.Open(Node.AnnotationKey, Node.RenderEpoch);
+            _ = _controller.Open(Node.AnnotationKey, Node.RenderEpoch);
         }
 
         return Task.CompletedTask;
@@ -63,8 +103,15 @@
 
     public ValueTask DisposeAsync()
     {
+        _disposed = true;
+        if (_controller is not null)
+        {
+            _controller.Changed -= HandleOverlayChanged;
+        }
+
         _registration?.Dispose();
         _registration = null;
+        _registeredNode = null;
         return ValueTask.CompletedTask;
     }
 }
