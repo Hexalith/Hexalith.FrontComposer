@@ -108,18 +108,16 @@
 
     <section aria-labelledby="fc-counter-grid-title" data-testid="fc-generated-counter-grid">
         <h2 id="fc-counter-grid-title">Generated Counter projection grid</h2>
-        <CascadingValue Name="SpecimenGeneratedDefaultGrid" Value="@GeneratedGrid">
-            @if (GeneratedGrid && GeneratedGridContext is { } generatedContext)
-            {
-                <CascadingValue Value="@generatedContext">
-                    <CounterProjectionView />
-                </CascadingValue>
-            }
-            else
-            {
-                <CounterProjectionView />
-            }
-        </CascadingValue>
+        @if (ColumnPrioritizer)
+        {
+            <FcColumnPrioritizer ViewKey="specimen-counter-columns" AllColumns="@CounterColumns">
+                @CounterGrid
+            </FcColumnPrioritizer>
+        }
+        else
+        {
+            @CounterGrid
+        }
     </section>
 
     <section aria-labelledby="fc-specimen-command-title" data-testid="fc-command-lifecycle">
@@ -220,6 +218,12 @@
 @code {
     private static readonly string[] Themes = ["light", "dark"];
     private static readonly string[] Densities = ["compact", "comfortable", "roomy"];
+    private static readonly IReadOnlyList<ColumnDescriptor> CounterColumns =
+    [
+        new(nameof(CounterProjection.Id), "Id", null),
+        new(nameof(CounterProjection.Count), "Count", null),
+        new(nameof(CounterProjection.LastUpdated), "Last changed", null),
+    ];
 
     [Parameter]
     [SupplyParameterFromQuery(Name = "theme")]
@@ -236,6 +240,9 @@
     [Parameter]
     [SupplyParameterFromQuery(Name = "generatedGrid")]
     public bool GeneratedGrid { get; set; }
+
+    [SupplyParameterFromQuery(Name = "columnPrioritizer")]
+    private bool ColumnPrioritizer { get; set; }
 
     [Parameter]
     [SupplyParameterFromQuery(Name = "accessibilityScenarios")]
@@ -269,9 +276,23 @@
                 Enum.Parse<DensityLevel>(ResolvedDensity, ignoreCase: true), IsReadOnly: false)
             : null;
 
+    private RenderFragment CounterGrid => @<CascadingValue Name="SpecimenGeneratedDefaultGrid" Value="@GeneratedGrid">
+        @if (GeneratedGrid && GeneratedGridContext is { } generatedContext)
+        {
+            <CascadingValue Value="@generatedContext">
+                <CounterProjectionView />
+            </CascadingValue>
+        }
+        else
+        {
+            <CounterProjectionView />
+        }
+    </CascadingValue>;
+
     private string BuildHref(string theme, string density)
         => $"{FrontComposerSpecimenRoutes.TypeSpecimen}?theme={theme}&density={density}"
             + (GeneratedGrid ? "&generatedGrid=true" : string.Empty)
+            + (ColumnPrioritizer ? "&columnPrioritizer=true" : string.Empty)
             + (AccessibilityScenarios ? "&accessibilityScenarios=true" : string.Empty);
 
     private static readonly TypeRampSlot[] TypeRamp = [

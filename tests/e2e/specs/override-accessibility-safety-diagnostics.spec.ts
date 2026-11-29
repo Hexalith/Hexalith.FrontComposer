@@ -68,6 +68,25 @@ test.describe('Story 6.4: override accessibility safety diagnostics', () => {
     );
   });
 
+  test('developer controls receive their component scoped styles', async ({ page }) => {
+    await page.goto(new URL('/counter/counter-projection', developmentBaseUrl).href);
+    await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+
+    const toggle = page.getByRole('button', { name: 'Toggle developer overlay (Ctrl+Shift+D)', exact: true });
+    await toggle.focus();
+    await expect(toggle).toHaveCSS('outline-offset', '2px');
+    await toggle.click();
+
+    const annotation = page.getByRole('button', { name: 'CounterFullViewReplacement Level4', exact: true });
+    await expect(annotation).toHaveCSS('outline-style', 'dotted');
+    await expect(annotation).toHaveCSS('z-index', '20');
+    await annotation.click();
+
+    const drawer = page.getByRole('complementary', { name: 'FrontComposer developer details' });
+    await drawer.locator('.fc-devmode-copy-button').click();
+    await expect(drawer.locator('.fc-devmode-source')).toHaveCSS('resize', 'vertical');
+  });
+
   test('non-development debug host suppresses the mismatch panel even when a rejection is recorded', async ({ page }) => {
     await page.goto(new URL('/counter', nonDevelopmentBaseUrl).href);
     await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();

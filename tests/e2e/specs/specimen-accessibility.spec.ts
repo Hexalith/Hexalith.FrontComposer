@@ -94,6 +94,19 @@ test.describe('FrontComposer accessibility and visual specimens', () => {
     await expect(page.getByRole('navigation', { name: 'Specimen multi-level navigation' })).toBeVisible();
   });
 
+  test('column prioritizer gear is positioned by the component scoped stylesheet', async ({ page }) => {
+    const route = getSpecimenRoute('type');
+    await page.goto(`${route.path}?generatedGrid=true&columnPrioritizer=true`);
+    await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+
+    const prioritizer = page.getByTestId('fc-generated-counter-grid').locator('[data-fc-column-prioritizer]');
+    const gear = prioritizer.getByTestId('fc-column-prioritizer-gear');
+    await expect(prioritizer.locator('[data-fc-datagrid]')).toBeVisible();
+    await expect(gear).toBeVisible();
+    await expect(prioritizer).toHaveCSS('position', 'relative');
+    await expect(gear).toHaveCSS('position', 'absolute');
+  });
+
   for (const combination of specimenManifest.themeDensityCombinations) {
     test(`theme and density controls retain centered ${combination.theme} ${combination.density} geometry`, async ({ page }) => {
       const route = getSpecimenRoute('type');
