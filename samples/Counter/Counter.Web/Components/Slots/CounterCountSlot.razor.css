@@ -9,6 +9,6 @@
 }
 
 .counter-count-slot__label {
-    color: var(--neutral-foreground-hint);
+    color: var(--colorNeutralForeground2);
     font-size: 0.875rem;
 }
