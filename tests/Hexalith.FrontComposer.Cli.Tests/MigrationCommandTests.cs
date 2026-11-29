@@ -1905,6 +1905,77 @@ public sealed class MigrationCommandTests {
         retained.Select(File.ReadAllText).ShouldAllBe(source => source == migrated);
     }
 
+    [Theory]
+    [InlineData("DefaultItemExcludes")]
+    [InlineData("DefaultExcludesInProjectFolder")]
+    [InlineData("DefaultItemExcludesInProjectFolder")]
+    public async Task MigrateApply_SdkCompileExclusions_ResolveLiteralAssignmentsInOrder(string propertyName)
+    {
+        using var fixture = CliFixture.Create();
+        string project = fixture.WriteProject("Acme.App", "net10.0");
+        File.WriteAllText(project, $$"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <BaseOutputPath>BuildOutput/</BaseOutputPath>
+                <BaseIntermediateOutputPath>CompilerCache/</BaseIntermediateOutputPath>
+                <{{propertyName}}>PreviouslyExcluded.cs</{{propertyName}}>
+                <{{propertyName}}>./Current.cs;Selected/**</{{propertyName}}>
+                <{{propertyName}}>$({{propertyName}});.\Appended.cs</{{propertyName}}>
+              </PropertyGroup>
+              <ItemGroup>
+                <Compile Remove="./RemovedForward.cs;.\RemovedBack.cs" />
+                <Compile Include=".Archive/Explicit.cs" />
+                <Compile Include="Selected/*.cs" Exclude=".\Selected/Omitted.cs" />
+              </ItemGroup>
+            </Project>
+            """);
+        const string original = "services.AddFrontComposerDebugOverlay();";
+        const string migrated = "services.AddFrontComposerDevMode();";
+        string[] includedPaths = [".Archive/Explicit.cs", "PreviouslyExcluded.cs", "Selected/Explicit.cs"];
+        string[] excludedPaths = [
+            ".Archive/Implicit.cs", "Nested/.Archive/Implicit.cs", "BuildOutput/Generated.cs", "CompilerCache/Generated.cs",
+            "Current.cs", "Appended.cs", "RemovedForward.cs", "RemovedBack.cs", "Selected/Omitted.cs",
+        ];
+        string[] included = [.. includedPaths.Select(path => fixture.WriteSource("Acme.App", path, original))];
+        string[] excluded = [.. excludedPaths.Select(path => fixture.WriteSource("Acme.App", path, original))];
+
+        (int exitCode, string output, string error) = await RunMigrateCaptureAsync(project, ["--apply", "--format", "json"]);
+
+        exitCode.ShouldBe(ExitCodes.Success, output + error);
+        error.ShouldBeEmpty();
+        using var report = JsonDocument.Parse(output);
+        report.RootElement.GetProperty("entries").EnumerateArray()
+            .Where(entry => entry.GetProperty("kind").GetString() == "safe-fix")
+            .Select(entry => entry.GetProperty("path").GetString())
+            .ShouldBe(includedPaths);
+        included.Select(File.ReadAllText).ShouldAllBe(source => source == migrated);
+        excluded.Select(File.ReadAllText).ShouldAllBe(source => source == original);
+    }
+
+    [Fact]
+    public void ProjectDocumentLoader_LegacyFallback_DoesNotApplySdkSpecificExclusions()
+    {
+        using var fixture = CliFixture.Create();
+        string project = fixture.WriteProject("Acme.App", "net10.0");
+        File.WriteAllText(project, """
+            <Project>
+              <PropertyGroup>
+                <BaseOutputPath>BuildOutput/</BaseOutputPath>
+                <BaseIntermediateOutputPath>CompilerCache/</BaseIntermediateOutputPath>
+                <DefaultItemExcludesInProjectFolder>Archive/**</DefaultItemExcludesInProjectFolder>
+              </PropertyGroup>
+            </Project>
+            """);
+        string[] expected = [".Archive/Code.cs", "Archive/Code.cs", "BuildOutput/Code.cs", "CompilerCache/Code.cs"];
+        foreach (string path in expected)
+        {
+            _ = fixture.WriteSource("Acme.App", path, "namespace Acme;");
+        }
+
+        ProjectDocumentLoader.Load(project).Documents.Select(document => document.RelativePath).ShouldBe(expected);
+    }
+
     [Fact]
     public async Task MigrationRefusesOutsideRootCompileLinkMetadata()
     {

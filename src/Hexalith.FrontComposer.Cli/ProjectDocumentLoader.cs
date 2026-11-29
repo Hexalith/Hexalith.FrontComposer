@@ -29,8 +29,11 @@ internal static class ProjectDocumentLoader {
             .ToList();
 
         XElement[] properties = [.. UnconditionalItems(project, "PropertyGroup")];
-        if (IncludesDefaultCompileItems(project, properties, compileItems.Count > 0)) {
-            documents.AddRange(EnumerateGlob(projectDirectory, "**/*.cs", DefaultCompileExcludes(project, properties), link: null));
+        bool sdkProject = !string.IsNullOrWhiteSpace((string?)project.Attribute("Sdk"))
+            || project.Elements(project.Name.Namespace + "Sdk").Any();
+        if ((sdkProject || compileItems.Count == 0) && AllowsDefaultCompileItems(properties)) {
+            string excludes = DefaultCompileExcludes(project, projectDirectory, properties, sdkProject);
+            documents.AddRange(EnumerateGlob(projectDirectory, "**/*.cs", excludes, link: null));
         }
 
         foreach ((string include, string exclude, string? link) in compileItems) {
@@ -46,34 +49,88 @@ internal static class ProjectDocumentLoader {
                 .ToArray());
     }
 
-    private static bool IncludesDefaultCompileItems(XElement project, XElement[] properties, bool hasExplicitCompileItems)
+    private static bool AllowsDefaultCompileItems(XElement[] properties)
     {
-        if (IsDisabled("EnableDefaultItems") || IsDisabled("EnableDefaultCompileItems"))
-        {
-            return false;
-        }
-
-        return !hasExplicitCompileItems
-            || !string.IsNullOrWhiteSpace((string?)project.Attribute("Sdk"))
-            || project.Elements(project.Name.Namespace + "Sdk").Any();
+        return !IsDisabled("EnableDefaultItems") && !IsDisabled("EnableDefaultCompileItems");
 
         bool IsDisabled(string name) => string.Equals(
-            properties.LastOrDefault(property => string.Equals(property.Name.LocalName, name, StringComparison.OrdinalIgnoreCase))?.Value.Trim(),
+            LastPropertyValue(properties, name),
             "false",
             StringComparison.OrdinalIgnoreCase);
     }
 
     // These declarations affect the implicit glob. Each explicit Include still has its own Exclude.
-    private static string DefaultCompileExcludes(XElement project, XElement[] properties)
+    private static string DefaultCompileExcludes(XElement project, string projectDirectory, XElement[] properties, bool sdkProject)
     {
-        IEnumerable<string> declaredExcludes = properties
-            .Where(property => property.Name.LocalName is "DefaultItemExcludes" or "DefaultExcludesInProjectFolder")
-            .Select(property => property.Value);
+        string[] declaredExcludes = [
+            .. ResolveExclusionProperty(properties, "DefaultItemExcludes"),
+            .. ResolveExclusionProperty(properties, "DefaultExcludesInProjectFolder"),
+        ];
         IEnumerable<string> removed = UnconditionalItems(project, "ItemGroup")
             .Where(item => item.Name.LocalName == "Compile")
             .Select(item => (string?)item.Attribute("Remove"))
             .OfType<string>();
-        return string.Join(';', ["bin/**", "obj/**", .. declaredExcludes, .. removed]);
+        string?[] sdkExcludes = sdkProject
+            ? [
+                "**/.*/**",
+                .. ResolveExclusionProperty(properties, "DefaultItemExcludesInProjectFolder"),
+                LiteralOutputExclusion(projectDirectory, LastPropertyValue(properties, "BaseOutputPath")),
+                LiteralOutputExclusion(projectDirectory, LastPropertyValue(properties, "BaseIntermediateOutputPath")),
+            ]
+            : [];
+        return string.Join(';', ["bin/**", "obj/**", .. sdkExcludes, .. declaredExcludes, .. removed]);
+    }
+
+    private static string? LastPropertyValue(XElement[] properties, string name)
+        => properties.LastOrDefault(property => string.Equals(property.Name.LocalName, name, StringComparison.OrdinalIgnoreCase))?.Value.Trim();
+
+    private static string? LiteralOutputExclusion(string projectDirectory, string? value)
+    {
+        if (string.IsNullOrEmpty(value)
+            || value.AsSpan().IndexOfAny("*?;") >= 0
+            || value.Contains("$(", StringComparison.Ordinal)
+            || value.Contains("@(", StringComparison.Ordinal)
+            || value.Contains("%(", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        try
+        {
+            string directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(
+                value.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar), projectDirectory));
+            if (string.Equals(directory, projectDirectory, PathUtilities.PathComparison))
+            {
+                return "**";
+            }
+
+            string relative = PathUtilities.ToProjectRelative(projectDirectory, directory);
+            return relative == PathUtilities.RedactedPathSentinel ? null : relative + "/**";
+        }
+        catch (Exception ex) when (ex is ArgumentException or PathTooLongException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    private static List<string> ResolveExclusionProperty(XElement[] properties, string name)
+    {
+        string selfReference = $"$({name})";
+        List<string> patterns = [];
+        foreach (XElement property in properties.Where(property => string.Equals(property.Name.LocalName, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            string[] parts = property.Value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            // A literal assignment replaces the property. A standalone self-reference retains
+            // its earlier patterns without expanding a repeated reference into duplicate entries.
+            if (!parts.Contains(selfReference, StringComparer.OrdinalIgnoreCase))
+            {
+                patterns.Clear();
+            }
+
+            patterns.AddRange(parts.Where(part => !string.Equals(part, selfReference, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        return patterns;
     }
 
     private static IEnumerable<XElement> UnconditionalItems(XElement project, string groupName)
@@ -96,7 +153,8 @@ internal static class ProjectDocumentLoader {
 
     private static IEnumerable<ProjectDocument> EnumerateGlob(string projectDirectory, string include, string exclude, string? link) {
         string[][] excludes = [.. exclude.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(pattern => pattern.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries))
+            .Select(pattern => pattern.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)
+                .SkipWhile(segment => segment == ".").ToArray())
             .Where(segments => segments.Length > 0)];
         string projectRoot = PathUtilities.Canonical(projectDirectory);
         string projectRootWithSep = projectRoot.EndsWith(Path.DirectorySeparatorChar)
