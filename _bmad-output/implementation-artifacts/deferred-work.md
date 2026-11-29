@@ -11912,3 +11912,7 @@ status: open
 - source_spec: `_bmad-output/implementation-artifacts/spec-16-3-approve-or-reject-the-exact-runtime-migration.md`
   summary: Continue the existing G-3 residual. CiCd and the FrontComposer maintainer own the exact Builds delivery and preset decision. The Architect and Release Owner own projection review and acceptance of the actual hosted recovery and affected-module evidence. The FrontComposer maintainer and Architect own the Happy-path initial test failure, the pending Error-handling result and paired native gate evidence.
   evidence: The [Story 16.3 check](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#builds-delivery-decision-and-hosted-mutation-check--2026-11-28) records the proposed exact Builds revision and versions, the verified provenance-only artifact, and the pending cohort and aggregate outcomes. G-3 stays open for separately authorized preflight, timely exact-candidate evidence, three role decisions and the durable Release Owner comparison.
+
+## Deferred from: code review of spec-17-2-publish-and-exercise-the-release-incident-runbook.md (2026-11-29)
+
+- The authentication-help anchor coverage gap was independently confirmed at `tests/Hexalith.FrontComposer.SourceTools.Tests/Docs/DocsSiteValidationTests.cs:52`. Continue tracking it under the existing November 28 deferral for commit `793b9566`.

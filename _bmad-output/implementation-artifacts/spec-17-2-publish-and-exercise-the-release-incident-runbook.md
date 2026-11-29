@@ -2,7 +2,7 @@
 title: 'Story 17.2: Publish and Exercise the Release Incident Runbook'
 type: 'chore'
 created: '2026-11-17'
-status: 'done'
+status: 'in-progress'
 route: 'dispatch'
 story_id: '17.2'
 story_key: '17-2-i-gov-i-publish-and-exercise-the-release-incident-runbook'
@@ -270,6 +270,31 @@ The primary agent rehashed the unchanged UTF-8/CRLF runbook before recording thi
 - **Product / Release Owner (`jpiquot`):** Approves the exact raw UTF-8/CRLF SHA-256 **`7f052cc6c489e73ae396e9e5fde03a2ef09a6a6651de1a3d3e03f4417d30c30f`** and Git blob ID **`e08ec3440184fa49c0b8cffe604d83fc5aace645`**. Supersedes the earlier November 28 (`24d1e9b5666b89fe16a9382bce0630b83f25bea2f5c9bae476c284785611476e`) and November 17 (`24814b2f4a13b76b2c88e3ae72dfcd22b52abb09b0ba5b496683bd7fe0c69d5c`) digest receipts; any later byte change requires a new digest-bound receipt.
 - **Independent verification capacity (`jpiquot`):** Confirms separate review of the post-patch verification results (`eng/validate-docs.ps1` exit 0 with DocFX `2.81.0`, `DocsSiteValidationTests` 80/80 passed, `eng/validate-story-artifacts.py` and `git diff --check` passed) and unchanged limits (no live containment, revocation, immutable AD-15 preservation, or wall-clock SLA performance proven; combined-role limitation remains explicit; no unresolved containment-critical finding remains).
 - **Status and separate gates:** This spec is marked `done`; Story 17.2 (`17-2-i-gov-i-publish-and-exercise-the-release-incident-runbook`) and `GOV-I` move to `review` in [sprint-status.yaml](sprint-status.yaml). `F4` triage remains closed with AD-15 preservation routed to Story 17.8 (real product retry stays forbidden until implemented and independently verified). `G-8`, `GOV-ACCEPT-1`, `GOV-ACCEPT-2`, `REL-AI-1`, and publication authorization remain separate/open; no remote operation or push was performed.
+
+### Review Findings
+
+**Disposition, 2026-11-29.** The user chose to keep all nine findings as open action items. Story 17.2 is `in-progress`. GOV-I is `open` while the containment finding remains unresolved.
+
+**2026-11-29 · Changes requested.** Four review layers examined the Story 17.2 implementation at `500542fb` against baseline `66250f89`. The November 28 approval matches the checked-out runbook's raw-file SHA-256 and Git blob ID.
+
+- [ ] [Review][Patch] **High · Start credential containment before waiting for Actions termination** [`docs/release-incident-response.md:148`]. Steps 3–5 put credential containment after paginated reconciliation and terminal-status confirmation. A delayed cancellation or GitHub API outage can leave already-issued keys usable and new exchanges available. Start the credential actions immediately alongside Actions containment. Where one person owns both, issue the immediate controls before polling for either result.
+- [ ] [Review][Patch] **Medium · Specify how to remove standing actor grants** [`docs/release-incident-response.md:118`]. The unauthorized-actor trigger can involve direct GitHub release access or NuGet ownership independent of workflow dispatch and individual keys. Assign removal or suspension of affected direct grants and specify the separate readback.
+- [ ] [Review][Patch] **Medium · Paginate the production stop-flag readback** [`docs/release-incident-response.md:145`]. The sample request returns only the first page by default, so a later-page variable can be missed. Use a complete authenticated readback and retain the relevant server timestamps. [GitHub REST API](https://docs.github.com/en/rest/actions/variables#list-environment-variables)
+- [ ] [Review][Patch] **Medium · Spell out what invalidates the attestation fallback** [`docs/release-incident-response.md:162`]. Clearing the status alone selects `approved-unsupported` in `release.yml:295`. Specify invalidation and independent readback of the effective fallback authorization, including the required fingerprint.
+- [ ] [Review][Patch] **Medium · Keep the inventory completion gate on product retry** [`docs/release-incident-response.md:293`]. “Finish before recovery/re-enable” can be read as gating `incident_recovery`, whose evidence can record unresolved effects. Make clear that AD-15 evidence preservation can proceed when its own safeguards are met and that unresolved effects block product retry and re-enable.
+- [ ] [Review][Patch] **Low · Record when acknowledgement occurred** [`docs/release-incident-response.md:48`]. The runbook defines both elapsed targets but only requires an explicit timestamp and elapsed measurement for containment. Record the acknowledgement timestamp and elapsed time from T0 so the 15-minute target can be evaluated.
+- [ ] [Review][Patch] **Medium · Require a real link in lightweight How-to validation** [`eng/validate-docs.ps1:577`]. Blind Hunter, Edge Case Hunter, Verification Gap Reviewer, and Acceptance Auditor confirmed the link regex accepts image or code-example syntax. The source check returned zero failures with an image as the only reference. Add a negative fixture for non-link Markdown.
+- [ ] [Review][Patch] **Medium · Verify the runbook is under How-to in the TOC** [`eng/validate-docs.ps1:568`]. The source section can include a sibling YAML item starting with `- items:`. The rendered check accepts a matching anchor anywhere in the TOC. A pinned-DocFX fixture placed the runbook under a sibling group and both checks passed. Validate the navigation parent.
+- [ ] [Review][Patch] **Medium · Require a visible runbook link in the rendered How-to article** [`eng/validate-docs.ps1:990`]. An anchor under a `hidden` element satisfied the rendered check in a pinned-DocFX fixture whose article had no visible runbook link. Check the article and exclude hidden anchors.
+- [x] [Review][Defer] **Medium · Cover digits in authentication help anchors** [`tests/Hexalith.FrontComposer.SourceTools.Tests/Docs/DocsSiteValidationTests.cs:52`] — deferred: unrelated commit `793b9566` introduced the regex and the November 28 ledger already tracks the gap.
+
+**Rejected**
+
+- Low · Hard-coded synthetic deployment prefix. The rendered helper accepts a root-absolute path with its exact synthetic prefix. Using that as the sole authored index link fails the source check, leaving no ordinary publication regression in this story.
+- False · The source check should accept a wildcard DocFX include. The implementation uses the existing explicit content allowlist, and the isolated rendering fixture exercises the output check independently.
+- False · The environment precedence wording means responders can rely on a flag change for jobs already holding the old value. Steps 2–3 require checking the repository and relevant environment scopes, and the cached-true branch explicitly requires restriction, cancellation, and credential invalidation. GitHub documents the timing qualification for variable contexts. [GitHub Actions variable precedence](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#configuration-variable-precedence)
+- Medium · The tabletop record confirms the general communication procedure without naming the scenario's audience, channel, and next-update time requested in the exercise. The remedy requires a participant receipt and a change to this spec. This review leaves the historical receipt as recorded.
+
 
 ## Verification
 
