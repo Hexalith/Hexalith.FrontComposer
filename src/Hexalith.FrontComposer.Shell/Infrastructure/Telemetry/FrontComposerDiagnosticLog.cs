@@ -525,16 +525,14 @@ internal static partial class FrontComposerDiagnosticLog
     }
 
     /// <summary>Emits the <c>PaletteCommandRouteMissing</c> low-severity diagnostic event.</summary>
-    public static void PaletteCommandRouteMissing(ILogger? logger, string? diagnosticId)
+    public static void PaletteCommandRouteMissing(ILogger? logger)
     {
         if (logger is null || !logger.IsEnabled(LogLevel.Information))
         {
             return;
         }
 
-        string? diagnosticIdText = Bounded(diagnosticId);
-
-        LogPaletteCommandRouteMissing(logger, diagnosticIdText);
+        LogPaletteCommandRouteMissing(logger);
     }
 
     /// <summary>Emits the <c>PaletteActivationRejectedByRouteFilter</c> low-severity diagnostic event.</summary>
@@ -1417,8 +1415,8 @@ internal static partial class FrontComposerDiagnosticLog
         string? reason);
 
     [LoggerMessage(EventId = 6027, EventName = "PaletteCommandRouteMissing", Level = LogLevel.Information,
-        Message = "{DiagnosticId}: Command activation rejected because no generated full-page route is registered.")]
-    private static partial void LogPaletteCommandRouteMissing(ILogger logger, string? diagnosticId);
+        Message = "Command activation rejected because no generated full-page route is registered.")]
+    private static partial void LogPaletteCommandRouteMissing(ILogger logger);
 
     [LoggerMessage(EventId = 6028, EventName = "PaletteActivationRejectedByRouteFilter", Level = LogLevel.Information,
         Message = "{DiagnosticId}: {Category} activation rejected by internal-route filter. Reason={Reason}.")]

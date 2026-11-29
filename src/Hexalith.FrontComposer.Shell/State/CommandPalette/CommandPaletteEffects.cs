@@ -596,9 +596,7 @@ public sealed class CommandPaletteEffects : IDisposable {
             && (string.IsNullOrWhiteSpace(result.CommandTypeName)
                 || Registry is not { } activationRegistry
                 || !activationRegistry.HasFullPageRoute(result.CommandTypeName))) {
-            FrontComposerDiagnosticLog.PaletteCommandRouteMissing(
-                _logger,
-                FcDiagnosticIds.HFC2111_PaletteHydrationEmpty);
+            FrontComposerDiagnosticLog.PaletteCommandRouteMissing(_logger);
             dispatcher.Dispatch(new PaletteActivationDeniedAction(PaletteActivationDenialKind.Unavailable));
             return;
         }

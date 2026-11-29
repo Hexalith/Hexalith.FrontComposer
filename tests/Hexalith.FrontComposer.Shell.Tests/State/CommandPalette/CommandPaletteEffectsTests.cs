@@ -472,18 +472,26 @@ public class CommandPaletteEffectsTests {
         registry.RegisterDomain(new DomainManifest("Commerce", "Commerce", [], ["Commerce.SubmitOrderCommand"]) {
             FullPageCommands = [],
         });
-        CommandPaletteEffects sut = BuildEffects(
+        CapturingLogger<CommandPaletteEffects> logger = new();
+        using CommandPaletteEffects sut = BuildEffects(
             out _,
             out IDispatcher dispatcher,
             out _,
             registry: registry,
-            paletteResults: [new PaletteResult(PaletteResultCategory.Command, "SubmitOrder", "Commerce", null, "Commerce.SubmitOrderCommand", 100, false)]);
+            paletteResults: [new PaletteResult(PaletteResultCategory.Command, "SubmitOrder", "Commerce", null, "Commerce.SubmitOrderCommand", 100, false)],
+            logger: logger);
 
         await sut.HandlePaletteResultActivated(new PaletteResultActivatedAction(0), dispatcher);
 
         dispatcher.DidNotReceive().Dispatch(Arg.Any<PaletteClosedAction>());
         dispatcher.Received(1).Dispatch(ArgEx.Is<PaletteActivationDeniedAction>(a => a.Kind == PaletteActivationDenialKind.Unavailable));
         dispatcher.DidNotReceive().Dispatch(Arg.Any<RecentRouteVisitedAction>());
+        CapturedLogEntry entry = logger.Entries.ShouldHaveSingleItem();
+        entry.EventId.Id.ShouldBe(6027);
+        entry.EventId.Name.ShouldBe("PaletteCommandRouteMissing");
+        entry.Level.ShouldBe(LogLevel.Information);
+        entry.State.ContainsKey("DiagnosticId").ShouldBeFalse();
+        entry.Message.ShouldNotContain("HFC2111");
     }
 
     [Fact]
@@ -990,7 +998,8 @@ public class CommandPaletteEffectsTests {
         string? currentContext = null,
         ICommandAuthorizationEvaluator? authorizationEvaluator = null,
         NavigationManager? navigationManager = null,
-        IState<FrontComposerCommandPaletteState>? suppliedPaletteState = null) {
+        IState<FrontComposerCommandPaletteState>? suppliedPaletteState = null,
+        ILogger<CommandPaletteEffects>? logger = null) {
         time = new FakeTimeProvider();
         dispatcher = Substitute.For<IDispatcher>();
 
@@ -1062,7 +1071,7 @@ public class CommandPaletteEffectsTests {
         return new CommandPaletteEffects(
             navState,
             paletteState,
-            EnabledLoggerSubstitute.Create<CommandPaletteEffects>(),
+            logger ?? EnabledLoggerSubstitute.Create<CommandPaletteEffects>(),
             serviceProvider);
     }
 
