@@ -18,27 +18,23 @@ namespace Hexalith.FrontComposer.SourceTools.Tests.Drift.Diagnostics;
 public sealed class DriftDiagnosticCatalogTests {
     private const string DocsLinkPrefix = "https://hexalith.github.io/FrontComposer/diagnostics/";
     private const int FirstAllocatedDriftId = 1058;
-    private const int LastReservedDriftId = 1099;
+    // The drift catalog includes HFC1070, the adjacent trim/AOT advisory.
+    private const int LastDriftCatalogId = 1070;
 
     [Fact]
     public void DriftDescriptors_AreContiguousFromHfc1058() {
         DiagnosticDescriptor[] driftDescriptors = [.. DriftDescriptors()];
 
-        driftDescriptors.Length.ShouldBeGreaterThan(0,
-            "AC12 — at least one drift descriptor must be allocated in T4.");
         int[] numericIds = [.. driftDescriptors.Select(d => int.Parse(d.Id["HFC".Length..], CultureInfo.InvariantCulture))];
-        numericIds.Min().ShouldBeGreaterThanOrEqualTo(FirstAllocatedDriftId);
-        numericIds.Max().ShouldBeLessThanOrEqualTo(LastReservedDriftId);
 
         // CH-15 — IDs must be unique.
         numericIds.Distinct().Count().ShouldBe(numericIds.Length,
             "AC12 / T4 — drift descriptor IDs must be unique.");
 
-        // CM-10 — no gaps inside the allocated range.
         int[] sorted = [.. numericIds.OrderBy(n => n)];
-        Enumerable.Range(sorted[0], sorted[^1] - sorted[0] + 1)
-            .ShouldBe(sorted, ignoreOrder: false,
-                "AC12 / T4 — drift IDs must be contiguous (no gaps in HFC1058+).");
+        sorted.ShouldBe(Enumerable.Range(FirstAllocatedDriftId, LastDriftCatalogId - FirstAllocatedDriftId + 1),
+            ignoreOrder: false,
+            "AC12 / T4 — the drift catalog must contain HFC1058 through HFC1070 without gaps.");
     }
 
     [Fact]
@@ -127,7 +123,7 @@ public sealed class DriftDiagnosticCatalogTests {
             if (descriptor.Id.StartsWith("HFC", StringComparison.Ordinal)
                 && int.TryParse(descriptor.Id.AsSpan("HFC".Length), NumberStyles.None, CultureInfo.InvariantCulture, out int n)
                 && n >= FirstAllocatedDriftId
-                && n <= LastReservedDriftId) {
+                && n <= LastDriftCatalogId) {
                 yield return descriptor;
             }
         }

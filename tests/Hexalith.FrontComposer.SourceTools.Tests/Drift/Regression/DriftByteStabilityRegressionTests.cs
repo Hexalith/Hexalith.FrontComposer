@@ -333,7 +333,7 @@ public sealed class DriftByteStabilityRegressionTests {
         => id.Length == 7
         && id.StartsWith("HFC", StringComparison.Ordinal)
         && int.TryParse(id.AsSpan("HFC".Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int n)
-        && n is >= 1058 and <= 1099;
+        && n is >= 1058 and <= 1069;
 
     private static void AssertSameSetByHint((string Hint, string Source)[] left, (string Hint, string Source)[] right, string message) {
         Dictionary<string, string> leftMap = left.ToDictionary(t => t.Hint, t => t.Source, StringComparer.Ordinal);

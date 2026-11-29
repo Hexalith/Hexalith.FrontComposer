@@ -105,7 +105,7 @@ public sealed class DriftCultureInvarianceTests {
         => id.Length == 7
         && id.StartsWith("HFC", StringComparison.Ordinal)
         && int.TryParse(id.AsSpan("HFC".Length), NumberStyles.None, CultureInfo.InvariantCulture, out int n)
-        && n is >= 1058 and <= 1099;
+        && n is >= 1058 and <= 1069;
 
     private static System.Collections.Immutable.ImmutableArray<Diagnostic> RunUnderCulture(CultureInfo culture) {
         CultureInfo prior = CultureInfo.CurrentCulture;
