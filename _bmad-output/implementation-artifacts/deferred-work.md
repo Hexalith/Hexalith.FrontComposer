@@ -6290,7 +6290,8 @@ decision: 2026-08-27 Implement requested change — Implement the behavior reque
 origin: migrated from legacy ledger ("Deferred from: code review of 11-11-create-contracts-ui-assembly-and-migrate-blazor-rendering-surface (2026-07-12)"), 2026-08-27
 location: tests/e2e/specs/specimen-accessibility.spec.ts:342-351
 reason: Move synthetic pulse insertion inside the cleanup scope. The Story 11.5 Playwright proof appends `fc-story-11-5-pulse-proof` before the outer `try/finally`; an exception inside the page evaluation after insertion but before it returns bypasses the cleanup. This is unrelated to Story 11.11 and should be corrected by the Story 11.5/e2e owner. Evidence: `tests/e2e/specs/specimen-accessibility.spec.ts:342-351`.
-status: open
+status: done 2026-11-29
+resolution: Move pulse fixture setup into its cleanup scope and verify cleanup after a controlled setup failure. Implementation 17b3388c76403d7a739efa6720d96d726e1f4b58.
 
 ### DW-1599: Harden projection-route construction against protocol-relative or non-internal routes in a dedicated behavior-changing security story.
 
@@ -6298,7 +6299,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-11-create
 location: FrontComposerNavigation.BuildRoute
 source_spec: `_bmad-output/implementation-artifacts/spec-11-9-shell-layering-declaration-and-route-label-relocation.md`
 reason: summary: Harden projection-route construction against protocol-relative or non-internal routes in a dedicated behavior-changing security story. evidence: The pre-existing `FrontComposerNavigation.BuildRoute` contract accepts arbitrary bounded-context text; Story 11.9 deliberately preserves its byte-for-byte 2.x behavior while moving ownership, so introducing `IsInternalRoute` rejection here would exceed the relocation intent.
-status: open
+status: done 2026-11-29
+resolution: Validate projection navigation with the shared internal-route predicate and preserve valid sibling links in the rail and palette. Implementation bc89cd649ce726913dba15fa62f3d381f185e521.
 decision: 2026-08-29 Harden internal routes — Reject non-internal routes while preserving valid routes and adding compatibility tests.
 decision: 2026-08-29 Harden internal routes — Reject non-internal routes while preserving valid routes and adding compatibility tests.
 
@@ -6325,7 +6327,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-15-storag
 location: src/Hexalith.FrontComposer.Shell/Services/SnapshotPublisher.cs:104-129
 source_spec: `_bmad-output/implementation-artifacts/11-15-storage-scope-and-snapshot-publisher-consolidation.md`
 reason: summary: Serialize concurrent state advance and fan-out so subscribers cannot observe a newer snapshot followed by an older one. evidence: `SnapshotPublisher<T>.TryApply` advances `Current` and captures handlers under its lock, but owners call `Deliver` after releasing that lock. Two concurrent transitions can therefore advance S1 then S2 and deliver S2 before S1. Both pre-story owner implementations used the same mutate-under-lock/fan-out-after-lock shape, so this is real but pre-existing rather than a Story 11.15 regression. Evidence: `src/Hexalith.FrontComposer.Shell/Services/SnapshotPublisher.cs:104-129`.
-status: open
+status: done 2026-11-29
+resolution: Deliver snapshots in accepted state order while preserving immediate replay and fault isolation. Replay progress follow-up 50f0adcc056b6ddf2247142d1df65bd638bb2fd5. Implementation 5f311060887c887658e3eb97d886e1296ba93a03.
 
 ### DW-1603: `ProjectionConnectionStateService.Apply` has no `_disposed` guard — post-dispose transitions rebuild suppression buckets the completed one-shot F07 flush never emits.
 
@@ -6333,7 +6336,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-15-storag
 location: src/Hexalith.FrontComposer.Shell/State/ProjectionConnection/ProjectionConnectionState.cs
 source_spec: `_bmad-output/implementation-artifacts/11-15-storage-scope-and-snapshot-publisher-consolidation.md`
 reason: summary: `ProjectionConnectionStateService.Apply` has no `_disposed` guard — post-dispose transitions rebuild suppression buckets the completed one-shot F07 flush never emits. evidence: A connection transition arriving after `Dispose()` has run (a SignalR callback landing during/after circuit teardown) re-enters `ShouldLogConnectionTransition`, which rebuilds `_logBuckets` under `_logSync`. The one-shot F07 flush in `Dispose` has already completed, so those suppressed-transition counts are never emitted — the "1 reconnect log, then silence" pattern F07 exists to avoid. Pre-existing (the missing post-dispose guard predates Story 11.15; the rewritten `Apply` merely keeps it reachable). Evidence: `src/Hexalith.FrontComposer.Shell/State/ProjectionConnection/ProjectionConnectionState.cs` (`Apply` has no `_disposed` check; `Dispose` is one-shot).
-status: open
+status: done 2026-11-29
+resolution: Seal projection admission and suppression accounting at disposal, then flush once while allowing accepted updates to finish delivery. Implementation aa90efa3fc9d60702516b4f1deb38c098ecac24d.
 
 ### DW-1604: The Roslyn recurrence guard is name-coupled — it forbids only the exact identifier `TryResolveScope` under `State/`.
 
@@ -6341,7 +6345,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-15-storag
 location: tests/Hexalith.FrontComposer.Shell.Tests/Architecture/ShellLayeringTests.cs:367
 source_spec: `_bmad-output/implementation-artifacts/11-15-storage-scope-and-snapshot-publisher-consolidation.md`
 reason: summary: The Roslyn recurrence guard is name-coupled — it forbids only the exact identifier `TryResolveScope` under `State/**`. evidence: `ShellLayeringTests.StorageScopeResolver_IsSoleScopeResolver…` collects method + local-function declarations named `TryResolveScope` under `State/**` and asserts zero. Re-inlined tenant/user resolution under any other method name, or placed outside `State/**`, passes the guard undetected. It does carry a real synthetic negative (method + local-function forms), so it is not vacuously green — this is a hardening opportunity (semantic detection of tenant/user accessor reads), not a defect. Evidence: `tests/Hexalith.FrontComposer.Shell.Tests/Architecture/ShellLayeringTests.cs:367`.
-status: open
+status: done 2026-11-29
+resolution: Detect renamed or relocated resolver-shaped methods and local functions through their tenant and user symbols. Implementation dec83b875c8fe66a9fc099c48498a95d1fb1f45e.
 
 ### DW-1605: note: The advance-vs-advance fan-out race (fresh-then-stale delivery) re-surfaced by this round's Edge Case Hunter is the SAME item already recorded above under the round-1 `code review of 11-15-…` heading (`SnapshotPublisher.cs:104-129`) — not duplicated here.
 
@@ -6349,6 +6354,7 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-15-storag
 location: SnapshotPublisher.cs:104-129
 reason: note: The advance-vs-advance fan-out race (fresh-then-stale delivery) re-surfaced by this round's Edge Case Hunter is the SAME item already recorded above under the round-1 `code review of 11-15-…` heading (`SnapshotPublisher.cs:104-129`) — not duplicated here.
 status: open
+decision: 2026-11-29 Skipped. Duplicate of DW-1602, as recorded in the item. The implementation is tracked there.
 
 ### DW-1606: Partial `benchmark-summary.json` from a crashed `run-benchmark` is sealed into the manifest as valid evidence.
 
@@ -6404,6 +6410,7 @@ location: src/Hexalith.FrontComposer.Cli/MigrationDiagnosticScanner.cs:17-25
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Semantically bind obsolete API migration before replacing matching identifiers. evidence: `MigrationDiagnosticScanner` reports every non-`nameof` identifier spelled `AddFrontComposerDebugOverlay`, and `FrontComposerMigrationCodeFixProvider` validates only token text/syntax before replacement (`src/Hexalith.FrontComposer.Cli/MigrationDiagnosticScanner.cs:17-25`; `FrontComposerMigrationCodeFixProvider.cs:38-44`). This can rewrite an unrelated local or API with the same spelling. The behavior is byte-for-byte pre-existing in the bundled baseline and the story explicitly excludes identifier-only migration-scanner cleanup.
 status: open
+decision: 2026-11-29 Skipped. Reliable semantic binding requires authoritative metadata for the obsolete extension and a compatibility decision for unresolved historical calls.
 
 ### DW-1613: Preserve SDK default compile items when a project also declares explicit linked sources.
 
@@ -6411,7 +6418,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/ProjectDocumentLoader.cs:20-37
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Preserve SDK default compile items when a project also declares explicit linked sources. evidence: `ProjectDocumentLoader.Load` uses the SDK-style default glob only when there are zero explicit `Compile Include` items; one linked source therefore suppresses discovery of ordinary default sources (`src/Hexalith.FrontComposer.Cli/ProjectDocumentLoader.cs:20-37`). The loader behavior predates the mechanical split.
-status: open
+status: done 2026-11-29
+resolution: Include ordinary SDK sources alongside explicit items while respecting the static SDK opt-outs and implicit-source exclusions. SDK exclusion follow-up 3f82eab879c7d2e3ddcb1054e7274a9954a9067f. Implementation 1b7926fac2baa22a42a56970ad33235d424a43d1.
 
 ### DW-1614: Honor wildcard `Compile Exclude` patterns beyond exact paths and trailing `/`.
 
@@ -6419,7 +6427,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: .g.cs
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Honor wildcard `Compile Exclude` patterns beyond exact paths and trailing `/**`. evidence: `ProjectDocumentLoader.IsExcluded` recognizes only exact paths and directory-prefix exclusions ending in `/**`; patterns such as `**/*.g.cs` are not evaluated (`src/Hexalith.FrontComposer.Cli/ProjectDocumentLoader.cs:137-151`). The README documents conservative MSBuild semantics, and this limitation predates the split.
-status: open
+status: done 2026-11-29
+resolution: Apply wildcard compile exclusions to root and nested source paths while keeping explicit item exclusions independent. SDK exclusion follow-up 3f82eab879c7d2e3ddcb1054e7274a9954a9067f. Implementation 62810463734879abb2b307fcc889162483108e59.
 
 ### DW-1615: Surface syntactically valid migration sidecars whose root has the wrong shape.
 
