@@ -612,7 +612,9 @@ class PublicationCandidateTests(unittest.TestCase):
     def _cli_authority(self):
         repository = graph_fixtures.TempGitRepo(self.work / "authority")
         policy = json.loads((ROOT / "eng/dependency-graph-policy.json").read_bytes())
+        # The synthetic repository has no production dependency edges.
         policy.pop("consumer_source_projections", None)
+        policy.pop("consumer_projection_transition", None)
         ci_evaluator = copy.deepcopy(self.ci["evaluator"])
         evaluator = copy.deepcopy(self.evaluator)
         for current in (ci_evaluator, evaluator):

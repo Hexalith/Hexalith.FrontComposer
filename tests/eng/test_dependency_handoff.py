@@ -460,7 +460,9 @@ class HandoffAuthorityGateTests(unittest.TestCase):
     def _authority(self, root: pathlib.Path, *, active_stages: tuple[str, ...]) -> dict:
         repository = TempGitRepo(root)
         policy = json.loads((ROOT / dg.POLICY_PATH).read_bytes())
+        # The synthetic repository has no production dependency edges.
         policy.pop("consumer_source_projections", None)
+        policy.pop("consumer_projection_transition", None)
         evaluators = {stage: self._evaluator(stage) for stage in ("ci", "release")}
         for stage, evaluator in evaluators.items():
             raw = f"name: Exact {stage} caller\non: push\njobs: {{}}\n".encode()
