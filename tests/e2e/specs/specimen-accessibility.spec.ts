@@ -406,57 +406,57 @@ test.describe('FrontComposer accessibility and visual specimens', () => {
     expect(doneBox).not.toBeNull();
     expect(doneBox!.width).toBeGreaterThan(footerBox!.width * 0.9);
 
-    const pulseProof = await page.evaluate(() => {
-      const collectRules = (rules: CSSRuleList): CSSRule[] => {
-        const collected: CSSRule[] = [];
-        for (const rule of Array.from(rules)) {
-          collected.push(rule);
-          if ('cssRules' in rule) {
-            collected.push(...collectRules((rule as CSSGroupingRule).cssRules));
+    try {
+      const pulseProof = await page.evaluate(() => {
+        const collectRules = (rules: CSSRuleList): CSSRule[] => {
+          const collected: CSSRule[] = [];
+          for (const rule of Array.from(rules)) {
+            collected.push(rule);
+            if ('cssRules' in rule) {
+              collected.push(...collectRules((rule as CSSGroupingRule).cssRules));
+            }
           }
+
+          return collected;
+        };
+
+        const styleRules = Array.from(document.styleSheets)
+          .flatMap((sheet) => {
+            try {
+              return collectRules(sheet.cssRules);
+            } catch {
+              return [];
+            }
+          })
+          .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule);
+
+        const selector = styleRules
+          .map((rule) => rule.selectorText)
+          .find((text) => text.includes('.fc-projection-connection-status-host')
+            && text.includes('.fc-projection-connection-status-pulse'));
+        const scopeAttribute = selector?.match(/\.fc-projection-connection-status-host\[([^\]=]+)(?:=[^\]]+)?\]/u)?.[1];
+        if (!scopeAttribute) {
+          throw new Error('Projection connection status scoped selector was not present in the browser CSSOM.');
         }
 
-        return collected;
-      };
+        const host = document.createElement('div');
+        host.className = 'fc-projection-connection-status-host';
+        host.setAttribute('data-testid', 'fc-story-11-5-pulse-proof');
+        host.setAttribute(scopeAttribute, '');
+        const pulse = document.createElement('div');
+        pulse.className = 'fc-projection-connection-status fc-projection-connection-status-pulse';
+        host.append(pulse);
+        document.body.append(host);
+        const styles = getComputedStyle(pulse);
+        return {
+          animationDirection: styles.animationDirection,
+          animationDuration: styles.animationDuration,
+          animationIterationCount: styles.animationIterationCount,
+          animationName: styles.animationName,
+          reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+        };
+      });
 
-      const styleRules = Array.from(document.styleSheets)
-        .flatMap((sheet) => {
-          try {
-            return collectRules(sheet.cssRules);
-          } catch {
-            return [];
-          }
-        })
-        .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule);
-
-      const selector = styleRules
-        .map((rule) => rule.selectorText)
-        .find((text) => text.includes('.fc-projection-connection-status-host')
-          && text.includes('.fc-projection-connection-status-pulse'));
-      const scopeAttribute = selector?.match(/\.fc-projection-connection-status-host\[([^\]=]+)(?:=[^\]]+)?\]/u)?.[1];
-      if (!scopeAttribute) {
-        throw new Error('Projection connection status scoped selector was not present in the browser CSSOM.');
-      }
-
-      const host = document.createElement('div');
-      host.className = 'fc-projection-connection-status-host';
-      host.setAttribute('data-testid', 'fc-story-11-5-pulse-proof');
-      host.setAttribute(scopeAttribute, '');
-      const pulse = document.createElement('div');
-      pulse.className = 'fc-projection-connection-status fc-projection-connection-status-pulse';
-      host.append(pulse);
-      document.body.append(host);
-      const styles = getComputedStyle(pulse);
-      return {
-        animationDirection: styles.animationDirection,
-        animationDuration: styles.animationDuration,
-        animationIterationCount: styles.animationIterationCount,
-        animationName: styles.animationName,
-        reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
-      };
-    });
-
-    try {
       expect(pulseProof.reducedMotion).toBe(false);
       // Blazor CSS isolation scopes the @keyframes name with a `-b-<hash>` suffix in the bundled
       // stylesheet (observed: `fc-sync-status-pulse-b-<hash>`), so match the prefix, not an exact name.
