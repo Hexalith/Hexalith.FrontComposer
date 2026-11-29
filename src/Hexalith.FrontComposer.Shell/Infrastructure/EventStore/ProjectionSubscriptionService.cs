@@ -42,6 +42,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
     private readonly IDisposable _projectionChangedDetailRegistration;
     private readonly IDisposable _connectionStateRegistration;
     private readonly CancellationTokenSource _disposalCts = new();
+    private readonly CancellationToken _disposalToken;
     private readonly ProjectionFallbackPollingDriver? _fallbackDriver;
     private readonly PendingCommandPollingDriver? _commandPollingDriver;
     private readonly IReconnectionReconciliationCoordinator? _reconciliationCoordinator;
@@ -52,7 +53,8 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
     private int _closedRestartInFlight;
     private int _restartConnectedStateSuppression;
     private int _disposeStarted;
-    private bool _disposed;
+
+    private bool IsDisposed => Volatile.Read(ref _disposeStarted) != 0;
 
     /// <summary>Initializes projection subscriptions from the user context.</summary>
     public ProjectionSubscriptionService(
@@ -99,6 +101,8 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
         ArgumentNullException.ThrowIfNull(refreshScheduler);
         ArgumentNullException.ThrowIfNull(notifier);
 
+        // Callbacks already dispatched by the hub can finish after we dispose the source.
+        _disposalToken = _disposalCts.Token;
         _connectionState = connectionState;
         _refreshScheduler = refreshScheduler;
         _notifier = notifier;
@@ -139,6 +143,10 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
         => SubscribeAsync(projectionType, tenantId, scope: null, cancellationToken);
 
     internal void BlockStaleGroups() {
+        if (IsDisposed) {
+            return;
+        }
+
         foreach (KeyValuePair<GroupKey, GroupState> group in _activeGroups) {
             if (group.Value.Health == GroupHealth.Pending) {
                 continue;
@@ -153,9 +161,17 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
             && group.Value.Health == GroupHealth.Blocked);
 
     internal async Task BlockStaleGroupsAsync() {
+        if (IsDisposed) {
+            return;
+        }
+
         BlockStaleGroups();
         await _gate.WaitAsync().ConfigureAwait(false);
         try {
+            if (IsDisposed) {
+                return;
+            }
+
             foreach (KeyValuePair<GroupKey, GroupState> group in _activeGroups) {
                 bool wasPending = group.Value.Health == GroupHealth.Pending;
                 if (IsGroupContextCurrent(group.Key, group.Value, "projection-scope-change", promoteActive: false)) {
@@ -168,7 +184,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
                 }
 
                 try {
-                    await _connection.LeaveGroupAsync(group.Key.ProjectionType, group.Key.TenantId, group.Key.Scope, _disposalCts.Token).ConfigureAwait(false);
+                    await _connection.LeaveGroupAsync(group.Key.ProjectionType, group.Key.TenantId, group.Key.Scope, _disposalToken).ConfigureAwait(false);
                     _ = _activeGroups.TryRemove(group.Key, out _);
                 }
                 catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
@@ -183,6 +199,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
     }
 
     public async Task SubscribeAsync(string projectionType, string tenantId, string? scope, CancellationToken cancellationToken = default) {
+        ThrowIfDisposed();
         TenantContextSnapshot? context = ResolveTenantContext(tenantId, "projection-subscribe");
         GroupKey key = ValidateGroup(projectionType, context?.TenantId ?? tenantId, scope);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -215,12 +232,16 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
             if (phase is ProjectionHubConnectionPhase.Disconnected) {
                 try {
                     await EnsureRequiredAccessTokenAvailableAsync(cancellationToken).ConfigureAwait(false);
+                    ThrowIfDisposed();
                     await _connection.StartAsync(cancellationToken).ConfigureAwait(false);
                 }
                 catch {
-                    _connectionState.Apply(new ProjectionConnectionTransition(
-                        ProjectionConnectionStatus.Disconnected,
-                        FailureCategory: "InitialStartFailed"));
+                    if (!IsDisposed) {
+                        _connectionState.Apply(new ProjectionConnectionTransition(
+                            ProjectionConnectionStatus.Disconnected,
+                            FailureCategory: "InitialStartFailed"));
+                    }
+
                     throw;
                 }
             }
@@ -258,9 +279,13 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
         // subsequent re-sign-in short-circuited at `_activeGroups.ContainsKey(key) → return`,
         // silently keeping a stale subscription.
         GroupKey key = ValidateGroup(projectionType, tenantId, scope);
+        if (IsDisposed) {
+            return;
+        }
+
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try {
-            if (!_activeGroups.TryGetValue(key, out GroupState existing) || _disposed) {
+            if (!_activeGroups.TryGetValue(key, out GroupState existing) || IsDisposed) {
                 return;
             }
 
@@ -287,71 +312,103 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
             return;
         }
 
-        // Signal disposal to background rejoin/nudge tasks before taking the gate so they can
-        // observe cancellation while we wait for the gate.
-        try {
-            _disposalCts.Cancel();
-        }
-        catch (ObjectDisposedException) {
-            // Already disposed; nothing to do.
+        // Cancel background work without letting cancellation callbacks delay the gate wait.
+        Task cancellation = CancelLifetimeAsync();
+        if (await _gate.WaitAsync(GateWaitTimeout).ConfigureAwait(false)) {
+            await DisposeResourcesAsync(gateAcquired: true, cancellation).ConfigureAwait(false);
+            return;
         }
 
-        bool gateAcquired = await _gate.WaitAsync(GateWaitTimeout).ConfigureAwait(false);
-        if (!gateAcquired) {
-            FrontComposerHotPathLog.ProjectionSubscriptionGateTimeout(
-                _logger,
-                "Timeout");
+        // Keep the caller's wait bounded. Dispose registrations and drivers on the deferred
+        // path and wait for the gate before clearing groups or stopping the transport.
+        _ = Task.Run(() => DisposeResourcesAsync(gateAcquired: false, cancellation));
+        FrontComposerHotPathLog.ProjectionSubscriptionGateTimeout(_logger, "Timeout");
+    }
+
+    private async Task CancelLifetimeAsync()
+    {
+        try
+        {
+            await _disposalCts.CancelAsync().ConfigureAwait(false);
         }
+        catch (Exception ex) when (!ExceptionGuard.IsFatal(ex))
+        {
+            FrontComposerHotPathLog.ProjectionSubscriptionDisposalFailed(_logger, ex.GetType().Name);
+        }
+    }
 
-        try {
-            if (_disposed) {
-                return;
-            }
-
-            _disposed = true;
+    private async Task DisposeResourcesAsync(bool gateAcquired, Task cancellation)
+    {
+        try
+        {
             _projectionChangedRegistration.Dispose();
             _projectionChangedDetailRegistration.Dispose();
             _connectionStateRegistration.Dispose();
-            if (_fallbackDriver is not null) {
+            if (_fallbackDriver is not null)
+            {
                 await DisposeBoundedAsync(
                     static driver => driver.DisposeAsync(),
                     _fallbackDriver,
                     nameof(ProjectionFallbackPollingDriver)).ConfigureAwait(false);
             }
-            if (_commandPollingDriver is not null) {
+
+            if (_commandPollingDriver is not null)
+            {
                 await DisposeBoundedAsync(
                     static driver => driver.DisposeAsync(),
                     _commandPollingDriver,
                     nameof(PendingCommandPollingDriver)).ConfigureAwait(false);
             }
-
-            if (gateAcquired) {
-                _activeGroups.Clear();
-                await RunBoundedDisposalOperationAsync(
-                    nameof(IProjectionHubConnection.StopAsync),
-                    token => _connection.StopAsync(token)).ConfigureAwait(false);
-                await DisposeBoundedAsync(
-                    static connection => connection.DisposeAsync(),
-                    _connection,
-                    nameof(IProjectionHubConnection)).ConfigureAwait(false);
-            }
         }
-        catch (Exception ex) {
+        catch (Exception ex) when (!ExceptionGuard.IsFatal(ex))
+        {
             FrontComposerHotPathLog.ProjectionSubscriptionDisposalFailed(_logger, ex.GetType().Name);
         }
-        finally {
-            if (gateAcquired) {
-                _ = _gate.Release();
-            }
+        finally
+        {
+            await DisposeConnectionAsync(gateAcquired, cancellation).ConfigureAwait(false);
+        }
+    }
 
-            if (gateAcquired) {
-                _disposalCts.Dispose();
-            }
+    private async Task DisposeConnectionAsync(bool gateAcquired, Task cancellation)
+    {
+        if (!gateAcquired)
+        {
+            await _gate.WaitAsync().ConfigureAwait(false);
+        }
+
+        try
+        {
+            _activeGroups.Clear();
+            await RunBoundedDisposalOperationAsync(
+                nameof(IProjectionHubConnection.StopAsync),
+                token => _connection.StopAsync(token)).ConfigureAwait(false);
+            await DisposeBoundedAsync(
+                static connection => connection.DisposeAsync(),
+                _connection,
+                nameof(IProjectionHubConnection)).ConfigureAwait(false);
+        }
+        finally
+        {
+            _ = _gate.Release();
+            _ = DisposeCancellationSourceAsync(cancellation);
+        }
+    }
+
+    private async Task DisposeCancellationSourceAsync(Task cancellation)
+    {
+        try
+        {
+            await cancellation.ConfigureAwait(false);
+        }
+        finally
+        {
+            _disposalCts.Dispose();
         }
     }
 
     private async Task OnProjectionChangedAsync(string projectionType, string tenantId) {
-        if (_disposed) {
+        if (IsDisposed) {
             return;
         }
 
@@ -402,7 +459,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
                 _ = await _refreshScheduler.TriggerNudgeRefreshAsync(
                     key.ProjectionType,
                     key.TenantId,
-                    _disposalCts.Token).ConfigureAwait(false);
+                    _disposalToken).ConfigureAwait(false);
 
                 // Story 5-5 DN1 — feed pending-command resolution from the live nudge path so
                 // commands resolve through the SAME shared resolver/state path that the polling
@@ -415,7 +472,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
                 if (_pendingCommandPolling is not null && IsActiveRegistration(key, state)
                     && Interlocked.CompareExchange(ref _pendingPollInFlight, 1, 0) == 0) {
                     try {
-                        _ = await _pendingCommandPolling.PollOnceAsync(_disposalCts.Token).ConfigureAwait(false);
+                        _ = await _pendingCommandPolling.PollOnceAsync(_disposalToken).ConfigureAwait(false);
                     }
                     finally {
                         _ = Interlocked.Exchange(ref _pendingPollInFlight, 0);
@@ -423,7 +480,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
                 }
                 FrontComposerTelemetry.SetOutcome(activity, "handled");
             }
-            catch (OperationCanceledException) when (_disposalCts.IsCancellationRequested) {
+            catch (OperationCanceledException) when (_disposalToken.IsCancellationRequested) {
                 // Expected on disposal; swallow.
                 FrontComposerTelemetry.SetOutcome(activity, "canceled");
             }
@@ -438,7 +495,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
     }
 
     private async Task OnProjectionChangedDetailAsync(ProjectionChangedDetail detail) {
-        if (_disposed || detail is null) {
+        if (IsDisposed || detail is null) {
             return;
         }
 
@@ -472,10 +529,10 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
                 return;
             }
 
-            await detailNotifier.NotifyDetailAsync(detail, _disposalCts.Token).ConfigureAwait(false);
+            await detailNotifier.NotifyDetailAsync(detail, _disposalToken).ConfigureAwait(false);
             FrontComposerTelemetry.SetOutcome(activity, "handled");
         }
-        catch (OperationCanceledException) when (_disposalCts.IsCancellationRequested) {
+        catch (OperationCanceledException) when (_disposalToken.IsCancellationRequested) {
             FrontComposerTelemetry.SetOutcome(activity, "canceled");
         }
         catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
@@ -488,7 +545,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
     }
 
     private async Task OnConnectionStateChangedAsync(ProjectionHubConnectionStateChanged change) {
-        if (_disposed) {
+        if (IsDisposed) {
             return;
         }
 
@@ -509,7 +566,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
                 break;
 
             case ProjectionHubConnectionState.Reconnected:
-                await HandleReconnectedEpochAsync(_disposalCts.Token).ConfigureAwait(false);
+                await HandleReconnectedEpochAsync(_disposalToken).ConfigureAwait(false);
                 break;
 
             case ProjectionHubConnectionState.Closed:
@@ -536,7 +593,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
         // hang rejoin indefinitely; disposal cancels the sweep promptly.
         bool rejoined = await RejoinActiveGroupsAsync(cancellationToken).ConfigureAwait(false);
         if (!rejoined) {
-            if (!_disposed && !cancellationToken.IsCancellationRequested) {
+            if (!IsDisposed && !cancellationToken.IsCancellationRequested) {
                 _connectionState.Apply(new ProjectionConnectionTransition(
                     ProjectionConnectionStatus.Disconnected,
                     FailureCategory: "RejoinSkipped"));
@@ -552,7 +609,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
         // H-F6 — do not apply a Connected transition or reconcile once disposal has begun; the
         // gate-free rejoin -> epoch handoff can race a concurrent DisposeAsync that already tore
         // the service down, leaving the shared connection state stuck reporting Connected.
-        if (_disposed) {
+        if (IsDisposed) {
             return;
         }
 
@@ -568,7 +625,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
             return;
         }
 
-        if (_disposed || cancellationToken.IsCancellationRequested) {
+        if (IsDisposed || cancellationToken.IsCancellationRequested) {
             return;
         }
 
@@ -601,7 +658,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
             while (CanRestartClosedConnection()) {
                 using CancellationTokenSource timeoutCts = new(ClosedRestartTimeout, _timeProvider);
                 using CancellationTokenSource restartCts = CancellationTokenSource.CreateLinkedTokenSource(
-                    _disposalCts.Token,
+                    _disposalToken,
                     timeoutCts.Token);
                 CancellationToken token = restartCts.Token;
 
@@ -651,7 +708,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
                         shouldRetry = true;
                     }
                 }
-                catch (OperationCanceledException) when (_disposalCts.IsCancellationRequested) {
+                catch (OperationCanceledException) when (_disposalToken.IsCancellationRequested) {
                     throw;
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) {
@@ -691,7 +748,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
                 }
             }
         }
-        catch (OperationCanceledException ex) when (_disposalCts.IsCancellationRequested) {
+        catch (OperationCanceledException ex) when (_disposalToken.IsCancellationRequested) {
             FrontComposerHotPathLog.HubClosedRestartCanceledDuringDisposal(
                 _logger,
                 ex.GetType().Name);
@@ -705,11 +762,8 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
                 ex.GetType().Name);
         }
         catch (ObjectDisposedException ex) {
-            // H-F6 — concurrent disposal disposed the linked disposal CancellationTokenSource
-            // mid-restart (the loop re-entered the body on a stale not-disposed read, then
-            // CreateLinkedTokenSource(_disposalCts.Token) observed the disposed source). Treat it
-            // as a clean teardown so the "no exception escapes the callback" invariant is upheld
-            // here rather than only by the factory's outer per-handler guard.
+            // Teardown can dispose a dependency encountered by a callback already in flight.
+            // Keep that disposal race inside the restart handler.
             FrontComposerHotPathLog.HubClosedRestartDisposedSource(
                 _logger,
                 ex.GetType().Name);
@@ -720,7 +774,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
     }
 
     private bool CanRestartClosedConnection()
-        => !_disposed
+        => !IsDisposed
             && _fallbackDriver is not null
             && CurrentShellOptions().ProjectionFallbackPollingIntervalSeconds > 0
             && !_activeGroups.IsEmpty;
@@ -742,7 +796,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
         }
 
         try {
-            if (_disposed) {
+            if (IsDisposed) {
                 return false;
             }
 
@@ -754,7 +808,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
     }
 
     private async Task<bool> RejoinActiveGroupsCoreAsync(CancellationToken cancellationToken) {
-        if (_disposed) {
+        if (IsDisposed) {
             return false;
         }
 
@@ -823,7 +877,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
     }
 
     private void ThrowIfDisposed()
-        => ObjectDisposedException.ThrowIf(_disposed, typeof(ProjectionSubscriptionService));
+        => ObjectDisposedException.ThrowIf(IsDisposed, typeof(ProjectionSubscriptionService));
 
     private async ValueTask EnsureRequiredAccessTokenAvailableAsync(CancellationToken cancellationToken) {
         if (_configuredAccessTokenProvider is null) {
@@ -897,7 +951,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
 
     // The same key can be unsubscribed and then rejoined while a callback revalidates.
     private bool IsActiveRegistration(GroupKey key, GroupState origin)
-        => !_disposed
+        => !IsDisposed
             && _activeGroups.TryGetValue(key, out GroupState current)
             && current.Health == GroupHealth.Active
             && ReferenceEquals(current.Registration, origin.Registration);
@@ -934,7 +988,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
         try {
             await Task.Delay(TimeSpan.FromSeconds(1), _timeProvider, cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!_disposalCts.IsCancellationRequested) {
+        catch (OperationCanceledException) when (!_disposalToken.IsCancellationRequested) {
             // H-F5 — the per-attempt restart timeout (ClosedRestartTimeout, not disposal) fired
             // while backing off. Swallow it so the unbounded restart loop re-evaluates and retries
             // on the next iteration instead of the OperationCanceledException escaping to the outer

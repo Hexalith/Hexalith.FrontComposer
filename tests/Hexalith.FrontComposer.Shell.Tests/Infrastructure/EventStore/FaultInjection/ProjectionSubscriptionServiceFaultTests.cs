@@ -1,12 +1,17 @@
 #pragma warning disable CA2007 // ConfigureAwait — test code (matches project convention)
 
+using Hexalith.FrontComposer.Contracts;
 using Hexalith.FrontComposer.Contracts.Communication;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Infrastructure.EventStore;
+using Hexalith.FrontComposer.Shell.Infrastructure.ProjectionConnection;
 using Hexalith.FrontComposer.Shell.State.ProjectionConnection;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+using NSubstitute;
 
 using Shouldly;
 
@@ -162,27 +167,111 @@ public sealed class ProjectionSubscriptionServiceFaultTests {
     }
 
     [Fact]
-    public async Task DisposeDuringBlockedSubscribe_CompletesWithinBoundedWait() {
+    public async Task DisposeDuringBlockedSubscribe_ReturnsBeforeDeferredConnectionTeardown()
+    {
         await using FaultInjectingProjectionHubConnection harness = new();
-        ProjectionSubscriptionService sut = CreateSut(harness);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan completionTimeout = TimeSpan.FromSeconds(3);
+        TaskCompletionSource driverDisposing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim releaseDriver = new();
+        TestProjectionConnectionState state = new(() =>
+        {
+            _ = driverDisposing.TrySetResult();
+            releaseDriver.Wait(cancellationToken);
+        });
+        TestRefreshScheduler scheduler = new();
+        IOptionsMonitor<FcShellOptions> options = Substitute.For<IOptionsMonitor<FcShellOptions>>();
+        _ = options.CurrentValue.Returns(new FcShellOptions());
+        ProjectionFallbackPollingDriver fallbackDriver = new(
+            state, scheduler, options, NullLogger<ProjectionFallbackPollingDriver>.Instance);
+        ProjectionSubscriptionService sut = CreateSut(harness, state, scheduler, fallbackDriver: fallbackDriver);
+
         harness.BlockUntil(HarnessCheckpoint.Start);
-        Task subscribe = sut.SubscribeAsync("orders", "acme", TestContext.Current.CancellationToken);
-        await harness.WaitForAsync(HarnessCheckpoint.Start, cancellationToken: TestContext.Current.CancellationToken).ConfigureAwait(true);
+        Task subscribe = sut.SubscribeAsync("orders", "acme", cancellationToken);
+        await harness.WaitForAsync(HarnessCheckpoint.Start, cancellationToken: cancellationToken).ConfigureAwait(true);
+        Task hubDisposed = harness.WaitForAsync(HarnessCheckpoint.Dispose, cancellationToken: cancellationToken);
 
-        try {
-            Task dispose = sut.DisposeAsync().AsTask();
-            Task completed = await Task.WhenAny(
-                dispose,
-                Task.Delay(TimeSpan.FromSeconds(3), TestContext.Current.CancellationToken)).ConfigureAwait(true);
+        try
+        {
+            await sut.DisposeAsync().AsTask().WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+            await driverDisposing.Task.WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+            await sut.DisposeAsync().ConfigureAwait(true);
 
-            completed.ShouldBe(dispose);
-            await dispose.ConfigureAwait(true);
+            ObjectDisposedException lateSubscribe = await Should.ThrowAsync<ObjectDisposedException>(
+                () => sut.SubscribeAsync("billing", "acme", cancellationToken)
+                    .WaitAsync(completionTimeout, cancellationToken)).ConfigureAwait(true);
+            lateSubscribe.ObjectName.ShouldBe(typeof(ProjectionSubscriptionService).FullName);
+            await sut.UnsubscribeAsync("orders", "acme", cancellationToken)
+                .WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+            await sut.BlockStaleGroupsAsync().WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+
+            subscribe.IsCompleted.ShouldBeFalse();
+            harness.GetHitCount(HarnessCheckpoint.Stop).ShouldBe(0);
+            harness.GetHitCount(HarnessCheckpoint.Dispose).ShouldBe(0);
         }
-        finally {
+        finally
+        {
+            releaseDriver.Set();
             harness.Release(HarnessCheckpoint.Start);
         }
 
-        _ = await Record.ExceptionAsync(async () => await subscribe.ConfigureAwait(true)).ConfigureAwait(true);
+        ObjectDisposedException originalSubscribe = await Should.ThrowAsync<ObjectDisposedException>(
+            () => subscribe.WaitAsync(completionTimeout, cancellationToken)).ConfigureAwait(true);
+        originalSubscribe.ObjectName.ShouldBe(typeof(ProjectionSubscriptionService).FullName);
+        await hubDisposed.WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+        harness.GetHitCount(HarnessCheckpoint.Stop).ShouldBe(1);
+        harness.GetHitCount(HarnessCheckpoint.Dispose).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task DisposeDuringBlockedCancellationCallback_DoesNotDelayTransportTeardown()
+    {
+        await using FaultInjectingProjectionHubConnection harness = new();
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan completionTimeout = TimeSpan.FromSeconds(3);
+        TaskCompletionSource registered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource canceling = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource callbackComplete = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim releaseCallback = new();
+        TestRefreshScheduler scheduler = new(async lifetimeToken =>
+        {
+            using CancellationTokenRegistration registration = lifetimeToken.Register(() =>
+            {
+                _ = canceling.TrySetResult();
+                try
+                {
+                    releaseCallback.Wait(cancellationToken);
+                }
+                finally
+                {
+                    _ = callbackComplete.TrySetResult();
+                }
+            });
+            _ = registered.TrySetResult();
+            await callbackComplete.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return 1;
+        });
+        ProjectionSubscriptionService sut = CreateSut(harness, scheduler: scheduler);
+
+        await sut.SubscribeAsync("orders", "acme", cancellationToken).ConfigureAwait(true);
+        Task nudge = harness.PublishNudgeAsync("orders", "acme");
+        Task dispose = Task.CompletedTask;
+        try
+        {
+            await registered.Task.WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+            dispose = Task.Run(() => sut.DisposeAsync().AsTask(), cancellationToken);
+            await canceling.Task.WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+            await dispose.WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+            callbackComplete.Task.IsCompleted.ShouldBeFalse();
+            harness.GetHitCount(HarnessCheckpoint.Stop).ShouldBe(1);
+            harness.GetHitCount(HarnessCheckpoint.Dispose).ShouldBe(1);
+        }
+        finally
+        {
+            releaseCallback.Set();
+            await nudge.WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+            await dispose.WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
+        }
     }
 
     [Fact]
@@ -249,7 +338,8 @@ public sealed class ProjectionSubscriptionServiceFaultTests {
         IProjectionConnectionState? state = null,
         IProjectionFallbackRefreshScheduler? scheduler = null,
         IProjectionChangeNotifier? notifier = null,
-        ILogger<ProjectionSubscriptionService>? logger = null) {
+        ILogger<ProjectionSubscriptionService>? logger = null,
+        ProjectionFallbackPollingDriver? fallbackDriver = null) {
         const string hubPath = "/hubs/projection-changes";
         EventStoreOptions options = new() {
             BaseAddress = new Uri("https://eventstore.test"),
@@ -264,6 +354,7 @@ public sealed class ProjectionSubscriptionServiceFaultTests {
             scheduler ?? new TestRefreshScheduler(),
             notifier ?? new TestNotifier(),
             logger ?? NullLogger<ProjectionSubscriptionService>.Instance,
+            fallbackDriver: fallbackDriver,
             userContextAccessor: new FixedUserContext());
     }
 
@@ -273,7 +364,7 @@ public sealed class ProjectionSubscriptionServiceFaultTests {
         public string UserId => "user-1";
     }
 
-    private sealed class TestProjectionConnectionState : IProjectionConnectionState {
+    private sealed class TestProjectionConnectionState(Action? onUnsubscribe = null) : IProjectionConnectionState {
         public ProjectionConnectionSnapshot Current { get; private set; } = new(
             ProjectionConnectionStatus.Connected,
             DateTimeOffset.UtcNow,
@@ -285,7 +376,7 @@ public sealed class ProjectionSubscriptionServiceFaultTests {
                 handler(Current);
             }
 
-            return new Registration(() => { });
+            return new Registration(() => onUnsubscribe?.Invoke());
         }
 
         public void Apply(ProjectionConnectionTransition transition)
@@ -296,7 +387,7 @@ public sealed class ProjectionSubscriptionServiceFaultTests {
                 transition.FailureCategory);
     }
 
-    private sealed class TestRefreshScheduler : IProjectionFallbackRefreshScheduler {
+    private sealed class TestRefreshScheduler(Func<CancellationToken, Task<int>>? onNudge = null) : IProjectionFallbackRefreshScheduler {
         public List<(string ProjectionType, string TenantId)> NudgeRefreshes { get; } = [];
 
         public IDisposable RegisterLane(ProjectionFallbackLane lane) => new Registration(() => { });
@@ -305,7 +396,7 @@ public sealed class ProjectionSubscriptionServiceFaultTests {
 
         public Task<int> TriggerNudgeRefreshAsync(string projectionType, string tenantId, CancellationToken cancellationToken = default) {
             NudgeRefreshes.Add((projectionType, tenantId));
-            return Task.FromResult(1);
+            return onNudge?.Invoke(cancellationToken) ?? Task.FromResult(1);
         }
     }
 
