@@ -6089,6 +6089,7 @@ reason: **CR-11-1-Def01 — Token relay hook still targets the hard-coded defaul
 status: open
 decision: 2026-09-05 Use configured scheme — Bind token relay to FrontComposerAuthenticationOptions.OpenIdConnect.ChallengeScheme while preserving the default and add customized-scheme integration tests.
 decision: 2026-09-05 Use configured scheme — Bind token relay to FrontComposerAuthenticationOptions.OpenIdConnect.ChallengeScheme while preserving the default and add customized-scheme integration tests.
+decision: 2026-11-29 Skipped. The configured challenge scheme already owns relay capture, covered by the custom-scheme ticket test from f577f958.
 
 ### DW-1576: `ProjectionSubscriptionService.DisposeAsync` leaks the SignalR `HubConnection` (and its unbounded auto-reconnect loop) plus the disposal `CancellationTokenSource` when the operation gate cannot be acquired within the 2s bounded wait.
 
@@ -6107,7 +6108,8 @@ origin: migrated from legacy ledger ("Follow-up review pass (2026-07-06) — new
 location: src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore/ProjectionSubscriptionService.cs
 source_spec: `_bmad-output/implementation-artifacts/spec-11-2-projection-realtime-resilience.md`
 reason: summary: A SignalR `Reconnected` event whose rejoin cannot acquire the operation gate within the 2s `GateWaitTimeout` applies `Disconnected`/`RejoinSkipped` and gives up with no retry, so a connection that is actually up can stay reported `Disconnected` with active groups never rejoined server-side (realtime nudges never resume; only slow fallback polling continues) until an unrelated next reconnect event — which is not guaranteed to arrive. evidence: `RejoinActiveGroupsAsync` (`src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore/ProjectionSubscriptionService.cs`) now bounds the previously-unbounded gate wait to `GateWaitTimeout` (2s) and returns `false` on timeout; `HandleReconnectedEpochAsync` then applies `Disconnected`/`RejoinSkipped` and returns without any retry loop — unlike the closed-restart path which loops. Because the underlying transport is up, no further `Closed`/`Reconnected` fires to drive recovery. The clobber is aggravated by `ProjectionConnectionStateService.Apply` being unconditional last-writer-wins with no epoch/sequence guard (a pre-existing design characteristic): a late `RejoinSkipped` Apply can land after a concurrent restart's `Connected` Apply and strand the snapshot at `Disconnected`. Real but narrow (requires >2s gate contention coinciding with a `Reconnected`), and fallback polling provides graceful degradation, so a design fix (retry the reconnected rejoin like the closed path, and/or add an epoch/sequence guard to `Apply`) is deferred for focused attention rather than an inline unattended patch.
-status: open
+status: done 2026-11-29
+resolution: Retry reconnect gate contention within a ten-second admission window, preserve admitted joins, and suppress stale group-health and reconciliation updates. Implementation 0c15bb86fe77f8778893605e3ed4649d6854a2e2.
 decision: 2026-09-05 Retry bounded rejoin — Schedule bounded disposal-aware rejoin retries using the established closed-restart policy and add prolonged-contention tests.
 decision: 2026-09-05 Retry bounded rejoin — Schedule bounded disposal-aware rejoin retries using the established closed-restart policy and add prolonged-contention tests.
 
@@ -6117,7 +6119,8 @@ origin: migrated from legacy ledger ("Follow-up review pass (2026-07-06) — new
 location: src/Hexalith.FrontComposer.Shell/State/ETagCache/ETagCacheService.cs:340-371
 source_spec: `_bmad-output/implementation-artifacts/spec-11-2-projection-realtime-resilience.md`
 reason: summary: A genuinely corrupt / permanently-unreadable persisted `:etag:` entry makes ETag LRU seeding re-run the full `GetKeysAsync` enumeration plus a per-key `GetAsync` on every subsequent `SetAsync`/invalidate forever, because the skip-one-bad-key patch keeps `_lruSeeded = 0` whenever any key read fails, with no cap, backoff, or give-up-after-N. evidence: `TrySeedPersistedLruAsync` (`src/Hexalith.FrontComposer.Shell/State/ETagCache/ETagCacheService.cs:340-371`) returns `!anyFailed`, and `EnsurePersistedLruSeededAsync` writes `_lruSeeded = seeded ? 1 : 0`, so a permanent per-key fault never latches seeded and re-scans on every cache write (called at the top of `SetAsync`:179 and invalidate:259). The retry-on-failure itself is intended per the spec I/O matrix ("later caller retries seeding instead of treating the cache as permanently seeded"), but the spec did not distinguish a transient fault (should retry) from a permanent one (should give up), so the fix that honors the transient case regressed the permanent case relative to the pre-story one-way `_lruSeeded` flag. Bounded by `MaxETagCacheEntries` and only triggered by an unusual storage-corruption fault, so it is a low-consequence performance regression; a proper fix (per-key failure accounting / bounded seed attempts) is deferred for focused attention.
-status: open
+status: done 2026-11-29
+resolution: Enumerate persisted ETags once, bound unreadable keys to three attempts, and keep quarantined values out of cache reads until a successful repair write. Implementation 188230e2799128e1a909c013fa6815476377d123.
 decision: 2026-09-05 Quarantine bad keys — Track bounded per-key failures, quarantine persistently unreadable entries, and complete seeding after the healthy set is loaded.
 decision: 2026-09-05 Quarantine bad keys — Track bounded per-key failures, quarantine persistently unreadable entries, and complete seeding after the healthy set is loaded.
 
@@ -6214,7 +6217,8 @@ origin: migrated from legacy ledger ("Deferred from: spec-11-7-command-projectio
 location: src/Hexalith.FrontComposer.Shell/State/CommandPalette/CommandPaletteEffects.cs
 source_spec: `_bmad-output/implementation-artifacts/spec-11-7-command-projection-route-contract-implementation.md`
 reason: summary: The palette activation re-check logs `FcDiagnosticIds.HFC2111_PaletteHydrationEmpty` when rejecting a command that has no generated full-page route, but that id denotes "palette hydration empty", not "activation blocked because unreachable", so operators grepping diagnostics conflate two unrelated conditions. evidence: The activation re-check block in `src/Hexalith.FrontComposer.Shell/State/CommandPalette/CommandPaletteEffects.cs` reuses HFC2111 for a semantically different runtime condition. A dedicated, correctly-named HFC2xxx id would require the full new-diagnostic contract (FcDiagnosticIds const + DiagnosticDescriptor + `docs/diagnostics/HFCxxxx.md` per project rules), so this is a low-severity logging-clarity item, not a trivial in-place rename. Informational log only; no functional impact.
-status: open
+status: done 2026-11-29
+resolution: Use the dedicated missing-route event without attaching the palette hydration diagnostic. Implementation 3470e7609797387bec2924ac5b7b9fc0055a7a52.
 
 ### DW-1590: Add sanitized observability when the Shell-owned inline-popover registry suppresses a stale close failure.
 
@@ -6222,7 +6226,8 @@ origin: migrated from legacy ledger ("Deferred from: spec-11-7-command-projectio
 location: InlinePopoverRegistry.OpenAsync
 source_spec: `_bmad-output/implementation-artifacts/spec-11-12-relocate-runtime-and-testing-owned-types-out-of-contracts.md`
 reason: summary: Add sanitized observability when the Shell-owned inline-popover registry suppresses a stale close failure. evidence: `InlinePopoverRegistry.OpenAsync` intentionally preserves best-effort opening by swallowing non-cancellation close failures, but operators still receive no sanitized signal that a stale handle failed to close.
-status: open
+status: done 2026-11-29
+resolution: Emit a sanitized stale-close warning and preserve best-effort popover replacement when a logging provider fails. Implementation 03d46fb1b49798d8b76bee5aa47a9276a7665398.
 
 ### DW-1591: Strengthen the pre-existing Contracts.UI package dependency proof so broken dependency metadata cannot false-pass.
 
@@ -6237,7 +6242,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-14-update
 location: _bmad-output/project-docs/development-guide.md:56
 source_spec: `_bmad-output/implementation-artifacts/11-14-update-architecture-context-ux-and-package-compat-docs.md`
 reason: summary: Replace the pre-existing solution-level test commands in generated project guidance with the repository-required per-project lanes. evidence: `_bmad-output/project-docs/development-guide.md:56` and `_bmad-output/project-docs/index.md:30` still direct contributors to `dotnet test Hexalith.FrontComposer.slnx`, although the repository uses `.slnx` for restore/build only.
-status: open
+status: done 2026-11-29
+resolution: Document per-project Microsoft.Testing.Platform commands, distinct governance lanes, and the source-mode Debug UI lane. Implementation 7bd05ea4ad49ecb8ba2d6fd2409356264d2d9248.
 
 ### DW-1593: Resolved 2026-08-04 — reconcile the generated project index with the live unsigned-package release posture.
 
@@ -6266,7 +6272,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-5-dead-cs
 location: tests/Hexalith.FrontComposer.Shell.Tests/Governance/FluentConformanceTests.cs:679
 source_spec: `_bmad-output/implementation-artifacts/11-5-dead-css-remediation-and-visual-conformance-guards.md`
 reason: summary: Close the scoped-CSS governance guard blind spot for dynamic `Class="@..."` values on Fluent component roots. evidence: `tests/Hexalith.FrontComposer.Shell.Tests/Governance/FluentConformanceTests.cs:679` — `FindDeadScopedCssOnFluentRoots` skips any Fluent-root class value containing `@`, so a genuinely dead interpolated class on a Fluent root is not flagged; AC3's drift guard therefore enforces only static `Class=`. Pre-existing guard behavior, not introduced by Story 11.5, and it does not affect the seven named surfaces (all `::deep`-reachable regardless). Skipping dynamic values is a defensible false-positive avoidance; a targeted enhancement would resolve the interpolated class against known safe patterns before deciding.
-status: open
+status: done 2026-11-29
+resolution: Resolve literal Razor class tokens in supported dynamic expressions and ignore commented-out markup in the scoped CSS guard. Implementation 30370d29eabec5415dc03baa8f45cfc0838e5b76.
 
 ### DW-1597: Extend browser/computed-style evidence to the four AC1 surfaces that currently have none (FcColumnPrioritizer, FcDevModeAnnotation, FcDevModeToggleButton, FcDevModeOverlay).
 
@@ -6274,7 +6281,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-5-dead-cs
 location: css.Sh
 source_spec: `_bmad-output/implementation-artifacts/11-5-dead-css-remediation-and-visual-conformance-guards.md`
 reason: summary: Extend browser/computed-style evidence to the four AC1 surfaces that currently have none (FcColumnPrioritizer, FcDevModeAnnotation, FcDevModeToggleButton, FcDevModeOverlay). evidence: These four scoped-CSS surfaces are covered only by bUnit class-present (rendered-DOM) + CSS source-string (`css.ShouldContain("... ::deep ...")`) checks; the governance guard `continue`s past `::deep` selectors (`FluentConformanceTests.cs:704`). A dead-`::deep` regression (rule kept but descendant no longer reachable) regresses uncaught because source-string still matches, bUnit class-present still matches, and governance skips `::deep` — only computed-style detects it, which the pulse/density/settings surfaces got and these four did not. Follow-up: add one Playwright computed-style block per surface (or a shared parametrized one) reaching each real rendered element on its specimen route and asserting a load-bearing property from the `::deep` rule is non-default. Deferred per user decision on 2026-07-12: AC1 is literally met via bUnit rendered-DOM, so this is out-of-scope for a confirm-and-pin remediation story.
-status: open
+status: done 2026-11-29
+resolution: Verify scoped styles on the rendered column prioritizer and developer-mode controls, including keyboard focus and starter template preview. Implementation 4750e7425b3c88bc8bedf4d2d12accaa271da9a0.
 decision: 2026-08-27 Implement requested change — Implement the behavior requested by DW-1597, update affected contracts and consumers, and add focused regression evidence.
 
 ### DW-1598: Move synthetic pulse insertion inside the cleanup scope. The Story 11.5 Playwright proof appends `fc-story-11-5-pulse-proof` before the outer `try/finally`; an exception inside the page evaluation after insertion but before it returns bypasses the cleanup. This is unrelated to Story 11.11 and should be corrected by the Story 11.5/e2e owner. Evidence: `tests/e2e/specs/specimen-accessibility.spec.ts:342-351`.
