@@ -830,13 +830,15 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
     }
 
     [Theory]
-    [InlineData("en-US", "Current count")]
-    [InlineData("fr-FR", "Compteur actuel")]
-    [InlineData("de-DE", "Count")]
-    [InlineData("es-ES", "Count")]
+    [InlineData("en-US", "Current count", "fr-FR", "Compteur actuel")]
+    [InlineData("fr-FR", "Compteur actuel", "en-US", "Current count")]
+    [InlineData("de-DE", "Count", "fr-FR", "Compteur actuel")]
+    [InlineData("es-ES", "Count", "en-US", "Current count")]
     public async Task CounterProjectionView_Level3Slot_UsesDomainCultureAndPreservesExplicitLabel(
         string cultureName,
-        string expectedCountLabel) {
+        string expectedCountLabel,
+        string nextCultureName,
+        string nextCountLabel) {
         using CultureScope culture = new(CultureInfo.GetCultureInfo(cultureName));
         IStringLocalizer<CounterProjection> localizer = Substitute.For<IStringLocalizer<CounterProjection>>();
         localizer[nameof(CounterProjection.Count)].Returns(static _ => CultureInfo.CurrentUICulture.Name switch {
@@ -863,6 +865,19 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
             cut.Find(".counter-count-slot__label").TextContent.ShouldBe(expectedCountLabel);
             cut.Find(".counter-timestamp-slot-label").TextContent.ShouldBe("Last changed");
             cut.Markup.ShouldContain(">Count<");
+        });
+        CounterCountSlot countSlot = cut.FindComponent<CounterCountSlot>().Instance;
+        CounterTimestampLabelSlot timestampSlot = cut.FindComponent<CounterTimestampLabelSlot>().Instance;
+        await cut.InvokeAsync(() => {
+            using CultureScope nextCulture = new(CultureInfo.GetCultureInfo(nextCultureName));
+            cut.Render();
+        });
+
+        await cut.WaitForAssertionAsync(() => {
+            cut.FindComponent<CounterCountSlot>().Instance.ShouldBeSameAs(countSlot);
+            cut.FindComponent<CounterTimestampLabelSlot>().Instance.ShouldBeSameAs(timestampSlot);
+            cut.Find(".counter-count-slot__label").TextContent.ShouldBe(nextCountLabel);
+            cut.Find(".counter-timestamp-slot-label").TextContent.ShouldBe("Last changed");
         });
         _ = localizer.DidNotReceive()[nameof(CounterProjection.LastUpdated)];
     }
