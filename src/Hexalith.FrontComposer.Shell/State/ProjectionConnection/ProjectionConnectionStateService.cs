@@ -45,61 +45,49 @@ public sealed class ProjectionConnectionStateService(
         => _publisher.Subscribe(handler, replay);
 
     /// <inheritdoc />
-    public void SetBrowserOffline(bool offline) {
-        if (_publisher.TryApply(
-                current => current.BrowserOffline == offline ? null : current with {
-                    BrowserOffline = offline,
-                    BrowserOfflineEpisode = current.BrowserOfflineEpisode + (offline ? 1 : 0),
-                },
-                out ProjectionConnectionSnapshot snapshot,
-                out Action<ProjectionConnectionSnapshot>[] handlers)) {
-            _publisher.Deliver(handlers, snapshot);
-        }
-    }
+    public void SetBrowserOffline(bool offline)
+        => _publisher.Apply(current => current.BrowserOffline == offline ? null : current with {
+            BrowserOffline = offline,
+            BrowserOfflineEpisode = current.BrowserOfflineEpisode + (offline ? 1 : 0),
+        });
 
     /// <inheritdoc />
     public void Apply(ProjectionConnectionTransition transition) {
         ArgumentNullException.ThrowIfNull(transition);
 
-        // P6 / P9 — reconnect-attempt accumulation + logical-state dedup are evaluated atomically
-        // against the current snapshot under the publisher's lock (returning null short-circuits when
-        // no logical change occurred). Logging/telemetry then run between the state advance and the
-        // fan-out (Deliver), preserving the original "mutate → log → fan-out" ordering.
-        if (!_publisher.TryApply(
-                current => {
-                    // P6 — accumulate ReconnectAttempt across consecutive Reconnecting transitions.
-                    // The transition's ReconnectAttempt is used as a lower bound so first-attempt
-                    // callers can pass 1; subsequent Reconnecting events without Connected in between
-                    // increment from the current value.
-                    int attempt = transition.Status switch {
-                        ProjectionConnectionStatus.Connected => 0,
-                        ProjectionConnectionStatus.Reconnecting when current.Status is ProjectionConnectionStatus.Reconnecting
-                            => Math.Max(current.ReconnectAttempt + 1, Math.Max(1, transition.ReconnectAttempt)),
-                        _ => Math.Max(0, transition.ReconnectAttempt),
-                    };
+        // P6 / P9 — reconnect-attempt accumulation and logical-state dedup run under the
+        // publisher lock. The delivery reservation preserves advance order while the owner logs.
+        _publisher.Apply(
+            current => {
+                // The transition's attempt is a lower bound. Consecutive Reconnecting events
+                // without a Connected transition increment from the current value.
+                int attempt = transition.Status switch {
+                    ProjectionConnectionStatus.Connected => 0,
+                    ProjectionConnectionStatus.Reconnecting when current.Status is ProjectionConnectionStatus.Reconnecting
+                        => Math.Max(current.ReconnectAttempt + 1, Math.Max(1, transition.ReconnectAttempt)),
+                    _ => Math.Max(0, transition.ReconnectAttempt),
+                };
 
-                    ProjectionConnectionSnapshot candidate = new(
-                        transition.Status,
-                        timeProvider.GetUtcNow(),
-                        attempt,
-                        BoundCategory(transition.FailureCategory)) {
-                        Epoch = current.Status == ProjectionConnectionStatus.Connected
-                            && transition.Status != ProjectionConnectionStatus.Connected
-                                ? current.Epoch + 1
-                                : current.Epoch,
-                        BrowserOffline = current.BrowserOffline,
-                        BrowserOfflineEpisode = current.BrowserOfflineEpisode,
-                    };
+                ProjectionConnectionSnapshot candidate = new(
+                    transition.Status,
+                    timeProvider.GetUtcNow(),
+                    attempt,
+                    BoundCategory(transition.FailureCategory)) {
+                    Epoch = current.Status == ProjectionConnectionStatus.Connected
+                        && transition.Status != ProjectionConnectionStatus.Connected
+                            ? current.Epoch + 1
+                            : current.Epoch,
+                    BrowserOffline = current.BrowserOffline,
+                    BrowserOfflineEpisode = current.BrowserOfflineEpisode,
+                };
 
-                    // P9 — short-circuit when no logical change occurred (status / attempt / category).
-                    // Excludes LastTransitionAt because it always differs and would defeat the dedupe.
-                    return IsSameLogicalState(current, candidate) ? null : candidate;
-                },
-                out ProjectionConnectionSnapshot snapshot,
-                out Action<ProjectionConnectionSnapshot>[] handlers)) {
-            return;
-        }
+                // LastTransitionAt is excluded from deduplication because it always differs.
+                return IsSameLogicalState(current, candidate) ? null : candidate;
+            },
+            ReportTransition);
+    }
 
+    private void ReportTransition(ProjectionConnectionSnapshot snapshot, Action deliver) {
         int suppressedCount = ShouldLogConnectionTransition(snapshot, out bool emitLog);
         using Activity? activity = FrontComposerTelemetry.StartProjectionConnectionTransition(
             snapshot.Status.ToString(),
@@ -116,9 +104,7 @@ public sealed class ProjectionConnectionStateService(
                 suppressedCount);
         }
 
-        // P7 — a single throwing subscriber must not skip the rest of the chain or escalate up the
-        // SignalR dispatcher; the primitive's Deliver applies per-handler fault isolation.
-        _publisher.Deliver(handlers, snapshot);
+        deliver();
     }
 
     private static bool IsSameLogicalState(ProjectionConnectionSnapshot a, ProjectionConnectionSnapshot b)

@@ -9,19 +9,14 @@ namespace Hexalith.FrontComposer.Shell.Services;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Owner-specific transition rules (epoch / reconnect-attempt accumulation / dedup / logging /
-/// telemetry) are deliberately NOT baked in here — each owner passes its decision as the
-/// <c>transition</c> delegate to <see cref="TryApply"/> (evaluated atomically under the lock) and
-/// performs its own logging/telemetry between the state advance and <see cref="Deliver"/>, preserving
-/// its "mutate under lock → log → fan-out" ordering.
+/// Owner transition rules run atomically in <see cref="Apply"/>. The optional delivery callback
+/// runs outside the state lock and lets an owner log or open a telemetry scope before fan-out.
 /// </para>
 /// <para>
-/// Concurrency: <see cref="Current"/>, <see cref="Subscribe"/>, <see cref="Publish"/> and
-/// <see cref="TryApply"/> serialize on a single lock; replay (<see cref="Subscribe"/> with
-/// <c>replay:true</c>) runs UNDER the lock so a concurrent advance can never deliver a fresher
-/// snapshot before a joining subscriber has replayed the value current at join time (no
-/// fresh-then-stale ordering). The subscriber list is snapshotted under the lock and invoked outside
-/// it, so a handler may re-enter <see cref="Subscribe"/> / <see cref="Publish"/> without deadlocking.
+/// Accepted snapshots reserve delivery in advancement order. One caller drains ready deliveries
+/// outside the state lock, so concurrent and reentrant advances can finish queuing without overtaking
+/// an earlier notification. Subscribers are captured at advancement time and immediate replay
+/// completes before that subscriber can receive a later snapshot.
 /// </para>
 /// </remarks>
 /// <typeparam name="T">The immutable snapshot type (a reference type / record).</typeparam>
@@ -29,8 +24,12 @@ internal sealed class SnapshotPublisher<T>
     where T : class {
     private readonly object _sync = new();
     private readonly List<Subscription> _subscriptions = [];
+    private readonly Queue<SnapshotDelivery<T>> _pendingDeliveries = new();
     private readonly Action<Exception> _subscriberFaultHandler;
+    private readonly ContextCallback _deliverCaptured;
     private T _current;
+    private int _activeReplays;
+    private bool _draining;
 
     /// <summary>Initializes a new instance of the <see cref="SnapshotPublisher{T}"/> class.</summary>
     /// <param name="initial">The initial current snapshot replayed to eager subscribers.</param>
@@ -40,6 +39,7 @@ internal sealed class SnapshotPublisher<T>
         ArgumentNullException.ThrowIfNull(subscriberFaultHandler);
         _current = initial;
         _subscriberFaultHandler = subscriberFaultHandler;
+        _deliverCaptured = DeliverCaptured;
     }
 
     /// <summary>Gets the current snapshot.</summary>
@@ -51,80 +51,84 @@ internal sealed class SnapshotPublisher<T>
         }
     }
 
-    /// <summary>
-    /// Subscribes <paramref name="handler"/>, optionally replaying the current snapshot under the lock.
-    /// </summary>
+    /// <summary>Subscribes <paramref name="handler"/>, optionally replaying the current snapshot.</summary>
     /// <param name="handler">The subscriber callback.</param>
     /// <param name="replay">When <see langword="true"/> (default), replays <see cref="Current"/> immediately.</param>
     /// <returns>A disposable whose disposal idempotently unsubscribes the handler.</returns>
     public IDisposable Subscribe(Action<T> handler, bool replay = true) {
         ArgumentNullException.ThrowIfNull(handler);
         Subscription subscription = new(this, handler);
-
-        // Replay under the lock so a concurrent advance that runs between add-to-handlers and replay
-        // cannot deliver fresh-then-stale ordering. Subscribers must not call back into
-        // Publish/TryApply/Subscribe inside their replay handler.
+        T initial;
         lock (_sync) {
             _subscriptions.Add(subscription);
-            if (replay) {
-                InvokeSafe(subscription.Dispatch, _current);
+            if (!replay) {
+                return subscription;
+            }
+
+            // Withhold deliveries advanced during replay until replay has called the subscriber.
+            initial = _current;
+            _activeReplays++;
+        }
+
+        try {
+            InvokeSafe(subscription.Dispatch, initial);
+        }
+        finally {
+            bool drain;
+            lock (_sync) {
+                _activeReplays--;
+                drain = TryStartDrain();
+            }
+
+            if (drain) {
+                Drain();
             }
         }
 
         return subscription;
     }
 
-    /// <summary>Unconditionally advances <see cref="Current"/> to <paramref name="snapshot"/> and fans out.</summary>
+    /// <summary>Unconditionally advances <see cref="Current"/> and schedules ordered fan-out.</summary>
     /// <param name="snapshot">The new snapshot.</param>
     public void Publish(T snapshot) {
         ArgumentNullException.ThrowIfNull(snapshot);
-        Action<T>[] handlers;
-        lock (_sync) {
-            _current = snapshot;
-            handlers = CaptureHandlers();
-        }
-
-        foreach (Action<T> handler in handlers) {
-            InvokeSafe(handler, snapshot);
-        }
+        Apply(_ => snapshot);
     }
 
     /// <summary>
-    /// Atomically evaluates <paramref name="transition"/> against the current snapshot under the lock.
-    /// When it returns <see langword="null"/> the call is a no-op (returns <see langword="false"/>; no
-    /// state change, no delivery). Otherwise <see cref="Current"/> is advanced and the subscribers are
-    /// snapshotted into <paramref name="handlers"/> WITHOUT fanning out, so the caller can run its own
-    /// logging/telemetry before invoking <see cref="Deliver"/>.
+    /// Evaluates <paramref name="transition"/> atomically. A non-null result advances the current
+    /// snapshot and reserves delivery to the subscribers present at that advance.
     /// </summary>
-    /// <param name="transition">Owner decision run under the lock; returns the next snapshot, or <see langword="null"/> to skip.</param>
-    /// <param name="snapshot">When this returns <see langword="true"/>, the published snapshot; otherwise the unchanged current.</param>
-    /// <param name="handlers">When this returns <see langword="true"/>, the subscriber snapshot to deliver; otherwise empty.</param>
-    /// <returns><see langword="true"/> when a new snapshot was published; otherwise <see langword="false"/>.</returns>
-    public bool TryApply(Func<T, T?> transition, out T snapshot, out Action<T>[] handlers) {
+    /// <param name="transition">The transition under the state lock. A null result is a no-op.</param>
+    /// <param name="prepareDelivery">
+    /// Optional owner instrumentation after the advance. Call the supplied action when the snapshot
+    /// is ready for delivery. If instrumentation exits earlier, the reservation is released.
+    /// When another delivery is in progress, the existing caller drains the queued work.
+    /// </param>
+    public void Apply(Func<T, T?> transition, Action<T, Action>? prepareDelivery = null) {
         ArgumentNullException.ThrowIfNull(transition);
+        SnapshotDelivery<T> delivery;
         lock (_sync) {
             T? next = transition(_current);
             if (next is null) {
-                snapshot = _current;
-                handlers = [];
-                return false;
+                return;
             }
 
             _current = next;
-            snapshot = next;
-            handlers = CaptureHandlers();
+            delivery = new SnapshotDelivery<T>(next, CaptureHandlers());
+            _pendingDeliveries.Enqueue(delivery);
         }
 
-        return true;
-    }
+        if (prepareDelivery is null) {
+            CompleteDelivery(delivery, notify: true);
+            return;
+        }
 
-    /// <summary>Fans out <paramref name="snapshot"/> to a captured <paramref name="handlers"/> set with per-handler fault isolation.</summary>
-    /// <param name="handlers">The subscriber snapshot captured by <see cref="TryApply"/>.</param>
-    /// <param name="snapshot">The snapshot to deliver.</param>
-    public void Deliver(Action<T>[] handlers, T snapshot) {
-        ArgumentNullException.ThrowIfNull(handlers);
-        foreach (Action<T> handler in handlers) {
-            InvokeSafe(handler, snapshot);
+        try {
+            prepareDelivery(delivery.Snapshot, () => CompleteDelivery(delivery, notify: true));
+        }
+        finally {
+            CompleteDelivery(delivery, notify: false);
         }
     }
 
@@ -136,6 +140,85 @@ internal sealed class SnapshotPublisher<T>
         ArgumentNullException.ThrowIfNull(reader);
         lock (_sync) {
             return reader(_current);
+        }
+    }
+
+    private void CompleteDelivery(SnapshotDelivery<T> delivery, bool notify) {
+        bool drain;
+        lock (_sync) {
+            if (delivery.Ready) {
+                return;
+            }
+
+            if (notify) {
+                delivery.Context = ExecutionContext.Capture();
+            }
+            else {
+                delivery.Handlers = [];
+            }
+
+            delivery.Ready = true;
+            drain = TryStartDrain();
+        }
+
+        if (drain) {
+            Drain();
+        }
+    }
+
+    // Must be called under the state lock. A not-yet-ready reservation at the head
+    // prevents a later advance from taking its place while the owner logs.
+    private bool TryStartDrain() {
+        if (_draining || !HasReadyDelivery()) {
+            return false;
+        }
+
+        _draining = true;
+        return true;
+    }
+
+    private bool HasReadyDelivery()
+        => _activeReplays == 0 && _pendingDeliveries.TryPeek(out SnapshotDelivery<T>? delivery) && delivery.Ready;
+
+    private void Drain() {
+        bool stoppedNormally = false;
+        try {
+            while (true) {
+                SnapshotDelivery<T> delivery;
+                lock (_sync) {
+                    if (!HasReadyDelivery()) {
+                        _draining = false;
+                        stoppedNormally = true;
+                        return;
+                    }
+
+                    delivery = _pendingDeliveries.Dequeue();
+                }
+
+                if (delivery.Context is { } context) {
+                    ExecutionContext.Run(context, _deliverCaptured, delivery);
+                }
+                else {
+                    DeliverCaptured(delivery);
+                }
+            }
+        }
+        finally {
+            if (!stoppedNormally) {
+                // Non-fatal listener failures are isolated below. A process-fatal exception
+                // aborts this drain, so release queued references and let the exception propagate.
+                lock (_sync) {
+                    _pendingDeliveries.Clear();
+                    _draining = false;
+                }
+            }
+        }
+    }
+
+    private void DeliverCaptured(object? state) {
+        SnapshotDelivery<T> delivery = (SnapshotDelivery<T>)state!;
+        foreach (Action<T> handler in delivery.Handlers) {
+            InvokeSafe(handler, delivery.Snapshot);
         }
     }
 
@@ -152,7 +235,7 @@ internal sealed class SnapshotPublisher<T>
             }
             catch (Exception faultEx) when (!ExceptionGuard.IsFatal(faultEx)) {
                 // A faulting fault handler (e.g. a throwing logger) must not abort the remaining
-                // fan-out or escalate into the caller's Apply/Publish/Deliver path; swallow it so
+                // fan-out or escalate into the caller's Apply/Publish path; swallow it so
                 // per-subscriber isolation holds even when reporting the fault itself fails.
             }
         }

@@ -8,7 +8,7 @@ namespace Hexalith.FrontComposer.Shell.Tests.Services;
 /// Story 11.15 (M19 cluster 5) — matrix tests for the shared <see cref="SnapshotPublisher{T}"/>
 /// primitive: replay-enabled vs disabled, current/replay never stale after a fresher update,
 /// idempotent unsubscribe (including near a publish → no later callbacks), atomic conditional
-/// <see cref="SnapshotPublisher{T}.TryApply"/>, and per-subscriber non-fatal fault isolation.
+/// <see cref="SnapshotPublisher{T}.Apply"/>, and per-subscriber non-fatal fault isolation.
 /// </summary>
 public sealed class SnapshotPublisherTests {
     private static readonly Action<Exception> NoOpFaultHandler = static _ => { };
@@ -66,42 +66,163 @@ public sealed class SnapshotPublisherTests {
     }
 
     [Fact]
-    public void TryApply_TransformReturnsNull_IsNoOp_NoStateChange_NoDelivery() {
+    public void Apply_TransitionReturnsNull_DoesNotAdvanceOrDeliver() {
         SnapshotPublisher<Snap> sut = new(new Snap(3), NoOpFaultHandler);
         List<int> observed = [];
-        using IDisposable _ = sut.Subscribe(s => observed.Add(s.Value), replay: false);
+        using IDisposable subscription = sut.Subscribe(s => observed.Add(s.Value), replay: false);
+        bool prepared = false;
 
-        bool published = sut.TryApply(
-            static (Snap _) => (Snap?)null,
-            out Snap snapshot,
-            out Action<Snap>[] handlers);
+        sut.Apply(static _ => null, (_, _) => prepared = true);
 
-        published.ShouldBeFalse();
-        handlers.ShouldBeEmpty();
-        snapshot.Value.ShouldBe(3);
         sut.Current.Value.ShouldBe(3);
         observed.ShouldBeEmpty();
+        prepared.ShouldBeFalse();
     }
 
     [Fact]
-    public void TryApply_TransformReturnsSnapshot_AdvancesCurrent_ThenDelivers() {
+    public void Apply_InstrumentedTransition_AdvancesCurrentBeforeDelivery() {
         SnapshotPublisher<Snap> sut = new(new Snap(3), NoOpFaultHandler);
         List<int> observed = [];
-        using IDisposable _ = sut.Subscribe(s => observed.Add(s.Value), replay: false);
+        using IDisposable subscription = sut.Subscribe(s => observed.Add(s.Value), replay: false);
 
-        bool published = sut.TryApply(
+        sut.Apply(
             current => new Snap(current.Value + 1),
-            out Snap snapshot,
-            out Action<Snap>[] handlers);
+            (snapshot, deliver) => {
+                snapshot.Value.ShouldBe(4);
+                sut.Current.Value.ShouldBe(4);
+                observed.ShouldBeEmpty();
 
-        published.ShouldBeTrue();
-        snapshot.Value.ShouldBe(4);
-        // Current advances immediately (atomic under the lock); fan-out is the caller's step.
-        sut.Current.Value.ShouldBe(4);
-        observed.ShouldBeEmpty();
+                deliver();
 
-        sut.Deliver(handlers, snapshot);
-        observed.ShouldBe([4]);
+                observed.ShouldBe([4]);
+            });
+    }
+
+    [Fact]
+    public async Task Publish_WhileEarlierDeliveryIsPreparing_DrainsInAdvanceOrder() {
+        SnapshotPublisher<Snap> sut = new(new Snap(0), NoOpFaultHandler);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        AsyncLocal<string?> publisherName = new();
+        List<(int Value, string? Publisher)> observed = [];
+        using IDisposable subscriber = sut.Subscribe(
+            snapshot => observed.Add((snapshot.Value, publisherName.Value)), replay: false);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+
+        Task earlier = Task.Run(() => {
+            publisherName.Value = "earlier";
+            sut.Apply(static _ => new Snap(1), (_, deliver) => {
+                started.SetResult();
+                release.Task.GetAwaiter().GetResult();
+                deliver();
+            });
+        }, cancellationToken);
+
+        List<int> joined = [];
+        IDisposable? lateSubscriber = null;
+        try {
+            await started.Task.WaitAsync(timeout, cancellationToken);
+            publisherName.Value = "later";
+            await Task.Run(() => sut.Publish(new Snap(2)), cancellationToken).WaitAsync(timeout, cancellationToken);
+
+            sut.Current.Value.ShouldBe(2);
+            observed.ShouldBeEmpty();
+            lateSubscriber = sut.Subscribe(snapshot => joined.Add(snapshot.Value));
+            joined.ShouldBe([2]);
+        }
+        finally {
+            release.SetResult();
+            await earlier.WaitAsync(timeout, cancellationToken);
+            lateSubscriber?.Dispose();
+        }
+
+        observed.ShouldBe([(1, "earlier"), (2, "later")]);
+        joined.ShouldBe([2]);
+    }
+
+    [Fact]
+    public void Publish_FromDeliveryCallback_DoesNotOvertakeTheCurrentFanOut() {
+        SnapshotPublisher<Snap> sut = new(new Snap(0), NoOpFaultHandler);
+        List<int> observed = [];
+        using IDisposable publishingSubscriber = sut.Subscribe(
+            snapshot => {
+                if (snapshot.Value == 1) {
+                    sut.Publish(new Snap(2));
+                }
+            },
+            replay: false);
+        using IDisposable observer = sut.Subscribe(snapshot => observed.Add(snapshot.Value), replay: false);
+
+        sut.Publish(new Snap(1));
+
+        observed.ShouldBe([1, 2]);
+    }
+
+    [Fact]
+    public async Task Subscribe_ReplayIsInProgress_AllowsAdvanceBeforeOrderedDelivery() {
+        SnapshotPublisher<Snap> sut = new(new Snap(1), NoOpFaultHandler);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<int> observed = [];
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+
+        Task<IDisposable> subscribing = Task.Run(() => sut.Subscribe(snapshot => {
+            if (snapshot.Value == 1) {
+                started.SetResult();
+                release.Task.GetAwaiter().GetResult();
+            }
+
+            observed.Add(snapshot.Value);
+        }), cancellationToken);
+
+        try {
+            await started.Task.WaitAsync(timeout, cancellationToken);
+            await Task.Run(() => sut.Publish(new Snap(2)), cancellationToken).WaitAsync(timeout, cancellationToken);
+            sut.Current.Value.ShouldBe(2);
+            observed.ShouldBeEmpty();
+        }
+        finally {
+            release.SetResult();
+            using IDisposable subscriber = await subscribing.WaitAsync(timeout, cancellationToken);
+        }
+
+        observed.ShouldBe([1, 2]);
+    }
+
+    [Fact]
+    public void Subscribe_ReplayPublishesAnotherSnapshot_FinishesReplayBeforeNewDelivery() {
+        SnapshotPublisher<Snap> sut = new(new Snap(1), NoOpFaultHandler);
+        List<int> observed = [];
+
+        using IDisposable subscriber = sut.Subscribe(snapshot => {
+            if (snapshot.Value == 1) {
+                sut.Publish(new Snap(2));
+            }
+
+            observed.Add(snapshot.Value);
+        });
+
+        observed.ShouldBe([1, 2]);
+    }
+
+    [Fact]
+    public void Apply_InstrumentationFailsBeforeDelivery_ReleasesLaterSnapshots() {
+        SnapshotPublisher<Snap> sut = new(new Snap(0), NoOpFaultHandler);
+        List<int> observed = [];
+        using IDisposable subscriber = sut.Subscribe(snapshot => observed.Add(snapshot.Value), replay: false);
+        InvalidOperationException failure = new("instrumentation failed");
+
+        Should.Throw<InvalidOperationException>(() => sut.Apply(
+            static _ => new Snap(1),
+            (_, _) => {
+                sut.Publish(new Snap(2));
+                throw failure;
+            })).ShouldBeSameAs(failure);
+
+        sut.Publish(new Snap(3));
+        observed.ShouldBe([2, 3]);
     }
 
     [Fact]
