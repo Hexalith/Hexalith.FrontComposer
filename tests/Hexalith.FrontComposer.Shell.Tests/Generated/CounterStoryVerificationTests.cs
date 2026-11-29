@@ -944,6 +944,39 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
             && !e.Message.Contains(typeof(InvalidSlotMissingContext).FullName!, StringComparison.Ordinal));
     }
 
+    /// <summary>Verifies that a slot render failure preserves the generated Counter row.</summary>
+    [Fact]
+    public async Task CounterProjectionView_Level3Slot_RenderFaultKeepsGeneratedRow() {
+        UseFakeTime(s_fixedNow);
+        using CultureScope culture = new(CultureInfo.InvariantCulture);
+        ListLogger<FcFieldSlotHost<CounterProjection, int>> slotLogger = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<FcFieldSlotHost<CounterProjection, int>>>(slotLogger));
+        _ = Services.AddSlotOverride<CounterProjection, int, ThrowingCounterCountSlot>(row => row.Count);
+
+        await InitializeStoreAsync();
+        Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction(
+            "counter-throwing-slot",
+            [new CounterProjection { Id = "counter-1", Count = 1234, LastUpdated = s_lastUpdated }]) {
+            ScopeTenantId = "test-tenant",
+            ScopeUserId = "test-user",
+        });
+
+        IRenderedComponent<CounterProjectionView> cut = await RenderVirtualizedAsync<CounterProjectionView, CounterProjection>();
+
+        await cut.WaitForAssertionAsync(() => {
+            string[] cells = cut.Find("[data-fc-datagrid] tbody tr[role='row']")
+                .QuerySelectorAll("[role='gridcell']")
+                .Take(3)
+                .Select(cell => cell.TextContent.Trim())
+                .ToArray();
+            cells.ShouldBe(["counter-1", "1,234", "04/14/2026"]);
+            slotLogger.Entries.ShouldContain(entry =>
+                entry.Level == LogLevel.Warning
+                && entry.EventId.Name == "FieldSlotRenderFailed"
+                && entry.Message.Contains("HFC2115", StringComparison.Ordinal));
+        });
+    }
+
     [Fact]
     public async Task CounterProjectionView_Level2TemplateAndLevel3Slot_TemplateFieldRendererResolvesSlot() {
         // GC-P2 / AC10 / T6 spec line 122 — "tests proving a Level 2 template still renders a
