@@ -8,11 +8,11 @@
 
 @if (Context.Items.Count > 0)
 {
-    <FluentStack Orientation="Orientation.Vertical" Style="gap: 12px;">
+    <div class="counter-card-template">
         <FluentText Size="TextSize.Size300" Weight="TextWeight.Semibold">
             Counter cards (Level 2 template)
         </FluentText>
-        <div class="counter-cards" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px;">
+        <div class="counter-cards">
             @for (int index = 0; index < Context.Items.Count; index++)
             {
                 CounterProjection counter = Context.Items[index];
@@ -21,8 +21,8 @@
                 <FluentCard role="article"
                             aria-labelledby="@labelId"
                             aria-label="@(labelId is null ? "Unnamed counter" : null)"
-                            Style="padding: 16px;">
-                    <FluentStack Orientation="Orientation.Vertical" Style="gap: 6px;">
+                            Class="counter-card">
+                    <div class="counter-card-content">
                         <FluentText Id="@labelId" Size="TextSize.Size200" Weight="TextWeight.Semibold">
                             @Context.FieldRenderer(counter, nameof(CounterProjection.Id))
                         </FluentText>
@@ -35,11 +35,11 @@
                                duplicate the label and drift on localization. *@
                             @Context.FieldRenderer(counter, nameof(CounterProjection.LastUpdated))
                         </FluentText>
-                    </FluentStack>
+                    </div>
                 </FluentCard>
             }
         </div>
-    </FluentStack>
+    </div>
 }
 else
 {

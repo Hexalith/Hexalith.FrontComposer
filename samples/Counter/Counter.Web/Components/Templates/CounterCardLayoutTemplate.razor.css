@@ -1,0 +1,25 @@
+.counter-card-template,
+.counter-card-content {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    inline-size: 100%;
+}
+
+.counter-card-template {
+    gap: var(--spacingVerticalM);
+}
+
+.counter-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: var(--spacingVerticalM) var(--spacingHorizontalM);
+}
+
+.counter-cards ::deep > .counter-card {
+    padding: var(--spacingVerticalL) var(--spacingHorizontalL);
+}
+
+.counter-card-content {
+    gap: calc(var(--spacingVerticalM) / 2);
+}

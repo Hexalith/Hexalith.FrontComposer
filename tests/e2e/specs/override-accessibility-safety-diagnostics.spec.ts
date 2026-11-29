@@ -96,10 +96,34 @@ test.describe('Story 6.4: override accessibility safety diagnostics', () => {
     await expect(fault).toBeVisible();
     await expect(fault).toHaveAttribute('data-fc-customization-level', 'Level4');
     await expect(fault).not.toContainText('Intentional Counter override fixture fault.');
-    const cards = grid.locator('.counter-cards');
+    const template = grid.locator('.counter-card-template');
+    const cards = template.locator('.counter-cards');
+    const card = cards.getByRole('article');
+    const cardContent = card.locator('.counter-card-content');
     await expect(cards).toBeVisible();
-    await expect(cards.getByText('counter-1', { exact: true })).toBeVisible();
-    await expect(cards.getByRole('article')).toHaveAccessibleName('counter-1');
+    await expect(card.getByText('counter-1', { exact: true })).toBeVisible();
+    await expect(card).toHaveAccessibleName('counter-1');
+    await expect(grid.locator(
+      ':is(.counter-card-template, .counter-cards, .counter-cards > [role="article"], .counter-card-content)[style]',
+    )).toHaveCount(0);
+    await expect(template).toHaveCSS('display', 'flex');
+    await expect(template).toHaveCSS('row-gap', '12px');
+    await expect(cards).toHaveCSS('display', 'grid');
+    await expect(cards).toHaveCSS('gap', '12px');
+    const gridTrack = await cards.evaluate(element => {
+      const componentStyles = Array.from(document.styleSheets).find(
+        sheet => sheet.href?.endsWith('/Counter.Web.styles.css'),
+      );
+      return Array.from(componentStyles?.cssRules ?? []).find(
+        (rule): rule is CSSStyleRule =>
+          rule instanceof CSSStyleRule && element.matches(rule.selectorText) && Boolean(rule.style.gridTemplateColumns),
+      )?.style.gridTemplateColumns;
+    });
+    expect(gridTrack).toBe('repeat(auto-fill, minmax(220px, 1fr))');
+    await expect(card).toHaveCSS('padding', '16px');
+    await expect(cardContent).toHaveCSS('display', 'flex');
+    await expect(cardContent).toHaveCSS('flex-direction', 'column');
+    await expect(cardContent).toHaveCSS('row-gap', '6px');
     await expect(grid.locator('.counter-count-slot strong')).toHaveText('2');
 
     await page.getByRole('tab', { name: 'Overview', exact: true }).click();
