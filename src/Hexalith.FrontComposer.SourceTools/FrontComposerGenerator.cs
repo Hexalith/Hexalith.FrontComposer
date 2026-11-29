@@ -187,7 +187,17 @@ public sealed class FrontComposerGenerator : IIncrementalGenerator {
                     McpManifestEmitter.Emit(commandBuilder.ToImmutable(), projectionBuilder.ToImmutable()));
             });
 
-        context.RegisterSourceOutput(projectionResults, static (spc, result) => {
+        // A compilation reference works for both PackageReference and ProjectReference.
+        // The generated components use global names, so an extern-only alias is insufficient.
+        IncrementalValueProvider<bool> hasShellReference = context.CompilationProvider.Select(static (compilation, _) =>
+            string.Equals(
+                compilation.GetTypeByMetadataName("Hexalith.FrontComposer.Shell.Components.Lifecycle.FcLifecycleWrapper")?
+                    .ContainingAssembly.Identity.Name,
+                "Hexalith.FrontComposer.Shell",
+                StringComparison.OrdinalIgnoreCase));
+
+        context.RegisterSourceOutput(projectionResults.Combine(hasShellReference), static (spc, pair) => {
+            var (result, hasShell) = pair;
             foreach (DiagnosticInfo diagInfo in result.Diagnostics) {
                 spc.ReportDiagnostic(Diagnostic.Create(
                     GetDescriptor(diagInfo.Id, diagInfo.Severity),
@@ -207,7 +217,6 @@ public sealed class FrontComposerGenerator : IIncrementalGenerator {
                         diagInfo.Message));
                 }
 
-                FluxorModel fluxorModel = FluxorModelTransform.Transform(result.Model);
                 RegistrationModel registrationModel = RegistrationModelTransform.Transform(result.Model);
 
                 // Keep these hints flat for generated-output inspection. Top-level
@@ -215,10 +224,15 @@ public sealed class FrontComposerGenerator : IIncrementalGenerator {
                 string hintPrefix = result.Model.NestedProjection is { } nested
                     ? "--nested-projection-" + nested.EncodedName
                     : GetQualifiedHintPrefix(result.Model.Namespace, result.Model.TypeName);
-                spc.AddSource(hintPrefix + ".g.razor.cs", RazorEmitter.Emit(razorModel, result.Model.Properties));
-                spc.AddSource(hintPrefix + "Feature.g.cs", FluxorFeatureEmitter.Emit(fluxorModel));
-                spc.AddSource(hintPrefix + "Actions.g.cs", FluxorActionsEmitter.EmitActions(fluxorModel));
-                spc.AddSource(hintPrefix + "Reducers.g.cs", FluxorActionsEmitter.EmitReducers(fluxorModel));
+                if (hasShell)
+                {
+                    FluxorModel fluxorModel = FluxorModelTransform.Transform(result.Model);
+                    spc.AddSource(hintPrefix + ".g.razor.cs", RazorEmitter.Emit(razorModel, result.Model.Properties));
+                    spc.AddSource(hintPrefix + "Feature.g.cs", FluxorFeatureEmitter.Emit(fluxorModel));
+                    spc.AddSource(hintPrefix + "Actions.g.cs", FluxorActionsEmitter.EmitActions(fluxorModel));
+                    spc.AddSource(hintPrefix + "Reducers.g.cs", FluxorActionsEmitter.EmitReducers(fluxorModel));
+                }
+
                 spc.AddSource(hintPrefix + "Registration.g.cs", RegistrationEmitter.Emit(registrationModel));
             }
         });
@@ -271,8 +285,8 @@ public sealed class FrontComposerGenerator : IIncrementalGenerator {
         IncrementalValueProvider<bool> asyncValidationSupport = context.CompilationProvider.Select(static (compilation, _) =>
             compilation.GetTypeByMetadataName("Microsoft.AspNetCore.Components.Forms.EditContext")?
                 .GetMembers("ValidateAsync").OfType<IMethodSymbol>().Any(method => !method.IsStatic) == true);
-        context.RegisterSourceOutput(commandResults.Combine(asyncValidationSupport), static (spc, pair) => {
-            var (result, useAsyncValidation) = pair;
+        context.RegisterSourceOutput(commandResults.Combine(hasShellReference.Combine(asyncValidationSupport)), static (spc, pair) => {
+            var (result, (hasShell, useAsyncValidation)) = pair;
             foreach (DiagnosticInfo diagInfo in result.Diagnostics) {
                 spc.ReportDiagnostic(Diagnostic.Create(
                     GetDescriptor(diagInfo.Id, diagInfo.Severity),
@@ -281,16 +295,21 @@ public sealed class FrontComposerGenerator : IIncrementalGenerator {
             }
 
             if (result.Model is not null) {
-                CommandFluxorModel fluxorModel = CommandFluxorTransform.Transform(result.Model);
-                CommandFormModel formModel = CommandFormTransform.Transform(result.Model);
-                PropertyModel[] enumDefaults = CommandFormEmitter.GetEnumDefaults(result.Model);
-                RegistrationModel registrationModel = RegistrationModelTransform.TransformCommand(result.Model);
-                CommandRendererModel rendererModel = CommandRendererTransform.Transform(result.Model, fluxorModel);
-
                 // Suffix with ".Command" segment so command-pipeline hints never collide with
                 // projection-pipeline hints when a type carries both attributes.
                 // (See code-review 2026-04-15, patch P6.)
                 string hintPrefix = GetQualifiedHintPrefix(result.Model.Namespace, result.Model.TypeName) + ".Command";
+                RegistrationModel registrationModel = RegistrationModelTransform.TransformCommand(result.Model);
+                if (!hasShell)
+                {
+                    spc.AddSource(hintPrefix + "Registration.g.cs", RegistrationEmitter.Emit(registrationModel, includeFullPageRoute: false));
+                    return;
+                }
+
+                CommandFluxorModel fluxorModel = CommandFluxorTransform.Transform(result.Model);
+                CommandFormModel formModel = CommandFormTransform.Transform(result.Model);
+                PropertyModel[] enumDefaults = CommandFormEmitter.GetEnumDefaults(result.Model);
+                CommandRendererModel rendererModel = CommandRendererTransform.Transform(result.Model, fluxorModel);
                 spc.AddSource(hintPrefix + "Form.g.razor.cs", CommandFormEmitter.Emit(formModel, fluxorModel, useAsyncValidation, enumDefaults));
                 spc.AddSource(hintPrefix + "Actions.g.cs", CommandFluxorActionsEmitter.Emit(fluxorModel));
                 spc.AddSource(hintPrefix + "LifecycleFeature.g.cs", CommandFluxorFeatureEmitter.Emit(fluxorModel));

@@ -21,7 +21,10 @@ The dependency direction is intentionally split:
 - `Hexalith.FrontComposer.Contracts.UI` is the net11-only package for Blazor/Fluent typography,
   render-fragment customization contexts, and keyboard-event shortcut contracts.
 - `Hexalith.FrontComposer.SourceTools` is a netstandard2.0 analyzer that references and embeds only
-  Contracts. Generated UI code is compiled by consumers that reference Contracts.UI and Shell.
+  Contracts. The generator checks the compilation for Shell, so both NuGet and project references
+  enable the same UI and Fluxor generation. A project using only Contracts and SourceTools still
+  gets diagnostics, registration metadata, and the MCP manifest. Its registration lists commands
+  without advertising full-page routes.
 - Shell owns runtime options, registries, and Fluxor actions; Testing owns adopter fakes; Schema and
   MCP stay on kernel contracts unless an explicitly approved contract changes that boundary.
 
