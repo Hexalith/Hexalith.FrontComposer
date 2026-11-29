@@ -160,11 +160,12 @@ public sealed class SnapshotPublisherTests {
     }
 
     [Fact]
-    public async Task Subscribe_ReplayIsInProgress_AllowsAdvanceBeforeOrderedDelivery() {
+    public async Task Subscribe_ReplayIsInProgress_OnlyDefersThatSubscribersLiveDeliveries() {
         SnapshotPublisher<Snap> sut = new(new Snap(1), NoOpFaultHandler);
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        List<int> observed = [];
+        List<int> replayingValues = [];
+        List<int> liveValues = [];
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         TimeSpan timeout = TimeSpan.FromSeconds(5);
 
@@ -174,21 +175,28 @@ public sealed class SnapshotPublisherTests {
                 release.Task.GetAwaiter().GetResult();
             }
 
-            observed.Add(snapshot.Value);
+            replayingValues.Add(snapshot.Value);
         }), cancellationToken);
 
         try {
             await started.Task.WaitAsync(timeout, cancellationToken);
-            await Task.Run(() => sut.Publish(new Snap(2)), cancellationToken).WaitAsync(timeout, cancellationToken);
-            sut.Current.Value.ShouldBe(2);
-            observed.ShouldBeEmpty();
+            // Subscribe after registration of the replaying listener to exercise progress past it.
+            using IDisposable live = sut.Subscribe(snapshot => liveValues.Add(snapshot.Value), replay: false);
+            await Task.Run(() => {
+                sut.Publish(new Snap(2));
+                sut.Publish(new Snap(3));
+            }, cancellationToken).WaitAsync(timeout, cancellationToken);
+
+            sut.Current.Value.ShouldBe(3);
+            liveValues.ShouldBe([2, 3]);
+            replayingValues.ShouldBeEmpty();
         }
         finally {
             release.SetResult();
-            using IDisposable subscriber = await subscribing.WaitAsync(timeout, cancellationToken);
+            using IDisposable replaying = await subscribing.WaitAsync(timeout, cancellationToken);
         }
 
-        observed.ShouldBe([1, 2]);
+        replayingValues.ShouldBe([1, 2, 3]);
     }
 
     [Fact]

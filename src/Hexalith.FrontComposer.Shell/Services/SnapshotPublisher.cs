@@ -16,7 +16,8 @@ namespace Hexalith.FrontComposer.Shell.Services;
 /// Accepted snapshots reserve delivery in advancement order. One caller drains ready deliveries
 /// outside the state lock, so concurrent and reentrant advances can finish queuing without overtaking
 /// an earlier notification. Subscribers are captured at advancement time and immediate replay
-/// completes before that subscriber can receive a later snapshot.
+/// completes before that subscriber can receive a later snapshot. Other subscribers keep receiving
+/// notifications while a new subscriber replays.
 /// </para>
 /// </remarks>
 /// <typeparam name="T">The immutable snapshot type (a reference type / record).</typeparam>
@@ -28,7 +29,6 @@ internal sealed class SnapshotPublisher<T>
     private readonly Action<Exception> _subscriberFaultHandler;
     private readonly ContextCallback _deliverCaptured;
     private T _current;
-    private int _activeReplays;
     private bool _draining;
 
     /// <summary>Initializes a new instance of the <see cref="SnapshotPublisher{T}"/> class.</summary>
@@ -57,32 +57,15 @@ internal sealed class SnapshotPublisher<T>
     /// <returns>A disposable whose disposal idempotently unsubscribes the handler.</returns>
     public IDisposable Subscribe(Action<T> handler, bool replay = true) {
         ArgumentNullException.ThrowIfNull(handler);
-        Subscription subscription = new(this, handler);
+        Subscription subscription = new(this, handler, replay);
         T initial;
         lock (_sync) {
             _subscriptions.Add(subscription);
-            if (!replay) {
-                return subscription;
-            }
-
-            // Withhold deliveries advanced during replay until replay has called the subscriber.
             initial = _current;
-            _activeReplays++;
         }
 
-        try {
-            InvokeSafe(subscription.Dispatch, initial);
-        }
-        finally {
-            bool drain;
-            lock (_sync) {
-                _activeReplays--;
-                drain = TryStartDrain();
-            }
-
-            if (drain) {
-                Drain();
-            }
+        if (replay) {
+            subscription.Replay(initial);
         }
 
         return subscription;
@@ -178,7 +161,7 @@ internal sealed class SnapshotPublisher<T>
     }
 
     private bool HasReadyDelivery()
-        => _activeReplays == 0 && _pendingDeliveries.TryPeek(out SnapshotDelivery<T>? delivery) && delivery.Ready;
+        => _pendingDeliveries.TryPeek(out SnapshotDelivery<T>? delivery) && delivery.Ready;
 
     private void Drain() {
         bool stoppedNormally = false;
@@ -250,25 +233,46 @@ internal sealed class SnapshotPublisher<T>
         return handlers;
     }
 
-    private void Unsubscribe(Subscription subscription) {
-        lock (_sync) {
-            _ = _subscriptions.Remove(subscription);
-        }
-    }
-
     private sealed class Subscription : IDisposable {
         private readonly object _sync = new();
         private readonly SnapshotPublisher<T> _owner;
         private readonly Action<T> _handler;
+        private readonly Action<T> _invoke;
+        // Guarded by the publisher's state lock. Only this subscriber defers live deliveries.
+        private Queue<(T Snapshot, ExecutionContext? Context)>? _replayDeliveries;
         private int _disposed;
 
-        public Subscription(SnapshotPublisher<T> owner, Action<T> handler) {
+        public Subscription(SnapshotPublisher<T> owner, Action<T> handler, bool replay) {
             _owner = owner;
             _handler = handler;
-            Dispatch = Invoke;
+            _invoke = Invoke;
+            _replayDeliveries = replay ? new() : null;
+            Dispatch = Receive;
         }
 
         public Action<T> Dispatch { get; }
+
+        public void Replay(T snapshot) {
+            bool completed = false;
+            try {
+                _owner.InvokeSafe(_invoke, snapshot);
+                while (TryTakeReplayDelivery(out var delivery)) {
+                    if (delivery.Context is { } context) {
+                        ExecutionContext.Run(context, DispatchReplayed, delivery.Snapshot);
+                    }
+                    else {
+                        DispatchReplayed(delivery.Snapshot);
+                    }
+                }
+
+                completed = true;
+            }
+            finally {
+                if (!completed) {
+                    Dispose();
+                }
+            }
+        }
 
         public void Dispose() {
             lock (_sync) {
@@ -277,8 +281,37 @@ internal sealed class SnapshotPublisher<T>
                 }
             }
 
-            _owner.Unsubscribe(this);
+            lock (_owner._sync) {
+                _replayDeliveries = null;
+                _ = _owner._subscriptions.Remove(this);
+            }
         }
+
+        private void Receive(T snapshot) {
+            lock (_owner._sync) {
+                if (_replayDeliveries is { } deliveries) {
+                    deliveries.Enqueue((snapshot, ExecutionContext.Capture()));
+                    return;
+                }
+            }
+
+            Invoke(snapshot);
+        }
+
+        private bool TryTakeReplayDelivery(out (T Snapshot, ExecutionContext? Context) delivery) {
+            lock (_owner._sync) {
+                if (_replayDeliveries is { } deliveries && deliveries.TryDequeue(out delivery)) {
+                    return true;
+                }
+
+                // A later live delivery can invoke directly once this queue is empty.
+                _replayDeliveries = null;
+                delivery = default;
+                return false;
+            }
+        }
+
+        private void DispatchReplayed(object? snapshot) => _owner.InvokeSafe(_invoke, (T)snapshot!);
 
         private void Invoke(T snapshot) {
             lock (_sync) {
