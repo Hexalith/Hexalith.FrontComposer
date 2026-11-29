@@ -83,6 +83,58 @@ public sealed class SourceToolsTypeOrganizationGovernanceTests {
         violations[0].ShouldContain("Second");
     }
 
+    /// <summary>Detects extra file-level declarations inside nested namespaces.</summary>
+    [Fact]
+    public void NestedNamespacesCountAllDirectDeclarations()
+    {
+        const string source = """
+            namespace Hexalith.FrontComposer.SourceTools.Drift
+            {
+                internal sealed class First { }
+
+                namespace Nested
+                {
+                    internal delegate void Second();
+                }
+            }
+            """;
+
+        string violation = FindOrganizationViolations([("Synthetic/First.cs", source)]).ShouldHaveSingleItem();
+
+        violation.ShouldContain("Synthetic/First.cs");
+        violation.ShouldContain("found 2 (First, Second)");
+    }
+
+    /// <summary>Accepts the normalized Razor owner and ignores declarations nested inside it.</summary>
+    [Theory]
+    [InlineData("Synthetic/Nested/First.cs")]
+    [InlineData("Synthetic/Nested/First.razor.cs")]
+    public void MatchingOwnerAllowsNestedTypes(string path)
+    {
+        const string source = """
+            namespace Hexalith.FrontComposer.SourceTools.Drift;
+
+            internal sealed class First
+            {
+                internal sealed class OwnedType { }
+                internal delegate void OwnedDelegate();
+            }
+            """;
+
+        FindOrganizationViolations([(path, source)]).ShouldBeEmpty();
+    }
+
+    /// <summary>Preserves the exact filename check for suffixes outside the code-behind convention.</summary>
+    [Fact]
+    public void UnrecognizedFilenameSuffixStillRequiresExactMatch()
+    {
+        const string source = "namespace Hexalith.FrontComposer.SourceTools.Drift; internal sealed class First { }";
+
+        string violation = FindOrganizationViolations([("Synthetic/First.extra.cs", source)]).ShouldHaveSingleItem();
+
+        violation.ShouldContain("declaration First does not match file First.extra");
+    }
+
     [Fact]
     [Trait("Category", "Contract")]
     public void TargetTypes_AfterMechanicalSplit_PreserveExactInternalTopLevelIdentity() {
@@ -147,7 +199,7 @@ public sealed class SourceToolsTypeOrganizationGovernanceTests {
             }
 
             string declarationName = GetDeclarationName(declarations[0]);
-            string fileName = Path.GetFileNameWithoutExtension(path);
+            string fileName = GetFileOwnerName(path);
             if (!string.Equals(declarationName, fileName, StringComparison.Ordinal)) {
                 violations.Add($"{path}: declaration {declarationName} does not match file {fileName}");
             }
@@ -158,12 +210,17 @@ public sealed class SourceToolsTypeOrganizationGovernanceTests {
 
     private static MemberDeclarationSyntax[] GetDirectTopLevelDeclarations(string source) {
         CompilationUnitSyntax root = CSharpSyntaxTree.ParseText(source).GetCompilationUnitRoot();
-        return root.Members
-            .SelectMany(member => member is BaseNamespaceDeclarationSyntax namespaceDeclaration
-                ? namespaceDeclaration.Members
-                : [member])
-            .Where(member => member is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax)
+        return root.DescendantNodes(static node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+            .OfType<MemberDeclarationSyntax>()
+            .Where(static member => member is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax)
             .ToArray();
+    }
+
+    private static string GetFileOwnerName(string path)
+    {
+        const string razorSuffix = ".razor";
+        string owner = Path.GetFileNameWithoutExtension(path);
+        return owner.EndsWith(razorSuffix, StringComparison.Ordinal) ? owner[..^razorSuffix.Length] : owner;
     }
 
     private static string GetDeclarationName(MemberDeclarationSyntax declaration)
