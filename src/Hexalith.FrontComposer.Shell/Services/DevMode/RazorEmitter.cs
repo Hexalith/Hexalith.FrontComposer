@@ -159,7 +159,7 @@ public sealed partial class RazorEmitter : IRazorEmitter {
             return;
         }
 
-        _ = sb.AppendLine(CultureInfo.InvariantCulture, $"{Indent(depth)}- {Comment(node.AnnotationKey)} ({node.CurrentLevel})");
+        _ = sb.AppendLine(CultureInfo.InvariantCulture, $"{Indent(depth)}- {Comment(annotationKey)} ({node.CurrentLevel})");
         int count = 0;
         if (node.Children.IsDefaultOrEmpty) {
             return;

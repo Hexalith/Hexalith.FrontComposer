@@ -88,10 +88,15 @@ public sealed class RazorEmitterTests {
         source.ShouldNotContain("grandchild");
     }
 
-    [Fact]
-    public void EmitStarterTemplate_RecordsRepeatedChildGraphsWithoutReemittingSubtree() {
+    [Theory]
+    [InlineData("shared-child", "shared-child")]
+    [InlineData("", "CounterProjection.* @Default")]
+    [InlineData("  ", "CounterProjection.* @Default")]
+    public void EmitStarterTemplate_RecordsRepeatedChildGraphsWithoutReemittingSubtree(string annotationKey, string expectedLabel) {
         RazorEmitter emitter = new();
-        ComponentTreeNode repeated = CreateNode(CustomizationLevel.Level1, annotationKey: "shared-child");
+        ComponentTreeNode repeated = CreateNode(CustomizationLevel.Level1, annotationKey: annotationKey) with {
+            SourceComponentIdentity = "CounterProjection.*@Default",
+        };
         ComponentTreeNode node = CreateNode(
             CustomizationLevel.Level2,
             children: [
@@ -101,9 +106,8 @@ public sealed class RazorEmitterTests {
 
         string source = emitter.EmitStarterTemplate(node, CustomizationLevel.Level2);
 
-        source.ShouldContain("shared-child");
-        source.ShouldContain("Component tree reference already emitted: shared-child");
-        CountOccurrences(source, "shared-child (Level1)").ShouldBe(1);
+        source.ShouldContain($"Component tree reference already emitted: {expectedLabel}");
+        CountOccurrences(source, $"- {expectedLabel} (Level1)").ShouldBe(1);
     }
 
     [Fact]
