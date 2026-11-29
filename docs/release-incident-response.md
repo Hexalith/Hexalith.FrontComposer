@@ -48,7 +48,8 @@ stop observation.
 Record the first detection as `T0` in UTC and start elapsed wall-clock timing.
 On 2026-11-17 the owner accepted acknowledgement within **15 minutes** and
 containment within **60 minutes** of detection. These prospective targets do not
-claim historical response performance. Acknowledgement names the incident lead,
+claim historical response performance. The incident lead records `acknowledged_at`
+in UTC and calculates `acknowledged_at - T0`. The acknowledgement names the lead,
 suspected scope, affected identities and next update time. Containment requires
 verified removal of publication authority, not merely a changed flag or accepted
 cancellation request.
@@ -113,85 +114,109 @@ they are instructions, not operations executed by this guide or the tabletop:
 | Refuse pending `production` approval | [Get pending deployments](https://docs.github.com/en/rest/actions/workflow-runs#get-pending-deployments-for-a-workflow-run), then an authorized reviewer uses [review pending deployments](https://docs.github.com/en/rest/actions/workflow-runs#review-pending-deployments-for-a-workflow-run) with `state: rejected` for the recorded environment IDs. Both `prepare-candidate` in `release.yml` and `publish` in `.github/workflows/release-publish.yml` target `environment: production` and must be rejected. |
 | Restrict new release execution | Administrator uses [disable workflow](https://docs.github.com/en/rest/actions/workflows#disable-a-workflow) for every identified publication-capable workflow, including both `release.yml` and `.github/workflows/release-publish.yml` (the `workflow_call` publisher holding `production` write/OIDC authority), and confirms each state with [get workflow](https://docs.github.com/en/rest/actions/workflows#get-a-workflow). This does not terminate existing jobs or invalidate issued credentials. |
 | Stop and verify in-flight jobs | [Cancel workflow run](https://docs.github.com/en/rest/actions/workflow-runs#cancel-a-workflow-run), [force cancel](https://docs.github.com/en/rest/actions/workflow-runs#force-cancel-a-workflow-run) if needed, then [get run attempt](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt) and [list jobs for that attempt](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run-attempt) for terminal status. |
+| Remove standing release and package grants | Use GitHub repository **Settings → Collaborators & teams** to [remove or downgrade repository access](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/managing-teams-and-people-with-access-to-your-repository). Use NuGet.org **Manage packages → Manage package → Owners** to [remove a package owner](https://learn.microsoft.com/en-us/nuget/nuget-org/publish-a-package#manage-package-owners-on-nugetorg) and **Manage Organizations** to [remove affected organization membership](https://learn.microsoft.com/en-us/nuget/nuget-org/organizations-on-nuget-org). |
 | Stop NuGet exchange / revoke static keys | Sign in to NuGet.org → username → [Trusted Publishing](https://www.nuget.org/account/TrustedPublishing), as described in [NuGet's setup guide](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing#github-actions-setup), and select the affected owner/policy for removal. For static keys use username → [API Keys](https://www.nuget.org/account/apikeys), following [NuGet's delete/regenerate guidance](https://learn.microsoft.com/en-us/nuget/nuget-org/publish-a-package). If an authorized removal control is unavailable, record that gap and escalate through NuGet Contact Support; do not assume revocation. |
 
+Start Actions and credential containment together at detection. When one person
+holds both roles, issue the immediate controls in steps 1–3 before polling for
+termination, credential expiry or readbacks. A slow or unavailable service must
+not delay the controls available through the other service.
+
 1. **Release Owner / GitHub administrator:** refuse new production approvals,
-   dispatches and reruns immediately. Record pending approvals and every active,
-   queued or waiting publication-capable run, including reusable jobs and
-   related attempts. Restrict new release execution and approval through
-   authorized repository/environment administration; record the actual restriction
-   and readback. Prevent bypass by other writers, automation and dispatch credentials.
-2. **GitHub administrator:** set repository variable
+   dispatches and reruns immediately. Reject known pending approvals, restrict
+   new release execution and request cancellation for known active publishers.
+   Begin recording pending approvals and active, queued or waiting publication-capable
+   runs, including reusable jobs and related attempts. Prevent bypass by other
+   writers, automation and dispatch credentials.
+2. **NuGet custodian + Security:** immediately block further token exchanges by
+   disabling or removing the affected trusted-publishing policy through owner
+   administration. Preserve its non-secret identity, scopes and original settings.
+   Request immediate invalidation of any potentially exposed issued temporary
+   NuGet keys. When exposure is plausible, revoke each affected reusable NuGet
+   key, GitHub App credential, PAT or dispatch credential, or rotate it and require
+   verification that its old value is invalid. Include the full scope of each
+   affected credential. Issue replacements only to a trusted execution path.
+3. **GitHub administrator + NuGet custodian:** remove or suspend affected standing
+   grants that let an actor create or change GitHub Releases or publish directly
+   to NuGet. Remove or downgrade GitHub release-capable repository roles and
+   remove affected NuGet package owner or owning-organization grants. If a role
+   is inherited, remove its access at the granting team or organization, or
+   escalate to that owner. If the last NuGet owner or an organization owner cannot
+   be removed safely, request provider-assisted restriction immediately and
+   record containment as unproven. Record the affected identities, grants and
+   scope in restricted custody.
+
+   **GitHub administrator:** set repository variable
    `HEXALITH_RELEASE_PUBLISH_ENABLED` to the exact lowercase string `false`.
    Update an existing variable. If an authenticated administrator confirms absence
    in the complete repository-variable listing, create it with that same value.
-   Because GitHub Actions `production` environment variables override repository
-   variables for jobs targeting `environment: production` (`.github/workflows/release-publish.yml`
-   and `prepare-candidate` in `release.yml`), also inspect the `production`
-   environment variables (and organization-level variables if applicable) and
-   remove or set literal `false` on any `HEXALITH_RELEASE_PUBLISH_ENABLED` override.
-   On a permission error, incomplete listing or ambiguous 404, escalate the
-   missing proof and keep the other restrictions in effect.
-   From separately authenticated read-only requests, capture the resulting values,
-   `updated_at`, HTTP status, server `Date`, observer and UTC observation time
-   for both the repository variable and the `production` environment variable
-   listing (and organization level if present).
-   An unset or other non-`true` value may stop a future job mechanically, but does
-   not satisfy the required literal-false receipt. A readback failure is a gap.
-   The following requests are read-only and must not log request authorization:
+   Inspect the `production` environment and any applicable organization scopes.
+   Remove or set literal `false` on any override. On a permission error,
+   incomplete listing or ambiguous 404, escalate the missing proof and keep the
+   other restrictions in effect.
+
+   Inspect `NUGET_USER` to identify the affected NuGet owner/policy scope. If
+   an attestation fallback was granted without approval or is compromised, remove the affected
+   approval values across the repository, `production` environment and any
+   applicable organization scopes. Remove the approver, approval time, expiry
+   and required digest in `RELEASE_ATTESTATION_FALLBACK_APPROVER`,
+   `RELEASE_ATTESTATION_FALLBACK_APPROVED_AT`,
+   `RELEASE_ATTESTATION_FALLBACK_EXPIRES_AT` and
+   `RELEASE_ATTESTATION_FALLBACK_FINGERPRINTS_SHA256`. An empty or absent
+   `RELEASE_ATTESTATION_STATUS` selects `approved-unsupported` in `release.yml`.
+   The fallback requires the exact approved fingerprint. Require separate
+   authenticated readback of the effective status and approval
+   fields across those scopes, including proof that no applicable scope still
+   supplies the revoked fingerprint or other affected approval values. This
+   change applies to future reads. Cached values require the in-flight controls.
+4. **GitHub administrator:** after the dispatch restriction takes effect, list
+   publication-capable runs and attempts again, following all pages. Reconcile
+   both lists, including attempts queued during the restriction change. Cancel
+   any additional active publishers and confirm terminal status for every affected
+   job through the Actions API. If new attempts appear or the restriction is
+   uncertain, recheck the restriction and repeat the inventory before declaring
+   containment. If normal cancellation does not stop a run, use the authorized
+   force-cancel interface and escalate failures to GitHub support. Capture the
+   restriction and cancellation results and subsequent run/job observations.
+   Preserve available metadata where possible without delaying containment. Never
+   delete runs, logs, artifacts, tags or assets to stop publication.
+5. **Security:** treat an issued temporary key as potentially usable until
+   independently confirmed revoked or expired. Stopping the policy prevents new
+   exchange. NuGet documents temporary keys as valid for one hour. Request
+   provider-assisted invalidation if self-service revocation cannot be confirmed.
+   Inventory issued temporary keys, static keys, and other credentials. Record
+   identifiers, scopes, latest possible issuance, expiry, revocation results and
+   custody. Keep credential values private. Unknown issuance/expiry, provider
+   outage or inability to remove authority keeps containment unproven. Record
+   any possibly exposed OIDC/signing material and its provider-specific invalidation.
+6. **Independent verification capacity:** separately read the stop flag,
+   restrictions, job termination, credential/policy receipts, standing grants and
+   external inventories. For the flag and fallback controls, retain relevant
+   values, `updated_at`, HTTP status, server `Date` for every page read, observer and
+   UTC observation time. Follow all pages when checking the `production` or other
+   variable listings, including when proving an override absent. A failed or
+   incomplete readback leaves a gap. Require literal `false` for the repository
+   flag and for every retained override. The following read-only requests must
+   not log request authorization.
 
    ```sh
    gh api --include repos/Hexalith/Hexalith.FrontComposer/actions/variables/HEXALITH_RELEASE_PUBLISH_ENABLED
-   gh api --include repos/Hexalith/Hexalith.FrontComposer/environments/production/variables
+   gh api --paginate --include repos/Hexalith/Hexalith.FrontComposer/environments/production/variables
    ```
 
-3. **GitHub administrator:** after the dispatch restriction takes effect, list
-   publication-capable runs and attempts again, following all pages. Reconcile
-   both lists, including attempts queued during the restriction change. Cancel
-   active publishers and confirm terminal status for every affected job through
-   the Actions API. If new attempts appear or the restriction is uncertain,
-   recheck the restriction and repeat the inventory before declaring containment.
-   If normal cancellation does not stop a run, use the authorized force-cancel
-   interface and escalate failures to GitHub support. Capture the request result
-   and subsequent run/job observations. Confirm termination before recording it.
-   Preserve available metadata first where possible without delaying containment. Never
-   delete runs, logs, artifacts, tags or assets to stop publication.
-4. **NuGet custodian + Security:** block further token exchanges by disabling or
-   removing the affected trusted-publishing policy through owner administration;
-   preserve its non-secret identity, scopes and original settings. Inspect
-   repository and `production` environment variables `NUGET_USER` (to confirm the
-   affected NuGet owner/policy scope) and `RELEASE_ATTESTATION_FALLBACK_*`
-   (including `RELEASE_ATTESTATION_STATUS`, `RELEASE_ATTESTATION_FALLBACK_APPROVER`,
-   `RELEASE_ATTESTATION_FALLBACK_APPROVED_AT`, `RELEASE_ATTESTATION_FALLBACK_EXPIRES_AT`
-   and `RELEASE_ATTESTATION_FALLBACK_FINGERPRINTS_SHA256`), recording their
-   observed values and clearing or invalidating any unauthorized fallback
-   authorization. Inventory
-   already-issued temporary NuGet keys, static keys and other publication
-   credentials. When exposure is plausible, revoke each affected reusable NuGet
-   key, GitHub App credential, PAT or dispatch credential, or rotate it and
-   verify that its old value is invalid. Include the full scope of each
-   affected credential. Issue replacements only to a trusted execution path. Record the
-   credential identifiers, scopes, latest possible issuance, expiry, revocation
-   results and custody. Keep credential values private.
-5. **Security:** treat an issued temporary key as potentially usable until
-   independently confirmed revoked or expired. Stopping the policy prevents new
-   exchange; it does not prove a previously issued key is revoked. NuGet documents
-   temporary keys as valid for one hour. Request provider-assisted invalidation
-   if self-service revocation cannot be confirmed. Unknown issuance/expiry,
-   provider outage or inability to remove authority keeps containment unproven;
-   escalate rather than substituting an assumed timeout. Record any possibly
-   exposed OIDC/signing material and its provider-specific invalidation, even
-   though the current FrontComposer flow does not require author signing.
-6. **Independent verification capacity:** separately read the flag, restrictions,
-   run/job termination, credential/policy receipts and external inventories.
-   Confirm that affected actors, credentials and publishing paths have lost
-   mutation authority across their full GitHub and NuGet scope. Record the
-   authorized responders who retain trusted administrative access and why.
-   Any unknown scope or still-usable affected credential keeps containment
-   unproven. Once verified, record `contained_at` and calculate `contained_at - T0`.
-   Otherwise record partial containment, the missing proof, owner and next
-   escalation time. Do not test
-   revocation with a package push or execute a candidate as verification.
+   For GitHub standing grants, independently
+   [read each affected actor's effective repository permission](https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user)
+   and check applicable inherited grants. For NuGet, independently read the
+   authenticated owner lists for affected packages and membership of their owning
+   organizations. Record the resulting grant or verified absence for each affected
+   identity and the trusted administrators who retain access.
+
+   Confirm loss of mutation authority across the full scope. Unknown scope,
+   unavailable readback or still-usable authority keeps containment unproven.
+   Once verified, record `contained_at` and calculate `contained_at - T0`.
+   Otherwise record partial containment, missing proof, owner and next escalation
+   time. Do not test revocation with a package push or execute a candidate as
+   verification.
 
 **Cached-true branch:** the current `release-publish.yml` reads the flag during
 preparation and later uses `steps.prepare.outputs.publish-enabled`. A job that
@@ -294,7 +319,9 @@ immutable. Do not weaken the prerequisite because evidence is expiring.
 inventory the complete interval from the earliest plausible exposure/publication
 through confirmed containment, including adjacent run attempts and versions.
 Start immediately; provide the first inventory and explicit unknowns by T+60
-minutes, update at least hourly until complete, and finish before recovery/re-enable.
+minutes and update at least hourly until complete. The separately authorized
+AD-15 evidence-preservation run may proceed once its own safeguards are met.
+Include unresolved effects and their supporting observations in that evidence.
 
 For GitHub, inspect authenticated Releases (including drafts/prereleases and
 reserved incident releases), tag/ref targets, asset identities/downloaded bytes,
@@ -347,8 +374,8 @@ the existing incident/ledger process without replacing or weakening earlier
 incident observations. An incomplete inventory must not delay incident
 classification. Record an unknown effect and its source in the preservation
 evidence, with an owner and a next check in the inventory. Keep product retry
-blocked until each external effect has been reconciled, even when the evidence
-recording the unknown has been verified immutable.
+and re-enable blocked until each external effect has been reconciled, even
+when the evidence recording the unknown has been verified immutable.
 
 ## Communicate and recover
 

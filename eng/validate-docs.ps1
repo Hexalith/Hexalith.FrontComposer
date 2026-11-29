@@ -563,24 +563,7 @@ function Assert-ReleaseIncidentRunbookPublication([System.Collections.Generic.Li
     if (-not (Test-Path -LiteralPath (Join-Path $DocsRoot $page) -PathType Leaf)) {
         Add-Failure $Failures 'docs/release-incident-response.md: missing release incident runbook page.'
     }
-    $tocPath = Join-Path $DocsRoot 'toc.yml'
-    $toc = if (Test-Path -LiteralPath $tocPath -PathType Leaf) { Get-Content -LiteralPath $tocPath -Raw } else { '' }
-    $howTo = [regex]::Match($toc, '(?ms)^- name: How-to\r?\n(?<section>.*?)(?=^- name:|\z)').Groups['section'].Value
-    $items = [regex]::Match($howTo, '(?ms)^  items:[ \t]*\r?\n(?<items>.*?)(?=^  (?!- )[^\s#]|\z)').Groups['items'].Value
-    $linked = $false
-    foreach ($item in [regex]::Matches($items, '(?ms)^  - name:[ \t]+[^\r\n|>]+\r?\n(?<item>.*?)(?=^  - |\z)')) {
-        if ([regex]::IsMatch($item.Groups['item'].Value, '(?m)^    href: ' + [regex]::Escape($page) + '[ \t]*\r?$')) { $linked = $true }
-    }
-    if (-not $linked) {
-        Add-Failure $Failures 'docs/toc.yml: missing release incident runbook page under How-to.'
-    }
-    $indexPath = Join-Path $DocsRoot 'how-to/index.md'
-    $indexText = if (Test-Path -LiteralPath $indexPath -PathType Leaf) {
-        [regex]::Replace((Get-Content -LiteralPath $indexPath -Raw), '<!--.*?(?:-->|\z)', '', [System.Text.RegularExpressions.RegexOptions]::Singleline)
-    } else { '' }
-    if (-not [regex]::IsMatch($indexText, '\[[^\]\r\n]+\]\(\.\./' + [regex]::Escape($page) + '(?:[?#][^)\s]*)?\)')) {
-        Add-Failure $Failures 'docs/how-to/index.md: missing link to ../release-incident-response.md.'
-    }
+    Assert-ReleaseIncidentRunbookNavigation $page $Failures
     try {
         $config = Get-Content -LiteralPath (Join-Path $DocsRoot 'docfx.json') -Raw | ConvertFrom-Json -AsHashtable
         $entries = @($config.build.content | Where-Object {
@@ -598,6 +581,54 @@ function Assert-ReleaseIncidentRunbookPublication([System.Collections.Generic.Li
         }
         else { Add-Failure $Failures 'docs/docfx.json: must publish the release incident runbook page at its documentation path.' }
     }
+}
+
+function Assert-ReleaseIncidentRunbookNavigation([string]$Page, [System.Collections.Generic.List[string]]$Failures) {
+    try {
+        Import-DocFxAssembly 'YamlDotNet.dll' $RepoRoot
+        Import-DocFxAssembly 'Markdig.dll' $RepoRoot
+    }
+    catch {
+        Add-Failure $Failures 'Pinned DocFX navigation parsers are unavailable; run dotnet tool restore before documentation validation (including -SkipDocFx).'
+        return
+    }
+
+    $tocPath = Join-Path $DocsRoot 'toc.yml'
+    $tocLinked = $false
+    try {
+        if (Test-Path -LiteralPath $tocPath -PathType Leaf) {
+            $deserializer = [YamlDotNet.Serialization.DeserializerBuilder]::new().WithDuplicateKeyChecking().Build()
+            $toc = $deserializer.Deserialize([System.IO.File]::ReadAllText($tocPath))
+            if ($toc -is [System.Collections.IList]) {
+                foreach ($section in $toc) {
+                    if ($section -isnot [System.Collections.IDictionary] -or $section['name'] -cne 'How-to' -or
+                        $section['items'] -isnot [System.Collections.IList]) { continue }
+                    foreach ($entry in $section['items']) {
+                        if ($entry -is [System.Collections.IDictionary] -and $entry['href'] -ceq $Page) {
+                            $tocLinked = $true
+                        }
+                    }
+                }
+            }
+        }
+    }
+    catch {
+        # YAML parser errors can include source text and local paths.
+        Add-Failure $Failures 'docs/toc.yml: unable to parse release incident runbook navigation.'
+    }
+    if (-not $tocLinked) {
+        Add-Failure $Failures 'docs/toc.yml: missing release incident runbook page under How-to.'
+    }
+
+    $indexPath = Join-Path $DocsRoot 'how-to/index.md'
+    if (Test-Path -LiteralPath $indexPath -PathType Leaf) {
+        $index = [Markdig.Markdown]::Parse((Get-FrontMatter $indexPath).Body)
+        $links = [Markdig.Syntax.MarkdownObjectExtensions]::Descendants[Markdig.Syntax.Inlines.LinkInline]($index)
+        foreach ($link in $links) {
+            if (-not $link.IsImage -and ($link.Url -csplit '[?#]', 2)[0] -ceq "../$Page") { return }
+        }
+    }
+    Add-Failure $Failures "docs/how-to/index.md: missing link to ../$Page."
 }
 
 function Get-ComponentSection([string]$Text, [string]$Heading) {
@@ -954,9 +985,12 @@ function Invoke-Process([string]$FileName, [string[]]$Arguments, [string]$Workin
 function Build-DocsSite([string]$RepoRoot, [System.Collections.Generic.List[string]]$Failures) {
     $siteRoot = Join-Path $RepoRoot 'docs/_site'
     $runbook = 'release-incident-response.html'
-    $navigation = @('toc.html', 'how-to/index.html')
+    $navigation = [ordered]@{
+        'toc.html' = "//div[@id='toc']/ul/li[a[normalize-space(.)='How-to']]/ul/li/a[@href]"
+        'how-to/index.html' = '//article[@data-uid]//a[@href]'
+    }
     # A page left over from an earlier build must not satisfy the publication check.
-    foreach ($relative in @($runbook) + $navigation) {
+    foreach ($relative in @($runbook) + @($navigation.Keys)) {
         $path = Join-Path $siteRoot $relative
         if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force }
     }
@@ -976,7 +1010,7 @@ function Build-DocsSite([string]$RepoRoot, [System.Collections.Generic.List[stri
     # Resolve links as if the site were deployed under a repository subdirectory.
     $siteUri = [uri]'https://docs.invalid/FrontComposer/'
     $target = [uri]::new($siteUri, $runbook)
-    foreach ($relative in $navigation) {
+    foreach ($relative in $navigation.Keys) {
         $path = Join-Path $siteRoot $relative
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
             Add-Failure $Failures "docs/_site/$relative was not generated."
@@ -987,7 +1021,8 @@ function Build-DocsSite([string]$RepoRoot, [System.Collections.Generic.List[stri
         $html.Load($path)
         $source = [uri]::new($siteUri, $relative)
         $linked = $false
-        foreach ($anchor in $html.DocumentNode.SelectNodes('//a[@href]')) {
+        $visible = '[not(ancestor-or-self::*[@hidden or self::template or self::noscript])]'
+        foreach ($anchor in $html.DocumentNode.SelectNodes($navigation[$relative] + $visible)) {
             $href = [System.Net.WebUtility]::HtmlDecode($anchor.GetAttributeValue('href', ''))
             $url = $null
             if ([uri]::TryCreate($source, $href, [ref]$url) -and $url.GetLeftPart([UriPartial]::Path) -ceq $target.AbsoluteUri) {

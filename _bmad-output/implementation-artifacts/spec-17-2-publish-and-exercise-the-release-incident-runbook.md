@@ -277,15 +277,15 @@ The primary agent rehashed the unchanged UTF-8/CRLF runbook before recording thi
 
 **2026-11-29 · Changes requested.** Four review layers examined the Story 17.2 implementation at `500542fb` against baseline `66250f89`. The November 28 approval matches the checked-out runbook's raw-file SHA-256 and Git blob ID.
 
-- [ ] [Review][Patch] **High · Start credential containment before waiting for Actions termination** [`docs/release-incident-response.md:148`]. Steps 3–5 put credential containment after paginated reconciliation and terminal-status confirmation. A delayed cancellation or GitHub API outage can leave already-issued keys usable and new exchanges available. Start the credential actions immediately alongside Actions containment. Where one person owns both, issue the immediate controls before polling for either result.
-- [ ] [Review][Patch] **Medium · Specify how to remove standing actor grants** [`docs/release-incident-response.md:118`]. The unauthorized-actor trigger can involve direct GitHub release access or NuGet ownership independent of workflow dispatch and individual keys. Assign removal or suspension of affected direct grants and specify the separate readback.
-- [ ] [Review][Patch] **Medium · Paginate the production stop-flag readback** [`docs/release-incident-response.md:145`]. The sample request returns only the first page by default, so a later-page variable can be missed. Use a complete authenticated readback and retain the relevant server timestamps. [GitHub REST API](https://docs.github.com/en/rest/actions/variables#list-environment-variables)
-- [ ] [Review][Patch] **Medium · Spell out what invalidates the attestation fallback** [`docs/release-incident-response.md:162`]. Clearing the status alone selects `approved-unsupported` in `release.yml:295`. Specify invalidation and independent readback of the effective fallback authorization, including the required fingerprint.
-- [ ] [Review][Patch] **Medium · Keep the inventory completion gate on product retry** [`docs/release-incident-response.md:293`]. “Finish before recovery/re-enable” can be read as gating `incident_recovery`, whose evidence can record unresolved effects. Make clear that AD-15 evidence preservation can proceed when its own safeguards are met and that unresolved effects block product retry and re-enable.
-- [ ] [Review][Patch] **Low · Record when acknowledgement occurred** [`docs/release-incident-response.md:48`]. The runbook defines both elapsed targets but only requires an explicit timestamp and elapsed measurement for containment. Record the acknowledgement timestamp and elapsed time from T0 so the 15-minute target can be evaluated.
-- [ ] [Review][Patch] **Medium · Require a real link in lightweight How-to validation** [`eng/validate-docs.ps1:577`]. Blind Hunter, Edge Case Hunter, Verification Gap Reviewer, and Acceptance Auditor confirmed the link regex accepts image or code-example syntax. The source check returned zero failures with an image as the only reference. Add a negative fixture for non-link Markdown.
-- [ ] [Review][Patch] **Medium · Verify the runbook is under How-to in the TOC** [`eng/validate-docs.ps1:568`]. The source section can include a sibling YAML item starting with `- items:`. The rendered check accepts a matching anchor anywhere in the TOC. A pinned-DocFX fixture placed the runbook under a sibling group and both checks passed. Validate the navigation parent.
-- [ ] [Review][Patch] **Medium · Require a visible runbook link in the rendered How-to article** [`eng/validate-docs.ps1:990`]. An anchor under a `hidden` element satisfied the rendered check in a pinned-DocFX fixture whose article had no visible runbook link. Check the article and exclude hidden anchors.
+- [x] [Review][Patch] **High · Start credential containment before waiting for Actions termination** [`docs/release-incident-response.md:148`]. Steps 3–5 put credential containment after paginated reconciliation and terminal-status confirmation. A delayed cancellation or GitHub API outage can leave already-issued keys usable and new exchanges available. Start the credential actions immediately alongside Actions containment. Where one person owns both, issue the immediate controls before polling for either result.
+- [x] [Review][Patch] **Medium · Specify how to remove standing actor grants** [`docs/release-incident-response.md:118`]. The unauthorized-actor trigger can involve direct GitHub release access or NuGet ownership independent of workflow dispatch and individual keys. Assign removal or suspension of affected direct grants and specify the separate readback.
+- [x] [Review][Patch] **Medium · Paginate the production stop-flag readback** [`docs/release-incident-response.md:145`]. The sample request returns only the first page by default, so a later-page variable can be missed. Use a complete authenticated readback and retain the relevant server timestamps. [GitHub REST API](https://docs.github.com/en/rest/actions/variables#list-environment-variables)
+- [x] [Review][Patch] **Medium · Spell out what invalidates the attestation fallback** [`docs/release-incident-response.md:162`]. Clearing the status alone selects `approved-unsupported` in `release.yml:295`. Specify invalidation and independent readback of the effective fallback authorization, including the required fingerprint.
+- [x] [Review][Patch] **Medium · Keep the inventory completion gate on product retry** [`docs/release-incident-response.md:293`]. “Finish before recovery/re-enable” can be read as gating `incident_recovery`, whose evidence can record unresolved effects. Make clear that AD-15 evidence preservation can proceed when its own safeguards are met and that unresolved effects block product retry and re-enable.
+- [x] [Review][Patch] **Low · Record when acknowledgement occurred** [`docs/release-incident-response.md:48`]. The runbook defines both elapsed targets but only requires an explicit timestamp and elapsed measurement for containment. Record the acknowledgement timestamp and elapsed time from T0 so the 15-minute target can be evaluated.
+- [x] [Review][Patch] **Medium · Require a real link in lightweight How-to validation** [`eng/validate-docs.ps1:577`]. Blind Hunter, Edge Case Hunter, Verification Gap Reviewer, and Acceptance Auditor confirmed the link regex accepts image or code-example syntax. The source check returned zero failures with an image as the only reference. Add a negative fixture for non-link Markdown.
+- [x] [Review][Patch] **Medium · Verify the runbook is under How-to in the TOC** [`eng/validate-docs.ps1:568`]. The source section can include a sibling YAML item starting with `- items:`. The rendered check accepts a matching anchor anywhere in the TOC. A pinned-DocFX fixture placed the runbook under a sibling group and both checks passed. Validate the navigation parent.
+- [x] [Review][Patch] **Medium · Require a visible runbook link in the rendered How-to article** [`eng/validate-docs.ps1:990`]. An anchor under a `hidden` element satisfied the rendered check in a pinned-DocFX fixture whose article had no visible runbook link. Check the article and exclude hidden anchors.
 - [x] [Review][Defer] **Medium · Cover digits in authentication help anchors** [`tests/Hexalith.FrontComposer.SourceTools.Tests/Docs/DocsSiteValidationTests.cs:52`] — deferred: unrelated commit `793b9566` introduced the regex and the November 28 ledger already tracks the gap.
 
 **Rejected**
@@ -295,6 +295,31 @@ The primary agent rehashed the unchanged UTF-8/CRLF runbook before recording thi
 - False · The environment precedence wording means responders can rely on a flag change for jobs already holding the old value. Steps 2–3 require checking the repository and relevant environment scopes, and the cached-true branch explicitly requires restriction, cancellation, and credential invalidation. GitHub documents the timing qualification for variable contexts. [GitHub Actions variable precedence](https://docs.github.com/en/actions/reference/workflows-and-actions/variables#configuration-variable-precedence)
 - Medium · The tabletop record confirms the general communication procedure without naming the scenario's audience, channel, and next-update time requested in the exercise. The remedy requires a participant receipt and a change to this spec. This review leaves the historical receipt as recorded.
 
+### November 29 patch disposition
+
+The containment procedure starts credential controls alongside Actions controls and
+requires both sets of immediate actions before polling, including when one responder
+fills both roles. It assigns removal of standing GitHub release and NuGet ownership
+grants and requires separate readback. It also requires every page and server timestamp
+for the production variable readback, explicit invalidation and verification of the
+attestation fallback fingerprint and approval values, and UTC acknowledgement with
+elapsed time. AD-15 evidence preservation may proceed under its own prerequisites.
+Unresolved external effects block product retry and re-enable.
+
+The lightweight validator uses the pinned DocFX YAML and Markdown parsers to check
+the How-to TOC parent and the actual Markdown link. The rendered validator checks
+the same TOC parent and a link inside the How-to article with no hidden element in
+its ancestry. Regression fixtures exercise a sibling TOC group, image and code
+examples, an actual reference link, and hidden anchors and ancestors.
+
+The revised runbook has raw UTF-8/CRLF SHA-256
+`056c0b80757813198b92842ae38207a1ff3ee3a2368526b10062408a4afdc340`
+and Git blob ID `ef130528d2128e8c3ffc833bf7da3e914f4c867d`. The November 28
+approval applies to the recorded earlier bytes. Product/Release approval of this
+revision is pending. Story 17.2 remains `in-progress` and GOV-I remains `open`.
+The existing tabletop receipts and the Story 17.8 triage outcome remain historical
+evidence. Real product retry requires separately authorized, independently verified
+AD-15 preservation. No release operation or live tabletop mutation was performed.
 
 ## Verification
 
@@ -376,6 +401,28 @@ Both focused xUnit tests passed, including the negative case that removes the ru
   - Raw-file SHA-256: `7f052cc6c489e73ae396e9e5fde03a2ef09a6a6651de1a3d3e03f4417d30c30f`
   - Git blob ID (`git hash-object docs/release-incident-response.md`): `e08ec3440184fa49c0b8cffe604d83fc5aace645`
 - `run-with-temp env PYTHONDONTWRITEBYTECODE=1 python3 eng/validate-story-artifacts.py --project-root .` and `git diff --check` passed. Replacement digest approval for `7f052cc6...` / `e08ec344...` is pending before finalizing `sprint-status.yaml` (`17-2` and `GOV-I`).
+
+
+### Verification after the November 29 patches
+
+- In a disposable checkout of `0b7925e899b340929ba8a03373756b327770d0e2`
+  with only the root-declared Builds and Platform checkouts and the three
+  implementation files overlaid, `dotnet tool restore` and
+  `pwsh -NoProfile -File eng/validate-docs.ps1` passed. SDK `11.0.100` and
+  DocFX `2.81.0` compiled all eight snippets and generated the runbook
+  (40,354 bytes), with both How-to links inspected in the generated HTML.
+- The SourceTools test project Release build passed with zero warnings and
+  errors. Direct xUnit v3 execution with
+  `-class Hexalith.FrontComposer.SourceTools.Tests.Docs.DocsSiteValidationTests`
+  passed 88 tests, with zero errors, failures, skips or tests left unrun.
+- Repository-wide story artifact validation and `git diff --check` passed.
+  The story File List check passed with the paths from the six historical
+  Story 17.2 commits and the current patch. This scopes the check to the story
+  because the original baseline-to-main range contains unrelated changes.
+- Logs, the validation manifest and generated navigation are retained under
+  `artifacts/verification/story-17-2/november-29/`. These local checks verify
+  the revised runbook and site. The November 29 patch disposition records
+  the pending exact-byte approval and the open Story 17.8 prerequisite.
 
 ## File List
 

@@ -1280,7 +1280,7 @@ approved_change_backlog:
         - {id: "GOV-G", kind: "implementation", status: "proposed"}
         - {id: "GOV-H", kind: "implementation", status: "proposed"}
         - {id: "GOV-I", kind: "implementation-evidence", status: "open", reconciled: "2026-11-29",
-          evidence: "_bmad-output/implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md#review-findings"}
+          evidence: "_bmad-output/implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md#november-29-patch-disposition"}
         - {id: "GOV-J", kind: "approval-evidence", status: "open"}
         - {id: "GOV-SRC-1", kind: "documentation-traceability", status: "done", reconciled: "2026-11-16",
           closed: "2026-11-16",
