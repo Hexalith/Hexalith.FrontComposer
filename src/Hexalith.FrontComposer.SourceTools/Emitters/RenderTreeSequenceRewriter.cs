@@ -82,13 +82,18 @@ internal static class RenderTreeSequenceRewriter {
     /// The source with every eligible counter declaration removed and every counter increment
     /// replaced by the literal for that source location. Ineligible counters are returned unchanged.
     /// </returns>
-    public static string AssignLiterals(string source) {
+    public static string AssignLiterals(string source) => AssignLiterals(source, out _);
+
+    private static string AssignLiterals(string source, out SyntaxNode? originalDebugRoot)
+    {
+        originalDebugRoot = null;
         if (string.IsNullOrEmpty(source) || source.IndexOf("++", StringComparison.Ordinal) < 0) {
             return source;
         }
 
         SyntaxTree tree = CSharpSyntaxTree.ParseText(source, DebugParseOptions);
         SyntaxNode root = tree.GetRoot();
+        originalDebugRoot = root;
 
         // Fail safe on unparseable text: every edit below is a span into this tree, so an
         // error-recovered shape would silently relocate or truncate generated code.
@@ -152,8 +157,11 @@ internal static class RenderTreeSequenceRewriter {
     /// exception ledger records this emitter as carrying none.
     /// </remarks>
     public static string AssignLiteralsOrFail(string source) {
-        string rewritten = AssignLiterals(source);
-        string? survivingCallSite = FindRuntimeSequenceArgument(rewritten);
+        string rewritten = AssignLiterals(source, out SyntaxNode? originalDebugRoot);
+        // The rewrite returns the original string when it applies no edits. Reuse its
+        // parsed root in that case, including when an ordinary loop caused the first parse.
+        SyntaxNode? unchangedDebugRoot = ReferenceEquals(rewritten, source) ? originalDebugRoot : null;
+        string? survivingCallSite = FindRuntimeSequenceArgument(rewritten, unchangedDebugRoot);
         if (survivingCallSite is null) {
             return rewritten;
         }
@@ -181,12 +189,16 @@ internal static class RenderTreeSequenceRewriter {
     /// <param name="source">Emitted C# source text.</param>
     /// <returns>The offending call text, or <see langword="null"/> when there is none.</returns>
     /// <exception cref="InvalidOperationException">The source exceeds the conditional symbol limit.</exception>
-    internal static string? FindRuntimeSequenceArgument(string source) {
+    internal static string? FindRuntimeSequenceArgument(string source)
+        => FindRuntimeSequenceArgument(source, unchangedDebugRoot: null);
+
+    private static string? FindRuntimeSequenceArgument(string source, SyntaxNode? unchangedDebugRoot)
+    {
         if (string.IsNullOrEmpty(source)) {
             return null;
         }
 
-        SyntaxNode root = CSharpSyntaxTree.ParseText(source, DebugParseOptions).GetRoot();
+        SyntaxNode root = unchangedDebugRoot ?? CSharpSyntaxTree.ParseText(source, DebugParseOptions).GetRoot();
         string? failure = FindRuntimeSequenceArgument(root);
         if (failure is not null || !HasUnseenConditionalRegion(root)) {
             return failure;

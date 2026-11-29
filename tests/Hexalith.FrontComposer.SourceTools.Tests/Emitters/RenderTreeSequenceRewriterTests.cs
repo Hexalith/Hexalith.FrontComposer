@@ -348,6 +348,7 @@ public sealed class RenderTreeSequenceRewriterTests {
 
         // An unrelated `index++` in a loop header is not a sequence argument.
         RenderTreeSequenceRewriter.ContainsRuntimeSequenceArgument(rewritten).ShouldBeFalse();
+        RenderTreeSequenceRewriter.AssignLiteralsOrFail(rewritten).ShouldBeSameAs(rewritten);
     }
 
     [Fact]
@@ -645,6 +646,10 @@ public sealed class RenderTreeSequenceRewriterTests {
                         2,
             #endif
                         "content");
+                    for (int index = 0; index < 3; index++)
+                    {
+                        builder.AddContent(3, index);
+                    }
                 }
             }
             """.Replace("SEQUENCE", hasDynamicSequence ? "NextSequence()" : "0", StringComparison.Ordinal);
