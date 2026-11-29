@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using System.Xml.Linq;
 
 namespace Hexalith.FrontComposer.Cli;
@@ -94,7 +95,9 @@ internal static class ProjectDocumentLoader {
     }
 
     private static IEnumerable<ProjectDocument> EnumerateGlob(string projectDirectory, string include, string exclude, string? link) {
-        string[] excludes = exclude.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string[][] excludes = [.. exclude.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(pattern => pattern.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries))
+            .Where(segments => segments.Length > 0)];
         string projectRoot = PathUtilities.Canonical(projectDirectory);
         string projectRootWithSep = projectRoot.EndsWith(Path.DirectorySeparatorChar)
             ? projectRoot
@@ -133,7 +136,7 @@ internal static class ProjectDocumentLoader {
         }
     }
 
-    private static IEnumerable<string> Expand(string projectDirectory, string pattern, string[] excludes) {
+    private static IEnumerable<string> Expand(string projectDirectory, string pattern, string[][] excludes) {
         string normalized = pattern.Replace('\\', '/');
         if (!normalized.Contains('*', StringComparison.Ordinal)) {
             string path;
@@ -170,7 +173,7 @@ internal static class ProjectDocumentLoader {
         return Directory.Exists(searchRoot) ? EnumerateFiles(projectDirectory, searchRoot, filePattern, search, excludes) : [];
     }
 
-    private static IEnumerable<string> EnumerateFiles(string projectDirectory, string searchRoot, string pattern, SearchOption search, string[] excludes) {
+    private static IEnumerable<string> EnumerateFiles(string projectDirectory, string searchRoot, string pattern, SearchOption search, string[][] excludes) {
         if (search == SearchOption.TopDirectoryOnly || excludes.Length == 0) {
             return Directory.EnumerateFiles(searchRoot, pattern, search);
         }
@@ -178,7 +181,7 @@ internal static class ProjectDocumentLoader {
         return EnumerateIncludedDirectories(projectDirectory, searchRoot, pattern, excludes);
     }
 
-    private static IEnumerable<string> EnumerateIncludedDirectories(string projectDirectory, string searchRoot, string pattern, string[] excludes) {
+    private static IEnumerable<string> EnumerateIncludedDirectories(string projectDirectory, string searchRoot, string pattern, string[][] excludes) {
         Stack<string> pendingDirectories = new();
         pendingDirectories.Push(searchRoot);
         while (pendingDirectories.TryPop(out string? directory)) {
@@ -188,27 +191,83 @@ internal static class ProjectDocumentLoader {
 
             foreach (string child in Directory.EnumerateDirectories(directory)) {
                 string relativePath = PathUtilities.ToProjectRelative(projectDirectory, child);
-                if (!IsExcluded(relativePath + "/", excludes)) {
+                if (!IsExcluded(relativePath, excludes, directory: true)) {
                     pendingDirectories.Push(child);
                 }
             }
         }
     }
 
-    private static bool IsExcluded(string relativePath, string[] excludes) {
-        foreach (string exclude in excludes) {
-            string normalized = exclude.Replace('\\', '/').Trim('/');
-            if (normalized.EndsWith("/**", StringComparison.Ordinal)) {
-                string prefix = normalized[..^3].TrimEnd('/') + "/";
-                if (relativePath.StartsWith(prefix, PathUtilities.PathComparison)) {
-                    return true;
-                }
+    private static bool IsExcluded(string relativePath, string[][] excludes, bool directory = false)
+    {
+        if (excludes.Length == 0)
+        {
+            return false;
+        }
+
+        string[] path = relativePath.Split('/');
+        foreach (string[] pattern in excludes)
+        {
+            bool excludesSubtree = pattern[^1] == "**";
+            if (directory && !excludesSubtree)
+            {
+                continue;
             }
-            else if (string.Equals(relativePath, normalized, PathUtilities.PathComparison)) {
+
+            // A trailing globstar selects everything below a directory, so match the
+            // containing directory for files and the directory itself during traversal.
+            ReadOnlySpan<string> segments = excludesSubtree && !directory
+                ? path.AsSpan(0, path.Length - 1)
+                : path;
+            if (MatchesPath(pattern, segments))
+            {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private static bool MatchesPath(string[] pattern, ReadOnlySpan<string> path)
+    {
+        int patternIndex = 0;
+        int pathIndex = 0;
+        int recursivePattern = -1;
+        int recursivePathEnd = 0;
+        bool ignoreCase = PathUtilities.PathComparison == StringComparison.OrdinalIgnoreCase;
+
+        while (pathIndex < path.Length)
+        {
+            if (patternIndex < pattern.Length && pattern[patternIndex] == "**")
+            {
+                // Try zero directories first. If the following segment does not match,
+                // the last globstar can absorb one more directory without crossing a
+                // separator in any ordinary wildcard segment.
+                recursivePattern = patternIndex++;
+                recursivePathEnd = pathIndex;
+            }
+            else if (patternIndex < pattern.Length
+                && FileSystemName.MatchesSimpleExpression(pattern[patternIndex], path[pathIndex], ignoreCase))
+            {
+                patternIndex++;
+                pathIndex++;
+            }
+            else if (recursivePattern >= 0)
+            {
+                patternIndex = recursivePattern + 1;
+                pathIndex = ++recursivePathEnd;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        while (patternIndex < pattern.Length && pattern[patternIndex] == "**")
+        {
+            patternIndex++;
+        }
+
+        return patternIndex == pattern.Length;
     }
 }

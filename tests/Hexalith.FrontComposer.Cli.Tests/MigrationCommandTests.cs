@@ -1855,6 +1855,56 @@ public sealed class MigrationCommandTests {
         File.ReadAllText(generated).ShouldBe(original);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MigrateApply_WildcardCompileExclusions_LeaveMatchingSourcesUnchanged(bool useImplicitIncludes)
+    {
+        using var fixture = CliFixture.Create();
+        const string original = "services.AddFrontComposerDebugOverlay();";
+        const string migrated = "services.AddFrontComposerDevMode();";
+        const string wildcardPatterns = @"**\*.g.cs;Omit*/**;Name?.cs;Scratch/**/Temp*.cs;Exact.cs;Literal/**";
+        string properties = useImplicitIncludes
+            ? "<DefaultItemExcludes>$(DefaultItemExcludes);**/*.g.cs</DefaultItemExcludes>"
+            : "<EnableDefaultCompileItems>false</EnableDefaultCompileItems>";
+        string compile = useImplicitIncludes
+            ? "<Compile Remove=\"Omit*/**;Name?.cs;Scratch/**/Temp*.cs;Exact.cs;Literal/**\" />"
+            : $"""<Compile Include="**/*.cs" Exclude="{wildcardPatterns}" />""";
+        string project = fixture.WriteProject("Acme.App", "net10.0");
+        File.WriteAllText(project, $$"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                {{properties}}
+              </PropertyGroup>
+              <ItemGroup>
+                {{compile}}
+                <Compile Include="Retained.g.cs" />
+              </ItemGroup>
+            </Project>
+            """);
+
+        string[] excludedPaths = [
+            "Root.g.cs", "Sub/Nested.g.cs", "OmitTree/Nested/Code.cs", "Name1.cs",
+            "Scratch/Temp.cs", "Scratch/Nested/Temp.cs", "Exact.cs", "Literal/Code.cs",
+        ];
+        string[] retainedPaths = ["Name12.cs", "Retained.g.cs", "Sub/Name1.cs", "Sub/Ordinary.cs"];
+        string[] excluded = [.. excludedPaths.Select(path => fixture.WriteSource("Acme.App", path, original))];
+        string[] retained = [.. retainedPaths.Select(path => fixture.WriteSource("Acme.App", path, original))];
+
+        (int exitCode, string output, string error) = await RunMigrateCaptureAsync(project, ["--apply", "--format", "json"]);
+
+        exitCode.ShouldBe(ExitCodes.Success, output + error);
+        error.ShouldBeEmpty();
+        using var report = JsonDocument.Parse(output);
+        report.RootElement.GetProperty("entries").EnumerateArray()
+            .Where(entry => entry.GetProperty("kind").GetString() == "safe-fix")
+            .Select(entry => entry.GetProperty("path").GetString())
+            .ShouldBe(retainedPaths);
+        excluded.Select(File.ReadAllText).ShouldAllBe(source => source == original);
+        retained.Select(File.ReadAllText).ShouldAllBe(source => source == migrated);
+    }
+
     [Fact]
     public async Task MigrationRefusesOutsideRootCompileLinkMetadata()
     {
