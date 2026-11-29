@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using Hexalith.FrontComposer.Contracts;
 using Hexalith.FrontComposer.Contracts.Storage;
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
+using Hexalith.FrontComposer.Shell.Services;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -35,12 +36,17 @@ namespace Hexalith.FrontComposer.Shell.State.ETagCache;
 /// </para>
 /// </remarks>
 public sealed class ETagCacheService : IETagCache, IDisposable {
+    private const int MaxLruSeedReadAttempts = 3;
+
     private readonly IStorageService _storage;
     private readonly IOptionsMonitor<FcShellOptions> _options;
     private readonly TimeProvider _time;
     private readonly ILogger<ETagCacheService> _logger;
     private readonly ConcurrentDictionary<string, long> _lru = new(System.StringComparer.Ordinal);
     private readonly SemaphoreSlim _lruSeedGate = new(1, 1);
+    private readonly ConcurrentDictionary<string, int> _lruSeedReadFailures = new(StringComparer.Ordinal);
+    private readonly object _lruSeedStateSync = new();
+    private Queue<string>? _pendingLruSeedReads;
     private int _lruSeeded;
     private int _disposed;
 
@@ -113,7 +119,7 @@ public sealed class ETagCacheService : IETagCache, IDisposable {
         CancellationToken cancellationToken = default) {
         ArgumentException.ThrowIfNullOrEmpty(key);
 
-        if (_options.CurrentValue.MaxETagCacheEntries <= 0) {
+        if (_options.CurrentValue.MaxETagCacheEntries <= 0 || IsQuarantined(key)) {
             return null;
         }
 
@@ -129,6 +135,10 @@ public sealed class ETagCacheService : IETagCache, IDisposable {
                 _logger,
                 ex,
                 key);
+            return null;
+        }
+
+        if (IsQuarantined(key)) {
             return null;
         }
 
@@ -164,8 +174,7 @@ public sealed class ETagCacheService : IETagCache, IDisposable {
             return null;
         }
 
-        _lru[key] = _time.GetUtcNow().UtcTicks;
-        return entry;
+        return TryTrackAccess(key, _time.GetUtcNow().UtcTicks) ? entry : null;
     }
 
     /// <inheritdoc />
@@ -186,8 +195,9 @@ public sealed class ETagCacheService : IETagCache, IDisposable {
         };
 
         await EnsurePersistedLruSeededAsync(cancellationToken).ConfigureAwait(false);
-        _lru[key] = nowTicks;
-        await EvictIfOverCapAsync(cap, cancellationToken).ConfigureAwait(false);
+        if (TryTrackAccess(key, nowTicks)) {
+            await EvictIfOverCapAsync(cap, cancellationToken).ConfigureAwait(false);
+        }
 
         try {
             await _storage.SetAsync(key, stamped, cancellationToken).ConfigureAwait(false);
@@ -201,6 +211,20 @@ public sealed class ETagCacheService : IETagCache, IDisposable {
                 _logger,
                 ex,
                 key);
+            return;
+        }
+
+        if (_lruSeedReadFailures.ContainsKey(key)) {
+            bool restored;
+            lock (_lruSeedStateSync) {
+                // A successful write supersedes an active seed read and lifts any quarantine.
+                _ = _lruSeedReadFailures.TryRemove(key, out _);
+                restored = _lru.TryAdd(key, nowTicks);
+            }
+
+            if (restored) {
+                await EvictIfOverCapAsync(cap, cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 
@@ -286,7 +310,7 @@ public sealed class ETagCacheService : IETagCache, IDisposable {
         string[] keys = [.. _lru.Keys];
         foreach (string key in keys) {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!key.StartsWith(tenantUserPrefix, StringComparison.Ordinal)) {
+            if (!key.StartsWith(tenantUserPrefix, StringComparison.Ordinal) || IsQuarantined(key)) {
                 continue;
             }
 
@@ -319,6 +343,20 @@ public sealed class ETagCacheService : IETagCache, IDisposable {
         }
     }
 
+    private bool IsQuarantined(string key)
+        => _lruSeedReadFailures.TryGetValue(key, out int failedReads) && failedReads >= MaxLruSeedReadAttempts;
+
+    private bool TryTrackAccess(string key, long ticks) {
+        lock (_lruSeedStateSync) {
+            if (IsQuarantined(key)) {
+                return false;
+            }
+
+            _lru[key] = ticks;
+            return true;
+        }
+    }
+
     private async Task EnsurePersistedLruSeededAsync(CancellationToken cancellationToken) {
         if (Volatile.Read(ref _lruSeeded) != 0 || Volatile.Read(ref _disposed) != 0) {
             return;
@@ -347,51 +385,78 @@ public sealed class ETagCacheService : IETagCache, IDisposable {
     }
 
     private async Task<bool> TrySeedPersistedLruAsync(CancellationToken cancellationToken) {
-        IReadOnlyList<string> keys;
-        try {
-            keys = await _storage.GetKeysAsync(string.Empty, cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) {
-            throw;
-        }
-        catch (Exception ex) {
-            FrontComposerHotPathLog.ETagLruEnumerationFailed(
-                _logger,
-                ex.GetType().Name);
-            return false;
+        if (_pendingLruSeedReads is null) {
+            IReadOnlyList<string> keys;
+            try {
+                keys = await _storage.GetKeysAsync(string.Empty, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) {
+                throw;
+            }
+            catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
+                FrontComposerHotPathLog.ETagLruEnumerationFailed(_logger, ex.GetType().Name);
+                return false;
+            }
+
+            _pendingLruSeedReads = new();
+            foreach (string key in keys) {
+                if (key.Contains(":etag:", StringComparison.Ordinal) && _lruSeedReadFailures.TryAdd(key, 0)) {
+                    _pendingLruSeedReads.Enqueue(key);
+                }
+            }
         }
 
-        bool anyFailed = false;
-        foreach (string key in keys) {
-            if (!key.Contains(":etag:", StringComparison.Ordinal)) {
+        // The seed gate owns the queue. Attempt each pending key once per caller and leave
+        // the current key at the head if cancellation interrupts its read.
+        Queue<string> pendingReads = _pendingLruSeedReads;
+        for (int remaining = pendingReads.Count; remaining > 0; remaining--) {
+            cancellationToken.ThrowIfCancellationRequested();
+            string key = pendingReads.Peek();
+            if (!_lruSeedReadFailures.TryGetValue(key, out int failedReads)) {
+                _ = pendingReads.Dequeue();
                 continue;
             }
 
+            bool retry = false;
             try {
                 ETagCacheEntry? entry = await _storage.GetAsync<ETagCacheEntry>(key, cancellationToken).ConfigureAwait(false);
                 if (entry is not null) {
                     long ticks = entry.LastAccessedUtcTicks > 0
                         ? entry.LastAccessedUtcTicks
                         : entry.CachedAtUtcTicks;
-                    _lru[key] = ticks > 0 ? ticks : _time.GetUtcNow().UtcTicks;
+                    _ = _lru.TryAdd(key, ticks > 0 ? ticks : _time.GetUtcNow().UtcTicks);
                 }
+
+                _ = _lruSeedReadFailures.TryRemove(key, out _);
             }
-            catch (OperationCanceledException) {
-                throw;
+            catch (Exception ex) when ((ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                && !ExceptionGuard.IsFatal(ex)) {
+                int nextFailedRead = failedReads + 1;
+                lock (_lruSeedStateSync) {
+                    if (_lruSeedReadFailures.TryUpdate(key, nextFailedRead, failedReads)) {
+                        retry = nextFailedRead < MaxLruSeedReadAttempts;
+                        if (!retry) {
+                            _ = _lru.TryRemove(key, out _);
+                        }
+                    }
+                }
+
+                FrontComposerHotPathLog.ETagLruTimestampSeedFailed(_logger, key, ex.GetType().Name);
             }
-            catch (Exception ex) {
-                // Skip this key but keep seeding the rest — a single corrupt/failing entry must not
-                // strand every later key outside LRU accounting (leaving them un-evictable). anyFailed
-                // keeps the seed gate retryable so a transient per-key fault re-seeds on the next call.
-                anyFailed = true;
-                FrontComposerHotPathLog.ETagLruTimestampSeedFailed(
-                    _logger,
-                    key,
-                    ex.GetType().Name);
+
+            _ = pendingReads.Dequeue();
+            if (retry) {
+                pendingReads.Enqueue(key);
             }
         }
 
-        return !anyFailed;
+        if (pendingReads.Count != 0) {
+            return false;
+        }
+
+        // The queue can be released while the failed-key quarantine remains active.
+        _pendingLruSeedReads = null;
+        return true;
     }
 
     private async Task EvictIfOverCapAsync(int cap, CancellationToken cancellationToken) {

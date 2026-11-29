@@ -19,7 +19,7 @@ public sealed partial class FatalExceptionGuardGovernanceTests {
     // DW-1102 guards reconnect dismissal failures before logging them.
     // DW-1187 preserves fatal causes before redacting both projection parse failures.
     // DW-1576 guards asynchronous cancellation and resource teardown.
-    private const int ExpectedCatchFilterCount = 89;
+    private const int ExpectedCatchFilterCount = 91;
     private const string ExceptionGuardPath = "Services/ExceptionGuard.cs";
     private static readonly HashSet<string> FatalTypeNames = new(StringComparer.Ordinal) {
         nameof(OutOfMemoryException),
@@ -70,7 +70,6 @@ public sealed partial class FatalExceptionGuardGovernanceTests {
         ["State/ETagCache/ETagCacheService.cs:RemoveByProjectionTypeCoreAsync"] = 1,
         ["State/ETagCache/ETagCacheService.cs:SetAsync"] = 1,
         ["State/ETagCache/ETagCacheService.cs:TryGetAsync"] = 2,
-        ["State/ETagCache/ETagCacheService.cs:TrySeedPersistedLruAsync"] = 2,
         ["State/Navigation/NavigationEffects.cs:HydrateAsync"] = 1,
         ["State/Navigation/NavigationEffects.cs:IsUnregisteredBoundedContext"] = 1,
         ["State/Navigation/NavigationEffects.cs:WriteBlobAsync"] = 1,

@@ -162,12 +162,16 @@ public class ETagCacheServiceTests {
         cache.TrackedKeyCount.ShouldBe(2);
     }
 
-    [Fact]
-    public async Task SetAsync_WhenOnePersistedKeyReadFails_StillSeedsRemainingKeys() {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SetAsync_WhenOnePersistedKeyReadFails_StillSeedsRemainingKeys(bool storageCancels) {
         // H-F5 — a single corrupt/failing persisted entry must not strand the keys enumerated
         // after it outside LRU accounting; seeding skips the bad key but still tracks the rest.
         const string failingKey = "acme:alice:etag:projection-page:Foo:s0-t25";
-        PartiallyFailingStorage storage = new(failingKey);
+        PartiallyFailingStorage storage = new(
+            failingKey,
+            createReadFailure: storageCancels ? static _ => new OperationCanceledException("storage timeout") : null);
         await storage.SetAsync(
             failingKey,
             NewEntry(eTag: "\"a\"") with { CachedAtUtcTicks = 1, LastAccessedUtcTicks = 1 },
@@ -190,6 +194,116 @@ public class ETagCacheServiceTests {
         // s1 (readable persisted, enumerated after the failing s0) + s2 (just written) are tracked;
         // only the failing s0 is skipped. Before the fix the failing s0 aborted the whole seed pass.
         cache.TrackedKeyCount.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task PersistentlyUnreadableSeedKeyStopsRetryingAfterThreeFailures()
+    {
+        const string unreadable = "acme:alice:etag:projection-page:Foo:s0-t25";
+        const string readable = "acme:alice:etag:projection-page:Foo:s1-t25";
+        const string otherUser = "acme:bob:etag:projection-page:Foo:s0-t25";
+        const string newKey = "acme:bob:etag:projection-page:Foo:s1-t25";
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        PartiallyFailingStorage storage = new(unreadable);
+        await storage.SetAsync(unreadable, NewEntry(eTag: "\"unreadable\""), cancellationToken);
+        await storage.SetAsync(readable, NewEntry(eTag: "\"readable\""), cancellationToken);
+        await storage.SetAsync(otherUser, NewEntry(eTag: "\"other-user\""), cancellationToken);
+        using ETagCacheService cache = new(
+            storage,
+            new TestOptionsMonitor(new FcShellOptions { MaxETagCacheEntries = 10 }),
+            TimeProvider.System,
+            NullLogger<ETagCacheService>.Instance);
+
+        for (int write = 0; write < 5; write++)
+        {
+            await cache.SetAsync(newKey, NewEntry(eTag: "\"new\""), cancellationToken);
+        }
+
+        storage.GetReadCalls(readable).ShouldBe(1);
+        await cache.RemoveByProjectionTypeAsync("acme", "alice", "Foo", cancellationToken);
+
+        storage.GetKeysCalls.ShouldBe(1);
+        storage.GetReadCalls(unreadable).ShouldBe(3);
+        (await storage.GetAsync<ETagCacheEntry>(readable, cancellationToken)).ShouldBeNull();
+        (await storage.GetAsync<ETagCacheEntry>(otherUser, cancellationToken)).ShouldNotBeNull();
+
+        storage.AllowFailingKeyReads();
+        (await cache.TryGetAsync(unreadable, 1, cancellationToken)).ShouldBeNull();
+        storage.GetReadCalls(unreadable).ShouldBe(3);
+        (await storage.GetAsync<ETagCacheEntry>(unreadable, cancellationToken)).ShouldNotBeNull();
+
+        storage.RejectRepairWrites = true;
+        await cache.SetAsync(unreadable, NewEntry(eTag: "\"failed-repair\""), cancellationToken);
+        (await cache.TryGetAsync(unreadable, 1, cancellationToken)).ShouldBeNull();
+
+        storage.RejectRepairWrites = false;
+        await cache.SetAsync(unreadable, NewEntry(eTag: "\"repaired\""), cancellationToken);
+        ETagCacheEntry? repaired = await cache.TryGetAsync(unreadable, 1, cancellationToken);
+        repaired.ShouldNotBeNull();
+        repaired.ETag.ShouldBe("\"repaired\"");
+    }
+
+    [Fact]
+    public async Task FamilyInvalidationRetriesAnUnreadableSeedKeyThatRecovers()
+    {
+        const string persisted = "acme:alice:etag:projection-page:Foo:s0-t25";
+        const string newKey = "acme:bob:etag:projection-page:Foo:s0-t25";
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        PartiallyFailingStorage storage = new(persisted, failuresBeforeSuccess: 1);
+        await storage.SetAsync(persisted, NewEntry(eTag: "\"existing\""), cancellationToken);
+        using ETagCacheService cache = new(
+            storage,
+            new TestOptionsMonitor(new FcShellOptions { MaxETagCacheEntries = 10 }),
+            TimeProvider.System,
+            NullLogger<ETagCacheService>.Instance);
+
+        await cache.SetAsync(newKey, NewEntry(eTag: "\"new\""), cancellationToken);
+        storage.GetReadCalls(persisted).ShouldBe(1);
+
+        await cache.RemoveByProjectionTypeAsync("acme", "alice", "Foo", cancellationToken);
+
+        storage.GetKeysCalls.ShouldBe(1);
+        (await storage.GetAsync<ETagCacheEntry>(persisted, cancellationToken)).ShouldBeNull();
+        (await storage.GetAsync<ETagCacheEntry>(newKey, cancellationToken)).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task CallerCancellationLeavesTheSeedAttemptPending()
+    {
+        const string persisted = "acme:alice:etag:projection-page:Foo:s0-t25";
+        const string newKey = "acme:bob:etag:projection-page:Foo:s0-t25";
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        using CancellationTokenSource caller = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        PartiallyFailingStorage storage = new(
+            persisted,
+            failuresBeforeSuccess: 3,
+            createReadFailure: token =>
+            {
+                if (token == caller.Token)
+                {
+                    caller.Cancel();
+                }
+
+                return new OperationCanceledException(token);
+            });
+        await storage.SetAsync(persisted, NewEntry(eTag: "\"existing\""), cancellationToken);
+        using ETagCacheService cache = new(
+            storage,
+            new TestOptionsMonitor(new FcShellOptions { MaxETagCacheEntries = 10 }),
+            TimeProvider.System,
+            NullLogger<ETagCacheService>.Instance);
+
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => cache.SetAsync(newKey, NewEntry(eTag: "\"cancelled\""), caller.Token));
+
+        for (int write = 0; write < 3; write++)
+        {
+            await cache.SetAsync(newKey, NewEntry(eTag: "\"new\""), cancellationToken);
+        }
+
+        storage.GetKeysCalls.ShouldBe(1);
+        storage.GetReadCalls(persisted).ShouldBe(4);
+        (await cache.TryGetAsync(persisted, 1, cancellationToken)).ShouldNotBeNull();
     }
 
     [Fact]
@@ -386,12 +500,27 @@ public class ETagCacheServiceTests {
         public Task FlushAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
-    private sealed class PartiallyFailingStorage(string failingKey) : IStorageService {
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> _store = new(System.StringComparer.Ordinal);
+    private sealed class PartiallyFailingStorage(
+        string failingKey,
+        int failuresBeforeSuccess = int.MaxValue,
+        Func<CancellationToken, Exception>? createReadFailure = null) : IStorageService {
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> _store = new(StringComparer.Ordinal);
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _readCalls = new(StringComparer.Ordinal);
+        private int _remainingFailures = failuresBeforeSuccess;
+        private int _getKeysCalls;
+
+        public int GetKeysCalls => Volatile.Read(ref _getKeysCalls);
+
+        public bool RejectRepairWrites { get; set; }
+
+        public int GetReadCalls(string key) => _readCalls.GetValueOrDefault(key);
+
+        public void AllowFailingKeyReads() => Volatile.Write(ref _remainingFailures, 0);
 
         public Task<T?> GetAsync<T>(string key, CancellationToken cancellationToken = default) {
-            if (string.Equals(key, failingKey, System.StringComparison.Ordinal)) {
-                throw new System.InvalidOperationException("corrupt entry");
+            _ = _readCalls.AddOrUpdate(key, 1, static (_, count) => count + 1);
+            if (string.Equals(key, failingKey, StringComparison.Ordinal) && Interlocked.Decrement(ref _remainingFailures) >= 0) {
+                throw createReadFailure?.Invoke(cancellationToken) ?? new InvalidOperationException("unreadable entry");
             }
 
             return _store.TryGetValue(key, out object? value)
@@ -400,6 +529,10 @@ public class ETagCacheServiceTests {
         }
 
         public Task SetAsync<T>(string key, T value, CancellationToken cancellationToken = default) {
+            if (RejectRepairWrites && string.Equals(key, failingKey, StringComparison.Ordinal)) {
+                throw new InvalidOperationException("write unavailable");
+            }
+
             _store[key] = value!;
             return Task.CompletedTask;
         }
@@ -410,6 +543,8 @@ public class ETagCacheServiceTests {
         }
 
         public Task<System.Collections.Generic.IReadOnlyList<string>> GetKeysAsync(string prefix, CancellationToken cancellationToken = default) {
+            _ = Interlocked.Increment(ref _getKeysCalls);
+
             // Enumerate in ordinal order so the failing key is returned before the readable ones,
             // deterministically pinning the "keep seeding after a failure" behavior.
             System.Collections.Generic.IReadOnlyList<string> keys = _store.Keys
