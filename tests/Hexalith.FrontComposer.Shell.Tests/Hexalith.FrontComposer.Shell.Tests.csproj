@@ -4,8 +4,6 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <!-- HFC1072 excludes tests that intentionally exercise the development overlay. -->
-    <CompilerVisibleProperty Include="IsTestProject" />
     <!-- Exercise the host-owned realm renderer directly without starting an Aspire topology. -->
     <Compile Include="..\..\src\Hexalith.FrontComposer.AppHost\LocalWorkloadRealm.cs" Link="Integration\LocalWorkloadRealm.cs" />
     <Compile Include="..\..\src\Hexalith.FrontComposer.AppHost\LocalReadinessConfiguration.cs" Link="Integration\LocalReadinessConfiguration.cs" />
