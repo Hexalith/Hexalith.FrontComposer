@@ -23,8 +23,7 @@ public sealed class ProjectionConnectionStateService(
     /// count is preserved on the next visible log via the closing flush).</summary>
     private const int MaxLogBuckets = 16;
 
-    /// <summary>Guards the log-suppression buckets only; the subscriber list / current snapshot are
-    /// owned by <see cref="_publisher"/>.</summary>
+    /// <summary>Serializes suppression accounting and the disposal flush.</summary>
     private readonly object _logSync = new();
     private readonly Dictionary<string, ConnectionLogBucket> _logBuckets = new(StringComparer.Ordinal);
     private readonly SnapshotPublisher<ProjectionConnectionSnapshot> _publisher = new(
@@ -35,7 +34,8 @@ public sealed class ProjectionConnectionStateService(
             LastFailureCategory: null),
         ex => FrontComposerHotPathLog.ProjectionStateSubscriberFailed(logger, ex.GetType().Name));
 
-    private int _disposed;
+    // Disposal writes under both locks so admission and accounting can read under their respective locks.
+    private bool _disposed;
 
     /// <inheritdoc />
     public ProjectionConnectionSnapshot Current => _publisher.Current;
@@ -46,7 +46,7 @@ public sealed class ProjectionConnectionStateService(
 
     /// <inheritdoc />
     public void SetBrowserOffline(bool offline)
-        => _publisher.Apply(current => current.BrowserOffline == offline ? null : current with {
+        => _publisher.Apply(current => _disposed || current.BrowserOffline == offline ? null : current with {
             BrowserOffline = offline,
             BrowserOfflineEpisode = current.BrowserOfflineEpisode + (offline ? 1 : 0),
         });
@@ -59,6 +59,10 @@ public sealed class ProjectionConnectionStateService(
         // publisher lock. The delivery reservation preserves advance order while the owner logs.
         _publisher.Apply(
             current => {
+                if (_disposed) {
+                    return null;
+                }
+
                 // The transition's attempt is a lower bound. Consecutive Reconnecting events
                 // without a Connected transition increment from the current value.
                 int attempt = transition.Status switch {
@@ -88,20 +92,25 @@ public sealed class ProjectionConnectionStateService(
     }
 
     private void ReportTransition(ProjectionConnectionSnapshot snapshot, Action deliver) {
-        int suppressedCount = ShouldLogConnectionTransition(snapshot, out bool emitLog);
+        if (AccountForTransition(snapshot) is not { } accounting) {
+            // Snapshot admission happened before disposal and still owns its ordered delivery.
+            deliver();
+            return;
+        }
+
         using Activity? activity = FrontComposerTelemetry.StartProjectionConnectionTransition(
             snapshot.Status.ToString(),
             snapshot.LastFailureCategory,
             snapshot.ReconnectAttempt,
-            suppressedCount);
-        if (emitLog && logger.IsEnabled(LogLevel.Information)) {
+            accounting.SuppressedCount);
+        if (accounting.EmitLog && logger.IsEnabled(LogLevel.Information)) {
             string status = snapshot.Status.ToString();
             FrontComposerLog.ProjectionConnectionChanged(
                 logger,
                 status,
                 snapshot.ReconnectAttempt,
                 snapshot.LastFailureCategory ?? "none",
-                suppressedCount);
+                accounting.SuppressedCount);
         }
 
         deliver();
@@ -112,27 +121,19 @@ public sealed class ProjectionConnectionStateService(
             && a.ReconnectAttempt == b.ReconnectAttempt
             && string.Equals(a.LastFailureCategory, b.LastFailureCategory, StringComparison.Ordinal);
 
-    private int ShouldLogConnectionTransition(ProjectionConnectionSnapshot snapshot, out bool emitLog) {
-        if (snapshot.Status is ProjectionConnectionStatus.Connected or ProjectionConnectionStatus.Disconnected) {
-            int suppressed = 0;
-            lock (_logSync) {
-                // F15 — sum + clear under lock without LINQ allocation. The previous
-                // _logBuckets.Values.Sum(...) call allocated an enumerator on every Connected
-                // or Disconnected transition (the chatty branch under reconnect storms).
-                foreach (ConnectionLogBucket bucket in _logBuckets.Values) {
-                    suppressed += bucket.SuppressedCount;
-                }
-
-                _logBuckets.Clear();
+    private (int SuppressedCount, bool EmitLog)? AccountForTransition(ProjectionConnectionSnapshot snapshot) {
+        bool flush = snapshot.Status is ProjectionConnectionStatus.Connected or ProjectionConnectionStatus.Disconnected;
+        DateTimeOffset now = flush ? default : timeProvider.GetUtcNow();
+        lock (_logSync) {
+            if (_disposed) {
+                return null;
             }
 
-            emitLog = true;
-            return suppressed;
-        }
+            if (flush) {
+                return (DrainLogBuckets(), true);
+            }
 
-        string key = string.Concat(snapshot.Status, "|", snapshot.LastFailureCategory ?? "none");
-        DateTimeOffset now = timeProvider.GetUtcNow();
-        lock (_logSync) {
+            string key = string.Concat(snapshot.Status, "|", snapshot.LastFailureCategory ?? "none");
             if (!_logBuckets.TryGetValue(key, out ConnectionLogBucket? bucket)
                 || now - bucket.WindowStartedAt >= TimeSpan.FromSeconds(30)) {
                 int suppressed = bucket?.SuppressedCount ?? 0;
@@ -157,13 +158,11 @@ public sealed class ProjectionConnectionStateService(
                 }
 
                 _logBuckets[key] = new ConnectionLogBucket(now, 0);
-                emitLog = true;
-                return suppressed;
+                return (suppressed, true);
             }
 
             bucket.SuppressedCount++;
-            emitLog = false;
-            return bucket.SuppressedCount;
+            return (bucket.SuppressedCount, false);
         }
     }
 
@@ -171,19 +170,15 @@ public sealed class ProjectionConnectionStateService(
     /// operators never see a "1 reconnect log, then silence" pattern when the host disposes
     /// before the next visible Connected/Disconnected transition.</summary>
     public void Dispose() {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0) {
-            return;
-        }
-
+        // Seal snapshot admission and drain the suppression already recorded.
         (ProjectionConnectionSnapshot Current, int Suppressed) flush = _publisher.ReadCurrent(current => {
             lock (_logSync) {
-                int suppressed = 0;
-                foreach (ConnectionLogBucket bucket in _logBuckets.Values) {
-                    suppressed += bucket.SuppressedCount;
+                if (_disposed) {
+                    return (current, 0);
                 }
 
-                _logBuckets.Clear();
-                return (current, suppressed);
+                _disposed = true;
+                return (current, DrainLogBuckets());
             }
         });
 
@@ -201,6 +196,17 @@ public sealed class ProjectionConnectionStateService(
     public ValueTask DisposeAsync() {
         Dispose();
         return ValueTask.CompletedTask;
+    }
+
+    // Called under _logSync. The loop avoids an enumerator allocation on the transition path (F15).
+    private int DrainLogBuckets() {
+        int suppressed = 0;
+        foreach (ConnectionLogBucket bucket in _logBuckets.Values) {
+            suppressed += bucket.SuppressedCount;
+        }
+
+        _logBuckets.Clear();
+        return suppressed;
     }
 
     private static string? BoundCategory(string? value) {
