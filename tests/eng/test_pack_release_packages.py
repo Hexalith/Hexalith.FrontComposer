@@ -300,6 +300,21 @@ class PackReleasePackagesTests(unittest.TestCase):
             ):
                 validate_release_policy(root, VERSION, **paths)
 
+    def test_policy_rejects_expiry_equal_to_target_release(self) -> None:
+        suppression = self.suppression("v4.3", "v4.3")
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            paths = self.write_policy_fixture(
+                root,
+                self.ledger(suppressions=[suppression]),
+                mcp_xml=self.suppression_xml(suppression),
+            )
+            with self.assertRaisesRegex(
+                ReleaseCompatibilityError,
+                r"expiresAfter v4\.3 must be later than targetRelease v4\.3",
+            ):
+                validate_release_policy(root, VERSION, **paths)
+
     def test_policy_rejects_expired_suppression(self) -> None:
         payload = self.ledger(suppressions=[self.suppression("v4.2", "v4.3")])
         with tempfile.TemporaryDirectory() as directory:

@@ -835,6 +835,7 @@ public sealed partial class DiagnosticRegistryTests {
     [InlineData("wildcard-package", "suppression-wildcard-scope")]
     [InlineData("duplicate-row", "suppression-duplicate-row")]
     [InlineData("expired-row", "suppression-expired")]
+    [InlineData("expires-at-target-release", "suppression-expired")]
     [InlineData("expired-against-current-release", "suppression-expired")]
     [InlineData("unknown-reason", "suppression-unknown-reason")]
     public void CompatibilitySuppressionValidator_FailsClosedWithNamedCategories(string mutation, string expectedCategory) {
@@ -876,6 +877,10 @@ public sealed partial class DiagnosticRegistryTests {
                 break;
             case "expired-row":
                 row["expiresAfter"] = "v0.1";
+                break;
+            case "expires-at-target-release":
+                // Keep expiry above currentRelease to isolate its comparison with targetRelease.
+                row["targetRelease"] = row["expiresAfter"]!.GetValue<string>();
                 break;
             case "expired-against-current-release":
                 row["expiresAfter"] = "v2.0";
