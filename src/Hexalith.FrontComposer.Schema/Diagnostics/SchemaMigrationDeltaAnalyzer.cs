@@ -37,6 +37,16 @@ public static class SchemaMigrationDeltaAnalyzer {
         SchemaFingerprintAlgorithm.Sha256SourceToolsBlobV1,
     };
 
+    /// <summary>
+    /// Compares two schema snapshots and returns a bounded set of findings.
+    /// </summary>
+    /// <param name="baseline">The baseline schema snapshot.</param>
+    /// <param name="current">The current schema snapshot.</param>
+    /// <param name="maxDeltaCount">The maximum number of findings and markers to retain.</param>
+    /// <returns>
+    /// The compatibility decision and retained deltas. When space is limited, the result retains a
+    /// concrete finding first and reports overflow through <see cref="SchemaMigrationDeltaResult.IsTruncated"/>.
+    /// </returns>
     public static SchemaMigrationDeltaResult Compare(
         SchemaBaselineSnapshot baseline,
         SchemaBaselineSnapshot current,
@@ -137,11 +147,7 @@ public static class SchemaMigrationDeltaAnalyzer {
 
         // P-10: compute aggregate decision from the FULL pre-truncation set so a Breaking delta
         //       past index N is not silently downgraded to CompatibleWarning.
-        // P-11: keep the truncation marker WITHIN the maxDeltaCount budget so callers can size
-        //       their telemetry exactly. Holds for the MissingMigrationGuide marker too — see P-43.
-        // P-43 (8-6a Group B): emit the MissingMigrationGuide delta BEFORE truncation so it
-        //   participates in worst-decision ordering and respects the maxDeltaCount budget rather
-        //   than silently overflowing it by one entry.
+        // P-11 and P-43 require the output budget to cover concrete findings and markers alike.
         // P-44 (8-6a Group B): when fingerprints differ but the delta list is empty (the
         //   canonicalizer-bug case — same canonicalizer version, same algorithm, structurally
         //   identical documents, divergent hashes), classify as Unknown rather than Exact so the
@@ -163,35 +169,34 @@ public static class SchemaMigrationDeltaAnalyzer {
         SchemaCompatibilityDecision aggregate = ComputeAggregate(deltas);
 
         if (truncated) {
-            // Group C: reserve a slot for the MissingMigrationGuide marker (when emitted) so it
-            // survives truncation. The marker's `$.Provenance.*` path sorts after `$.Fields.*` and
-            // `$.Metadata.*` in the Path tiebreaker, so when ≥ maxDeltaCount-1 Breaking deltas
-            // exist with earlier-sorting paths, the marker would otherwise be dropped — losing
-            // P-18's "no migration guide for shipped breakage" signal.
-            SchemaDelta? migrationGuideMarker = deltas.FirstOrDefault(d => d.Kind == SchemaDeltaKind.MissingMigrationGuide);
-            // P-48 (8-6a Chunk 1): when maxDeltaCount < 2, only the Truncated marker fits — the
-            // migration-guide marker must be sacrificed so callers can still detect that
-            // truncation occurred at all. Without this, maxDeltaCount=1 would emit 2 entries
-            // (marker + Truncated), violating P-11's "marker stays WITHIN the budget" invariant.
-            bool keepMigrationMarker = migrationGuideMarker is not null && maxDeltaCount >= 2;
-            int markerSlot = keepMigrationMarker ? 1 : 0;
+            // Reserve at least one slot for a concrete finding. The result's IsTruncated
+            // flag carries the overflow signal when the explicit marker does not fit.
+            // Prefer the migration-guide marker when there is room for only one marker.
+            SchemaDelta? migrationGuideMarker = maxDeltaCount > 1
+                ? deltas.Find(d => d.Kind == SchemaDeltaKind.MissingMigrationGuide)
+                : null;
+            int slotsAfterGuide = maxDeltaCount - (migrationGuideMarker is null ? 0 : 1);
+            bool keepTruncationMarker = slotsAfterGuide > 1;
+            int concreteFindingLimit = slotsAfterGuide - (keepTruncationMarker ? 1 : 0);
 
-            // Keep the worst-decision deltas to maximise signal in the bounded window:
-            // Breaking first (so the operator sees the actual blockers), then CompatibleWarning.
-            List<SchemaDelta> ordered = [.. deltas
+            deltas = [.. deltas
                 .Where(d => d.Kind != SchemaDeltaKind.MissingMigrationGuide)
                 .OrderBy(d => DecisionRank(d.Decision))
-                .ThenBy(d => d.Path, StringComparer.Ordinal)];
-            deltas = [.. ordered.Take(Math.Max(0, maxDeltaCount - 1 - markerSlot))];
-            if (keepMigrationMarker) {
-                deltas.Add(migrationGuideMarker!);
+                .ThenBy(d => d.Path, StringComparer.Ordinal)
+                .Take(concreteFindingLimit)];
+            if (migrationGuideMarker is not null)
+            {
+                deltas.Add(migrationGuideMarker);
             }
 
-            deltas.Add(Delta(
-                SchemaDeltaKind.Truncated,
-                aggregate, // marker reflects FULL aggregate, not the bounded subset
-                "$.Deltas",
-                "schema.delta.truncated"));
+            if (keepTruncationMarker)
+            {
+                deltas.Add(Delta(
+                    SchemaDeltaKind.Truncated,
+                    aggregate,
+                    "$.Deltas",
+                    "schema.delta.truncated"));
+            }
         }
         else {
             deltas = [.. deltas

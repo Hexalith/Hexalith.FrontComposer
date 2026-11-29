@@ -73,33 +73,57 @@ public sealed class SchemaMigrationDeltaTruncationTests {
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    public void Compare_LowMaxDeltaCount_TruncatedListNeverExceedsBudget(int maxDeltaCount) {
-        // P-48 (8-6a Chunk 1): the truncated delta list — including any MissingMigrationGuide
-        // marker and the Truncated marker itself — must never exceed maxDeltaCount, regardless of
-        // how small the budget is. Previously, maxDeltaCount=1 with a MissingMigrationGuide marker
-        // present produced [marker, Truncated] (2 entries), violating P-11.
+    [InlineData(1, false, false)]
+    [InlineData(2, true, false)]
+    [InlineData(3, true, true)]
+    public void Compare_SmallBudgetForBreakingChanges_RetainsConcreteFinding(
+        int maxDeltaCount,
+        bool includesGuideMarker,
+        bool includesTruncationMarker)
+    {
         SchemaBaselineSnapshot baseline = Snapshot([
             new SchemaFieldContract("Anchor", "String", "string", true, false),
         ]);
-
-        // Construct enough breaking deltas to force truncation AND trigger the migration-guide
-        // marker (baseline.Provenance.RequiresMigrationGuide = false ⇒ marker emitted on Breaking).
-        var currentFields = new SchemaFieldContract[5];
-        currentFields[0] = new SchemaFieldContract("Anchor", "Int32", "number", true, false); // type changed = Breaking
-        for (int i = 1; i < 5; i++) {
-            currentFields[i] = new SchemaFieldContract("Required" + i, "String", "string", true, false);
-        }
-
-        SchemaBaselineSnapshot current = Snapshot(currentFields);
+        SchemaBaselineSnapshot current = Snapshot([
+            new SchemaFieldContract("Anchor", "Int32", "number", true, false),
+            new SchemaFieldContract("Required", "String", "string", true, false),
+            new SchemaFieldContract("AnotherOptional", "String", "string", false, true),
+            new SchemaFieldContract("Optional", "String", "string", false, true),
+        ]);
 
         SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, current, maxDeltaCount);
 
+        result.Decision.ShouldBe(SchemaCompatibilityDecision.Breaking);
         result.IsTruncated.ShouldBeTrue();
-        result.Deltas.Count.ShouldBeLessThanOrEqualTo(maxDeltaCount, $"truncated delta list must respect maxDeltaCount={maxDeltaCount}.");
-        result.Deltas.ShouldContain(d => d.Kind == SchemaDeltaKind.Truncated, "the Truncated marker is the truncation signal and must always survive.");
+        result.Deltas.Count.ShouldBe(maxDeltaCount);
+        result.Deltas[0].Kind.ShouldBe(SchemaDeltaKind.TypeChanged);
+        result.Deltas[0].Path.ShouldBe("$.Fields.Anchor.Type");
+        result.Deltas.Any(delta => delta.Kind == SchemaDeltaKind.MissingMigrationGuide).ShouldBe(includesGuideMarker);
+        result.Deltas.Any(delta => delta.Kind == SchemaDeltaKind.Truncated).ShouldBe(includesTruncationMarker);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    public void Compare_SmallBudgetForAdditiveChanges_RetainsConcreteFinding(
+        int maxDeltaCount,
+        bool includesTruncationMarker)
+    {
+        SchemaBaselineSnapshot baseline = Snapshot([]);
+        SchemaBaselineSnapshot current = Snapshot([
+            new SchemaFieldContract("Zeta", "String", "string", false, true),
+            new SchemaFieldContract("Bravo", "String", "string", false, true),
+            new SchemaFieldContract("Alpha", "String", "string", false, true),
+        ]);
+
+        SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, current, maxDeltaCount);
+
+        result.Decision.ShouldBe(SchemaCompatibilityDecision.AdditiveCompatible);
+        result.IsTruncated.ShouldBeTrue();
+        result.Deltas.Count.ShouldBe(maxDeltaCount);
+        result.Deltas[0].Kind.ShouldBe(SchemaDeltaKind.AddedOptionalField);
+        result.Deltas[0].Path.ShouldBe("$.Fields.Alpha");
+        result.Deltas.Any(delta => delta.Kind == SchemaDeltaKind.Truncated).ShouldBe(includesTruncationMarker);
     }
 
     [Fact]
