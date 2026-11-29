@@ -442,11 +442,20 @@ public static class RazorEmitter {
         // FieldRenderer call routes directly to RenderTemplateDefaultField, preserving the
         // pre-Story-6-3 default render shape and avoiding a per-render FieldSlotContext<,>
         // allocation. AC10 still holds: the slot override is resolved before falling back.
+        HashSet<string> explicitLabels = ExplicitColumnLabels(properties);
         for (int i = 0; i < model.Columns.Count; i++) {
             ColumnModel col = model.Columns[i];
             string fieldNameLiteral = "\"" + RoleBodyHelpers.EscapeString(col.PropertyName) + "\"";
-            _ = sb.AppendLine("            case \"" + RoleBodyHelpers.EscapeString(col.PropertyName) + "\":");
-            _ = sb.AppendLine("                return HasProjectionSlot(" + fieldNameLiteral + ")");
+            string slotSelected = "HasProjectionSlot(" + fieldNameLiteral + ")";
+            _ = sb.AppendLine("            case " + fieldNameLiteral + ":");
+            if (col.TypeCategory != TypeCategory.Unsupported && HasLevel1ColumnMetadata(col, explicitLabels)) {
+                string slotVariable = "__hasSlot" + i.ToString(CultureInfo.InvariantCulture);
+                _ = sb.AppendLine("                bool " + slotVariable + " = " + slotSelected + ";");
+                EmitTemplateFieldAnnotation(sb, model, col, fieldNameLiteral, slotVariable);
+                slotSelected = slotVariable;
+            }
+
+            _ = sb.AppendLine("                return " + slotSelected);
             _ = sb.AppendLine("                    ? RenderSlotField(row,");
             _ = sb.AppendLine("                        fieldName: " + fieldNameLiteral + ",");
             _ = sb.AppendLine("                        displayName: \"" + RoleBodyHelpers.EscapeString(col.Header) + "\",");
@@ -467,10 +476,8 @@ public static class RazorEmitter {
 
         // Story 11.21 CA1822 — the modifier is decided from the emitted body against both the known
         // injected members and every instance member this class has already declared (see
-        // ReferencesProjectionInstanceMember). The switch is emitted into a scratch buffer first so
-        // that decision reads the text that will actually be compiled, including any `#if DEBUG`
-        // dev-mode block, which keeps the choice valid in both Debug and Release consumer builds.
-        HashSet<string> explicitLabels = ExplicitColumnLabels(properties);
+        // ReferencesProjectionInstanceMember). Metadata-only Debug markers live in the instance
+        // dispatch above so that they cannot force an instance modifier on this renderer in Release.
         StringBuilder defaultFieldBody = new(1024);
         _ = defaultFieldBody.AppendLine("        if (row is null || string.IsNullOrEmpty(columnPropertyName))");
         _ = defaultFieldBody.AppendLine("        {");
@@ -487,24 +494,6 @@ public static class RazorEmitter {
             _ = defaultFieldBody.AppendLine("                    if (row is null) { return; }");
             _ = defaultFieldBody.AppendLine("                    int fieldSeq = 0;");
             EmitTemplateFieldContent(defaultFieldBody, model, col, "row", "builder", "fieldSeq", "                    ");
-            if (col.TypeCategory != TypeCategory.Unsupported && HasLevel1ColumnMetadata(col, explicitLabels)) {
-                EmitDevModeAnnotation(
-                    defaultFieldBody,
-                    "builder",
-                    "fieldSeq",
-                    "                    ",
-                    model,
-                    model.ArtifactName + "-" + col.PropertyName + "-template-field",
-                    string.IsNullOrWhiteSpace(col.Header) ? col.PropertyName : col.Header,
-                    "Generated field rendered by a customization template.",
-                    "Use field annotations to configure the field.",
-                    model.TypeName,
-                    col.PropertyName,
-                    unsupportedTypeName: null,
-                    currentLevel: "Level1",
-                    distinguishMountedInstance: true);
-            }
-
             _ = defaultFieldBody.AppendLine("                };");
         }
 
@@ -520,6 +509,35 @@ public static class RazorEmitter {
         _ = sb.Append(defaultFieldBody);
         _ = sb.AppendLine("    }");
         _ = sb.AppendLine();
+    }
+
+    private static void EmitTemplateFieldAnnotation(
+        StringBuilder sb, RazorModel model, ColumnModel column, string fieldNameLiteral, string slotVariable) {
+        _ = sb.AppendLine("                #if DEBUG");
+        _ = sb.AppendLine("                if (!" + slotVariable + " && DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)");
+        _ = sb.AppendLine("                {");
+        _ = sb.AppendLine("                    return builder =>");
+        _ = sb.AppendLine("                    {");
+        _ = sb.AppendLine("                        int annotationSeq = 0;");
+        _ = sb.AppendLine("                        builder.AddContent(annotationSeq++, RenderTemplateDefaultField(row, " + fieldNameLiteral + "));");
+        EmitDevModeAnnotation(
+            sb,
+            "builder",
+            "annotationSeq",
+            "                        ",
+            model,
+            model.ArtifactName + "-" + column.PropertyName + "-template-field",
+            string.IsNullOrWhiteSpace(column.Header) ? column.PropertyName : column.Header,
+            "Generated field rendered by a customization template.",
+            "Use field annotations to configure the field.",
+            model.TypeName,
+            column.PropertyName,
+            unsupportedTypeName: null,
+            currentLevel: "Level1",
+            distinguishMountedInstance: true);
+        _ = sb.AppendLine("                    };");
+        _ = sb.AppendLine("                }");
+        _ = sb.AppendLine("                #endif");
     }
 
     /// <summary>

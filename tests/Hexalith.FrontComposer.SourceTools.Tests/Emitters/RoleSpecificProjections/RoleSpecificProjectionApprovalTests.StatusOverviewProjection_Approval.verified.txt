@@ -189,7 +189,41 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
                         renderDefault: __ctx => RenderTemplateDefaultField(__ctx.Parent, "Title"))
                     : RenderTemplateDefaultField(row, "Title");
             case "Status":
-                return HasProjectionSlot("Status")
+                bool __hasSlot2 = HasProjectionSlot("Status");
+                #if DEBUG
+                if (!__hasSlot2 && DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)
+                {
+                    return builder =>
+                    {
+                        builder.AddContent(0, RenderTemplateDefaultField(row, "Status"));
+                        #if DEBUG
+                        if (DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)
+                        {
+                            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(1);
+                            builder.AddAttribute(2, "Node", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(
+                                AnnotationKey: "StatusOverviewProjection-Status-template-field",
+                                Convention: new global::Hexalith.FrontComposer.Contracts.DevMode.ConventionDescriptor("Status", "Generated field rendered by a customization template.", "Use field annotations to configure the field.", global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Level1),
+                                ContractTypeName: "StatusOverviewProjection",
+                                CurrentLevel: global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Level1,
+                                OriginatingProjectionTypeName: typeof(StatusOverviewProjection).FullName ?? typeof(StatusOverviewProjection).Name,
+                                Role: (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.StatusOverview,
+                                FieldAccessor: "Status",
+                                Children: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode>.Empty,
+                                RenderEpoch: 0,
+                                ComponentTreeContractVersion: global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeContractVersion.Current,
+                                DescriptorHash: "StatusOverviewProjection:StatusOverviewProjection-Status-template-field",
+                                SourceComponentIdentity: "StatusOverviewProjection.StatusOverviewProjection-Status-template-field",
+                                StaleReasons: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeStaleReason>.Empty,
+                                IsUnsupported: false));
+                            builder.AddAttribute(3, "CssClass", "fc-devmode-annotation");
+                            builder.AddAttribute(4, "DistinctMountedInstance", true);
+                            builder.CloseComponent();
+                        }
+                        #endif
+                    };
+                }
+                #endif
+                return __hasSlot2
                     ? RenderSlotField(row,
                         fieldName: "Status",
                         displayName: "Status",
@@ -266,30 +300,6 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
                             builder.AddContent(16, FcShellLocalizer["StatusBadgeUnknownStateFallback"].Value);
                             break;
                     }
-                    #if DEBUG
-                    if (DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)
-                    {
-                        builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(17);
-                        builder.AddAttribute(18, "Node", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(
-                            AnnotationKey: "StatusOverviewProjection-Status-template-field",
-                            Convention: new global::Hexalith.FrontComposer.Contracts.DevMode.ConventionDescriptor("Status", "Generated field rendered by a customization template.", "Use field annotations to configure the field.", global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Level1),
-                            ContractTypeName: "StatusOverviewProjection",
-                            CurrentLevel: global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Level1,
-                            OriginatingProjectionTypeName: typeof(StatusOverviewProjection).FullName ?? typeof(StatusOverviewProjection).Name,
-                            Role: (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.StatusOverview,
-                            FieldAccessor: "Status",
-                            Children: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode>.Empty,
-                            RenderEpoch: 0,
-                            ComponentTreeContractVersion: global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeContractVersion.Current,
-                            DescriptorHash: "StatusOverviewProjection:StatusOverviewProjection-Status-template-field",
-                            SourceComponentIdentity: "StatusOverviewProjection.StatusOverviewProjection-Status-template-field",
-                            StaleReasons: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeStaleReason>.Empty,
-                            IsUnsupported: false));
-                        builder.AddAttribute(19, "CssClass", "fc-devmode-annotation");
-                        builder.AddAttribute(20, "DistinctMountedInstance", true);
-                        builder.CloseComponent();
-                    }
-                    #endif
                 };
             default:
                 return static _ => { };

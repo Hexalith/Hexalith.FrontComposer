@@ -46,6 +46,8 @@ public sealed class DevModeAnnotationInjectionTests {
         source.ShouldContain("(__fcColumn.PropertyName is \"Name\" or \"Count\") ? global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Level1");
         source.ShouldContain("FieldAccessor: __fcColumn.PropertyName");
         source.ShouldContain("AnnotationKey: \"OrderProjection-empty-state\"");
+        source.ShouldContain("AnnotationKey: \"OrderProjection-Count-template-field\"");
+        source.ShouldContain("private static global::Microsoft.AspNetCore.Components.RenderFragment RenderTemplateDefaultField(");
 
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         CSharpParseOptions debug = CSharpParseOptions.Default.WithPreprocessorSymbols("DEBUG");
