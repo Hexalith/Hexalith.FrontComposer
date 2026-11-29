@@ -52,6 +52,27 @@ public sealed class ProjectionSlotRegistryTests {
     }
 
     [Fact]
+    public void ResolveKeepsExactAndRoleAgnosticSlotsIndependentAcrossFields()
+    {
+        ProjectionSlotDescriptor detailPriority = Descriptor(
+            nameof(SlotProjection.Priority), typeof(int), ProjectionRole.DetailRecord, typeof(DetailPrioritySlot));
+        ProjectionSlotDescriptor anyName = Descriptor(
+            nameof(SlotProjection.Name), typeof(string), null, typeof(NameSlot));
+        ProjectionSlotRegistry registry = new(
+            NullLogger<ProjectionSlotRegistry>.Instance,
+            [new ProjectionSlotDescriptorSource([detailPriority]), new ProjectionSlotDescriptorSource([anyName])]);
+
+        registry.Resolve(typeof(SlotProjection), ProjectionRole.DetailRecord, nameof(SlotProjection.Priority)).ShouldBe(detailPriority);
+        registry.Resolve(typeof(SlotProjection), ProjectionRole.DetailRecord, nameof(SlotProjection.Name)).ShouldBe(anyName);
+
+        registry.Resolve(typeof(SlotProjection), ProjectionRole.Timeline, nameof(SlotProjection.Priority)).ShouldBeNull();
+        registry.Resolve(typeof(SlotProjection), ProjectionRole.Timeline, nameof(SlotProjection.Name)).ShouldBe(anyName);
+
+        registry.Resolve(typeof(SlotProjection), null, nameof(SlotProjection.Priority)).ShouldBeNull();
+        registry.Resolve(typeof(SlotProjection), null, nameof(SlotProjection.Name)).ShouldBe(anyName);
+    }
+
+    [Fact]
     public void MissingSlotsLogOneFallbackReason()
     {
         ListLogger<ProjectionSlotRegistry> logger = new();
