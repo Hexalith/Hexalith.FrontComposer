@@ -1,11 +1,18 @@
+using System.Reflection;
+using System.Runtime.Loader;
+
 using Counter.Domain;
 
+using Hexalith.FrontComposer.Contracts.Attributes;
 using Hexalith.FrontComposer.Contracts.Registration;
 using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Registration;
 using Hexalith.FrontComposer.Shell.Services.Authorization;
 using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Telemetry;
 
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Emit;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Localization;
@@ -68,6 +75,62 @@ public class FrontComposerRegistryTests {
             .Projections.ShouldContain(typeof(CounterProjection).FullName!);
         manifests.Single(m => m.BoundedContext == "Default")
             .Commands.ShouldContain(typeof(IncrementCommand).FullName!);
+    }
+
+    [Fact]
+    public void AddHexalithDomainKeepsReflectionOnlyCommandOffFullPageRoutes()
+    {
+        const string fixture = """
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace ReflectionOnly;
+
+            [Command]
+            [BoundedContext("ReflectionOnly")]
+            public sealed class ReflectionOnlyCommand
+            {
+            }
+            """;
+
+        // Compile directly so the fixture contains no SourceTools-generated registration.
+        CSharpCompilation compilation = CSharpCompilation.Create(
+            "ReflectionOnlyDomain",
+            [CSharpSyntaxTree.ParseText(fixture, cancellationToken: TestContext.Current.CancellationToken)],
+            [
+                MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+                MetadataReference.CreateFromFile(Assembly.Load("System.Runtime").Location),
+                MetadataReference.CreateFromFile(typeof(CommandAttribute).Assembly.Location),
+            ],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using MemoryStream image = new();
+        EmitResult emitted = compilation.Emit(image, cancellationToken: TestContext.Current.CancellationToken);
+        emitted.Success.ShouldBeTrue(string.Join(Environment.NewLine, emitted.Diagnostics));
+        image.Position = 0;
+
+        AssemblyLoadContext context = new("ReflectionOnlyDomain", isCollectible: true);
+        try
+        {
+            const string commandTypeName = "ReflectionOnly.ReflectionOnlyCommand";
+            Type command = context.LoadFromStream(image).GetType(commandTypeName, throwOnError: true)!;
+            ServiceCollection services = new();
+            _ = services.AddHexalithFrontComposer();
+            MethodInfo registerDomain = typeof(ServiceCollectionExtensions)
+                .GetMethod(nameof(ServiceCollectionExtensions.AddHexalithDomain))!;
+            _ = registerDomain.MakeGenericMethod(command).Invoke(null, [services]);
+
+            using ServiceProvider provider = services.BuildServiceProvider();
+            IFrontComposerRegistry registry = provider.GetRequiredService<IFrontComposerRegistry>();
+            DomainManifest manifest = registry.GetManifests().ShouldHaveSingleItem();
+            manifest.BoundedContext.ShouldBe("ReflectionOnly");
+            manifest.Commands.ShouldBe([commandTypeName]);
+            manifest.FullPageCommands.ShouldNotBeNull();
+            manifest.FullPageCommands.ShouldBeEmpty();
+            registry.HasFullPageRoute(commandTypeName).ShouldBeFalse();
+        }
+        finally
+        {
+            context.Unload();
+        }
     }
 
     [Fact]
