@@ -1,6 +1,10 @@
+using Hexalith.FrontComposer.Contracts.Rendering;
+using Hexalith.FrontComposer.Shell.Infrastructure.Tenancy;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 using Shouldly;
 
@@ -69,12 +73,7 @@ public sealed class ShellLayeringTests {
     }
 
     [Fact]
-    public void StorageScopeResolver_IsSoleScopeResolver_NoEffectLocalTryResolveScopeUnderState() {
-        // Story 11.15 (M19 cluster 4) anti-recurrence guard. Roslyn syntax analysis (NOT a text grep)
-        // so comments / string literals / aliases / fully-qualified names cannot spoof it
-        // (Story 11.9 review lesson). No file under State/** may declare a local `TryResolveScope`
-        // method or local function — tenant/user resolution must flow through the single Scoped
-        // Services/StorageScopeResolver.
+    public void StorageScopeResolver_IsSoleScopeResolver_NoDuplicateStorageScope() {
         string shellRoot = LocateShellRoot();
         SourceFile[] sources = LoadSources(shellRoot);
 
@@ -82,9 +81,10 @@ public sealed class ShellLayeringTests {
             .. FindMethodDeclarations(sources, "TryResolveScope")
                 .Where(location => location.Path.StartsWith("State/", StringComparison.Ordinal))
                 .Select(location => location.Path),
+            .. FindDirectStorageScopeReads(sources),
         ];
         offenders.ShouldBeEmpty(
-            "No effect-local TryResolveScope may recur under State/**; resolve tenant/user through "
+            "Persisted-feature scope must resolve tenant/user through "
             + "the shared Services/StorageScopeResolver. Offenders: " + string.Join(", ", offenders));
 
         // The consolidated resolver has exactly one concrete declaration, at the exact Services path.
@@ -127,6 +127,72 @@ public sealed class ShellLayeringTests {
 
         offenders.ShouldContain("State/Theme/ThemeEffects.cs");
         offenders.ShouldContain("State/Density/DensityEffects.cs");
+    }
+
+    [Fact]
+    public void StorageScopeResolverGuard_RenamedAndRelocatedScopeReads_AreReported() {
+        SourceFile[] sources = [
+            new("Services/Replacement.cs", """
+                using Accessor = Hexalith.FrontComposer.Contracts.Rendering.IUserContextAccessor;
+                namespace Hexalith.FrontComposer.Shell.Services;
+
+                internal sealed class Replacement(Accessor accessor) {
+                    private bool Identify(out string? tenant, out string? user) {
+                        tenant = accessor?.TenantId;
+                        user = accessor?.UserId;
+                        return tenant is not null && user is not null;
+                    }
+                }
+                """),
+            new("Components/Replacement.cs", """
+                using Hexalith.FrontComposer.Shell.Infrastructure.Tenancy;
+                namespace Hexalith.FrontComposer.Shell.Components;
+
+                internal sealed class Replacement {
+                    private static (string, string) Read(TenantContextSnapshot context) {
+                        (string, string) BoundIdentity() => (context.TenantId, context.UserId);
+                        return BoundIdentity();
+                    }
+                }
+                """),
+            new("Services/Inline.cs", """
+                using Hexalith.FrontComposer.Contracts.Rendering;
+                using Hexalith.FrontComposer.Shell.State;
+                namespace Hexalith.FrontComposer.Shell.Services;
+
+                internal sealed class Inline(IUserContextAccessor accessor) {
+                    private string BuildKey() => StorageKeys.BuildKey(accessor.TenantId!, accessor.UserId!, "feature");
+                }
+                """),
+        ];
+
+        FindDirectStorageScopeReads(sources).ShouldBe([
+            "Components/Replacement.cs:BoundIdentity",
+            "Services/Inline.cs:BuildKey",
+            "Services/Replacement.cs:Identify",
+        ]);
+    }
+
+    [Fact]
+    public void StorageScopeResolverGuard_LookalikeAndReadinessUses_AreAllowed() {
+        SourceFile[] sources = [
+            new("Services/Lookalike.cs", """
+                using Hexalith.FrontComposer.Contracts.Rendering;
+                namespace Hexalith.FrontComposer.Shell.Services;
+
+                internal sealed class Lookalike(IUserContextAccessor accessor) {
+                    public bool IsReady() => accessor.TenantId is not null && accessor.UserId is not null;
+
+                    private static (string, string) Read(Unrelated context) => (context.TenantId, context.UserId);
+
+                    private (string, string) GetNames() => (nameof(accessor.TenantId), nameof(accessor.UserId));
+
+                    private sealed record Unrelated(string TenantId, string UserId);
+                }
+                """),
+        ];
+
+        FindDirectStorageScopeReads(sources).ShouldBeEmpty();
     }
 
     [Fact]
@@ -407,6 +473,114 @@ public sealed class ShellLayeringTests {
 
         return declarations;
     }
+
+    private static List<string> FindDirectStorageScopeReads(IEnumerable<SourceFile> sources) {
+        SyntaxTree[] trees = [
+            .. sources.Select(source => CSharpSyntaxTree.ParseText(source.Content, path: source.Path)),
+        ];
+        CSharpCompilation compilation = CSharpCompilation.Create(
+            "ShellStorageScopeAnalysis",
+            trees,
+            [
+                MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(IUserContextAccessor).Assembly.Location),
+                MetadataReference.CreateFromFile(typeof(TenantContextSnapshot).Assembly.Location),
+            ]);
+        INamedTypeSymbol contextAccessor = compilation.GetTypeByMetadataName(typeof(IUserContextAccessor).FullName!).ShouldNotBeNull();
+        INamedTypeSymbol contextSnapshot = compilation.GetTypeByMetadataName(typeof(TenantContextSnapshot).FullName!).ShouldNotBeNull();
+        List<string> offenders = [];
+
+        foreach (SyntaxTree tree in trees) {
+            SemanticModel model = compilation.GetSemanticModel(tree);
+            foreach (SyntaxNode scope in tree.GetRoot().DescendantNodes()
+                .Where(node => node is MethodDeclarationSyntax or LocalFunctionStatementSyntax)) {
+                SyntaxNode[] body = [.. scope.DescendantNodes(node => node is not LocalFunctionStatementSyntax || node == scope)];
+                IdentifierNameSyntax[] identityNames = [
+                    .. body.OfType<IdentifierNameSyntax>()
+                        .Where(name => name.Identifier.ValueText is nameof(IUserContextAccessor.TenantId) or nameof(IUserContextAccessor.UserId)),
+                ];
+                if (!identityNames.Any(name => name.Identifier.ValueText == nameof(IUserContextAccessor.TenantId))
+                    || !identityNames.Any(name => name.Identifier.ValueText == nameof(IUserContextAccessor.UserId))
+                    || model.GetDeclaredSymbol(scope) is not IMethodSymbol method
+                    || IsExistingIdentityOwner(tree.FilePath, method.Name)) {
+                    continue;
+                }
+
+                // A paired read can also be a readiness check or command identity lookup. Look for
+                // a resolver signature or a storage operation within the same executable scope.
+                if (!ReturnsIdentityPair(method)
+                    && !body.OfType<InvocationExpressionSyntax>().Any(call => IsStorageCall(model.GetSymbolInfo(call).Symbol))) {
+                    continue;
+                }
+
+                HashSet<string> propertyReads = new(StringComparer.Ordinal);
+                foreach (IdentifierNameSyntax name in identityNames) {
+                    if (model.GetSymbolInfo(name).Symbol is IPropertySymbol property
+                        && IsIdentityProperty(property, contextAccessor, contextSnapshot)
+                        && !name.Ancestors().OfType<InvocationExpressionSyntax>()
+                            .Any(call => model.GetOperation(call) is INameOfOperation)) {
+                        _ = propertyReads.Add(property.Name);
+                    }
+                }
+
+                if (propertyReads.Count == 2) {
+                    offenders.Add($"{tree.FilePath}:{method.Name}");
+                }
+            }
+        }
+
+        offenders.Sort(StringComparer.Ordinal);
+        return offenders;
+    }
+
+    private static bool IsIdentityProperty(
+        IPropertySymbol property,
+        INamedTypeSymbol contextAccessor,
+        INamedTypeSymbol contextSnapshot) {
+        if (SymbolEqualityComparer.Default.Equals(property.ContainingType, contextSnapshot)) {
+            return true;
+        }
+
+        ISymbol contract = contextAccessor.GetMembers(property.Name).Single();
+        return SymbolEqualityComparer.Default.Equals(property, contract)
+            || SymbolEqualityComparer.Default.Equals(property, property.ContainingType.FindImplementationForInterfaceMember(contract));
+    }
+
+    private static bool ReturnsIdentityPair(IMethodSymbol method) {
+        if (method.ReturnType.SpecialType == SpecialType.System_Boolean) {
+            IParameterSymbol[] outs = [.. method.Parameters.Where(parameter => parameter.RefKind == RefKind.Out)];
+            return outs.Count(parameter => parameter.Type.SpecialType == SpecialType.System_String) >= 2
+                || outs.Any(parameter => IsStringPair(parameter.Type));
+        }
+
+        return IsStringPair(method.ReturnType);
+    }
+
+    private static bool IsStringPair(ITypeSymbol type) {
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable) {
+            type = nullable.TypeArguments[0];
+        }
+
+        return type is INamedTypeSymbol { IsTupleType: true, TupleElements.Length: 2 } tuple
+            && tuple.TupleElements.All(element => element.Type.SpecialType == SpecialType.System_String);
+    }
+
+    private static bool IsStorageCall(ISymbol? symbol)
+        => symbol is IMethodSymbol method
+            && method.ContainingType.ToDisplayString() is "Hexalith.FrontComposer.Shell.State.StorageKeys"
+                or "Hexalith.FrontComposer.Shell.Services.FrontComposerStorageKey"
+                or "Hexalith.FrontComposer.Contracts.Storage.IStorageService";
+
+    private static bool IsExistingIdentityOwner(string path, string name)
+        => (path, name) is
+            (StorageScopeResolverPath, "TryResolveScope")
+            // Story 11.15 Decision A preserves LastUsed's separate once-per-circuit diagnostic.
+            or ("Services/DerivedValues/LastUsedValueProvider.cs", "TryResolveTenantAndUser")
+            // Pending commands and EventStore have their own identities and invalidation rules.
+            or ("State/PendingCommands/PendingCommandOutcomeResolver.cs", "TryGetCurrentScope")
+            or ("State/PendingCommands/NewItemIndicatorStateService.cs", "TryReadScope")
+            or ("Infrastructure/Tenancy/ValidatedPendingScope.cs", "Current")
+            or ("Infrastructure/EventStore/EventStoreIdentity.cs", "RequireUserContext");
 
     private static SourceFile[] LoadSources(string shellRoot) => [
         .. Directory.EnumerateFiles(shellRoot, "*.cs", SearchOption.AllDirectories)
