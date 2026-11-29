@@ -27,6 +27,14 @@ The contract does not introduce a baseline-generation CLI, code fix, public drif
 
 Baseline contract identity is `family|type|boundedContext`; duplicate identities fail closed. Property identity is name-based with ordinal-ignore-case duplicate rejection during trust validation.
 
+Projection and command declarations can include a `description` field to compare the
+string argument of the type-level `[Description]` attribute. A string records the
+expected value and is compared ordinally. An explicit `null` records that no string
+argument was supplied. Omitting the field leaves this comparison disabled for the
+declaration, including for existing baselines. An opted-in difference emits HFC1066
+at declaration scope. The baseline loader applies the same redaction checks as it
+does to property descriptions.
+
 ## MSBuild Options
 
 | Option | Meaning |

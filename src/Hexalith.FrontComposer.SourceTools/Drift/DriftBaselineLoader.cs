@@ -298,6 +298,19 @@ internal static class DriftBaselineLoader {
             }
         }
 
+        string? description = null;
+        bool tracksDescription = false;
+        if (family is "projection" or "command" && contractElement.TryGetProperty("description", out JsonElement descriptionElement)) {
+            if (descriptionElement.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)) {
+                diagnostics.Add(Invariant(path, "contract description must be a string or null"));
+                return null;
+            }
+
+            tracksDescription = true;
+            description = descriptionElement.GetString();
+            TrackUnsafe(description, unsafeValues);
+        }
+
         string? displayName = ReadString(contractElement, "displayName");
         string? displayGroupName = ReadString(contractElement, "displayGroupName");
         string? role = ReadString(contractElement, "role");
@@ -324,7 +337,9 @@ internal static class DriftBaselineLoader {
             ReadBool(contractElement, "destructive"),
             requiresPolicy,
             emptyStateCta,
-            properties.ToImmutable());
+            properties.ToImmutable(),
+            tracksDescription,
+            description);
     }
 
     /// <summary>

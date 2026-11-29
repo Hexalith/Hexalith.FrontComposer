@@ -16,12 +16,16 @@ internal sealed class DriftCurrentContract(
     ImmutableArray<DriftCurrentProperty> properties,
     string sourcePath,
     int sourceLine,
-    int sourceColumn) {
+    int sourceColumn,
+    string? description = null) {
     internal string Family { get; } = family;
     internal string Type { get; } = type;
     internal string BoundedContext { get; } = boundedContext;
     internal string? DisplayName { get; } = displayName;
     internal string? DisplayGroupName { get; } = displayGroupName;
+
+    /// <summary>Gets the string supplied by the declaration's description attribute.</summary>
+    internal string? Description { get; } = description;
     internal string? Role { get; } = role;
     internal string? Icon { get; } = icon;
     internal bool? Destructive { get; } = destructive;

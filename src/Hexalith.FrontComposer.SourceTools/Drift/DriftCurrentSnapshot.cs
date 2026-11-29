@@ -8,11 +8,11 @@ internal sealed class DriftCurrentSnapshot(ImmutableArray<DriftCurrentContract> 
     internal ImmutableArray<DriftCurrentContract> Contracts { get; } = contracts;
 
     internal static DriftCurrentSnapshot From(
-        ImmutableArray<ParseResult> projections,
-        ImmutableArray<CommandParseResult> commands) {
+        ImmutableArray<(ParseResult Parsed, string? Description)> projections,
+        ImmutableArray<(CommandParseResult Parsed, string? Description)> commands) {
         ImmutableArray<DriftCurrentContract>.Builder contracts = ImmutableArray.CreateBuilder<DriftCurrentContract>();
 
-        foreach (ParseResult result in projections) {
+        foreach ((ParseResult result, string? description) in projections) {
             if (result.Model is not DomainModel model) {
                 continue;
             }
@@ -49,10 +49,11 @@ internal sealed class DriftCurrentSnapshot(ImmutableArray<DriftCurrentContract> 
                 properties.ToImmutable(),
                 model.SourceFilePath,
                 model.SourceLine,
-                model.SourceColumn));
+                model.SourceColumn,
+                description));
         }
 
-        foreach (CommandParseResult result in commands) {
+        foreach ((CommandParseResult result, string? description) in commands) {
             if (result.Model is not CommandModel model) {
                 continue;
             }
@@ -90,7 +91,8 @@ internal sealed class DriftCurrentSnapshot(ImmutableArray<DriftCurrentContract> 
                 properties.ToImmutable(),
                 model.SourceFilePath,
                 model.SourceLine,
-                model.SourceColumn));
+                model.SourceColumn,
+                description));
         }
 
         return new DriftCurrentSnapshot(contracts.ToImmutable());

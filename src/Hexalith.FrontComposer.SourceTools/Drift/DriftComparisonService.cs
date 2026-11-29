@@ -133,6 +133,10 @@ internal sealed class DriftComparisonService {
         ImmutableArray<DriftDiagnosticFact>.Builder facts) {
         AddIfChanged("Display.Name", baseline.DisplayName, current.DisplayName);
         AddIfChanged("Display.GroupName", baseline.DisplayGroupName, current.DisplayGroupName);
+        if (baseline.TracksDescription) {
+            AddIfChanged("Description", baseline.Description, current.Description);
+        }
+
         AddIfChanged("ProjectionRole", baseline.Role, current.Role);
         AddIfChanged("Icon", baseline.Icon, current.Icon);
         AddIfChanged("RequiresPolicy", baseline.RequiresPolicy, current.RequiresPolicy);

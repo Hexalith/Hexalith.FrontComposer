@@ -23,7 +23,7 @@ public sealed class FrontComposerGenerator : IIncrementalGenerator {
 
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context) {
-        IncrementalValuesProvider<(ParseResult Parsed, bool HasSyntaxErrors)> projectionInputs = context.SyntaxProvider
+        IncrementalValuesProvider<(ParseResult Parsed, bool HasSyntaxErrors, string? Description)> projectionInputs = context.SyntaxProvider
             .ForAttributeWithMetadataName(
                 ProjectionAttributeName,
                 predicate: static (node, _) => node is TypeDeclarationSyntax,
@@ -32,7 +32,7 @@ public sealed class FrontComposerGenerator : IIncrementalGenerator {
         IncrementalValuesProvider<ParseResult> projectionResults = projectionInputs.Select(static (input, _) =>
             input.HasSyntaxErrors ? new ParseResult(null, input.Parsed.Diagnostics) : input.Parsed);
 
-        IncrementalValuesProvider<(CommandParseResult Parsed, bool HasProjectionSyntaxErrors)> commandInputs = context.SyntaxProvider
+        IncrementalValuesProvider<(CommandParseResult Parsed, bool HasProjectionSyntaxErrors, string? Description)> commandInputs = context.SyntaxProvider
             .ForAttributeWithMetadataName(
                 "Hexalith.FrontComposer.Contracts.Attributes.CommandAttribute",
                 predicate: static (node, _) => node is TypeDeclarationSyntax,
@@ -68,15 +68,15 @@ public sealed class FrontComposerGenerator : IIncrementalGenerator {
         // here was invalidating drift output on every unrelated compilation change.
         // A syntax error suppresses emitted artifacts. Drift comparison still observes
         // the parsed declaration so an incomplete edit is not reported as removal.
-        IncrementalValueProvider<ImmutableArray<ParseResult>> driftProjections =
-            projectionInputs.Select(static (input, _) => input.Parsed).Collect();
-        IncrementalValueProvider<ImmutableArray<CommandParseResult>> driftCommands =
-            commandInputs.Select(static (input, _) => input.Parsed).Collect();
+        var driftProjections =
+            projectionInputs.Select(static (input, _) => (input.Parsed, input.Description)).Collect();
+        var driftCommands =
+            commandInputs.Select(static (input, _) => (input.Parsed, input.Description)).Collect();
         context.RegisterSourceOutput(
             driftProjections.Combine(driftCommands).Combine(collectedDriftBaselines.Combine(driftOptions)),
             static (spc, source) => {
-                ImmutableArray<ParseResult> projections = source.Left.Left;
-                ImmutableArray<CommandParseResult> commands = source.Left.Right;
+                var projections = source.Left.Left;
+                var commands = source.Left.Right;
                 ImmutableArray<DriftBaselineInput> baselineInputs = source.Right.Left;
                 DriftOptionsResult optionsResult = source.Right.Right;
 
@@ -314,19 +314,40 @@ public sealed class FrontComposerGenerator : IIncrementalGenerator {
     }
 
     /// <summary>Records whether a parsed projection has a syntactically incomplete declaration.</summary>
-    private static (ParseResult Parsed, bool HasSyntaxErrors) ParseProjection(GeneratorAttributeSyntaxContext context, CancellationToken ct) {
+    private static (ParseResult Parsed, bool HasSyntaxErrors, string? Description) ParseProjection(
+        GeneratorAttributeSyntaxContext context, CancellationToken ct) {
         ParseResult result = AttributeParser.Parse(context, ct);
-        return (result, result.Model is not null && context.TargetSymbol is INamedTypeSymbol projection
-            && HasSyntaxErrors(projection, ct));
+        if (result.Model is null || context.TargetSymbol is not INamedTypeSymbol projection) {
+            return (result, false, null);
+        }
+
+        return (result, HasSyntaxErrors(projection, ct), GetContractDescription(projection));
     }
 
     /// <summary>Suppresses command output for an incomplete type that also declares a projection.</summary>
-    private static (CommandParseResult Parsed, bool HasProjectionSyntaxErrors) ParseCommandForGeneration(
+    private static (CommandParseResult Parsed, bool HasProjectionSyntaxErrors, string? Description) ParseCommandForGeneration(
         GeneratorAttributeSyntaxContext context, CancellationToken ct) {
         CommandParseResult result = ParseCommand(context, ct);
-        return (result, result.Model is not null && context.TargetSymbol is INamedTypeSymbol command
-            && command.GetAttributes().Any(static attribute => attribute.AttributeClass?.ToDisplayString() == ProjectionAttributeName)
-            && HasSyntaxErrors(command, ct));
+        if (result.Model is null || context.TargetSymbol is not INamedTypeSymbol command) {
+            return (result, false, null);
+        }
+
+        bool hasProjectionSyntaxErrors = command.GetAttributes()
+            .Any(static attribute => attribute.AttributeClass?.ToDisplayString() == ProjectionAttributeName)
+            && HasSyntaxErrors(command, ct);
+        return (result, hasProjectionSyntaxErrors, GetContractDescription(command));
+    }
+
+    private static string? GetContractDescription(INamedTypeSymbol contract) {
+        foreach (AttributeData attribute in contract.GetAttributes()) {
+            if (attribute.AttributeClass?.ToDisplayString() == "System.ComponentModel.DescriptionAttribute"
+                && attribute.ConstructorArguments.Length == 1
+                && attribute.ConstructorArguments[0].Value is string description) {
+                return description;
+            }
+        }
+
+        return null;
     }
 
     private static bool HasSyntaxErrors(INamedTypeSymbol type, CancellationToken ct) {
