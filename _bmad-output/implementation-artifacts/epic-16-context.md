@@ -350,3 +350,31 @@ CiCd #10 still awaits agreement with the FrontComposer maintainer. The proposed 
 ## Latest stable Hexalith package update — 2026-11-28
 
 The user directed the latest stable versions, including standalone EventStore `5.7.0` and Parties and Parties.Aspire `4.0.3`. The exact Builds `v6.10.1` target, revised consumer seal, and disposable Release and guard results are ready for review. CiCd delivery and separate Architect and Release Owner projection decisions precede the live selector move and hosted comparison. Story 16.3 and Epic 16 remain in progress with G-3 open. [Package update and exact review inputs](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#latest-stable-hexalith-package-update--2026-11-28)
+
+## Package presets and projection approvals — 2026-11-28
+
+`jpiquot` confirmed all three requested capacities. The FrontComposer maintainer approved the exact latest stable package presets, and the Architect and Release Owner separately approved the exact Builds `v6.10.1` projection. CiCd delivery confirmation, hosted evidence and its acceptance remain pending. G-3 stays open. [Approval record](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#package-presets-and-projection-approvals--2026-11-28)
+
+## CiCd delivery confirmation — 2026-11-28
+
+The CiCd owner confirmed the exact FrontComposer Builds `v6.10.1` delivery with the existing workflow refs. The dependency recovery now proceeds through policy-only staging and an exact hosted selector comparison. G-3 remains open. [CiCd confirmation](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#cicd-delivery-confirmation--2026-11-28)
+
+## Corrected projection approval and completed native mutation run — 2026-11-28
+
+The Architect and Release Owner approved the corrected committed-byte projection. The policy-only correction is on main. Mutation run `46171136100/1` failed. Happy-path published provenance without a report after its initial test failure. Error-handling completed at 78.15% with three mutant timeouts, and the aggregate strict and finite gates refused the results. G-3 remains open. [Dependency and mutation evidence](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#corrected-projection-approval-and-policy-push)
+
+## Hosted selector PR and main update — 2026-11-28
+
+The corrected staging comparison passed. FrontComposer main now selects Builds `v6.10.1`, standalone EventStore `5.7.0` and the approved latest stable package cohort at `453c0740fdca873f8dcd62e52180c4ca27edd574`. Hosted PR dependency governance passed and Builds Release restore and build exited 0. At the check, ordinary push CI remained queued. The Architect and Release Owner still need the actual push results before accepting recovery and retiring the policy. G-3 remains open. [Hosted selector evidence](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#hosted-pull-request-comparison)
+
+## Hosted selector push passed — 2026-11-28
+
+Push CI `46195858301/1` passed dependency governance on the exact selector update. The authenticated evidence records two graph changes and successful Release restore and build for the sole affected module, Builds `v6.10.1`. Architect and Release Owner acceptance precedes policy retirement. The mutation gate still needs a separate disposition, and G-3 remains open. [Hosted push evidence](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#hosted-main-push-comparison-and-affected-builds-result)
+
+## Hosted dependency recovery acceptance — 2026-11-29
+
+`jpiquot` accepted the exact hosted graph and affected Builds evidence separately as Architect and Release Owner. The consumed projection transition is eligible for policy-only retirement and hosted verification. Mutation disposition and candidate qualification remain outstanding. G-3 stays open. [Acceptance record](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#hosted-recovery-acceptance-and-policy-retirement--2026-11-29)
+
+## Hosted policy retirement verified — 2026-11-29
+
+The policy-only retirement passed hosted CI on the exact parent and successor. The dependency graph is valid with 76 edges, and the hosted comparison reported zero changes and zero affected modules. Dependency recovery is complete. G-3 stays open. [Retirement evidence](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#hosted-verification-of-the-retired-policy)
