@@ -1,8 +1,11 @@
+using System.ComponentModel;
+
 namespace Hexalith.FrontComposer.Contracts.DevMode;
 
 /// <summary>
 /// Contract version for the dev-mode component-tree read model.
 /// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public static class ComponentTreeContractVersion {
     /// <summary>Current major version.</summary>
     public const int Major = 1;

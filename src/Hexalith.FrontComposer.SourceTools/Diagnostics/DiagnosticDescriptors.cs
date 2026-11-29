@@ -824,6 +824,17 @@ public static class DiagnosticDescriptors {
         isEnabledByDefault: true);
 
     /// <summary>
+    /// HFC1072: A production compilation directly references a dev-mode overlay contract.
+    /// </summary>
+    public static readonly DiagnosticDescriptor ProductionDevModeContractReference = Create(
+        id: "HFC1072",
+        title: "Dev-mode overlay contract referenced in production code",
+        messageFormat: "{0}",
+        category: "HexalithFrontComposer",
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
+    /// <summary>
     /// HFC1047: Dev-mode annotation site lacks stable descriptor metadata.
     /// </summary>
     public static readonly DiagnosticDescriptor DevModeAnnotationSiteInvalid = Create(

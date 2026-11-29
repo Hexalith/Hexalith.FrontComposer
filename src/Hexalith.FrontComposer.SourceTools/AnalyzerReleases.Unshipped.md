@@ -69,3 +69,4 @@ HFC1067 | HexalithFrontComposer | Warning | Generated UI drift detector option i
 HFC1068 | HexalithFrontComposer | Warning | Generated UI drift diagnostics were truncated (Story 9-1)
 HFC1069 | HexalithFrontComposer | Error | Generated UI drift diagnostic was suppressed for redaction safety (Story 9-1)
 HFC1070 | HexalithFrontComposer | Warning | Reflection action-queue projection catalog may be trim-incompatible (Story 9-1)
+HFC1072 | HexalithFrontComposer | Info | Dev-mode overlay contract referenced in production code (DW-1306)

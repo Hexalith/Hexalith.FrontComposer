@@ -1,8 +1,11 @@
+using System.ComponentModel;
+
 namespace Hexalith.FrontComposer.Contracts.DevMode;
 
 /// <summary>
 /// Describes the generated convention or customization seam represented by a dev-mode annotation.
 /// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public sealed record ConventionDescriptor {
     /// <summary>
     /// Initializes a new instance of the <see cref="ConventionDescriptor"/> class.

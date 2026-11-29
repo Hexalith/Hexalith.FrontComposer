@@ -257,9 +257,9 @@ public sealed partial class DiagnosticRegistryTests {
     }
 
     [Fact]
-    public void SourceToolsHfc1001ThroughHfc1070_SeverityChannelsStayAligned() {
+    public void SourceToolsHfc1001ThroughHfc1072_SeverityChannelsStayAligned() {
         // Story 7.3: the registry remains the catalog authority; this test derives the covered
-        // HFC1001-HFC1070 rows from that registry and pins the four build/documentation channels
+        // HFC1001-HFC1072 rows from that registry and pins the four build/documentation channels
         // that must agree whenever a SourceTools descriptor row exists.
         DiagnosticRegistry registry = LoadRegistry();
         var descriptorsById = DiagnosticDescriptorFields().ToDictionary(d => d.Id, Ordinal);
@@ -272,13 +272,13 @@ public sealed partial class DiagnosticRegistryTests {
             .Where(entry => entry.Lifecycle is "active" or "reserved")
             .Where(entry => {
                 int numericId = int.Parse(entry.Id[3..], NumberStyles.None, CultureInfo.InvariantCulture);
-                return numericId is >= 1001 and <= 1070;
+                return numericId is >= 1001 and <= 1072;
             })
             .OrderBy(entry => entry.Id, Ordinal)
             .ToArray();
 
         sourceToolsRows.Select(entry => entry.Id).ShouldContain("HFC1001");
-        sourceToolsRows.Select(entry => entry.Id).ShouldContain("HFC1070");
+        sourceToolsRows.Select(entry => entry.Id).ShouldContain("HFC1072");
 
         foreach (DiagnosticEntry entry in sourceToolsRows) {
             descriptorsById.ShouldContainKey(entry.Id, $"{entry.Id} registry row must have a SourceTools DiagnosticDescriptor.");

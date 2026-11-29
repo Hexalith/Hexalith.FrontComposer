@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Collections.Immutable;
 
 using Hexalith.FrontComposer.Contracts.Attributes;
@@ -27,6 +28,7 @@ namespace Hexalith.FrontComposer.Contracts.DevMode;
 /// <param name="IsUnsupported">Whether this node represents an unsupported field placeholder.</param>
 /// <param name="HasActiveOverride">Whether a before/after comparison is meaningful for the node.</param>
 /// <param name="DiagnosticId">Optional diagnostic ID associated with the node.</param>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public sealed record ComponentTreeNode(
     string AnnotationKey,
     ConventionDescriptor Convention,
