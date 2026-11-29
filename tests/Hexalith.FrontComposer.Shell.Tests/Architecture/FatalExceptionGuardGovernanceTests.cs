@@ -18,7 +18,8 @@ public sealed partial class FatalExceptionGuardGovernanceTests {
     // DW-994 routes location callback failures through the component error boundary.
     // DW-1102 guards reconnect dismissal failures before logging them.
     // DW-1187 preserves fatal causes before redacting both projection parse failures.
-    private const int ExpectedCatchFilterCount = 87;
+    // DW-1576 guards asynchronous cancellation and resource teardown.
+    private const int ExpectedCatchFilterCount = 89;
     private const string ExceptionGuardPath = "Services/ExceptionGuard.cs";
     private static readonly HashSet<string> FatalTypeNames = new(StringComparer.Ordinal) {
         nameof(OutOfMemoryException),
@@ -43,7 +44,6 @@ public sealed partial class FatalExceptionGuardGovernanceTests {
         ["Infrastructure/EventStore/EventStoreQueryClient.cs:PersistCacheEntryAsync"] = 1,
         ["Infrastructure/EventStore/EventStoreQueryClient.cs:TryInvalidateSchemaMismatchAsync"] = 1,
         ["Infrastructure/EventStore/EventStoreResponseClassifier.cs:DrainBodyAsync"] = 1,
-        ["Infrastructure/EventStore/ProjectionSubscriptionService.cs:DisposeAsync"] = 1,
         ["Infrastructure/ProjectionConnection/ProjectionFallbackPollingDriver.cs:DisposeAsync"] = 1,
         ["Infrastructure/ProjectionConnection/ProjectionFallbackPollingDriver.cs:DisposeRegistration"] = 1,
         ["Infrastructure/Storage/LocalStorageService.cs:DrainLoopAsync"] = 2,
