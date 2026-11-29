@@ -241,6 +241,7 @@ public partial class FrontComposerNavigation : FluxorComponent, IAsyncDisposable
     /// <param name="boundedContext">The bounded-context string (rendered lowercase in the route).</param>
     /// <param name="projectionFqn">The fully-qualified projection type name.</param>
     /// <returns>The conventional route.</returns>
+    /// <exception cref="ArgumentException">An argument is invalid or would produce a non-internal route.</exception>
     public static string BuildRoute(string boundedContext, string projectionFqn) {
         return ProjectionRouteBuilder.BuildRoute(boundedContext, projectionFqn);
     }
@@ -449,9 +450,7 @@ public partial class FrontComposerNavigation : FluxorComponent, IAsyncDisposable
 
     private bool IsContextActive(
         string boundedContext,
-        IReadOnlyList<string> projections,
         IReadOnlyList<FrontComposerNavEntry> entries) {
-        ArgumentNullException.ThrowIfNull(projections);
         ArgumentNullException.ThrowIfNull(entries);
 
         if (_activeNavHref is null) {

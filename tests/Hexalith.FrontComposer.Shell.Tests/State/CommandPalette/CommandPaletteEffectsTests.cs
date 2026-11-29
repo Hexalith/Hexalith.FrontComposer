@@ -697,6 +697,30 @@ public class CommandPaletteEffectsTests {
             a.Results.Any(r => r.RouteUrl == "/orders/order-line-item-view")));
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("LineItem")]
+    public async Task HandlePaletteQueryChanged_UnsafeProjectionRoute_OmitsItemAndKeepsValidSibling(string query) {
+        CommandPaletteEffects sut = BuildEffects(
+            out FakeTimeProvider time,
+            out IDispatcher dispatcher,
+            out _,
+            manifests: [new DomainManifest("Orders", "Orders", [
+                string.Empty,
+                null!,
+                "Orders.Domain.Projections.Order%5cLineItemView",
+                "Orders.Domain.Projections.OrderLineItemView",
+            ], [])]);
+
+        Task pending = sut.HandlePaletteQueryChanged(new PaletteQueryChangedAction("c1", query), dispatcher);
+        time.Advance(TimeSpan.FromMilliseconds(150));
+        await pending;
+
+        dispatcher.Received().Dispatch(ArgEx.Is<PaletteResultsComputedAction>(a =>
+            a.Results.Count(r => r.Category == PaletteResultCategory.Projection) == 1
+            && a.Results.Any(r => r.Category == PaletteResultCategory.Projection && r.RouteUrl == "/orders/order-line-item-view")));
+    }
+
     [Fact]
     public async Task HandlePaletteQueryChanged_FiltersNegativeScores() {
         CommandPaletteEffects sut = BuildEffects(

@@ -142,6 +142,38 @@ public sealed class FrontComposerNavigationTests : LayoutComponentTestBase {
         });
     }
 
+    [Fact]
+    public void ProjectionFlyout_UnsafeProjectionRoute_OmitsItemAndKeepsValidSibling() {
+        _registry.GetManifests().Returns([
+            new DomainManifest("Counter", "Counter", [
+                "Counter.Domain.Projections.Counter%5cView",
+                "Counter.Domain.Projections.CounterView",
+            ], Commands: []),
+        ]);
+
+        IRenderedComponent<FrontComposerNavigation> cut = Render<FrontComposerNavigation>();
+
+        cut.WaitForAssertion(() => {
+            IElement flyout = cut.Find("[data-testid='fc-nav-flyout-Counter']");
+            IElement entry = flyout.QuerySelectorAll("[data-href]").ShouldHaveSingleItem();
+            entry.GetAttribute("data-href").ShouldBe("/counter/counter-view");
+        });
+    }
+
+    [Fact]
+    public void ProjectionFlyout_NoSafeDestinations_HidesFlyoutTrigger() {
+        _registry.GetManifests().Returns([
+            new DomainManifest("Counter", "Counter", ["Counter.Domain.Projections.Counter%5cView"], Commands: []),
+        ]);
+
+        IRenderedComponent<FrontComposerNavigation> cut = Render<FrontComposerNavigation>();
+
+        cut.WaitForAssertion(() => {
+            cut.FindAll("[data-testid='fc-nav-flyout-trigger-Counter']").ShouldBeEmpty();
+            cut.Find("[data-testid='fc-nav-context-Counter']").ShouldNotBeNull();
+        });
+    }
+
     // ── cc-2026-07-03 — single nav-entry tiles navigate directly (no redundant one-item flyout) ──
     // Bug: clicking a bounded-context tile whose only destination is a single nav entry (e.g. Tenants)
     // opened a one-item FluentMenu that rendered as a mispositioned popover overlapping the page. Fix:
@@ -360,6 +392,14 @@ public sealed class FrontComposerNavigationTests : LayoutComponentTestBase {
 
         FrontComposerNavigation.BuildRoute(boundedContext, projection)
             .ShouldBe(ProjectionRouteBuilder.BuildRoute(boundedContext, projection));
+    }
+
+    [Fact]
+    public void BuildRouteCompatibilityFacade_NonInternalRoute_RejectsBoundedContext() {
+        ArgumentException exception = Should.Throw<ArgumentException>(
+            () => FrontComposerNavigation.BuildRoute("/Reporting", "Reporting.Projections.XMLReportView"));
+
+        exception.ParamName.ShouldBe("boundedContext");
     }
 
     [Theory]

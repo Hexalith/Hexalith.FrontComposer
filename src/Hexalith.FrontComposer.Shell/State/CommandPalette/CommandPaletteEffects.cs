@@ -421,15 +421,19 @@ public sealed class CommandPaletteEffects : IDisposable {
                 }
 
                 foreach (string projection in manifest.Projections) {
+                    if (string.IsNullOrEmpty(projection)) {
+                        continue;
+                    }
+
                     string label = ProjectionRouteBuilder.ProjectionLabel(projection);
                     int score = PaletteScorer.Score(canonical, label);
-                    if (score <= 0) {
+                    if (score <= 0 || !ProjectionRouteBuilder.TryBuildRoute(manifest.BoundedContext, projection, out string? route)) {
                         continue;
                     }
 
                     bool inContext = IsInCurrentContext(manifest.BoundedContext, currentContext);
                     int finalScore = score + (inContext ? ContextualBonus : 0);
-                    scored.Add((CreateProjectionResult(manifest, projection, finalScore, inContext), null));
+                    scored.Add((CreateProjectionResult(manifest, projection, route, finalScore, inContext), null));
                 }
 
                 foreach (string command in manifest.Commands) {
@@ -1009,8 +1013,10 @@ public sealed class CommandPaletteEffects : IDisposable {
                         break;
                     }
 
-                    builder.Add(CreateProjectionResult(manifest, projection, 0, isInCurrentContext: false));
-                    projectionCount++;
+                    if (ProjectionRouteBuilder.TryBuildRoute(manifest.BoundedContext, projection, out string? route)) {
+                        builder.Add(CreateProjectionResult(manifest, projection, route, 0, isInCurrentContext: false));
+                        projectionCount++;
+                    }
                 }
             }
             catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
@@ -1051,13 +1057,13 @@ public sealed class CommandPaletteEffects : IDisposable {
         }
     }
 
-    private static PaletteResult CreateProjectionResult(DomainManifest manifest, string projection, int score, bool isInCurrentContext) {
+    private static PaletteResult CreateProjectionResult(DomainManifest manifest, string projection, string route, int score, bool isInCurrentContext) {
         string label = ProjectionRouteBuilder.ProjectionLabel(projection);
         return new PaletteResult(
             Category: PaletteResultCategory.Projection,
             DisplayLabel: label,
             BoundedContext: manifest.BoundedContext,
-            RouteUrl: ProjectionRouteBuilder.BuildRoute(manifest.BoundedContext, projection),
+            RouteUrl: route,
             CommandTypeName: null,
             Score: score,
             IsInCurrentContext: isInCurrentContext,

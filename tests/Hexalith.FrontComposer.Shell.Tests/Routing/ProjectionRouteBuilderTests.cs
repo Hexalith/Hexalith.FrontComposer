@@ -22,6 +22,21 @@ public sealed class ProjectionRouteBuilderTests {
     }
 
     [Theory]
+    [InlineData("/Counter", "CounterView", "boundedContext")]
+    [InlineData("%2FCounter", "CounterView", "boundedContext")]
+    [InlineData("Counter", "Counter.Domain.Projections.Counter%5cView", "projectionFqn")]
+    [InlineData("Counter", "Counter.Domain.Projections.Counter%09View", "projectionFqn")]
+    public void BuildRoute_NonInternalRoute_RejectsOriginatingArgument(
+        string boundedContext,
+        string projectionType,
+        string expectedParameter) {
+        ArgumentException exception = Should.Throw<ArgumentException>(
+            () => ProjectionRouteBuilder.BuildRoute(boundedContext, projectionType));
+
+        exception.ParamName.ShouldBe(expectedParameter);
+    }
+
+    [Theory]
     [InlineData("Counter.Domain.Projections.CounterView", "CounterView")]
     [InlineData("CounterView", "CounterView")]
     [InlineData("Reporting.Projections.XMLReportView", "XMLReportView")]

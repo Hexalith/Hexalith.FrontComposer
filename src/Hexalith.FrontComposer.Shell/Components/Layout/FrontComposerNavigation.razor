@@ -71,13 +71,21 @@
              Width="100%">
     @foreach (DomainManifest manifest in Registry.GetManifests())
     {
-        List<string> projections = VisibleProjections(manifest, discovery.Counts);
+        List<(string Projection, string Route)> projections = [];
+        foreach (string projection in VisibleProjections(manifest, discovery.Counts))
+        {
+            if (ProjectionRouteBuilder.TryBuildRoute(manifest.BoundedContext, projection, out string? route))
+            {
+                projections.Add((projection, route));
+            }
+        }
+
         List<FrontComposerNavEntry> entries = EntriesForContext(navEntries, manifest.BoundedContext);
         string anchorId = RailAnchorId(manifest.BoundedContext);
         string bcCapabilityId = CapabilityIds.ForBoundedContext(manifest.BoundedContext);
         long aggregateCount = AggregateBoundedContextCount(manifest, discovery.Counts);
         bool bcShowsNew = !discovery.SeenCapabilities.Contains(bcCapabilityId) && aggregateCount > 0;
-        bool activeContext = IsContextActive(manifest.BoundedContext, projections, entries);
+        bool activeContext = IsContextActive(manifest.BoundedContext, entries);
         string menuId = FlyoutMenuId(manifest.BoundedContext);
                 <FluentButton @key="@($"fc-nav-tile-{manifest.BoundedContext}")"
                                   id="@anchorId"
@@ -145,11 +153,10 @@
                 <FluentMenuList data-testid="@($"fc-nav-flyout-{manifest.BoundedContext}")"
                                 role="menu"
                                 aria-label="@LocalizeManifestName(manifest)">
-                    @foreach (string projectionFqn in projections)
+                    @foreach ((string projectionFqn, string route) in projections)
                     {
                         int count = LookupCount(projectionFqn, discovery.Counts);
                         string label = ProjectionRouteBuilder.ProjectionLabel(projectionFqn);
-                        string route = ProjectionRouteBuilder.BuildRoute(manifest.BoundedContext, projectionFqn);
                         string projCapabilityId = CapabilityIds.ForProjection(manifest.BoundedContext, projectionFqn);
                         bool projShowsNew = !discovery.SeenCapabilities.Contains(projCapabilityId) && count > 0;
                         bool activeProjection = IsHrefActive(route);
@@ -198,7 +205,7 @@
     {
         List<FrontComposerNavEntry> entries = EntriesForContext(navEntries, orphanBc);
         string anchorId = RailAnchorId(orphanBc);
-        bool activeContext = IsContextActive(orphanBc, [], entries);
+        bool activeContext = IsContextActive(orphanBc, entries);
         string menuId = FlyoutMenuId(orphanBc);
         string? soleHref = SoleDestinationHref([], entries);
 
