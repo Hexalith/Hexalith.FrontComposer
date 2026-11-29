@@ -138,7 +138,7 @@ public sealed class FcProjectionViewOverrideHost<TProjection> : ComponentBase, I
     private void RenderAnnotation(RenderTreeBuilder builder, string? diagnosticId = null)
         => DevModeOverrideAnnotation.Render(
             builder, Services, _annotationInstanceKey, typeof(TProjection), Descriptor.ComponentType,
-            Context.Role, CustomizationLevel.Level4, fieldName: null, diagnosticId);
+            Context.Role, Descriptor.Role, CustomizationLevel.Level4, fieldName: null, diagnosticId);
 #endif
 
     private RenderFragment RenderFailure(Exception exception)

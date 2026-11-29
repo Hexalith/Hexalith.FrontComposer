@@ -26,6 +26,24 @@ public sealed class DevModeOverlayControllerTests {
     }
 
     [Fact]
+    public void OnlyTogglesRaiseTheAnnotationVisibilityEvent()
+    {
+        DevModeOverlayController controller = new();
+        List<bool> visibility = [];
+        controller.ActiveStateChanged += (_, _) => visibility.Add(controller.IsActive);
+
+        controller.Toggle();
+        using (controller.Register(CreateNode("counter-name", 7)))
+        {
+            controller.Open("counter-name").ShouldBeTrue();
+            controller.Close();
+        }
+
+        controller.Toggle();
+        visibility.ShouldBe([true, false]);
+    }
+
+    [Fact]
     public void RegisterOpenAndDispose_TrackCurrentEpochAnnotations() {
         DevModeOverlayController controller = new();
         ComponentTreeNode node = CreateNode("counter-name", 7);

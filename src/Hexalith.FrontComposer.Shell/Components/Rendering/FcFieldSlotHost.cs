@@ -160,7 +160,7 @@ public sealed class FcFieldSlotHost<TProjection, TField> : ComponentBase {
         string? diagnosticId = null)
         => DevModeOverrideAnnotation.Render(
             builder, Services, _annotationInstanceKey, typeof(TProjection), descriptor.ComponentType,
-            ProjectionRole, CustomizationLevel.Level3, fieldName, diagnosticId);
+            ProjectionRole, descriptor.Role, CustomizationLevel.Level3, fieldName, diagnosticId, fieldType: typeof(TField));
 #endif
 
     private RenderFragment RenderFailure(

@@ -33,11 +33,8 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
-  <data name="BeforeAfterLabel" xml:space="preserve">
-    <value>Before/after</value>
-  </data>
-  <data name="BeforeAfterToggleLabel" xml:space="preserve">
-    <value>Show generated default</value>
+  <data name="ActiveOverrideLabel" xml:space="preserve">
+    <value>Active</value>
   </data>
   <data name="CloseButtonLabel" xml:space="preserve">
     <value>Close</value>
@@ -63,11 +60,20 @@
   <data name="CurrentLevelLabel" xml:space="preserve">
     <value>Current level:</value>
   </data>
+  <data name="DiagnosticIdLabel" xml:space="preserve">
+    <value>Diagnostic ID</value>
+  </data>
   <data name="DrawerAriaLabel" xml:space="preserve">
     <value>FrontComposer developer details</value>
   </data>
   <data name="EmptyTreeMessage" xml:space="preserve">
     <value>Select an annotated element.</value>
+  </data>
+  <data name="OverrideFallbackLabel" xml:space="preserve">
+    <value>Rendering the lower-level fallback</value>
+  </data>
+  <data name="OverrideStateLabel" xml:space="preserve">
+    <value>Override state</value>
   </data>
   <data name="RecommendedOverrideLabel" xml:space="preserve">
     <value>Recommended override</value>

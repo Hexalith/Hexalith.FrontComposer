@@ -26,9 +26,15 @@
     private ComponentTreeNode? _registeredNode;
     private bool _isActive;
     private bool _disposed;
+    private int _visibilityRefreshPending;
+    private string? _instanceKey;
 
     [Parameter]
     public ComponentTreeNode? Node { get; set; }
+
+    /// <summary>Scopes a repeated field marker to this mounted instance.</summary>
+    [Parameter]
+    public bool DistinctMountedInstance { get; set; }
 
     [Parameter]
     public string CssClass { get; set; } = "fc-devmode-annotation";
@@ -49,7 +55,14 @@
         if (_controller is not null)
         {
             _isActive = _controller.IsActive;
-            _controller.Changed += HandleOverlayChanged;
+            if (_controller is DevModeOverlayController builtIn)
+            {
+                builtIn.ActiveStateChanged += HandleOverlayChanged;
+            }
+            else
+            {
+                _controller.Changed += HandleOverlayChanged;
+            }
         }
     }
 
@@ -57,7 +70,7 @@
 
     private void HandleOverlayChanged(object? sender, EventArgs args)
     {
-        if (_controller?.IsActive == _isActive)
+        if (_controller?.IsActive == _isActive || Interlocked.Exchange(ref _visibilityRefreshPending, 1) != 0)
         {
             return;
         }
@@ -67,6 +80,7 @@
             // Registration also raises Changed. Defer visibility changes so a toggle
             // cannot synchronously recurse through every annotation in a grid.
             await Task.Yield();
+            _ = Interlocked.Exchange(ref _visibilityRefreshPending, 0);
             if (_disposed || _controller is null || _controller.IsActive == _isActive)
             {
                 return;
@@ -81,6 +95,12 @@
     private void RefreshRegistration()
     {
         ComponentTreeNode? node = _isActive ? Node : null;
+        if (node is not null && DistinctMountedInstance)
+        {
+            _instanceKey ??= Guid.NewGuid().ToString("N");
+            node = node with { AnnotationKey = node.AnnotationKey + ":" + _instanceKey };
+        }
+
         if (Equals(node, _registeredNode))
         {
             return;
@@ -93,9 +113,9 @@
 
     private Task OpenAsync()
     {
-        if (_controller is not null && Node is not null)
+        if (_controller is not null && _registeredNode is not null)
         {
-            _ = _controller.Open(Node.AnnotationKey, Node.RenderEpoch);
+            _ = _controller.Open(_registeredNode.AnnotationKey, _registeredNode.RenderEpoch);
         }
 
         return Task.CompletedTask;
@@ -104,7 +124,11 @@
     public ValueTask DisposeAsync()
     {
         _disposed = true;
-        if (_controller is not null)
+        if (_controller is DevModeOverlayController builtIn)
+        {
+            builtIn.ActiveStateChanged -= HandleOverlayChanged;
+        }
+        else if (_controller is not null)
         {
             _controller.Changed -= HandleOverlayChanged;
         }

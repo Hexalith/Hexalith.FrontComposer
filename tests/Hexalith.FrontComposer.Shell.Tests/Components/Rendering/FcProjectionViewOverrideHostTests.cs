@@ -76,7 +76,7 @@ public sealed class FcProjectionViewOverrideHostTests : BunitContext {
 
         ComponentTreeNode node = controller.SelectedNode.ShouldNotBeNull();
         node.CurrentLevel.ShouldBe(CustomizationLevel.Level4);
-        node.Role.ShouldBe(ProjectionRole.DetailRecord);
+        node.Role.ShouldBeNull();
         node.FieldAccessor.ShouldBeNull();
         node.HasActiveOverride.ShouldBe(!throwsOnRender);
         node.DiagnosticId.ShouldBe(throwsOnRender ? FcDiagnosticIds.HFC2121_ProjectionViewOverrideRenderFault : null);

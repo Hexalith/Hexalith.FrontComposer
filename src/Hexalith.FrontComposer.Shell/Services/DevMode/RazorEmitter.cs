@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 
 using Hexalith.FrontComposer.Contracts;
+using Hexalith.FrontComposer.Contracts.Attributes;
 using Hexalith.FrontComposer.Contracts.DevMode;
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
 
@@ -102,7 +103,7 @@ public sealed partial class RazorEmitter : IRazorEmitter {
         AppendTree(sb, node);
         _ = sb.AppendLine();
         _ = sb.AppendLine("/* Registration:");
-        _ = sb.AppendLine(CultureInfo.InvariantCulture, $"services.AddSlotOverride<{projectionType}>(o => o.{Identifier(node.FieldAccessor ?? "Field")}, typeof({componentName}));");
+        _ = sb.AppendLine(CultureInfo.InvariantCulture, $"services.AddSlotOverride<{projectionType}, {fieldType}, {componentName}>(o => o.{Identifier(node.FieldAccessor ?? "Field")}{RegistrationRoleArgument(node.Role, ", ")});");
         _ = sb.AppendLine("*/");
         return sb.ToString();
     }
@@ -126,7 +127,7 @@ public sealed partial class RazorEmitter : IRazorEmitter {
         AppendTree(sb, node);
         _ = sb.AppendLine();
         _ = sb.AppendLine("/* Registration:");
-        _ = sb.AppendLine(CultureInfo.InvariantCulture, $"services.AddViewOverride<{projectionType}, {componentName}>();");
+        _ = sb.AppendLine(CultureInfo.InvariantCulture, $"services.AddViewOverride<{projectionType}, {componentName}>({RegistrationRoleArgument(node.Role, string.Empty)});");
         _ = sb.AppendLine("*/");
         return sb.ToString();
     }
@@ -175,6 +176,11 @@ public sealed partial class RazorEmitter : IRazorEmitter {
             count++;
         }
     }
+
+    private static string RegistrationRoleArgument(ProjectionRole? role, string prefix)
+        => role is ProjectionRole scopedRole && Enum.IsDefined(scopedRole)
+            ? prefix + "role: Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole." + scopedRole
+            : string.Empty;
 
     private static string Indent(int depth) => new(' ', Math.Max(0, depth) * 2);
 
@@ -248,7 +254,7 @@ public sealed partial class RazorEmitter : IRazorEmitter {
             .Replace("\r", " ", StringComparison.Ordinal)
             .Replace("\n", " ", StringComparison.Ordinal);
 
-    [GeneratedRegex(@"[^A-Za-z0-9_.,<> ]")]
+    [GeneratedRegex(@"[^A-Za-z0-9_.,<> \[\]]")]
     private static partial Regex SanitizedTypeNameRegex();
 
     [GeneratedRegex(@"\[\[?([A-Za-z_][A-Za-z0-9_.]*)")]

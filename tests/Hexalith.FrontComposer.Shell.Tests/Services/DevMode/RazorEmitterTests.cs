@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 
 using Hexalith.FrontComposer.Contracts;
+using Hexalith.FrontComposer.Contracts.Attributes;
 using Hexalith.FrontComposer.Contracts.DevMode;
 using Hexalith.FrontComposer.Shell.Services.DevMode;
 
@@ -11,7 +12,7 @@ namespace Hexalith.FrontComposer.Shell.Tests.Services.DevMode;
 public sealed class RazorEmitterTests {
     [Theory]
     [InlineData(CustomizationLevel.Level2, "ProjectionViewContext<Counter.Contracts.CounterProjection>", "AddProjectionTemplate")]
-    [InlineData(CustomizationLevel.Level3, "FieldSlotContext<Counter.Contracts.CounterProjection, string>", "AddSlotOverride<Counter.Contracts.CounterProjection>")]
+    [InlineData(CustomizationLevel.Level3, "FieldSlotContext<Counter.Contracts.CounterProjection, string>", "AddSlotOverride<Counter.Contracts.CounterProjection, string, CounterProjectionNameSlot>")]
     [InlineData(CustomizationLevel.Level4, "ProjectionViewContext<Counter.Contracts.CounterProjection>", "AddViewOverride<Counter.Contracts.CounterProjection")]
     public void EmitStarterTemplate_ProducesLevelSpecificRazorAndRegistrationSnippet(CustomizationLevel level, string contextText, string registrationText) {
         RazorEmitter emitter = new();
@@ -26,6 +27,21 @@ public sealed class RazorEmitterTests {
         source.ShouldContain(contextText);
         source.ShouldContain(registrationText);
         source.ShouldContain("Generated DataGrid");
+    }
+
+    [Theory]
+    [InlineData(CustomizationLevel.Level3)]
+    [InlineData(CustomizationLevel.Level4)]
+    public void StarterRegistrationUsesDescriptorScopeRatherThanRenderedRole(CustomizationLevel level)
+    {
+        RazorEmitter emitter = new();
+        ComponentTreeNode node = CreateNode(level);
+        emitter.EmitStarterTemplate(node, level).ShouldNotContain("role:");
+
+        node = node with { Role = ProjectionRole.DetailRecord };
+        string source = emitter.EmitStarterTemplate(node, level);
+        source.ShouldContain("role: Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.DetailRecord");
+        source.ShouldNotContain("role: Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.StatusOverview");
     }
 
     [Fact]

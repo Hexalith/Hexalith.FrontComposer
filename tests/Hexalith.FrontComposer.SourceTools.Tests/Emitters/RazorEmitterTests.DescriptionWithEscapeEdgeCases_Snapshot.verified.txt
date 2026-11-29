@@ -149,7 +149,7 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
         }
     }
 
-    private static global::Microsoft.AspNetCore.Components.RenderFragment RenderTemplateDefaultField(OrderProjection row, string columnPropertyName)
+    private global::Microsoft.AspNetCore.Components.RenderFragment RenderTemplateDefaultField(OrderProjection row, string columnPropertyName)
     {
         if (row is null || string.IsNullOrEmpty(columnPropertyName))
         {
@@ -163,6 +163,30 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
                 {
                     if (row is null) { return; }
                     builder.AddContent(0, row.Name.ToString());
+                    #if DEBUG
+                    if (DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)
+                    {
+                        builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(1);
+                        builder.AddAttribute(2, "Node", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(
+                            AnnotationKey: "OrderProjection-Name-template-field",
+                            Convention: new global::Hexalith.FrontComposer.Contracts.DevMode.ConventionDescriptor("Name", "Generated field rendered by a customization template.", "Use field annotations to configure the field.", global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Level1),
+                            ContractTypeName: "OrderProjection",
+                            CurrentLevel: global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Level1,
+                            OriginatingProjectionTypeName: typeof(OrderProjection).FullName ?? typeof(OrderProjection).Name,
+                            Role: (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)null,
+                            FieldAccessor: "Name",
+                            Children: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode>.Empty,
+                            RenderEpoch: 0,
+                            ComponentTreeContractVersion: global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeContractVersion.Current,
+                            DescriptorHash: "OrderProjection:OrderProjection-Name-template-field",
+                            SourceComponentIdentity: "OrderProjection.OrderProjection-Name-template-field",
+                            StaleReasons: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeStaleReason>.Empty,
+                            IsUnsupported: false));
+                        builder.AddAttribute(3, "CssClass", "fc-devmode-annotation");
+                        builder.AddAttribute(4, "DistinctMountedInstance", true);
+                        builder.CloseComponent();
+                    }
+                    #endif
                 };
             default:
                 return static _ => { };
@@ -1334,7 +1358,7 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
             {
                 foreach (var __fcColumn in _templateColumnsDescriptor)
                 {
-                    var __fcLevel = global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Default;
+                    var __fcLevel = (__fcColumn.PropertyName is "Name") ? global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Level1 : global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Default;
                     string __fcProjectionName = typeof(OrderProjection).FullName ?? typeof(OrderProjection).Name;
                     string __fcColumnKey = __fcProjectionName + ":grid-column:" + __fcColumn.PropertyName;
                     builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(130);

@@ -221,6 +221,30 @@ public partial class WhenStateTypoProjectionView : ComponentBase, IAsyncDisposab
                             builder.AddContent(12, FcShellLocalizer["StatusBadgeUnknownStateFallback"].Value);
                             break;
                     }
+                    #if DEBUG
+                    if (DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)
+                    {
+                        builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(13);
+                        builder.AddAttribute(14, "Node", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(
+                            AnnotationKey: "WhenStateTypoProjection-Status-template-field",
+                            Convention: new global::Hexalith.FrontComposer.Contracts.DevMode.ConventionDescriptor("Status", "Generated field rendered by a customization template.", "Use field annotations to configure the field.", global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Level1),
+                            ContractTypeName: "WhenStateTypoProjection",
+                            CurrentLevel: global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Level1,
+                            OriginatingProjectionTypeName: typeof(WhenStateTypoProjection).FullName ?? typeof(WhenStateTypoProjection).Name,
+                            Role: (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.ActionQueue,
+                            FieldAccessor: "Status",
+                            Children: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode>.Empty,
+                            RenderEpoch: 0,
+                            ComponentTreeContractVersion: global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeContractVersion.Current,
+                            DescriptorHash: "WhenStateTypoProjection:WhenStateTypoProjection-Status-template-field",
+                            SourceComponentIdentity: "WhenStateTypoProjection.WhenStateTypoProjection-Status-template-field",
+                            StaleReasons: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeStaleReason>.Empty,
+                            IsUnsupported: false));
+                        builder.AddAttribute(15, "CssClass", "fc-devmode-annotation");
+                        builder.AddAttribute(16, "DistinctMountedInstance", true);
+                        builder.CloseComponent();
+                    }
+                    #endif
                 };
             default:
                 return static _ => { };
@@ -1752,7 +1776,7 @@ public partial class WhenStateTypoProjectionView : ComponentBase, IAsyncDisposab
             {
                 foreach (var __fcColumn in _templateColumnsDescriptor)
                 {
-                    var __fcLevel = global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Default;
+                    var __fcLevel = (__fcColumn.PropertyName is "Status") ? global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Level1 : global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Default;
                     string __fcProjectionName = typeof(WhenStateTypoProjection).FullName ?? typeof(WhenStateTypoProjection).Name;
                     string __fcColumnKey = __fcProjectionName + ":grid-column:" + __fcColumn.PropertyName;
                     builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(130);

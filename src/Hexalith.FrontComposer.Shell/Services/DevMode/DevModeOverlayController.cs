@@ -17,6 +17,9 @@ public sealed class DevModeOverlayController : IDevModeOverlayController {
     /// <inheritdoc />
     public event EventHandler? Changed;
 
+    /// <summary>Raised only when annotation inspection is turned on or off.</summary>
+    internal event EventHandler? ActiveStateChanged;
+
     /// <inheritdoc />
     public bool IsActive => Volatile.Read(ref _isActive) == 1;
 
@@ -54,6 +57,7 @@ public sealed class DevModeOverlayController : IDevModeOverlayController {
             }
         }
 
+        ActiveStateChanged?.Invoke(this, EventArgs.Empty);
         NotifyChanged();
     }
 

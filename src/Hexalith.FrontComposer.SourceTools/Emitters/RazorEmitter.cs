@@ -381,7 +381,7 @@ public static class RazorEmitter {
         // letting the framework render individual fields via the FieldRenderer delegate.
         EmitTemplateColumnDescriptors(sb, model);
         EmitTemplateSectionDescriptors(sb, model);
-        EmitTemplateFieldRenderer(sb, model);
+        EmitTemplateFieldRenderer(sb, model, properties);
         EmitTemplateRowRenderer(sb, model);
         EmitTemplateDetailSectionRenderer(sb, model);
         EmitSlotFieldRenderer(sb, model, properties);
@@ -422,7 +422,8 @@ public static class RazorEmitter {
         _ = sb.AppendLine();
     }
 
-    private static void EmitTemplateFieldRenderer(StringBuilder sb, RazorModel model) {
+    private static void EmitTemplateFieldRenderer(
+        StringBuilder sb, RazorModel model, EquatableArray<PropertyModel> properties) {
         // Story 6-2 T5 / D4 — FieldRenderer emits the same framework-owned field semantics
         // used by generated role bodies: Level 1 formatting, enum badges, unsupported-field
         // placeholders, null glyphs, and culture-aware formatting. Templates rearrange layout
@@ -469,6 +470,7 @@ public static class RazorEmitter {
         // ReferencesProjectionInstanceMember). The switch is emitted into a scratch buffer first so
         // that decision reads the text that will actually be compiled, including any `#if DEBUG`
         // dev-mode block, which keeps the choice valid in both Debug and Release consumer builds.
+        HashSet<string> explicitLabels = ExplicitColumnLabels(properties);
         StringBuilder defaultFieldBody = new(1024);
         _ = defaultFieldBody.AppendLine("        if (row is null || string.IsNullOrEmpty(columnPropertyName))");
         _ = defaultFieldBody.AppendLine("        {");
@@ -485,6 +487,24 @@ public static class RazorEmitter {
             _ = defaultFieldBody.AppendLine("                    if (row is null) { return; }");
             _ = defaultFieldBody.AppendLine("                    int fieldSeq = 0;");
             EmitTemplateFieldContent(defaultFieldBody, model, col, "row", "builder", "fieldSeq", "                    ");
+            if (col.TypeCategory != TypeCategory.Unsupported && HasLevel1ColumnMetadata(col, explicitLabels)) {
+                EmitDevModeAnnotation(
+                    defaultFieldBody,
+                    "builder",
+                    "fieldSeq",
+                    "                    ",
+                    model,
+                    model.ArtifactName + "-" + col.PropertyName + "-template-field",
+                    string.IsNullOrWhiteSpace(col.Header) ? col.PropertyName : col.Header,
+                    "Generated field rendered by a customization template.",
+                    "Use field annotations to configure the field.",
+                    model.TypeName,
+                    col.PropertyName,
+                    unsupportedTypeName: null,
+                    currentLevel: "Level1",
+                    distinguishMountedInstance: true);
+            }
+
             _ = defaultFieldBody.AppendLine("                };");
         }
 
@@ -860,7 +880,8 @@ public static class RazorEmitter {
         string? unsupportedTypeName,
         string currentLevel = "Default",
         bool isUnsupported = false,
-        bool distinguishViewInstance = false) {
+        bool distinguishViewInstance = false,
+        bool distinguishMountedInstance = false) {
         string roleExpr = RoleExpression(model);
         string fieldLiteral = fieldAccessor is null
             ? "(string?)null"
@@ -893,6 +914,10 @@ public static class RazorEmitter {
         _ = sb.AppendLine(indent + "    " + builderName + ".AddAttribute(" + seqVariable + "++, \"CssClass\", \"" + cssClass + "\");");
         if (unsupportedTypeName is not null) {
             _ = sb.AppendLine(indent + "    " + builderName + ".AddAttribute(" + seqVariable + "++, \"UnsupportedTypeName\", \"" + RoleBodyHelpers.EscapeString(unsupportedTypeName) + "\");");
+        }
+
+        if (distinguishMountedInstance) {
+            _ = sb.AppendLine(indent + "    " + builderName + ".AddAttribute(" + seqVariable + "++, \"DistinctMountedInstance\", true);");
         }
 
         _ = sb.AppendLine(indent + "    " + builderName + ".CloseComponent();");
@@ -2055,18 +2080,30 @@ public static class RazorEmitter {
         _ = sb.AppendLine();
     }
 
+    private static HashSet<string> ExplicitColumnLabels(EquatableArray<PropertyModel> properties)
+        => new(properties.Where(static property => !string.IsNullOrWhiteSpace(property.DisplayName))
+            .Select(static property => property.Name), StringComparer.Ordinal);
+
+    private static bool HasLevel1ColumnMetadata(ColumnModel column, HashSet<string> explicitLabels)
+        => column.Priority.HasValue
+            || column.DisplayFormat != FieldDisplayFormat.Default
+            || column.BadgeMappings.Count > 0
+            || !string.IsNullOrWhiteSpace(column.Description)
+            || explicitLabels.Contains(column.PropertyName);
+
     private static void EmitGridColumnAnnotations(
         StringBuilder sb, RazorModel model, EquatableArray<PropertyModel> properties) {
         // Render one marker per visible column outside the data grid. This leaves Fluent's
         // interactive headers and the virtualized rows independent of the developer overlay.
-        HashSet<string> labeledFields = new(
-            properties
-                .Where(static property => !string.IsNullOrWhiteSpace(property.DisplayName))
-                .Select(static property => property.Name),
-            StringComparer.Ordinal);
+        ColumnModel? statusColumn = model.Strategy == ProjectionRenderStrategy.StatusOverview
+            ? RoleBodyHelpers.ResolveStatusEnumColumn(model)
+            : null;
+        HashSet<string> explicitLabels = ExplicitColumnLabels(properties);
         string[] annotatedFields = model.Columns
-            .Where(column => column.Priority.HasValue || column.DisplayFormat != FieldDisplayFormat.Default
-                || labeledFields.Contains(column.PropertyName))
+            .Where(column => statusColumn is null
+                ? HasLevel1ColumnMetadata(column, explicitLabels)
+                : ReferenceEquals(column, statusColumn)
+                    && (column.BadgeMappings.Count > 0 || explicitLabels.Contains(column.PropertyName)))
             .Select(static column => "\"" + RoleBodyHelpers.EscapeString(column.PropertyName) + "\"")
             .ToArray();
 
@@ -2075,10 +2112,6 @@ public static class RazorEmitter {
             ? levelType + ".Default"
             : "(__fcColumn.PropertyName is " + string.Join(" or ", annotatedFields) + ") ? "
                 + levelType + ".Level1 : " + levelType + ".Default";
-        ColumnModel? statusColumn = model.Strategy == ProjectionRenderStrategy.StatusOverview
-            ? RoleBodyHelpers.ResolveStatusEnumColumn(model)
-            : null;
-
         _ = sb.AppendLine("            #if DEBUG");
         _ = sb.AppendLine("            if (DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)");
         _ = sb.AppendLine("            {");
@@ -2113,6 +2146,22 @@ public static class RazorEmitter {
         _ = sb.AppendLine("                }");
         _ = sb.AppendLine("            }");
         _ = sb.AppendLine("            #endif");
+        if (statusColumn is not null) {
+            EmitDevModeAnnotation(
+                sb,
+                "builder",
+                "seq",
+                "            ",
+                model,
+                model.ArtifactName + "-status-group-count",
+                "Count",
+                "Generated count of rows in each status group.",
+                "Use a Level 2 template to customize the grouped layout.",
+                "System.Int32",
+                fieldAccessor: null,
+                unsupportedTypeName: null,
+                distinguishViewInstance: true);
+        }
     }
 
     private static void EmitBuildRenderTree(

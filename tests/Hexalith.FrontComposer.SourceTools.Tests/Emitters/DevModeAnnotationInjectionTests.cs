@@ -39,10 +39,11 @@ public sealed class DevModeAnnotationInjectionTests {
     public void ProjectionViewAnnotatesGridColumnsAndEmptyState()
     {
         ColumnModel prioritized = new("Name", "Name", TypeCategory.Text, null, false, EmptyBadges, priority: 1);
-        string source = RazorEmitter.Emit(Model(prioritized, Col("Count", TypeCategory.Numeric)));
+        ColumnModel described = new("Count", "Count", TypeCategory.Numeric, null, false, EmptyBadges, description: "Total items");
+        string source = RazorEmitter.Emit(Model(prioritized, described));
 
         source.ShouldContain("foreach (var __fcColumn in _templateColumnsDescriptor)");
-        source.ShouldContain("(__fcColumn.PropertyName is \"Name\") ? global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Level1");
+        source.ShouldContain("(__fcColumn.PropertyName is \"Name\" or \"Count\") ? global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Level1");
         source.ShouldContain("FieldAccessor: __fcColumn.PropertyName");
         source.ShouldContain("AnnotationKey: \"OrderProjection-empty-state\"");
 
@@ -51,6 +52,23 @@ public sealed class DevModeAnnotationInjectionTests {
         CSharpSyntaxTree.ParseText(source, debug, cancellationToken: cancellationToken)
             .GetDiagnostics(cancellationToken)
             .ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void StatusOverviewAnnotatesTheRenderedStatusAndAggregateCount()
+    {
+        ColumnModel status = new("Status", "Status", TypeCategory.Enum, null, false,
+            new EquatableArray<BadgeMappingEntry>([new BadgeMappingEntry("Active", "Success")]));
+        ColumnModel hidden = new("Ignored", "Ignored", TypeCategory.Text, null, false, EmptyBadges, description: "Other property");
+        RazorModel model = new("OrderProjection", "TestDomain", "Orders",
+            new EquatableArray<ColumnModel>([status, hidden]), ProjectionRenderStrategy.StatusOverview);
+
+        string source = RazorEmitter.Emit(model);
+
+        source.ShouldContain("if (__fcColumn.PropertyName != \"Status\") { continue; }");
+        source.ShouldContain("(__fcColumn.PropertyName is \"Status\") ? global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Level1");
+        source.ShouldContain("AnnotationKey: \"OrderProjection-status-group-count\"");
+        source.ShouldContain("Generated count of rows in each status group.");
     }
 
     [Fact]

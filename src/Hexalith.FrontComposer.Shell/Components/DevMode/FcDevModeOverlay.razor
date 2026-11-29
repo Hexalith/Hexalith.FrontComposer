@@ -44,8 +44,15 @@
                     }
                     @if (node.HasActiveOverride)
                     {
-                        <dt>@Text("BeforeAfterLabel", "Before/after")</dt>
-                        <dd><FluentCheckbox Label="@Text("BeforeAfterToggleLabel", "Show generated default")" /></dd>
+                        <dt>@Text("OverrideStateLabel", "Override state")</dt>
+                        <dd>@Text("ActiveOverrideLabel", "Active")</dd>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(node.DiagnosticId))
+                    {
+                        <dt>@Text("DiagnosticIdLabel", "Diagnostic ID")</dt>
+                        <dd>@node.DiagnosticId</dd>
+                        <dt>@Text("OverrideStateLabel", "Override state")</dt>
+                        <dd>@Text("OverrideFallbackLabel", "Rendering the lower-level fallback")</dd>
                     }
                 </dl>
                 <FluentButton Appearance="ButtonAppearance.Subtle"

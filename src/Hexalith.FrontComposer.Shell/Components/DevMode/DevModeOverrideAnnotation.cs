@@ -18,9 +18,11 @@ internal static class DevModeOverrideAnnotation
     /// <param name="projectionType">The projection being customized.</param>
     /// <param name="componentType">The registered replacement component.</param>
     /// <param name="role">The role being rendered.</param>
+    /// <param name="registrationRole">The registered override's role scope.</param>
     /// <param name="level">The registered replacement's customization level.</param>
     /// <param name="fieldName">The field being replaced for a field slot.</param>
     /// <param name="diagnosticId">The existing render-failure diagnostic, if any.</param>
+    /// <param name="fieldType">The typed slot field contract, when rendering a field seam.</param>
     internal static void Render(
         RenderTreeBuilder builder,
         IServiceProvider services,
@@ -28,9 +30,11 @@ internal static class DevModeOverrideAnnotation
         Type projectionType,
         Type componentType,
         ProjectionRole? role,
+        ProjectionRole? registrationRole,
         CustomizationLevel level,
         string? fieldName,
-        string? diagnosticId)
+        string? diagnosticId,
+        Type? fieldType = null)
     {
         if (services.GetService<IDevModeOverlayController>() is null)
         {
@@ -39,7 +43,7 @@ internal static class DevModeOverrideAnnotation
 
         string projectionName = projectionType.FullName ?? projectionType.Name;
         string componentName = componentType.FullName ?? componentType.Name;
-        string sourceIdentity = projectionName + ":" + role + ":" + fieldName + ":" + componentName;
+        string sourceIdentity = projectionName + ":" + role + ":" + registrationRole + ":" + fieldName + ":" + componentName;
         string description = fieldName is null ? "Full projection-view replacement." : "Field slot replacement.";
 
         builder.OpenComponent<FcDevModeAnnotation>(0);
@@ -50,10 +54,10 @@ internal static class DevModeOverrideAnnotation
                 description,
                 "Inspect the registered replacement component.",
                 level),
-            ContractTypeName: componentName,
+            ContractTypeName: fieldType is null ? componentName : TypeReference(fieldType),
             CurrentLevel: level,
-            OriginatingProjectionTypeName: projectionName,
-            Role: role,
+            OriginatingProjectionTypeName: TypeReference(projectionType),
+            Role: registrationRole,
             FieldAccessor: fieldName,
             Children: [],
             RenderEpoch: 0,
@@ -63,6 +67,29 @@ internal static class DevModeOverrideAnnotation
             HasActiveOverride: diagnosticId is null,
             DiagnosticId: diagnosticId));
         builder.CloseComponent();
+    }
+
+    private static string TypeReference(Type type)
+    {
+        if (type.IsArray)
+        {
+            return TypeReference(type.GetElementType()!) + "[" + new string(',', type.GetArrayRank() - 1) + "]";
+        }
+
+        return NamedTypeReference(type, type.GenericTypeArguments);
+    }
+
+    private static string NamedTypeReference(Type type, Type[] arguments)
+    {
+        Type? declaring = type.DeclaringType;
+        int declaringArity = declaring?.GetGenericArguments().Length ?? 0;
+        int localArity = type.GetGenericArguments().Length - declaringArity;
+        string name = type.Name.Split('`')[0];
+        string? scope = declaring is null ? type.Namespace : NamedTypeReference(declaring, arguments);
+        string qualified = string.IsNullOrEmpty(scope) ? name : scope + "." + name;
+        return localArity > 0
+            ? qualified + "<" + string.Join(", ", arguments.Skip(declaringArity).Take(localArity).Select(TypeReference)) + ">"
+            : qualified;
     }
 }
 #endif

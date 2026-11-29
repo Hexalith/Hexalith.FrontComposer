@@ -1,10 +1,13 @@
 using Bunit;
 
+using Counter.Domain;
+
 using Hexalith.FrontComposer.Contracts.DevMode;
 using Hexalith.FrontComposer.Shell.Components.DevMode;
 using Hexalith.FrontComposer.Shell.Services.DevMode;
 using Hexalith.FrontComposer.Shell.Tests.Components;
 
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.FluentUI.AspNetCore.Components;
 
@@ -83,6 +86,52 @@ public sealed class FcDevModeVisualReachabilityTests : BunitContext {
         css.ShouldContain(".fc-devmode-drawer ::deep .fc-devmode-icon-button");
         css.ShouldContain(".fc-devmode-drawer ::deep .fc-devmode-source");
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SelectedOverrideShowsAnInformationalStateAndAnyDiagnostic(bool active)
+    {
+        IDevModeOverlayController controller = Services.GetRequiredService<IDevModeOverlayController>();
+        ComponentTreeNode node = CreateNode(isUnsupported: false) with
+        {
+            HasActiveOverride = active,
+            DiagnosticId = active ? null : "HFC2115",
+        };
+        controller.Toggle();
+        using IDisposable registration = controller.Register(node);
+        controller.Open(node.AnnotationKey).ShouldBeTrue();
+
+        IRenderedComponent<FcDevModeOverlay> cut = Render<FcDevModeOverlay>();
+        cut.FindAll("input[type=checkbox]").ShouldBeEmpty();
+        cut.Markup.ShouldContain(active ? "Active" : "Rendering the lower-level fallback");
+        if (!active)
+        {
+            cut.Markup.ShouldContain("HFC2115");
+        }
+    }
+
+#if DEBUG
+    [Theory]
+    [InlineData(typeof(int?), "System.Nullable<System.Int32>")]
+    [InlineData(typeof(Dictionary<string, int?[]>), "System.Collections.Generic.Dictionary<System.String, System.Nullable<System.Int32>[]>")]
+    public void CopiedSlotStarterUsesTheActualFieldContract(Type fieldType, string expectedType)
+    {
+        IDevModeOverlayController controller = Services.GetRequiredService<IDevModeOverlayController>();
+        controller.Toggle();
+        IServiceProvider services = Services;
+        IRenderedComponent<IComponent> cut = Render(builder => DevModeOverrideAnnotation.Render(
+            builder, services, "field", typeof(CounterProjection), typeof(FcDevModeAnnotation),
+            role: null, registrationRole: null, CustomizationLevel.Level3, "Count", diagnosticId: null, fieldType));
+        cut.Find(".fc-devmode-annotation").Click();
+
+        ComponentTreeNode node = controller.SelectedNode.ShouldNotBeNull();
+        node.ContractTypeName.ShouldBe(expectedType);
+        string starter = new RazorEmitter().EmitStarterTemplate(node, CustomizationLevel.Level3);
+        starter.ShouldContain("FieldSlotContext<Counter.Domain.CounterProjection, " + expectedType + ">");
+        starter.ShouldContain("AddSlotOverride<Counter.Domain.CounterProjection, " + expectedType + ", CounterProjectionCountSlot>");
+    }
+#endif
 
     private static ComponentTreeNode CreateNode(bool isUnsupported)
         => new(

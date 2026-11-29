@@ -102,7 +102,7 @@ public sealed class FcFieldSlotHostTests : BunitContext {
 
         ComponentTreeNode node = controller.SelectedNode.ShouldNotBeNull();
         node.CurrentLevel.ShouldBe(CustomizationLevel.Level3);
-        node.Role.ShouldBe(ProjectionRole.DetailRecord);
+        node.Role.ShouldBeNull();
         node.FieldAccessor.ShouldBe(nameof(SlotProjection.Priority));
         node.HasActiveOverride.ShouldBe(!throwsOnRender);
         node.DiagnosticId.ShouldBe(throwsOnRender ? FcDiagnosticIds.HFC2115_CustomizationOverrideRenderFault : null);
