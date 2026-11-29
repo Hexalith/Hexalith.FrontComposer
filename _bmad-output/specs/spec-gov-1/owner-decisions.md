@@ -1,17 +1,22 @@
 # GOV-1 Owner Decisions
 
-These decisions remain open after architecture and source reconciliation. Architecture adoption does
-not imply Product Owner or Release Owner acceptance, and no item has a default answer.
+These decisions track Product Owner, Release Owner, Hexalith.Builds owner, and repository-control
+obligations under G-8 and `GOV-ACCEPT-1/2` (reconciled against the finalized 2026-11-29 spine and
+closing `RW-05` from
+[validation-report-2026-11-21.md](../../planning-artifacts/architecture/architecture-gov-1-2026-07-19/validation-report-2026-11-21.md)).
+Architecture adoption does not imply Product Owner or Release Owner acceptance, and no item has a
+default answer.
 
 | ID | Decision | Owner | Current disposition | Closure evidence |
 | --- | --- | --- | --- | --- |
-| OD-1 | Accept or revise AD-19, the production-release halt, and the no-exception posture | Product Owner + Release Owner | Open under PRD D-16/G-8 | Dated decision citing the finalized spine and reconciled sources |
-| OD-2 | Apply and verify the literal-false emergency stop | Release Owner or repository administrator | Open; the spine records the 2026-09-09 observation as literal `true` | Authenticated API value and server timestamp for `HEXALITH_RELEASE_PUBLISH_ENABLED=false` |
-| OD-3 | Accept the immutable `split-publication-v1` successor into AD-16 lineage | Hexalith.Builds owner + Release Owner | Open; `a8a50859…` is the lineage predecessor only | Accepted 40-hex revision plus exact reusable/action closure evidence |
-| OD-4 | Approve the incident acknowledgement/containment target and runbook | Product Owner + Release Owner | Open | Approved `docs/release-incident-response.md` plus exercise or tabletop evidence |
-| OD-5 | Establish the no-bypass protected-main process used by conformance and ledger approvals | Release Owner | Open | Authenticated ruleset/protection evidence matching the spine |
-| OD-6 | Authorize any bounded risk exception | Product Owner + Release Owner + Architect | No exception authorized | Separate dated decision naming scope, expiry, evidence, compensating controls, migration/revocation trigger, and approvers |
+| OD-1 | Accept or revise AD-19 (including the 2026-11-19 same-repository trusted-publishing topology), the finalized 2026-11-29 spine and reconciled source digests, the production-release halt, and the no-exception posture | Product Owner + Release Owner | Open under PRD D-16 / G-8 / `GOV-ACCEPT-1/2` | Dated decision citing the finalized 2026-11-29 spine (`b26a74f574e7ec622c42793c40a22f4b9e8b846dea4bfce9e10d11fb1826b79c`) and exact reconciled source digests |
+| OD-2 | Maintain the literal-`false` emergency stop during the halt, close NC-36 post-halt obligations, and separately authorize any future re-enablement | Release Owner or repository administrator (stop readback); Release Owner (incident closure and re-enable) | Stop observation satisfied as of 2026-11-19 (time-bound): authenticated API readbacks at `2026-11-19T09:36:24Z` and `2026-11-19T09:40:24Z` UTC confirmed literal `false` ([NC-35 stop observation](../../planning-artifacts/architecture/architecture-gov-1-2026-07-19/nonconformance-register-2026-09-08.md#nc-35-stop-observation-on-2026-11-19)). Earlier `true` observations (2026-09-09 and 2026-11-16) and post-halt publications v4.5.0 through v6.0.0 retain NC-36 incident and Story 17.14 ledger history; separate re-enable decision remains open under G-8 | Preserved 2026-11-19 NC-35 readback receipts; closed NC-36 / Story 17.14 incident and ledger obligations; separate dated Release Owner re-enable decision after all G-8 gates pass |
+| OD-3 | Accept the immutable `Hexalith.Builds` implementation-actions revision for FrontComposer's `split-publication-v1` protected publisher into AD-16 lineage | Hexalith.Builds owner + Release Owner | Open under G-8 / `EXT-BUILDS-1` / `GOV-ACCEPT-1/2`; `a8a50859…` is the BUILD-REL-1 lineage anchor/predecessor only | Accepted 40-hex `Hexalith.Builds` actions revision (`builds_execution_sha`) plus exact FrontComposer workflow/action closure evidence activated via prior-base policy |
+| OD-4 | Approve and exercise the incident runbook and response targets, and verify immutable AD-15 incident preservation | Product Owner + Release Owner (runbook/targets); Release Owner + Security (GOV-I / Story 17.8 verification) | Runbook approval and tabletop recorded on 2026-11-17 (15-minute acknowledgement / 60-minute containment targets in [Story 17.2 receipt](../../implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md#final-revised-runbook-approval-and-completion-receipt--2026-11-17); later revised-runbook digest receipts remain tracked in that spec). Story 17.8 independent verification of immutable incident preservation and `GOV-I` review remain explicitly open | Recorded 2026-11-17 approved `docs/release-incident-response.md` and tabletop receipt; Story 17.8 independent verification of candidate-free immutable incident preservation (`release-incident-preservation.yml`) and closed `GOV-I` review |
+| OD-5 | Establish and verify the no-bypass protected-main ruleset and `production` environment protection (solo `len == 1` vs. multi-owner `len >= 2`) used by conformance and ledger approvals | Release Owner | Open under G-8 / `GOV-ACCEPT-1/2` | Authenticated ruleset (`main`: no bypass, PR required, required checks, non-squashed governance merges, `require_signed_commits: true` with `0` required reviews while `len == 1`, `>= 1` + `CODEOWNERS` at `len >= 2`) and `production` environment-protection evidence (`can_admins_bypass: false`, `main`-only, `prevent_self_review: true` at `len >= 2`) |
+| OD-6 | Authorize any bounded risk exception | Product Owner + Release Owner + Architect | Open as no exception authorized under G-8 / `GOV-ACCEPT-1/2` | Separate dated decision naming scope, expiry, evidence, compensating controls, migration/revocation trigger, and approvers |
 
-Until OD-1 through OD-5 close, production release approval and dispatch remain ineligible. OD-6 stays
-closed to "no exception" unless its full evidence contract is satisfied; environment approval alone
-cannot create an exception.
+Until `OD-1` through `OD-5` close completely (including `OD-2` NC-36 obligations and separate
+re-enable decision, and `OD-4` Story 17.8 independent verification and `GOV-I` closure), production
+release approval and dispatch remain ineligible. `OD-6` stays closed to "no exception" unless its
+full evidence contract is satisfied; environment approval alone cannot create an exception.

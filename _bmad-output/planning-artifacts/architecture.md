@@ -2,7 +2,7 @@
 title: Hexalith.FrontComposer Architecture Planning Source
 status: canonical-planning-source
 created: 2026-07-05
-updated: 2026-11-21
+updated: 2026-11-29
 sourceOfRecord:
   - _bmad-output/project-docs/architecture.md
   - _bmad-output/project-docs/architecture-quality-review-2026-07-04.md
@@ -210,9 +210,11 @@ The current collector has one documented difference from AD-1. It records the di
 Pull-request evidence uses `github.event.pull_request.base.sha` as the explicit base input and
 `github.sha` as the exact merge revision built by primary CI. It records the computed merge-base and
 requires that value to equal the event base; otherwise it fails closed. It diffs that event base against
-the same merge revision used for collection and affected builds. Push evidence compares
-`github.event.before` with `github.sha`; an unavailable/zero base takes the full-affected fail-closed
-path. Unchanged graphs build no module.
+the same merge revision used for collection and affected builds, keying logical edges by
+`(depth, owner_repository, path, repository)` (failing closed on duplicate logical keys) so root
+self-references across depths do not collide while keeping depth-1 `owner_commit` ignored for unchanged
+comparison. Push evidence compares `github.event.before` with `github.sha`; an unavailable/zero base
+takes the full-affected fail-closed path. Unchanged graphs build no module.
 
 The checked-in release producer emits `hexalith.release-evidence.v3` and the release-to-verifier handoff uses v1. The G-8 target advances that pair to manifest v4 and handoff v3, with the attempt ledger migrated in the same change. After the cutover, preparation emits only v4. Older manifests remain available for explicit audit and verification. [Manifest producer](../../eng/release_evidence.py) · [Handoff producer](../../eng/dependency_handoff.py)
 V4 seals the dependency graph, policy, selected quality run, exact attestation-or-fallback projection,
@@ -265,9 +267,14 @@ release before NuGet, GitHub Release, tag/changelog, or other external publicati
 
 Push CI on `main` emits the sealed `hexalith.dependency-release-handoff.v1` artifact (spine AD-13):
 the push-CI run/attempt, exact candidate, active base policy, candidate dependency graph, and the
-active-policy-authorized CI evaluator closure of the 40-hex-pinned `domain-ci.yml`. It is the sole
-release-candidate authority. The `hexalith.dependency-release-source.v1` proof CI also emits is a
-diagnostic only and never authorizes preparation.
+active-policy-authorized CI evaluator closure of the 40-hex-pinned `domain-ci.yml`. Wire evaluators
+carry the 4-member `caller` (`{repository, workflow_path, commit, blob_sha256}`) hashed into
+`definition_digest` (matching `eng/dependency_handoff.py`'s wire `caller`/`definition_digest`
+contract, extended under G-8 for `reusable: null`, `incident_recovery`, and same-repository `release`
+lookup), while AD-12 policy lookup projects `caller`
+to 3 members (`{repository, workflow_path, blob_sha256}`) to match the stage's `closure_digest`. It is
+the sole release-candidate authority. The `hexalith.dependency-release-source.v1` proof CI also emits
+is a diagnostic only and never authorizes preparation.
 
 Release is operator-controlled through `workflow_dispatch`. Its unprotected gate requires the dispatch
 ref to be exactly `refs/heads/main`, requires the dispatched value to be a lowercase 40-hex commit,
@@ -328,14 +335,21 @@ The target v4 manifest binds the FrontComposer caller and local publisher workfl
 
 **Active implementation (NC-34).** The checked-in `release.yml` already delegates to FrontComposer’s `release-publish.yml`. Its protected `production` job checks out the candidate, runs the Builds preparation action and invokes Semantic Release. G-8 requires that candidate execution move into the separate read-only builder. The same workflow filename and OIDC identity alone cannot establish that isolation. [Protected workflow](../../.github/workflows/release-publish.yml)
 
-Under the G-8 design, every authenticated Release run uploads `hexalith.release-verification-handoff.v3` under `if: always()`.
+Under the G-8 design, every authenticated Release run uploads `hexalith.release-verification-handoff.v3` under `if: always()` (or, solely when no CI handoff was authenticated, the closed coordinate-checked `hexalith.release-verification-handoff-deferred.v1` sentinel `release-verification-handoff.deferred.json`; malformed or mismatched sentinels classify as `missing-artifact`).
 It carries the selected quality run, original CI handoff, candidate, policy, publication-candidate
 coordinates, release state, final manifest v4, attestation/fallback, assets, denial reason, and Release
 evaluator. The total AD-15 classifier distinguishes gate-frozen, no-releasable, rejected, compliant,
-deferred, missing-artifact, partial-publish, and other non-compliant attempts. The
-`publication_started` marker is set immediately before the first product-publication mutation;
-attestation registration and protected-job start do not set it. External bytes or state inconsistent
-with that marker are a partial-publication incident.
+deferred, missing-artifact, partial-publish, and other non-compliant attempts under one strict ordered
+precedence. The `publication_started` marker is set immediately before the first product-publication
+mutation; attestation registration and protected-job start do not set it. Any attempt with
+`publication_started=true` or external bytes that does not pass full compliant verification—including
+zero external bytes after `publication_started=true` and/or a concurrent missing required artifact—
+classifies as `partial-publish-incident` first and requires immutable incident preservation. In
+`frontcomposer.release-ledger-record.v2`, verified skipped-publisher attempts (such as `gate-frozen`
+and `no-releasable-commits`) record `actors.environment.review_state: "not-requested"` with
+`approvers: []` and `incident: null`, distinct from unavailable API data (`actors.environment: null`)
+and from missing Release Owner approval when the protected publisher ran (`review_state:
+"missing-approval"`, failing closed).
 
 After publication, that independent verifier downloads NuGet and GitHub assets. GitHub package bytes
 must exactly match the sealed checksums. Because NuGet.org repository-signs an unsigned submission by
@@ -365,15 +379,26 @@ Ownership boundaries:
 
 Production publication is halted. The November 19 authenticated read returned `HEXALITH_RELEASE_PUBLISH_ENABLED=false` at 09:36:24 UTC, and the second read confirmed it. Those observations satisfy NC-35 as of that date. The earlier November 16 true reading and publications through v6.0.0 remain in the incident history under NC-36. The flag can deny a release. Enabling publication requires a separate Release Owner decision after conformance and incident obligations are met. [NC-35 readback](architecture/architecture-gov-1-2026-07-19/nonconformance-register-2026-09-08.md#nc-35-stop-observation-on-2026-11-19)
 
-The **GOV-1 split implementation gate** is the canonical packet and approval-projection protocol in the
+The **GOV-1 split implementation gate** is the canonical packet and approval protocol in the
 spine's Deferred section. It requires
 a CI-retained packet, authenticated live checks, five reviewer reports and a closed nonconformance register.
-The first protected-main PR records the artifact coordinates and reviewed hashes in the owning spec.
-An independent Release Owner approves the unchanged head. The second PR records the authenticated
-review. Both required checks retrieve and rehash the original CI bytes. If a required artifact has
-expired, qualify a fresh complete set and obtain fresh reviews. A stale
-spine hash, mixed candidate/Builds/policy/evaluator evidence, unavailable source evidence, any open row,
-direct push, or squash/rebase fails the gate.
+Its equality map scopes evaluator bindings per stage—CI handoff to its active-policy CI evaluator,
+gate-frozen Release handoff to the packet's Release `builds_commit` and `caller_blob_sha256`, and
+verification to the authenticated Release run and independent `post_release` evaluator—so distinct
+active-policy CI and Release Builds pins remain valid under AD-13.
+Approval follows `len(release_owner_logins)` (mirroring AD-15 and AD-18): in multi-owner mode
+(`len >= 2`), a first protected-main PR records the artifact coordinates and reviewed hashes in the
+owning spec for an independent Release Owner `APPROVED` review and a second projection PR records the
+authenticated review while both required checks retrieve and rehash the original CI bytes; in
+single-owner mode (`len == 1`, where GitHub rejects self-approval with HTTP 422), one non-squashed
+protected-main PR with a GitHub-verified commit signature by the sole Release Owner records the
+coordinates, hashes, and canonical approval payload, passes the required live `GOV-1 split
+conformance` check that retrieves and rehashes the original CI bytes and verifies the signature, and
+merges unchanged through the no-bypass `main` ruleset (`require_signed_commits: true`, PR + required
+checks, no direct push; `production` still enforces `can_admins_bypass: false` and UI approval). If a
+required artifact has expired, qualify a fresh complete set and obtain fresh reviews. A stale
+spine hash, mixed candidate/Builds/policy/evaluator evidence, unavailable source evidence, unsigned
+or unverified single-owner commit, any open row, direct push, or squash/rebase fails the gate.
 
 The owner approved the revised incident runbook and exercised its 15-minute acknowledgement and 60-minute containment targets on November 17. GOV-I remains in review. G-8 still needs verified immutable incident preservation, acceptance and activation of the exact Builds actions, the candidate-free publisher, protected-main evidence, formal GOV-ACCEPT-1/2 and a separate re-enable decision. GOV-SRC-1 delivered the November 16 source reconciliation. A later edit, including this one, requires the affected source digests to be reviewed again. [Runbook receipt](../implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md#final-revised-runbook-approval-and-completion-receipt--2026-11-17) · [PRD gate decisions](prd.md#01-v10-readiness-milestone-gates)
 

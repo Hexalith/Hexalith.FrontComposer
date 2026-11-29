@@ -7,7 +7,7 @@ paradigm: 'bounded committed-object graph'
 scope: 'GOV-1 shared-catalog compatibility and dependency provenance'
 status: final
 created: '2026-07-19'
-updated: '2026-11-22'
+updated: '2026-11-29'
 binds: ['GOV-1', 'parent:approved-gov-1-amendment', 'parent:semantic-catalog-compatibility', 'parent:fr-24-exact-artifact-pipeline', 'parent:pre-publication-authorizes-only', 'parent:ownership-boundaries', 'parent:build-rel-1-governed-reusable-mode', 'parent:no-runtime-or-ux-change']
 sources:
   - _bmad-output/planning-artifacts/architecture.md
@@ -16,6 +16,8 @@ sources:
   - _bmad-output/planning-artifacts/g2-hexalith-builds-inline-pre-publish-gate-request.md
   - _bmad-output/planning-artifacts/architecture/architecture-gov-1-2026-07-19/validation-report-2026-09-08.md
   - _bmad-output/planning-artifacts/architecture/architecture-gov-1-2026-07-19/validation-report-2026-09-09.md
+  - _bmad-output/planning-artifacts/architecture/architecture-gov-1-2026-07-19/validation-report-2026-11-21.md
+  - _bmad-output/planning-artifacts/implementation-readiness.md
   - https://git-scm.com/docs/git-ls-tree
   - https://git-scm.com/docs/git-config#Documentation/git-config.txt---blobltblobgt
   - https://docs.python.org/3/library/json.html
@@ -175,10 +177,16 @@ The amendment governs the FrontComposer implementation of AD-12/13/16/17/18/19 b
 - **Binds:** collectors, diffs, offline verification, live verification, and test fixtures.
 - **Prevents:** duplicate suppression, unstable array order, and incompatible graph digests.
 - **Rule:** record every depth-1/2 edge, including self/back-reference edges, before object-read or
-  catalog-validation deduplication. Edge uniqueness is `(owner_repository, owner_commit, path)`; owner
-  object reads deduplicate by `(repository, commit)` without suppressing edges. Each edge contains
-  `owner_repository`, `owner_commit`, `path`, `repository`, `commit`, and `depth`; Builds edges
-  additionally contain raw-byte `catalog_sha256` and nullable `catalog_contract_version`. Sort by
+  catalog-validation deduplication. Physical edge uniqueness in the graph envelope is
+  `(owner_repository, owner_commit, path)`; owner object reads deduplicate by `(repository, commit)`
+  without suppressing edges. Because depth 1 has one explicit root owner and AD-3 forbids duplicate
+  normalized identities or duplicate paths within one `.gitmodules`, every depth-2 `owner_repository`
+  appears at most once at depth 1 and therefore carries at most one `owner_commit` at depth 2; the
+  AD-8 logical diff key `(depth, owner_repository, path, repository)` is therefore also unique in
+  every valid v1 graph, keeping depth-1 and depth-2 edges distinct even when a root self-references an
+  earlier commit of its own repository. Each edge contains `owner_repository`, `owner_commit`, `path`,
+  `repository`, `commit`, and `depth`; Builds edges additionally contain raw-byte `catalog_sha256` and
+  nullable `catalog_contract_version`. Sort by
   `(depth, owner_repository, owner_commit, path, repository, commit)` using ordinal comparison.
 
 ### AD-5 — `[ADOPTED]` v1 canonical material and digest
@@ -278,15 +286,24 @@ The amendment governs the FrontComposer implementation of AD-12/13/16/17/18/19 b
   merge-base computation carries full history, and a depth-1 fetch is never the sole source. For
   pushes, compare the non-zero `github.event.before` with `github.sha`; a zero/unavailable base takes
   the fail-closed full-affected diagnostic path of AD-12. Record all revisions and collect/build the
-  same candidate. Diff logical edges keyed by `(owner_repository, path, repository)`. **Unchanged
-  relation:** two logical edges with the same key are unchanged iff every member except a depth-1
-  `owner_commit` is equal (depth-2 edges compare all members); any other difference is `changed`; a key
-  present on one side only is `added`/`removed`. A graph is unchanged iff every logical edge is
-  unchanged and none is added or removed. Classify depth-1 changes first: added/changed edges build
-  the candidate target, removed edges build FrontComposer root, and a changed/removed depth-1 edge
-  subsumes every depth-2 change owned by its prior/candidate module. Remaining depth-2 changes build
-  their candidate owner or collapse to FrontComposer root when that owner is absent. Deduplicate by
-  canonical identity; an unchanged graph builds no module. Argv and evidence-only dispositions come
+  same candidate. Diff logical edges keyed by `(depth, owner_repository, path, repository)` (serialized
+  in diff evidence as closed `changes[*].key` `{depth, owner_repository, path, repository}`); any
+  duplicate logical diff key within the base or candidate graph fails closed rather than overwriting an
+  edge, preserving distinct depth-1 and depth-2 entries when a root self-references a prior commit of
+  its own repository. **Unchanged relation:** two logical edges with the same
+  `(depth, owner_repository, path, repository)` key are unchanged iff every member except a depth-1
+  `owner_commit` is equal (depth-2 edges compare all members, including `owner_commit`); any other
+  difference is `changed`; a key present on one side only is `added`/`removed`. A graph is unchanged
+  iff every logical edge is unchanged and none is added or removed. Classify depth-1 changes first:
+  added/changed edges build the candidate target, removed edges build FrontComposer root, and an
+  added/changed/removed depth-1 edge subsumes every depth-2 change owned by its prior/candidate module.
+  Remaining depth-2 changes build their candidate owner or collapse to FrontComposer root when that
+  owner is absent. Deduplicate by canonical identity; an unchanged graph builds no module. When
+  resolving affected-module build commits, FrontComposer root always materializes at the explicit
+  candidate root commit (never at a historical self-referenced commit), while any non-root module
+  selected at multiple distinct depth-1 commits fails closed. Mandatory diff fixtures pin a
+  previous-root self-selector with a change at only one depth (depth-1 only and depth-2 only) and
+  assert both non-colliding diff keys and the exact affected owner. Argv and evidence-only dispositions come
   from the active policy registry; every `build` row is a standalone Release-configuration build with
   NuGet-resolved dependencies (`Configuration=Release`, `UseNuGetDeps=true`), and candidates supply no
   executable policy. Each build materializes the exact candidate owner commit in isolation; an
@@ -404,7 +421,14 @@ The amendment governs the FrontComposer implementation of AD-12/13/16/17/18/19 b
 
   **Activation.** For a PR the active policy is read from `event_base`; for a push, from the non-zero
   `github.event.before`; at release, from the handoff `dependency_policy.commit`, which must equal
-  `revisions.base`. Base and candidate graphs are evaluated with that one revision, and evidence
+  `revisions.base`. For `post_release` (`release-evidence.yml`) and `incident_recovery`
+  (`release-incident-preservation.yml`), the active policy authorizing their own stage closure (and
+  supplying `release_owner_logins` when no authenticated `ci_handoff` exists, such as
+  `deferred-no-ci-handoff` or `missing-artifact`) is read from the first-parent commit of their
+  authenticated `main` workflow run head (`head_sha^1`, preserving prior-base activation); whenever an
+  authenticated `ci_handoff` is present, `ci_handoff.dependency_policy.commit` remains the sole active
+  policy for validating the Release attempt's CI/Release closures, dependency graph, fallback
+  authorization, and Release Owner approvals. Base and candidate graphs are evaluated with that one revision, and evidence
   records its repository, canonical path, 40-hex commit, raw SHA-256, and schema. A policy change
   cannot authorize itself: it becomes eligible only as the active base policy of a later change. A
   zero/unavailable `before` cannot select trust: the run may evaluate the candidate policy for
@@ -415,22 +439,47 @@ The amendment governs the FrontComposer implementation of AD-12/13/16/17/18/19 b
   the first policy landed on 2026-07-19; no bootstrap mode is reachable.
 
   **Evaluator authorizations.** `evaluator_authorizations` is an object keyed by stage `ci`, `release`,
-  `post_release`, and `incident_recovery`, each an array of rows
+  `post_release`, and `incident_recovery`, each an array of closed policy rows
   `{stage, caller, reusable, actions, closure_digest}` sorted
-  ordinally by `(caller.repository, caller.workflow_path, caller.blob_sha256, closure_digest)` with
-  `caller.blob_sha256` unique within a stage. `caller` is `{repository, workflow_path, blob_sha256}` so
-  a future local workflow blob can be approved before its commit exists; `reusable` is
-  `{repository, workflow_path, commit, blob_sha256}` for `ci` and `release` and JSON `null` for
-  `post_release` and `incident_recovery`, whose callers reach no reusable workflow; every action is
-  `{repository, path, commit, blob_sha256}`, unique, and sorted ordinally by that tuple. A closure
-  contains only sources reachable from the caller; adding an unreachable root is forbidden. External
-  commits are literal lowercase 40-hex. `closure_digest` is SHA-256 over the AD-5 canonical bytes of
-  the other four members. The PR gate recomputes every added or changed row's closure from the exact
+  ordinally by `(caller.repository, caller.workflow_path, caller.blob_sha256, reusable_blob_key,
+  closure_digest)` (where `reusable_blob_key` is `reusable.blob_sha256` when `reusable` is non-null
+  and `""` when `reusable` is `null`). Within `ci`, `post_release`, and `incident_recovery`,
+  `caller.blob_sha256` is unique; within `release`, `(caller.blob_sha256, reusable.blob_sha256)` is
+  unique so a policy revision can pre-authorize a successor `release-publish.yml` blob alongside the
+  current one even when `release.yml` is unchanged. In a policy row, `caller` is the **3-member policy-lookup
+  projection** `{repository, workflow_path, blob_sha256}` (no `commit`) so a future local workflow blob
+  can be approved before its commit exists; this is distinct from the **4-member AD-13 wire `caller`**
+  `{repository, workflow_path, commit, blob_sha256}` carried in runtime handoff/ledger evidence.
+  `reusable` is `{repository, workflow_path, commit, blob_sha256}` for `ci` and `release` and JSON
+  `null` for `post_release` and `incident_recovery`, whose callers reach no reusable workflow; every
+  action is `{repository, path, commit, blob_sha256}`, unique, and sorted ordinally by that tuple. A
+  closure contains only sources reachable from the caller; adding an unreachable root is forbidden.
+  External commits are literal lowercase 40-hex. `closure_digest` is SHA-256 over the AD-5 canonical
+  bytes of the policy row's other four members (`{stage, caller, reusable, actions}` using the 3-member
+  policy `caller`). To authorize a 4-member-caller AD-13 wire `evaluator` for a stage, project its
+  `caller` down to `{repository, workflow_path, blob_sha256}` by dropping `caller.commit`: for `ci`,
+  `post_release`, `incident_recovery`, and historical Builds-hosted `release` records, compute
+  `closure_digest` over `{stage, caller, reusable, actions}` and require exactly one byte-identical row
+  in `evaluator_authorizations[stage]`; for the FrontComposer same-repository `release` call
+  (`reusable.repository == github.com/hexalith/hexalith.frontcomposer`,
+  `reusable.workflow_path == .github/workflows/release-publish.yml`), where the wire evaluator binds
+  `reusable.commit == candidate` while the active prior-base policy row may pre-authorize the identical
+  publisher blob at an earlier reviewed `row.reusable.commit`, require exactly one row in
+  `evaluator_authorizations.release` whose `stage`, 3-member `caller`, `reusable.{repository,
+  workflow_path, blob_sha256}`, and `actions` all match and whose `closure_digest` equals SHA-256 over
+  the AD-5 canonical bytes of that policy row's `{stage, caller, reusable, actions}` (with its reviewed
+  `row.reusable.commit`), while runtime verification independently authenticates wire
+  `caller.commit == reusable.commit == candidate` and both committed workflow blobs at `candidate`.
+  The PR gate recomputes every added or changed row's closure from the exact
   caller/reusable/action blobs it names and fails closed on any `actions` or `closure_digest`
   difference, so a row is never trusted on its own word; the caller blob is located by
   `caller.blob_sha256` either at `caller.workflow_path` in the candidate commit or in a committed
   fixture file under `tests/ci-governance/fixtures/`, and a row whose caller blob is found in neither
-  fails closed. A policy revision may pre-authorize a next
+  fails closed. For a FrontComposer same-repository `release` row, `row.reusable.commit` must be an
+  already-merged ancestor of `event_base` whose committed `release-publish.yml` blob hashes to
+  `row.reusable.blob_sha256` (no fixture fallback for `reusable`; a new `release-publish.yml` lands
+  first on `main` without release eligibility, is then authorized in a policy-only commit citing that
+  merged commit, and activates for subsequent candidates once that policy becomes the active base). A policy revision may pre-authorize a next
   closure. For the same-repository Release call, the earlier policy may name an identical publisher blob at a reviewed commit. Authenticate the actual called workflow at the candidate commit and require the same blob hash before accepting its signer or issuing credentials. Switching the caller requires the earlier policy to be active. A closure absent from the active registry fails the push gate, release, or
   verification; it is never a soft deferral. A `post_release` or `incident_recovery` evaluator executes
   only commands whose complete text is in its pre-authorized caller blob and pinned actions in its exact closure. It never
@@ -571,11 +620,37 @@ The amendment governs the FrontComposer implementation of AD-12/13/16/17/18/19 b
   `{repository, workflow_path, run_id, run_attempt, event, branch, candidate}` with literal event
   `push`, branch `main`, and integer run coordinates >= 1; `revisions` is `{base, candidate, merge_base}`
   with `merge_base` null for push evidence; `dependency_policy.commit` equals `revisions.base` exactly,
-  not merely a commit carrying an identical blob; `evaluator` is
-  `{caller, reusable, actions, definition_digest}` in the AD-12 source shapes with `definition_digest`
-  = SHA-256 over the canonical bytes of `{caller, reusable, actions}`; policy and graph use the closed
-  AD-14/AD-5 shapes. Release recomputes `definition_digest` and the raw handoff SHA-256 and binds both
-  into AD-17.
+  not merely a commit carrying an identical blob; policy and graph use the closed AD-14/AD-5 shapes.
+
+  **Wire evaluator shape vs. policy-lookup projection.** Every runtime handoff and ledger `evaluator`
+  (CI, Release, `post_release`, and `incident_recovery`, matching `eng/dependency_handoff.py`'s wire
+  `caller`/`definition_digest` contract, extended under G-8 for `reusable: null`, `incident_recovery`,
+  and same-repository `release` lookup) is the
+  closed 4-member object `{caller, reusable, actions, definition_digest}` where:
+  - `caller` is the **4-member wire caller** `{repository, workflow_path, commit, blob_sha256}` — NOT
+    the 3-member AD-12 policy-lookup projection. For `ci` and `release`, `caller.commit` must equal the
+    authenticated `candidate` commit and `caller.blob_sha256` must equal the committed Git blob SHA-256
+    at `candidate:caller.workflow_path`; for `post_release` and `incident_recovery`, `caller.commit` is
+    the exact authenticated commit running that verifier or recovery workflow and `caller.blob_sha256`
+    is its committed blob SHA-256 there.
+  - `reusable` is `{repository, workflow_path, commit, blob_sha256}` for `ci` (pinned Builds
+    `domain-ci.yml` commit) and `release` (FrontComposer `.github/workflows/release-publish.yml` with
+    `reusable.commit == candidate` and `reusable.blob_sha256` equal to its committed blob at
+    `candidate`; historical Builds-hosted Release records retain their pinned Builds commit), and JSON
+    `null` for `post_release` and `incident_recovery`.
+  - `actions` is the ordinally sorted unique array of `{repository, path, commit, blob_sha256}` items.
+  - `definition_digest` is SHA-256 over the AD-5 canonical bytes of `{caller, reusable, actions}` using
+    the **4-member wire `caller`** (so `caller.commit` enters `definition_digest`, whereas AD-12 policy
+    lookup strips `caller.commit` to the 3-member projection `{repository, workflow_path, blob_sha256}`
+    and matches the policy row's `closure_digest` per AD-12). Release recomputes `definition_digest` and
+    the raw handoff SHA-256 and binds the raw handoff SHA-256 into AD-17 (`ci.evidence_sha256`),
+    transitively binding the CI `evaluator.definition_digest`.
+
+  **Evaluator wire vs. policy-lookup golden vectors (mandatory shared fixture).** A shared CI/Release
+  fixture pins exact 4-member wire shapes, candidate commit equality, 3-member policy projections, and
+  both digests:
+  - *CI vector:* with candidate commit `"1"*40`, `caller = {repository:"github.com/hexalith/hexalith.frontcomposer", workflow_path:".github/workflows/ci.yml", commit:"1"*40, blob_sha256:"a"*64}`, `reusable = {repository:"github.com/hexalith/hexalith.builds", workflow_path:".github/workflows/domain-ci.yml", commit:"2"*40, blob_sha256:"b"*64}`, and `actions = [{repository:"github.com/actions/checkout", path:"action.yml", commit:"3"*40, blob_sha256:"c"*64}]`, wire `definition_digest` (4-member `caller`) is `f4a568e1aca329bd82a8dae447ec8c46d994df07014f9a4cb65b532579f50815` while the matched `ci` policy row `closure_digest` (3-member `caller`, `stage:"ci"`) is `5efc337aedd2537979f1ed64ac796313422ff4fa08db4c2e507542cae42aa5c5`.
+  - *Release same-repository vector:* with candidate `"1"*40`, wire `caller` at `release.yml` (`commit:"1"*40`, `blob_sha256:"e"*64`), wire `reusable` at FrontComposer `release-publish.yml` (`commit:"1"*40`, `blob_sha256:"d"*64`), and `actions = [{repository:"github.com/hexalith/hexalith.builds", path:"Github/publish-domain-release/action.yml", commit:"5"*40, blob_sha256:"f"*64}]`, wire `definition_digest` is `24dce1edb7edfe7b46b9514cff6fb8da92765a5d49f2b369c0cc8d3876006d54`; the matched prior-base `release` policy row carries the 3-member `caller` (no `commit`) and the prior reviewed `reusable.commit:"4"*40` with identical `reusable.blob_sha256:"d"*64`, giving policy `closure_digest` `27503380e9efe9dfe026c409e190aa514256e04b8d2f58c2f2a468fd606365b5`.
 
   **Evaluator trust.** Match the CI and Release caller blobs at the candidate commit against the active policy rows for their stages. CI binds its literal Builds `domain-ci.yml` revision. FrontComposer Release binds `release.yml`, the same-repository `release-publish.yml` at the candidate, and the closure of every reachable action. Authenticate the actual called commit and blob under AD-12 before using that publisher. Missing rows or a changed blob fail closed. The CI and Release Builds pins can differ.
 
@@ -634,7 +709,55 @@ The amendment governs the FrontComposer implementation of AD-12/13/16/17/18/19 b
   the normative CI copy named `dependency-release-handoff.json`, or (b)
   `release-verification-handoff.deferred.json` only when no CI handoff was authenticated. An archive
   containing neither, both, duplicate normative names, or a CI copy whose raw SHA-256 differs from
-  `ci_handoff.evidence_sha256` is `missing-artifact`, never a deferral; other files are non-normative.
+  `ci_handoff.evidence_sha256` is `missing-artifact`, never a deferral (unless Priority 1
+  `partial-publish-incident` applies); other files are non-normative.
+
+  **Deferred sentinel (`release-verification-handoff.deferred.json`).** Under G-8 (migrating the legacy
+  three-field `{ok, deferred, error}` emitter in `.github/workflows/release.yml` alongside handoff v3),
+  the deferred sentinel is closed, duplicate-member-free schema
+  `hexalith.release-verification-handoff-deferred.v1`, exactly
+  `{schema, release_run, deferred, reason, candidate, publish_gate_variable, publication_started, error}`:
+  - `schema`: literal `"hexalith.release-verification-handoff-deferred.v1"`.
+  - `release_run`: the exact AD-15 projection
+    `{repository, workflow_path, run_id, run_attempt, job_results, conclusion}` where `repository` is
+    `"github.com/hexalith/hexalith.frontcomposer"`, `workflow_path` is `".github/workflows/release.yml"`,
+    `run_id` and `run_attempt` are positive safe integers matching the authenticated GitHub Actions
+    Release API run/attempt and the containing `release-verification-handoff-<run_id>-<run_attempt>`
+    artifact name, `job_results` is the closed direct-needs map (authenticated directly against the
+    GitHub Actions Jobs API, and against the active-policy-authorized `release.yml` caller topology
+    when dispatched on `refs/heads/main`, never against an unauthenticated off-`main` branch workflow
+    blob), and `conclusion` is the deterministic AD-15 three-state projection.
+  - `deferred`: literal JSON boolean `true`.
+  - `reason`: literal `"ci-handoff-not-authenticated"`.
+  - `candidate`: the exact lowercase 40-hex commit matching the authenticated Release API `head_sha`
+    (never the all-zero OID) whenever the Release API `head_sha` is a valid non-zero 40-hex commit;
+    JSON `null` is permitted **only** when the authenticated Release API `head_sha` itself is absent or
+    malformed (an emitter must read `github.sha`, never omit `candidate` because an upstream job output
+    is empty). The verifier copies this exact authenticated value into `ledger.candidate`.
+  - `publish_gate_variable`: literal Release-run value of `HEXALITH_RELEASE_PUBLISH_ENABLED` as a
+    nonempty JSON string (for example `"true"` or `"false"`) or JSON `null` when unset — never a JSON
+    boolean.
+  - `publication_started`: literal JSON boolean `false` (any `true` value or observed external
+    publication evidence routes to Priority 1 `partial-publish-incident`, never deferral).
+  - `error`: nonempty ASCII diagnostic string of at most 512 bytes (diagnostic text only, never parsed
+    for control flow).
+
+  To accept `deferred-no-ci-handoff`, the post-release verifier must additionally authenticate through
+  read-only GitHub Actions APIs that (1) `release-verification-handoff.deferred.json` is the sole
+  normative archive member, (2) every `release_run` coordinate and `candidate` match the authenticated
+  Release run (`candidate: null` rejected whenever Release API `head_sha` is a valid non-zero 40-hex
+  commit), (3) the CI-authentication stage did not succeed (no CI handoff was authenticated), the
+  protected publisher never entered `production`, and if the run approvals API succeeded it observed
+  zero `production` approvals (`review_state != "unexpected-approval"`), and (4) no external GitHub
+  Release or NuGet publication evidence exists. Any malformed JSON, duplicate/missing/unknown member,
+  invalid literal/type/bound, coordinate mismatch, or authenticated run evidence showing that CI
+  authentication succeeded or the publisher ran fails closed as **`missing-artifact`**
+  (`incident: {kind: "missing-artifact", phase: "handoff"}`), unless Priority 1
+  `partial-publish-incident` applies. A structurally valid, coordinate-matched deferred sentinel whose
+  sole disqualification from `deferred-no-ci-handoff` is an observed `production` deployment approval
+  (`review_state: "unexpected-approval"`) does not trigger Priority 3 `missing-artifact`; it routes
+  deterministically to Priority 5 **`non-compliant`** (`incident: {kind: "non-compliant", phase:
+  "publisher"}`), unless Priority 1 `partial-publish-incident` applies.
 
   The duplicate-member-free handoff schema is `hexalith.release-verification-handoff.v3`, exactly
   `{schema, release_run, quality_run, ci_handoff, candidate, dependency_policy,
@@ -654,13 +777,16 @@ The amendment governs the FrontComposer implementation of AD-12/13/16/17/18/19 b
   `publication_candidate` is JSON `null` when the builder did not succeed or exactly
   `{artifact_name, artifact_id, run_id, run_attempt, archive_sha256, descriptor_sha256}` with positive
   integer coordinates, the current Release run/attempt, the exact run-bound artifact name, and strict
-  64-hex digests. It is required after builder success, including the no-releasable case; if the
-  publisher starts, the descriptor must additionally carry a non-null release plan. A null value after
-  builder success, or a non-null value whose builder did not succeed, is `missing-artifact`. `release`
-  is exactly
+  64-hex digests. It is required after builder success, including the no-releasable case; a null value
+  after builder success, or a non-null value whose builder did not succeed, is `missing-artifact`
+  (unless Priority 1 `partial-publish-incident` applies). If the publisher enters `production` while
+  `release_plan` is `null`, the verifier classifies Priority 1 `partial-publish-incident` if
+  `publication_started=true`, external bytes exist, or external inspection is inconclusive, and
+  otherwise Priority 5 `non-compliant` (phase `publisher`). `release` is exactly
   `{mode, version, tag, github_release_id, publication_started, published, publish_gate_variable}`;
   `mode` is `split-publication-v1`, and `publish_gate_variable` is the literal Release-run value of
-  `HEXALITH_RELEASE_PUBLISH_ENABLED`. `manifest` is JSON `null` before successful final classification
+  `HEXALITH_RELEASE_PUBLISH_ENABLED` as a nonempty JSON string (for example `"true"` or `"false"`) or
+  JSON `null` when unset — never a JSON boolean. `manifest` is JSON `null` before successful final classification
   or exactly `{schema, path, sha256, seal}` where `schema` is `hexalith.release-evidence.v4` and `seal`
   is the AD-14 `seal.hash` and `path` is `release-evidence.json`. `attestation` is JSON `null`
   before its protected-publisher step or exactly `{status, bundle, fallback}`. For
@@ -683,21 +809,40 @@ The amendment governs the FrontComposer implementation of AD-12/13/16/17/18/19 b
   Release evaluator shape. Unavailable fields are JSON `null`; unpublished attempts have an empty
   asset array.
 
-  **Attempt classifier.** A governed attempt is an authenticated AD-13 operator Release run that
-  obtained the CI handoff and whose caller blob matches the active `release` evaluator for the exact
-  AD-19 FrontComposer workflow/action closure. Authenticate exactly one builder in `release.yml` and one publisher in the called `release-publish.yml`. Preserve the classifier’s exact API job identities, `release / build-publication-candidate` and `release / publish-publication-candidate`, in the authorized definitions. A missing or duplicate role, another publication-capable job, or a
-  topology/handoff disagreement fail closed as `missing-artifact`. The builder job never starts
-  publication. With a literal `true` publish gate and non-null release plan, pinned publisher code sets
-  `publication_started=true` immediately before the first NuGet push or GitHub Release/tag/asset
-  mutation; merely starting the protected job or minting its prerequisite attestation does not set it.
-  `published` is true iff that marker exists and the authenticated publisher job concluded `success`.
-  A skipped publisher requires both booleans false; a successful publisher with a release plan requires
-  both true; a failed/cancelled publisher may report `publication_started` false only when external API
-  inspection confirms that no package/Release mutation occurred. With any non-`true` gate value the
-  publisher must be skipped, both booleans are false, and the disposition is `gate-frozen`. Any NuGet
-  or GitHub Release publication observed while `publication_started=false`, or any mismatch between
-  authenticated job state, the owner-controlled marker, and these fields, is
-  `partial-publish-incident`.
+  **Attempt classifier.** A governed attempt is an authenticated AD-13 operator Release run
+  (`run_attempt == 1`; any `run_attempt > 1` re-run is ineligible for non-incident dispositions per
+  AD-18) that obtained the CI handoff and whose caller blob matches the active `release` evaluator for
+  the exact AD-19 FrontComposer workflow/action closure. Authenticate exactly one builder in
+  `release.yml` and one publisher in the called `release-publish.yml`. Preserve the classifier’s exact
+  API job identities, `release / build-publication-candidate` and
+  `release / publish-publication-candidate`, in the authorized definitions. Because GitHub Actions'
+  `GET /actions/runs/<run_id>/attempts/<run_attempt>/jobs` may report a skipped reusable workflow call
+  (`release:`) in any of three authenticated API shapes — (i) `release / publish-publication-candidate`
+  with `conclusion: "skipped"`, (ii) caller-level `release` with `conclusion: "skipped"` (omitting
+  inner jobs), or (iii) omitting both `release` and `release / publish-publication-candidate` from the
+  jobs array entirely while the authenticated handoff/sentinel `release_run.job_results` records the
+  publisher caller job as `skipped` and no other publication-capable job appears in the completed jobs
+  array — all three authenticated shapes represent a **verified skipped publisher**
+  (`publisher_conclusion == "skipped"`, never entered `production`). A missing or duplicate role
+  outside those three verified caller-skip shapes, another publication-capable job, or a
+  topology/handoff disagreement fails closed as
+  `missing-artifact` (unless Priority 1 `partial-publish-incident` applies). The builder job never
+  starts publication. With `publish_gate_variable == "true"` and a non-null release plan, pinned
+  publisher code sets `publication_started=true` immediately before the first NuGet push or GitHub
+  Release/tag/asset mutation; merely starting the protected job or minting its prerequisite attestation
+  does not set it. `published` is true iff that marker exists and the authenticated publisher job
+  concluded `success`. A skipped publisher requires both booleans false; a successful publisher with a
+  release plan and `publish_gate_variable == "true"` requires both true; any non-`skipped` publisher
+  that reports `publication_started=false` requires affirmative external GitHub/NuGet API confirmation
+  that zero package/Release mutations occurred (inconclusive inspection triggers Priority 1
+  `partial-publish-incident`). With any `publish_gate_variable != "true"` the publisher must be
+  skipped, both booleans are false, and `prepublication_denial` is `null`; if the builder also
+  concluded `success` or `skipped` (and all other checks pass) the disposition is `gate-frozen`,
+  whereas if the builder concluded `failure` or `cancelled` under a non-`"true"` gate the disposition
+  is Priority 5 `non-compliant` (phase `builder`). If the publisher nevertheless ran (did not conclude
+  `skipped`) despite `publish_gate_variable != "true"` or `release_plan == null`, Priority 1 classifies
+  `partial-publish-incident` whenever `publication_started=true`, external bytes exist, or external
+  inspection is inconclusive, and otherwise Priority 5 classifies `non-compliant` (phase `publisher`).
 
   The post-release workflow authenticates the Release and quality run projections through read-only
   Actions APIs, downloads the named Release artifact, and independently authenticates/downloads the CI
@@ -715,11 +860,15 @@ The amendment governs the FrontComposer implementation of AD-12/13/16/17/18/19 b
   attestation/fallback, repository signature, or
   candidate/policy/evaluator projection is an incident; post-release verification never authorizes.
 
-  **Ledger.** `frontcomposer.release-ledger-record.v2` is duplicate-member-free and exactly
+  **Ledger.** `release-evidence.yml` uploads each authenticated machine observation in exactly one
+  run-bound `release-ledger-record-<run_id>-<run_attempt>` artifact containing
+  `release-ledger-record.json` (where `<run_id>` and `<run_attempt>` are the verification run's
+  coordinates). `frontcomposer.release-ledger-record.v2` is duplicate-member-free and exactly
   `{schema, release_run, reported_conclusion, quality_run, verification_run, candidate, disposition,
   prepublication_denial, published, tag, manifest_verified, attestation_verified, published_bytes_verified,
   repository_signatures_verified, incident, evaluator, actors, environment_protection,
-  publish_gate_variable}`. Run projections are
+  publish_gate_variable}`. `publish_gate_variable` is always a nonempty JSON string (for example
+  `"true"` or `"false"`) or JSON `null` when unset — never a JSON boolean. Run projections are
   `{repository, workflow_path, run_id, run_attempt, conclusion}` with positive integer coordinates;
   `conclusion` is one of `{success, failure, cancelled, action_required, neutral, skipped, stale,
   startup_failure, timed_out}`, and an unavailable or future value fails closed; booleans are JSON
@@ -731,26 +880,62 @@ The amendment governs the FrontComposer implementation of AD-12/13/16/17/18/19 b
 
   | Disposition | Required condition |
   | --- | --- |
-  | `deferred-no-ci-handoff` | The sole normative member is a valid deferred sentinel; no CI handoff was authenticated; terminal incident state per FC-DEP-1. |
-  | `gate-frozen` | Publish-gate value is not literal `true`; publisher skipped; no external bytes exist, regardless of whether the builder ran. |
-  | `no-releasable-commits` | Gate is literal `true`; builder succeeded; its authenticated descriptor has `release_plan: null`; publisher skipped; no external bytes exist. |
-  | `rejected-before-publication` | Gate is literal `true`; the authenticated handoff has one valid `prepublication_denial`; publisher did not publish; no external bytes exist. |
-  | `compliant-candidate` | Gate is literal `true`; the descriptor has a non-null release plan; publisher succeeded; manifest, mandatory attestation/fallback, published bytes, and repository signatures all verify. |
-  | `missing-artifact` | A required artifact/member/topology is absent, duplicate, malformed, or unauthenticated. |
-  | `partial-publish-incident` | Publication started or external bytes exist, but publication or verification is incomplete/unequal. |
-  | `non-compliant` | Any other authenticated contract, authorization, or verification failure. |
+  | `partial-publish-incident` | Any of the closed Priority 1 triggers holds — (a) `publication_started=true` (even with zero external bytes and/or a concurrent missing required artifact), (b) any external GitHub Release/draft/tag/asset or NuGet publication evidence exists, (c) external GitHub/NuGet inspection is inconclusive after `publication_started=true` OR after any non-`skipped` publisher job, (d) `published=true` while `publication_started=false` or while the publisher did not conclude `success`, or (e) publisher concluded `success` with non-null `release_plan` and `publish_gate_variable == "true"` while `publication_started=false` or `published=false` — AND full `compliant-candidate` verification does not succeed. |
+  | `deferred-no-ci-handoff` | Priority 1 does not match; the sole normative member is a valid `hexalith.release-verification-handoff-deferred.v1` sentinel matching authenticated run coordinates (`candidate` matching valid 40-hex API `head_sha`), confirming no CI handoff was authenticated, the publisher never entered `production`, and no unexpected `production` approval was observed; terminal incident state per FC-DEP-1. |
+  | `missing-artifact` | Priorities 1–2 do not match; a phase-required artifact, normative archive member (including a malformed or coordinate-mismatched deferred sentinel, but excluding a structurally valid coordinate-matched deferred sentinel disqualified solely by `review_state: "unexpected-approval"`), or required job topology (outside the three verified caller-skip shapes) is absent, duplicate, malformed, or unauthenticated. |
+  | `rejected-before-publication` | Priorities 1–3 do not match; `release_run.run_attempt == 1`; `publish_gate_variable == "true"`; `publication_started=false`; `published=false`; no external bytes exist; all reached-phase contract, authorization, and AD-18 actor/environment checks pass (`review_state:"not-requested"` if publisher skipped, or `review_state:"approved"` plus compliant `environment_protection` if publisher entered `production`); and the authenticated handoff has one valid closed `prepublication_denial`. |
+  | `non-compliant` | Priorities 1–4 do not match; any other authenticated contract, policy, evaluator, authorization, verification, `run_attempt > 1`, builder failure under non-`"true"` gate, non-`skipped` publisher under non-`"true"` gate or null `release_plan` with verified zero external bytes, or AD-18 actor/environment check fails, or zero/multiple Priority 6 states match. |
+  | `gate-frozen` | Priorities 1–5 do not match; `release_run.run_attempt == 1`; `publish_gate_variable` is not literal `"true"`; builder concluded `success` or `skipped`; publisher verified `skipped`; `publication_started=false`; `published=false`; `prepublication_denial=null`; no external bytes exist; `environment_protection` is non-null; and AD-18 confirms `review_state:"not-requested"` with `approvers:[]`. |
+  | `no-releasable-commits` | Priorities 1–5 do not match; `release_run.run_attempt == 1`; `publish_gate_variable == "true"`; builder succeeded with authenticated descriptor `release_plan:null`; publisher verified `skipped`; `publication_started=false`; `published=false`; `prepublication_denial=null`; no external bytes exist; `environment_protection` is non-null; and AD-18 confirms `review_state:"not-requested"` with `approvers:[]`. |
+  | `compliant-candidate` | `release_run.run_attempt == 1`; `publish_gate_variable == "true"`; descriptor has a non-null `release_plan`; publisher concluded `success`; `publication_started=true`; `published=true`; `prepublication_denial=null`; AD-18 confirms `review_state:"approved"` with at least one authorized Release Owner and compliant `environment_protection`; and final manifest v4, mandatory attestation/fallback, immutable non-draft GitHub Release assets, NuGet packages, and repository signatures all verify. |
 
   Required artifacts are phase-dependent: the Release handoff is always required; the publication
   candidate is required after builder success; and a final manifest plus attestation projection are
-  required after the protected authorization step succeeds and before publication starts. Evaluate
-  the mapping in fail-closed precedence: external NuGet/GitHub Release publication evidence makes any
-  incomplete or unequal attempt `partial-publish-incident`; a valid deferred sentinel is
-  `deferred-no-ci-handoff`; otherwise
-  a required artifact/topology failure is `missing-artifact`; otherwise a valid closed
-  `prepublication_denial` is `rejected-before-publication`; otherwise any authorization, contract, or
-  verification failure is `non-compliant`; only then may exactly one other non-incident outcome match.
-  The three non-incident pre-publication states are disjoint by gate value, builder result, and release
-  plan. Zero or multiple matches are `non-compliant`.
+  required after the protected authorization step succeeds and before publication starts. **Total
+  ordered disposition precedence (evaluated strictly in order 1 → 6; applies identically to the
+  classifier, ledger, and incident-recovery trigger):**
+  1. **`partial-publish-incident` (closed predicate):** if **any** of the following holds:
+     (a) authenticated `publication_started == true`,
+     (b) any external GitHub Release/draft/tag/asset or NuGet publication evidence exists,
+     (c) external GitHub/NuGet inspection is inconclusive after `publication_started == true` OR after
+     any non-`skipped` publisher job,
+     (d) `published == true` while `publication_started == false` or while the publisher did not
+     conclude `success`, or
+     (e) the protected publisher concluded `success` with a non-null `release_plan` and
+     `publish_gate_variable == "true"` while `publication_started == false` or `published == false`
+     — evaluate whether **every** `compliant-candidate` requirement succeeds; if all succeed, classify
+     `compliant-candidate`, otherwise classify **`partial-publish-incident`** unconditionally. In
+     particular, `publication_started == true` with zero external bytes (for example, the first
+     draft-creation request failed before creating any external object) AND/OR a concurrent missing,
+     expired, or unauthenticated required artifact ALWAYS resolves to `partial-publish-incident`, never
+     `missing-artifact` or `non-compliant`.
+  2. **`deferred-no-ci-handoff`:** otherwise, if `release-verification-handoff.deferred.json` is the
+     sole normative member and satisfies every schema, literal, coordinate, no-unexpected-approval, and
+     authenticated skipped-publisher/no-CI-handoff check above (transient `environments/production` or
+     approvals API unavailability does not preempt Priority 2).
+  3. **`missing-artifact`:** otherwise, if any phase-required artifact, normative archive member
+     (including a malformed or coordinate-mismatched deferred sentinel, but excluding a structurally
+     valid coordinate-matched deferred sentinel disqualified solely by `review_state:
+     "unexpected-approval"`, which routes to Priority 5), or required job topology (outside the three
+     verified caller-skip shapes) is absent, duplicate, malformed, or unauthenticated (transient
+     actor/environment API unavailability does not preempt Priority 3).
+  4. **`rejected-before-publication`:** otherwise, if `release_run.run_attempt == 1`,
+     `publish_gate_variable == "true"`, `publication_started == false`, `published == false`, all
+     reached-phase contract, authorization, and AD-18 actor/environment checks pass, and the handoff
+     carries one valid closed `prepublication_denial`.
+  5. **`non-compliant`:** otherwise, if any contract, policy, evaluator, authorization, verification,
+     `run_attempt > 1`, builder failure/cancellation under non-`"true"` gate, non-`skipped` publisher
+     under non-`"true"` gate or null `release_plan` with verified zero external bytes, or AD-18
+     actor/environment check fails.
+  6. **Disjoint non-incident states (`gate-frozen` / `no-releasable-commits`):** otherwise, match
+     `gate-frozen` or `no-releasable-commits` (disjoint by `publish_gate_variable`, builder result,
+     and `release_plan`, both requiring `release_run.run_attempt == 1`, non-null
+     `environment_protection`, and AD-18 `review_state:"not-requested"` with `approvers:[]`).
+     Zero or multiple matches fall back to `non-compliant`.
+
+  A shared regression fixture across classifier, ledger, and recovery pins the exact
+  `publication_started=true`, zero-external-bytes, missing-required-archive case to
+  `partial-publish-incident` with mandatory `incident_recovery` preservation.
 
   `incident` is JSON `null` only for `no-releasable-commits`, `gate-frozen`,
   `rejected-before-publication`, and `compliant-candidate`; it is exactly `{kind, phase}` for
@@ -777,30 +962,53 @@ The amendment governs the FrontComposer implementation of AD-12/13/16/17/18/19 b
   decision:"confirmed", signer, authority}` with no surrounding text; its API user equals `signer`,
   it covers `head_sha`, and that unchanged head is merged to protected `main`.
 
-  Sign-off uses two non-squashed, append-only pull requests after the machine observation is durable.
-  The approval PR adds exactly one approval payload at
-  `governance/release-ledger/approvals/<release_run.run_id>-<release_run.run_attempt>-<verification_run.run_id>-<verification_run.run_attempt>-<signer>.json`;
-  its Release Owner review body is the byte-identical approval JSON above. After that head merges,
-  pinned ledger tooling authenticates the server review and opens a distinct projection PR that adds
-  the resulting signoff record at
-  `governance/release-ledger/signoffs/<release_run.run_id>-<release_run.run_attempt>-<verification_run.run_id>-<verification_run.run_attempt>-<signer>-<review_id>.json`
-  without changing the observation or approval payload. A normalized GitHub login matches
+  Sign-off follows `len(release_owner_logins)` in `authority` (mirroring AD-18's single- vs.
+  multi-owner threshold):
+  - **Multi-owner (`len(release_owner_logins) >= 2`):** Sign-off uses two non-squashed, append-only
+    pull requests after the machine observation is durable. The approval PR adds exactly one approval
+    payload at
+    `governance/release-ledger/approvals/<release_run.run_id>-<release_run.run_attempt>-<verification_run.run_id>-<verification_run.run_attempt>-<signer>.json`;
+    its Release Owner review body is the byte-identical approval JSON above. After that head merges,
+    pinned ledger tooling authenticates the server review and opens a distinct projection PR that
+    adds the resulting `frontcomposer.release-ledger-signoff.v1` record at
+    `governance/release-ledger/signoffs/<release_run.run_id>-<release_run.run_attempt>-<verification_run.run_id>-<verification_run.run_attempt>-<signer>-<review_id>.json`
+    without changing the observation or approval payload. The projection PR must itself merge
+    unchanged through protected `main` with an authorized Release Owner approval; verification
+    discovers the unique associated merged PR for the commit that first added the signoff,
+    authenticates its head and approval through the API, and rejects squash/rebase, replacement, or a
+    direct push. The signoff projection must byte-match the first PR's authenticated API response and
+    is valid only after the projection PR merges.
+  - **Single-owner (`len(release_owner_logins) == 1`):** Because GitHub rejects pull-request
+    self-approval (HTTP 422) from a sole contributor, sign-off uses **one** non-squashed, append-only
+    PR merged unchanged through the no-bypass `main` ruleset (PR required, required live checks,
+    `require_signed_commits: true`, no direct push or squash/rebase) adding exactly one
+    `frontcomposer.release-ledger-solo-signoff.v1` file at
+    `governance/release-ledger/signoffs/<release_run.run_id>-<release_run.run_attempt>-<verification_run.run_id>-<verification_run.run_attempt>-<signer>.json`
+    with exact closed members `{schema:"frontcomposer.release-ledger-solo-signoff.v1",
+    observation_key, ledger_record_sha256, decision:"confirmed", signer, authority}` (no
+    self-referential commit or PR fields inside the file) without modifying the machine observation.
+    This schema is valid **strictly** when `len(release_owner_logins) == 1` in `authority` and fails
+    closed whenever `len(release_owner_logins) >= 2`. Verification discovers the unique non-squashed
+    merged PR on protected `main` for the commit that first added that file, authenticates through
+    GitHub's Commits API that the commit carries a GitHub-verified signature
+    (`verification.verified == true`) whose GitHub author/committer equals `signer` (the sole member
+    of `release_owner_logins`), confirms the required live check passed on that unchanged head, and
+    rejects direct push, squash/rebase, unsigned/unverified commits, or replacement.
+
+  A normalized GitHub login matches
   `[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?`; its original API spelling appears in the body while
-  its ASCII-lowercase spelling appears in the path. Exactly one approval and one signoff per
-  `(observation_key, lowercase signer)` is valid; duplicate or replacement paths fail closed. The projection
-  PR must itself merge unchanged through protected `main` with an authorized Release Owner approval;
-  verification discovers the unique associated merged PR for the commit that first added the signoff,
-  authenticates its head and approval through the API, and rejects squash/rebase, replacement, or a
-  direct push. The signoff projection must byte-match the first PR's authenticated API response and is
-  valid only after the projection PR merges. It is valid only for a `compliant-candidate` observation. Zero valid sign-offs leaves the
-  publication visibly pending; later distinct-owner sign-offs sort by lowercase signer and may append
-  but cannot alter the observation or make an
-  incident green. This mechanism is implementation-ineligible until the no-bypass ruleset in Deferred
-  exists.
+  its ASCII-lowercase spelling appears in the path. Exactly one signoff (and, in multi-owner mode, one
+  approval payload) per `(observation_key, lowercase signer)` is valid; duplicate or replacement paths
+  fail closed. Sign-off is valid only for a `compliant-candidate` observation. Zero valid sign-offs
+  leaves the publication visibly pending; later distinct-owner sign-offs sort by lowercase signer and
+  may append but cannot alter the observation or make an incident green. This mechanism is
+  implementation-ineligible until the no-bypass ruleset in Deferred exists.
 
   Immutable GitHub Release assets are durable evidence; run artifacts are short-retention replay
-  material. When a product Release is incomplete or absent after `publication_started`, the
-  candidate-free `.github/workflows/release-incident-preservation.yml` workflow runs as the AD-12
+  material. For every `partial-publish-incident` classified under Priority 1 above (including an
+  incomplete or absent product Release after `publication_started=true` with zero external bytes
+  and/or a missing required artifact, or any external bytes observed with `publication_started=false`),
+  the candidate-free `.github/workflows/release-incident-preservation.yml` workflow runs as the AD-12
   `incident_recovery` stage under the protected `production` environment. Each recovery run creates a
   separate immutable prerelease whose tag and name are exactly
   `release-evidence/incident/<release_run.run_id>-<release_run.run_attempt>/<recovery_run.run_id>-<recovery_run.run_attempt>`,
@@ -912,21 +1120,87 @@ The amendment governs the FrontComposer implementation of AD-12/13/16/17/18/19 b
   Windows/macOS variants are ineligible.
 
   Environment protection is platform state sampled after the Release run completes. The ledger
-  `environment_protection` object is exactly `{name, observed_at, required_reviewers,
+  `environment_protection` value is JSON `null` **strictly** when the GitHub `environments/production`
+  API (or, when `custom_branch_policies` is true, its `deployment-branch-policies` sub-endpoint) is
+  unavailable or malformed; otherwise it is the closed object `{name, observed_at, required_reviewers,
   prevent_self_review, can_admins_bypass, deployment_branch_policy}`: `name` is `production`,
   `observed_at` obeys the Consistency Conventions, and `required_reviewers` is an ordinally sorted
   array of `{type, id, login, slug}` where `type` is `User` or `Team`, `id` is a positive safe integer,
   and exactly one of `login`/`slug` is a nonempty string matching the type while the other is null. The
-  next two members are booleans, and `deployment_branch_policy` is exactly
-  `{protected_branches, custom_branch_policies, branches}` with booleans and an ordinally sorted unique
-  string array containing `main`. `actors` is exactly
-  `{dispatching_actor, triggering_actor, environment:{name, approvers, approval_observed_at}}`, with
-  nonempty actor login strings. `approvers` is the ordinally sorted unique nonempty login set from all
-  GitHub review-history `approved` records naming `production`; it must contain at least one authorized
-  Release Owner. `approval_observed_at` equals `environment_protection.observed_at`, the verifier's
-  sampling time—not an approval-event timestamp GitHub does not expose. These records are evidence;
-  platform enforcement is the trust gate. A governed publication with missing/unavailable actor or environment state is
-  `non-compliant`. When a second Release Owner exists, `prevent_self_review` must be true.
+  next two members are booleans. `deployment_branch_policy` is JSON `null` when GitHub returns `null`
+  on a valid 200 OK response (no branch restriction configured — valid sampled evidence that fails the
+  `main`-only compliance check below), or `{protected_branches, custom_branch_policies, branches}` with
+  booleans and an ordinally sorted unique string array (`[]` when `protected_branches == true` and
+  `custom_branch_policies == false`; the branch patterns fetched from
+  `GET /environments/production/deployment-branch-policies` when `custom_branch_policies == true`).
+
+  Because GitHub's `GET /actions/runs/<run_id>/approvals` endpoint is `run_id`-scoped (not
+  `run_attempt`-scoped and exposes no approval timestamp), **governed Release attempts require
+  `release_run.run_attempt == 1` (fresh `workflow_dispatch`)** so deployment review history is 1:1 with
+  the attempt; any `run_attempt > 1` re-run is ineligible for non-incident dispositions and fails
+  closed at AD-15 Priority 5 (`non-compliant`, or Priority 1 `partial-publish-incident` if Priority 1
+  applies). `actors` is JSON `null` strictly when run-level actor metadata cannot be authenticated;
+  otherwise it is `{dispatching_actor, triggering_actor, environment}` with nonempty actor login
+  strings. `actors.environment` is JSON `null` **strictly** when the GitHub run approvals API
+  (`GET /actions/runs/<run_id>/approvals`) or `environments/production` API is unavailable or
+  malformed (distinguishing unavailable API data from observed zero approvals). When both APIs succeed,
+  `actors.environment` is the closed 4-member object
+  `{name, review_state, approvers, approval_observed_at}`:
+  - `name` is literal `"production"`.
+  - `approval_observed_at` equals `environment_protection.observed_at`, the verifier's sampling
+    time—not an approval-event timestamp GitHub does not expose.
+  - `approvers` is the ordinally sorted unique array of GitHub login strings from all GitHub
+    review-history `approved` records naming `production` (`[]` when zero such records exist).
+  - `review_state` is closed to `{"not-requested", "approved", "missing-approval",
+    "unexpected-approval"}`, determined deterministically from the authenticated publisher job state
+    (recognizing all three AD-15 verified caller-skip shapes from
+    `GET /actions/runs/<run_id>/attempts/<run_attempt>/jobs` — `release / publish-publication-candidate`
+    `skipped`, caller-level `release` `skipped`, or both omitted while `release_run.job_results`
+    records the publisher caller job `skipped` and no other publication-capable job ran — as a
+    verified skipped publisher) and `approvers`:
+    - `"not-requested"`: the authenticated Jobs API proves the protected publisher was verified
+      `skipped` (never entered `production`) AND `approvers` is `[]`. This is the sole valid
+      `actors.environment` representation for verified skipped-publisher non-incident attempts
+      (`gate-frozen`, `no-releasable-commits`, and pre-publisher `rejected-before-publication`, all
+      with `incident: null`), and requires `environment_protection` to remain sampled and non-null.
+    - `"approved"`: the protected publisher entered `production` (did not conclude `skipped`),
+      `approvers` is **nonempty**, and `approvers` contains at least one login in the active policy's
+      `release_owner_logins`. Verified `"approved"` state is mandatory whenever the protected publisher
+      runs (including `compliant-candidate` and any post-entry `rejected-before-publication`).
+    - `"missing-approval"`: the protected publisher entered `production`, the approvals API succeeded,
+      and either `approvers` is `[]` (observed zero approvals) or `approvers` contains no login in the
+      active policy's `release_owner_logins` (any observed non-owner logins are retained sorted/unique
+      in `approvers` as forensic evidence).
+    - `"unexpected-approval"`: the protected publisher was verified `skipped` (never entered
+      `production`), yet the approvals API returned a nonempty `approvers` set for `production`.
+
+  **Environment-protection compliance predicate:** `environment_protection` is compliant iff it is
+  non-null, `can_admins_bypass == false`, `required_reviewers` is nonempty, `prevent_self_review ==
+  true` whenever `len(release_owner_logins) >= 2`, and `deployment_branch_policy` is non-null with
+  either `(protected_branches == true and custom_branch_policies == false)` or
+  `(custom_branch_policies == true and branches == ["main"])`. This compliance predicate is mandatory
+  whenever the protected publisher enters `production` (including `compliant-candidate` and post-entry
+  `rejected-before-publication`); for verified skipped-publisher pre-publication attempts
+  (`gate-frozen`, `no-releasable-commits`, pre-publisher `rejected-before-publication`),
+  `environment_protection` must still be sampled and non-null and records the live protection state
+  truthfully as evidence (while the GOV-1 conformance gate separately asserts compliant protection on
+  its `gate_frozen_release` ledger).
+
+  These records are evidence; platform enforcement is the trust gate. Under AD-15's total ordered
+  precedence (1 → 6), any `actors: null`, `actors.environment: null`, `environment_protection: null`,
+  `review_state: "missing-approval"`, `review_state: "unexpected-approval"`, `release_run.run_attempt
+  > 1`, or non-compliant `environment_protection` when the protected publisher ran evaluates at
+  **AD-15 Priority 5 (`non-compliant`)** — it never preempts higher-precedence AD-15 Priority 1
+  (`partial-publish-incident`), Priority 2 (`deferred-no-ci-handoff`, except that an observed
+  `review_state: "unexpected-approval"` disqualifies Priority 2 and routes a structurally valid
+  deferred sentinel to Priority 5), or Priority 3 (`missing-artifact`), and it always disqualifies
+  `compliant-candidate` (at Priority 1), Priority 4 (`rejected-before-publication`), and Priority 6
+  (`gate-frozen`, `no-releasable-commits`). Mandatory ledger fixtures pin expected bytes for
+  verified skipped publisher (`review_state: "not-requested"`, `approvers: []`, `incident: null`),
+  approved publisher (`review_state: "approved"`), publisher running without authorized Release Owner
+  approval (`review_state: "missing-approval"`), non-compliant `environment_protection` when the
+  publisher ran, `run_attempt > 1` re-run rejection, and unavailable approvals/environment API
+  (`actors.environment: null`). When a second Release Owner exists, `prevent_self_review` must be true.
 
   Every handoff/publication-candidate artifact name embeds run coordinates; one producing step uploads
   it once, upload/name conflict fails, and consumers treat zero or multiple matches as forgery. The
@@ -1072,7 +1346,7 @@ flowchart LR
 | File and artifact digests | Use the original Git blob, downloaded CI archive or extracted member bytes identified by the field. |
 | Structured digests and seals | Use AD-5 canonical JSON for the projection defined by each schema. The graph projects `schema`, `root`, `edge_count` and the ordered `edges`. The AD-14 manifest seal projects all top-level members except `seal`. |
 | Timestamps | Exactly `YYYY-MM-DDTHH:MM:SSZ` in UTC with second precision; offsets, fractional seconds, leap seconds, and alternate spellings are rejected. |
-| Evidence envelopes | Every GOV-1 evidence object, including `hexalith.publication-candidate.v1`, `hexalith.release-evidence.v4`, `hexalith.release-verification-handoff.v3`, and `frontcomposer.release-ledger-record.v2`, is closed and duplicate-rejecting; raw member SHA-256 is the identity consumers record, while an internal `evidence_digest` is a producer self-check only. |
+| Evidence envelopes | Every GOV-1 evidence object, including `hexalith.publication-candidate.v1`, `hexalith.release-evidence.v4`, `hexalith.release-verification-handoff.v3`, `hexalith.release-verification-handoff-deferred.v1`, and `frontcomposer.release-ledger-record.v2`, is closed and duplicate-rejecting; raw member SHA-256 is the identity consumers record, while an internal `evidence_digest` is a producer self-check only. |
 | Artifacts | `<base>-<run_id>-<run_attempt>` zip archives; exactly one run/artifact-ID/name/digest match per authenticated run. |
 | Errors | Fail closed with owner repository/commit/path, selected repository/commit, catalog path when applicable, and the precise mismatch. |
 | Commands | Governance uses FrontComposer-owned static argv from active policy. Candidate commands execute only in the secretless AD-19 builder; the publisher uses literal owner-controlled argv/API fields and never interprets candidate text as code. |
@@ -1192,7 +1466,19 @@ flowchart TD
 - **Runtime identity and closure recomputation.** AD-12/13 require runtime authentication of the actual FrontComposer publisher commit and blob. General runtime closure recomputation and additional workflow-context observations remain deferred until Builds provenance is consumed.
 - **Repository-control hardening:** candidate/evaluator code may execute only in the secretless builder;
   protected publication and post-release classification execute exact owner-controlled closure bytes.
-  The repository supplies `.github/CODEOWNERS` for workflow and policy paths. The November 19 credential record reports no effective `main` ruleset and admin bypass in `production`. The Release Owner must verify a no-bypass ruleset, required checks and code-owner review, and record the effective protection. Revisit when the ruleset or permitted reviewers change.
+  The repository supplies `.github/CODEOWNERS` for workflow and policy paths. The November 19 credential
+  record reports no effective `main` ruleset and admin bypass in `production`. The Release Owner must
+  establish and verify: (a) `production` environment protection (`can_admins_bypass: false`, nonempty
+  `required_reviewers`, `main`-only branch restriction, `prevent_self_review: true` whenever
+  `len(release_owner_logins) >= 2`), and (b) a no-bypass `main` ruleset enforcing pull-request-only
+  changes (no direct push, no force-push or deletion, non-squashed merge for governance records) and
+  required CI/Governance/conformance checks. When `len(release_owner_logins) == 1` (single-owner
+  repository, where GitHub rejects PR self-approval with HTTP 422), the `main` ruleset enforces
+  `require_signed_commits: true` with `required_approving_review_count: 0` and
+  `require_code_owner_review: false` (no custom GitHub App or bot key required); once
+  `len(release_owner_logins) >= 2`, the ruleset must also require `required_approving_review_count >= 1`
+  and `require_code_owner_review: true`. Record the effective protection and revisit whenever the
+  ruleset or `release_owner_logins` changes.
 - **Incident preservation and recovery.** On November 17 the owner approved the revised runbook and its tabletop, including targets of 15 elapsed minutes to acknowledge and 60 to contain from detection. GOV-I remains in review. Story 17.8 must independently verify immutable incident preservation. AD-15 requires verified evidence before retry, investigation of cause, complete external-effect inventory, credential rotation where exposure is possible, independent verification and a separate Release Owner re-enable decision. Automatic incident-issue creation remains deferred. [Runbook approval](../../../implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md#final-revised-runbook-approval-and-completion-receipt--2026-11-17)
 - **Source review and conformance.** GOV-SRC-1 reconciled the parent architecture, FC-DEP-1, the G2 request, the GOV-1 story and the PRD on November 16. GOV-ACCEPT-2 requires fresh review of the exact source digests after changes. Prove the register’s eight closure bundles on the selected topology: accepted Builds actions and delayed activation, the two FrontComposer workflow roles, removal of publication privileges from the builder, archive authentication and hostile-candidate proof, handoff-v3/ledger migration, candidate-free final classification/publication, a pinned verifier, and rejection of duplicate destination asset names. The GOV-ACCEPT-1/2 owner decisions stay open. [Source digest record](../../../implementation-artifacts/spec-17-1-reconcile-publication-governance-sources.md#source-digests-for-the-2026-11-19-trusted-publishing-amendment)
 
@@ -1201,9 +1487,12 @@ flowchart TD
   rejecting AD-5 canonical schema `frontcomposer.gov1-split-conformance.v1`, exactly
   `{schema, spine_sha256, frontcomposer_commit, builds_commit, policy_commit, policy_sha256,
   caller_blob_sha256, register_sha256, validator, checks, reviewer_reports, evidence_runs}`. Commits and hashes
-  are strict lowercase 40-/64-hex and bind the final spine bytes, the selected owner-accepted split
-  Builds commit, the active policy, the tested/reconciled FrontComposer implementation and caller
-  blobs, and the updated nonconformance register. `frontcomposer_commit` is the tested implementation
+  are strict lowercase 40-/64-hex and bind the final spine bytes, the selected owner-accepted Release
+  Builds actions commit (`builds_commit`, matching `builds_execution_sha` in the Release closure and
+  independent of CI's `domain-ci.yml` pin when CI and Release pins differ per AD-13), the active
+  policy, the tested/reconciled FrontComposer implementation commit (`frontcomposer_commit`), the
+  Release caller blob (`caller_blob_sha256`, raw Git blob SHA-256 of `.github/workflows/release.yml` at
+  `frontcomposer_commit`), and the updated nonconformance register. `frontcomposer_commit` is the tested implementation
   commit before the later protected PR that records the evidence coordinates. `validator` is exactly
   `{path:"eng/validate_gov1_conformance.py", blob_sha256, command, required_check}` with command
   `python3 eng/validate_gov1_conformance.py verify --packet evidence/gov-1-split-publication-conformance.json --live`
@@ -1243,54 +1532,118 @@ flowchart TD
   external_effects}` with successful run,
   `candidate_probe:"credential-unavailable"`, false marker, and empty array. `gate_frozen_release` is
   exactly `{run, handoff_artifact, publish_gate_variable, publisher_conclusion,
-  publication_started, published, external_effects}` with successful run, literal `false`, `skipped`,
-  false, false, and empty array. `verification` is exactly
-  `{run, release_run, disposition, incident}` with successful run, the identical gate-frozen Release
-  coordinates, `gate-frozen`, and null. The pinned validator authenticates each run/job and artifact
+  publication_started, published, external_effects}` with successful run (`run_attempt == 1`), JSON
+  string `"false"` (never a boolean), `"skipped"`, boolean `false`, boolean `false`, and empty array.
+  `verification` is exactly `{run, release_run, ledger_artifact, disposition, incident}` with
+  successful run, `release_run` as the exact 4-member coordinate projection
+  `{repository, workflow_path, run_id, run_attempt}` matching `gate_frozen_release.run`,
+  `ledger_artifact` as the closed artifact projection naming `verification.run`'s
+  `release-ledger-record-<run_id>-<run_attempt>` artifact and its `release-ledger-record.json` member,
+  `"gate-frozen"`, and `null`. The pinned validator authenticates each run/job and artifact
   through live GitHub APIs, recomputes every retained CI output hash, and queries GitHub Release and NuGet
   to validate the empty external-effect arrays; a successful hostile test means denial was observed,
   never that candidate code reached authority.
 
-  The equality map is mandatory: `ci.run.head_sha`, every non-review/non-hostile check producer head,
-  `gate_frozen_release.run.head_sha`, `verification.run.head_sha`, and every reviewer producer head equal
-  `frontcomposer_commit`; every corresponding handoff candidate equals it. Every handoff and checked
-  output names `policy_commit`/`policy_sha256`; its selected Release evaluator names
-  `builds_commit` and `caller_blob_sha256`; the gate-frozen handoff is produced by its named Release
-  run; and verification's `release_run` equals that Release run. Each source artifact belongs to its
-  row's producer. The hostile run head is a commit whose sole parent is
-  `base_commit == frontcomposer_commit`, and `git diff-tree` proves the only changed paths are below
-  `tests/ci-governance/fixtures/hostile-candidate/` with the exact `fixture_tree_sha256`; its fixture
-  file equals `fixture_sha256`. Mixed-FrontComposer, Builds, policy, caller, producer, artifact, and
-  hostile-base negative packets are mandatory fixtures.
+  The equality map is mandatory and **stage-scoped** so distinct active-policy CI and Release Builds
+  pins remain valid under AD-13:
+  - **Shared candidate and policy bindings:** `ci.run.head_sha`, every non-hostile check producer head,
+    `gate_frozen_release.run.head_sha`, `verification.run.head_sha`, and every reviewer producer head
+    equal `frontcomposer_commit`. The hostile-candidate check row's `producer.head_sha` equals
+    `evidence_runs.hostile_candidate.run.head_sha`. Both handoffs (`ci.handoff_artifact` →
+    `dependency-release-handoff.json` and `gate_frozen_release.handoff_artifact` →
+    `release-verification-handoff.json`) name candidate `frontcomposer_commit` and active policy
+    `dependency_policy.{commit, sha256} == {policy_commit, policy_sha256}` (with
+    `policy_commit == revisions.base` in the CI handoff). Non-hostile checked outputs that emit
+    candidate or policy projections name `frontcomposer_commit` and `policy_commit`/`policy_sha256`;
+    the hostile-candidate check output names `base_commit == frontcomposer_commit` and
+    `head_sha == evidence_runs.hostile_candidate.run.head_sha`. Each source artifact belongs to its
+    row's producer.
+  - **CI stage (`evidence_runs.ci` → CI evaluator):** `ci.run` is the authenticated push run of
+    `.github/workflows/ci.yml` on `main` at `frontcomposer_commit`; `ci.handoff_artifact` belongs to
+    `ci.run` and its `member_sha256` equals the raw `dependency-release-handoff.json` bytes; its
+    4-member-caller `evaluator` authenticates against `evaluator_authorizations.ci` in the active
+    policy (with `caller.commit == frontcomposer_commit`, `caller.workflow_path == .github/workflows/ci.yml`,
+    and `reusable.commit` in AD-16 lineage). CI's `evaluator.reusable.commit` and
+    `evaluator.caller.blob_sha256` are bound to the CI stage and are **not** required to equal the
+    packet's Release `builds_commit` or Release `caller_blob_sha256`.
+  - **Release stage (`evidence_runs.gate_frozen_release` → Release evaluator):**
+    `gate_frozen_release.run` is the authenticated `workflow_dispatch` run (`run_attempt == 1`) of
+    `.github/workflows/release.yml` on `main` at `frontcomposer_commit`;
+    `gate_frozen_release.handoff_artifact` belongs to `gate_frozen_release.run`, binds
+    `ci_handoff.{run_id, run_attempt, evidence_sha256}` to `evidence_runs.ci` (with
+    `evidence_sha256 == ci.handoff_artifact.member_sha256`), and authenticates its 4-member-caller
+    `evaluator` against `evaluator_authorizations.release` in the active policy:
+    `evaluator.caller.commit == frontcomposer_commit`,
+    `evaluator.caller.blob_sha256 == caller_blob_sha256`, `evaluator.reusable` is FrontComposer
+    `.github/workflows/release-publish.yml` at `frontcomposer_commit` matching the policy-authorized
+    blob hash, `evaluator.actions` contains at least one `github.com/hexalith/hexalith.builds`
+    implementation action, and every such Builds action pin equals `builds_commit`.
+  - **Verification stage (`evidence_runs.verification` → authenticated Release attempt):**
+    `verification.run` is the authenticated `workflow_run` execution of
+    `.github/workflows/release-evidence.yml` at `frontcomposer_commit` triggered by
+    `gate_frozen_release.run`; `verification.release_run` equals the exact 4-member coordinates
+    `{repository, workflow_path, run_id, run_attempt}` of `gate_frozen_release.run`;
+    `verification.ledger_artifact` belongs to `verification.run` and its `member_sha256` equals the
+    raw `release-ledger-record.json` bytes; the ledger's verifier `evaluator` authenticates
+    independently against `evaluator_authorizations.post_release` (not required to equal `builds_commit`
+    or `caller_blob_sha256`); and the authenticated ledger record binds
+    `candidate == frontcomposer_commit`, `publish_gate_variable: "false"`, `disposition: "gate-frozen"`,
+    `incident: null`, AD-18 `actors.environment` with `review_state: "not-requested"` and
+    `approvers: []`, and compliant AD-18 `environment_protection` (`can_admins_bypass: false`,
+    nonempty `required_reviewers`, `main`-only branch restriction).
+  - **Hostile-candidate stage (`evidence_runs.hostile_candidate`):** the hostile run head is a commit
+    whose sole parent is `base_commit == frontcomposer_commit`, and `git diff-tree` proves the only
+    changed paths are below `tests/ci-governance/fixtures/hostile-candidate/` with the exact
+    `fixture_tree_sha256`; its fixture file equals `fixture_sha256`.
+
+  A **passing positive fixture** whose active-policy-authorized CI and Release Builds pins differ,
+  alongside mixed-FrontComposer, Builds, policy, caller, producer, artifact, and hostile-base negative
+  packets, are mandatory fixtures.
 
   The register hash must name an updated register in which every row required above is closed with
   evidence. Retain the canonical packet, raw check outputs, five reports and their sidecars in CI
-  for the scheduled approval window plus a review margin. The first protected-main PR changes only
-  the owning Story 17.10 spec. Record the tested commit, spine and policy identities, commands and
-  counts, authenticated producing workflow/run/attempt/job, packet artifact ID and member path,
-  archive and packet SHA-256 values, and the coordinates and hashes for the required source members.
-  The required live check downloads and authenticates the packet and every referenced artifact and
-  member against those coordinates. An expired artifact, changed bytes or mixed attempts fails. The packet author must be distinct from its approving Release Owner. The approval body is exactly the AD-5
-  canonical JSON of
-  `{schema:"frontcomposer.gov1-conformance-approval.v1", packet_sha256, spine_sha256,
-  frontcomposer_commit, builds_commit, decision:"accepted", signer}` with no surrounding text. The API
-  review user equals `signer` in the packet policy's `release_owner_logins`, state is `APPROVED`, and it
-  covers the unchanged non-squashed head merged through protected `main`.
+  for the scheduled approval window plus a review margin. The approval protocol follows
+  `len(release_owner_logins)` in the packet's active policy (mirroring AD-15 and AD-18):
+  - **Multi-owner (`len(release_owner_logins) >= 2`):** The first protected-main PR changes only the
+    owning Story 17.10 spec. Record the tested commit, spine and policy identities, commands and
+    counts, authenticated producing workflow/run/attempt/job, packet artifact ID and member path,
+    archive and packet SHA-256 values, and the coordinates and hashes for the required source
+    members. The required live check (`GOV-1 split conformance`) downloads and authenticates the
+    packet and every referenced artifact and member against those coordinates. An expired artifact,
+    changed bytes or mixed attempts fails. The packet author must be distinct from its approving
+    Release Owner. The approval body is exactly the AD-5 canonical JSON of
+    `{schema:"frontcomposer.gov1-conformance-approval.v1", packet_sha256, spine_sha256,
+    frontcomposer_commit, builds_commit, decision:"accepted", signer}` with no surrounding text. The
+    API review user equals `signer` in the packet policy's `release_owner_logins`, state is
+    `APPROVED`, and it covers the unchanged non-squashed head merged through protected `main`. After
+    that merge, pinned validator tooling opens a distinct protected-main projection PR appending the
+    authenticated review coordinate to the owning spec as exact
+    `frontcomposer.gov1-conformance-approval-record.v1` `{schema, packet_sha256, approving_review}`;
+    `approving_review` is `{repository, pull_number, head_sha, review_id, state, submitted_at}` from
+    the authenticated first-PR API response. At the second PR, fetch the original packet, raw outputs
+    and five report/sidecar pairs again, repeat their provenance, identity and byte checks against
+    the first PR's unchanged record (a previous green check cannot replace this retrieval), pass
+    required check `GOV-1 conformance approval projection`, and merge unchanged without squash/rebase
+    through the no-bypass ruleset.
+  - **Single-owner (`len(release_owner_logins) == 1`):** Because GitHub rejects PR self-approval
+    (HTTP 422) from a sole contributor and no custom GitHub App secret is required, the gate uses
+    **one** non-squashed protected-main PR changing only the owning Story 17.10 spec. That PR records
+    the same tested commit, spine/policy identities, commands/counts, artifact coordinates/hashes, and
+    the canonical AD-5 `frontcomposer.gov1-conformance-approval.v1` payload above with `signer` equal
+    to the sole member of `release_owner_logins`. The commit introducing that approval must carry a
+    GitHub-verified signature (`verification.verified == true` with GitHub author/committer equal to
+    `signer`). The required live `GOV-1 split conformance` check downloads and authenticates the
+    original CI packet, raw check outputs, and five reviewer report/sidecar pairs against those
+    coordinates, verifies `len(release_owner_logins) == 1` and the GitHub-verified commit signature
+    on the unchanged PR head, and must succeed before the PR merges unchanged without squash/rebase
+    through the no-bypass `main` ruleset; no second projection PR is required in single-owner mode.
 
-  After that merge, pinned validator tooling opens a distinct protected-main projection PR appending
-  the authenticated review coordinate to the owning spec as exact
-  `frontcomposer.gov1-conformance-approval-record.v1`
-  `{schema, packet_sha256, approving_review}`; `approving_review` is
-  `{repository, pull_number, head_sha, review_id, state, submitted_at}` from the authenticated first-PR
-  API response. At the second PR, fetch the original packet, raw outputs and five report/sidecar pairs
-  again. Repeat their provenance, identity and byte checks against the first PR's unchanged record.
-  A previous green check cannot replace this retrieval. After expiry, the merged spec identifies the
-  historical decision. Any required new verification needs a fresh complete qualification and reviews.
-  The projection PR preserves the earlier record and implementation bytes, passes required check `GOV-1 conformance approval projection`, and merges unchanged without squash/rebase through the
-  no-bypass ruleset. Only then does the implementation gate pass. Direct push, stale or forged review
-  data, a stale spine hash, unavailable/expired source evidence, missing run or raw check output, or any
-  open row fails the gate. Release remains ineligible until this exact gate and the other Adoption
-  conditions pass.
+  After expiry, the merged spec identifies the historical decision; any required new verification
+  needs a fresh complete qualification and reviews. Only when the applicable single- or multi-owner
+  protocol completes does the implementation gate pass. Direct push, squash/rebase, unsigned or
+  unverified single-owner commits, stale or forged review data, a stale spine hash,
+  unavailable/expired source evidence, missing run or raw check output, or any open row fails the
+  gate. Release remains ineligible until this exact gate and the other Adoption conditions pass.
 - **Network ceilings and diagnostic retention:** acquisition is bounded only by the trusted remote set
   and the job `timeout-minutes`; run artifacts expire on platform retention and only the ledger and
   GitHub Release assets are durable. Per-remote byte/time ceilings and long-term diagnostic archival are

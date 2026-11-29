@@ -24,6 +24,7 @@ Establish FR-24 publication safety through a secretless builder, protected candi
 - Story 17.14: Complete Evidence-Backed Release Ledger Rows
 - Story 17.15: Decide the Sample-Host Container Boundary
 - Story 17.16: Record Final Product Readiness
+- Story 17.17: Fix Navigation, Status Labels, and Pending Command Text
 
 ## Requirements & Constraints
 
@@ -49,8 +50,9 @@ Establish FR-24 publication safety through a secretless builder, protected candi
 
 ## Cross-Story Dependencies
 
-- A Platform pin change consumes one directional transition from the prior policy. Both `a79cc810` and `8199bcf7` validate individually, but the restoration from `4cecae4e` to `a79cc810` fails before producing affected-module proof. The Architect and Release Owner must record the recovery disposition. [Story 16.3 evidence](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#dependency-restoration-on-november-22)
-- EXT-BUILDS-1 must supply an accepted immutable Builds actions revision before Story 17.3 or caller activation. Source reconciliation, incident readiness, and ledger-model decisions can progress independently of that upstream blocker.
-- GOV-J follows GOV-B through GOV-I. GOV-ACCEPT-1 needs the approved incident runbook; GOV-ACCEPT-2 follows source reconciliation and becomes stale on source-digest changes. Incident readiness does not itself close either acceptance decision.
+- A Platform pin change consumes one directional transition from the prior policy. The Architect and Release Owner accepted the Story 16.3 dependency recovery. Commit `2abe157d` retired the transition after recovery, and hosted verification passed. [Story 16.3 acceptance and retirement](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#hosted-recovery-acceptance-and-policy-retirement--2026-11-29)
+- EXT-BUILDS-1 is the remaining external prerequisite for Story 17.3 and caller activation. It must supply an accepted immutable Builds actions revision. Source reconciliation, incident readiness, and ledger-model decisions can progress independently of that upstream blocker.
+- GOV-J follows GOV-B through GOV-I. GOV-ACCEPT-1 needs the approved incident runbook; GOV-ACCEPT-2 follows source reconciliation. Reproduce the [nine current source digests](spec-17-1-reconcile-publication-governance-sources.md#source-digests-for-the-2026-11-29-course-correction) from the reviewed commit before recording the Product Owner and Release Owner decision. Source changes require a fresh snapshot and decision. Incident readiness does not itself close either acceptance decision.
 - Ledger backfill follows state-model acceptance. Preserve missing evidence and permanent dispositions for every publication-capable attempt, including later discovered releases.
+- [Story 17.17](../planning-artifacts/epics.md#story-1717-i-fix-navigation-status-labels-and-pending-command-text) owns FL-1, FL-2, and F3. The Framework maintainer implements the fixes and UX and QA verify focused results for OI-16 before Story 17.16 assesses final readiness.
 - Final readiness waits for all gates, including open G-3 EventStore evidence/decisions. Finish release-blocking source, workflow, and policy integration before choosing a releasable candidate; later G-8 edits create a different candidate.

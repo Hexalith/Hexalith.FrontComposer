@@ -48,7 +48,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: '07-05-2026 17:13'
-last_updated: 11-29-2026 06:21
+last_updated: 11-29-2026 11:24
 project: frontcomposer
 project_key: NOKEY
 tracking_system: file-system
@@ -197,7 +197,8 @@ development_status:
   12-2-a-adopt-app-1-conditional-select-a-substitute-adopter: done
   epic-12-retrospective: done
 
-  epic-13: in-progress
+  # 2026-11-29: All stories and the retrospective are done. OI-16 evidence and acceptance remain open.
+  epic-13: done
   13-1-i-ten-scope-1-prove-tenant-safe-operator-state-end-to-end: done
   13-2-i-ux-a-make-shell-navigation-and-route-focus-deterministic: done
   13-3-i-ux-b-preserve-focus-and-input-through-command-safety-outco: done
@@ -229,7 +230,8 @@ development_status:
   # 2026-10-22: Story 15.1 maintainer code review round 2 closed; three patches applied.
   # 2026-11-01: all seven Epic 15 stories are done. By human decision (Story 15.5 code review round 3, option 2)
   # epic-15 stays in-progress until epic-15-retrospective runs.
-  epic-15: in-progress
+  # 2026-11-29: The retrospective ran and all seven stories are done. Its open follow-ups retain their own tracking.
+  epic-15: done
   15-1-i-plan-int-2-restore-current-artifact-integrity-validation: done
   15-2-i-doc-a-reconcile-component-and-page-pattern-documentation: done
   15-3-i-doc-b-align-migration-and-classification-guidance: done
@@ -286,6 +288,7 @@ development_status:
   17-2-i-gov-i-publish-and-exercise-the-release-incident-runbook: review
   # 2026-11-21: Directional pin transition adopted. Current-base recovery requires Architecture/Release disposition. EXT-BUILDS-1 is also open.
   # See planning-artifacts/sprint-change-proposal-2026-11-21.md, section 1.
+  # 2026-11-29: Story 16.3 records the accepted recovery and hosted-verified policy retirement at 2abe157d. EXT-BUILDS-1 remains the external prerequisite.
   17-3-i-gov-b-select-the-accepted-split-publication-topology: backlog
   17-4-i-gov-c-remove-publication-authority-from-candidate-executio: backlog
   17-5-i-gov-d-produce-an-authenticated-run-bound-publication-candi: backlog
@@ -300,7 +303,9 @@ development_status:
   17-13-a-rel-ledger-1-accept-the-release-ledger-state-model: backlog
   17-14-i-rel-ledger-2-complete-evidence-backed-release-ledger-rows: backlog
   17-15-a-rel-a3-app-1-decide-the-sample-host-container-boundary: backlog
+  # 2026-11-29: OI-16 requires the focused FL-1, FL-2, and F3 evidence from Story 17.17 before final readiness.
   17-16-a-prd-app-1-record-final-product-readiness: backlog
+  17-17-i-fix-navigation-status-labels-and-pending-command-text: backlog
   epic-17-retrospective: optional
 action_items:
   - epic: 2

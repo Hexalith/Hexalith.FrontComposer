@@ -12,7 +12,7 @@ inputDocuments:
   - _bmad-output/planning-artifacts/ux-designs/ux-frontcomposer-2026-09-09/DESIGN.md
   - _bmad-output/planning-artifacts/ux-designs/ux-frontcomposer-2026-09-09/EXPERIENCE.md
   - _bmad-output/planning-artifacts/sprint-change-proposal-2026-09-22.md
-updated: 2026-10-23
+updated: 2026-11-29
 numberingNote: >-
   Epics 1-11 are completed delivery history restored from epics.md at commit
   aeff9f83 with the approved 2026-09-22 section 9.4 annotations. The 2026-09-22
@@ -33,7 +33,7 @@ This document provides the complete epic and story breakdown for frontcomposer, 
 > **Numbering and delivered history (2026-09-23).** Epics 1–11 are completed delivery history and
 > keep their original numbers, stories, and acceptance criteria in the Delivered History sections
 > below, before Epic 12. New work from `sprint-change-proposal-2026-09-22.md` §7 is numbered after
-> the current sequence as Epics 12–17 (Stories 12.1–17.16). Requirement, NFR, UX-DR, and AR
+> the current sequence as Epics 12–17 (originally Stories 12.1–17.16). Requirement, NFR, UX-DR, and AR
 > identifiers used inside Epics 1–11 refer to the Historical inventory in the Delivered History
 > section; identifiers used in Epics 12–17 refer to the Requirements Inventory below. The canonical
 > UX authority for Epics 12–17 is `ux-design.md`; the 2026-09-09 `DESIGN.md`/`EXPERIENCE.md` pair
@@ -389,6 +389,8 @@ Release owners can authorize and verify exact package bytes through a privilege-
 **FRs covered:** FR24
 
 **Implementation notes:** Track two independently visible completion streams. The publication-boundary stream contains EXT-BUILDS-1, GOV-B through GOV-H, GOV-J, GOV-SRC-1, and GOV-ACCEPT-1/2. The release-evidence/decision stream contains GOV-I, REL-LEDGER-1/2, REL-A3-APP-1 owned by the Release Owner, and PRD-APP-1. Upstream acceptance, implementation, deterministic evidence, independent approval, publication authorization, post-publication verification, and milestone reapproval remain separate statuses; Product reapproval never authorizes publication.
+
+Story 17.17 owns the three November 21 UX regressions under the existing FR8, FR10–FR12, and FR15 obligations. Its evidence is due before Story 17.16 assesses OI-16. [November 29 course correction](sprint-change-proposal-2026-11-29.md)
 
 ### Epic Allocation and Closure Guardrails
 
@@ -4222,7 +4224,7 @@ So that partial publication or credential exposure can be contained without dest
 
 ### Story 17.3: [I · GOV-B] Select the Accepted Split Publication Topology
 
-**Dependency qualification, November 22.** The restored pins at `a79cc810` and its successor `8199bcf7` each validate. The restoration from `4cecae4e` fails the prior-policy check before producing affected-module proof. Story 17.3 requires the Architect and Release Owner's recovery disposition and, independently, the Builds owner's acceptance of the split revision. [Restoration evidence](../implementation-artifacts/spec-16-3-approve-or-reject-the-exact-runtime-migration.md#dependency-restoration-on-november-22) · [Prior-policy transition](sprint-change-proposal-2026-11-21.md#1-admit-a-platform-revision-change)
+**Dependency qualification, November 29.** The Architect and Release Owner accepted the hosted dependency recovery under Story 16.3. Commit `2abe157d` retired the consumed policy transition and passed hosted verification. `EXT-BUILDS-1` remains the external prerequisite for Story 17.3 and caller activation. G-3 remains open for its separate exact-candidate evidence and approvals. [Recovery acceptance and retirement](../implementation-artifacts/spec-16-3-approve-or-reject-the-exact-runtime-migration.md#hosted-recovery-acceptance-and-policy-retirement--2026-11-29)
 
 As a Release Owner,
 I want the FrontComposer caller pinned to the accepted immutable two-job Builds revision,
@@ -4476,7 +4478,7 @@ So that future execution begins from one agreed publication-safety contract.
 **Acceptance Criteria:**
 
 **Given** GOV-SRC-1 has reconciled all canonical publication sources
-**When** the Product Owner and Release Owner review the [nine source identities](../implementation-artifacts/spec-17-1-reconcile-publication-governance-sources.md#source-digests-for-the-2026-11-22-course-correction), they reproduce every SHA-256 from its Git blob at the reviewed commit
+**When** the Product Owner and Release Owner review the [nine source identities](../implementation-artifacts/spec-17-1-reconcile-publication-governance-sources.md#source-digests-for-the-2026-11-29-course-correction), they reproduce every SHA-256 from its Git blob at the reviewed commit
 **Then** a dated decision cites each exact source path and digest and states accept or reject
 **And** labels, summaries, or later branch content cannot substitute for the reviewed bytes.
 
@@ -4582,7 +4584,7 @@ So that document approval, milestone status, and publication authorization canno
 **Then** the dated record names each satisfied, rejected, and still-open gate and cites its minimum-sufficient immutable evidence or approval
 **And** a missing external receipt, owner decision, focused proof, or unresolved Critical/High reviewer finding remains visibly open.
 
-**Given** OI-4, OI-10, OI-16, OI-19, the required UX/documentation decisions, and the digest-bound reviewer gate are complete
+**Given** OI-4, OI-10, OI-16, OI-19, the required UX/documentation decisions, and the digest-bound reviewer gate are complete, with focused evidence for FL-1, FL-2, and F3 from [Story 17.17](#story-1717-i-fix-navigation-status-labels-and-pending-command-text)
 **When** the Product Owner approves the exact document pair
 **Then** product_approval may change to approved for those digests
 **And** any later digest change requires a new decision.
@@ -4597,12 +4599,38 @@ So that document approval, milestone status, and publication authorization canno
 **Then** the decision grants no publication permission and cannot replace publish_authorized=true, protected publisher controls, or release-owner authorization
 **And** it cites existing gate artifacts rather than assembling a duplicate readiness evidence bundle.
 
+### Story 17.17: [I] Fix Navigation, Status Labels, and Pending Command Text
+
+As a Counter.Web operator,
+I want to reach authorized Modules on narrow screens, read projection statuses at rest, and see accurate pending command text,
+So that I can navigate and understand outcomes with the keyboard and across display modes.
+
+**Owner** — FrontComposer Framework maintainer, with UX and QA verification. Complete this story before Story 17.16 evaluates OI-16. The [November 21 UX recheck](ux-designs/ux-frontcomposer-2026-09-09/review-after-update-2026-11-21/validation-report.md#open-implementation-findings) records the three observed failures.
+
+**Acceptance Criteria:**
+
+**Given** an authenticated Counter.Web session on a cold Phone load at 320 CSS px, on a cold Tablet load at 900 CSS px, or after resizing from Desktop to Phone
+**When** the operator opens the hamburger drawer and activates Counter by keyboard
+**Then** the drawer lists each authorized Module exactly once and excludes unauthorized Modules, Counter opens its default tab at `/counter/counter-projection`, focus moves to the route heading, and exactly one Module is current when the drawer is reopened. [FL-1 responsive contract](ux-design.md#ux-dr3---responsive-layout)
+
+**Given** a generated annotated-enum projection cell in normal or forced colors
+**When** the status renders before hover or focus
+**Then** the localized status label is visible next to its glyph and the cell retains its contextual accessible name. [FL-2 semantic status contract](ux-design.md#ux-dr2---semantic-status-slots)
+
+**Given** a mounted command wrapper receives an accepted command and the polling interval or per-tick limit is set to zero
+**When** the pending summary renders with each zero setting tested independently
+**Then** its visible and accessible text conveys that confirmation is pending without claiming status checks, and the fixture observes zero command-status requests. The mounted wrapper still measures the confirmation deadline from acknowledgement. With a window longer than `10,000` ms and no confirmation, it announces Degraded (AM-17) once at `10,000` ms and the unconfirmed outcome (AM-24) once at the configured deadline. [F3 lifecycle contract](ux-designs/ux-frontcomposer-2026-09-09/EXPERIENCE.md#command-authorization-validation-and-lifecycle)
+
+**Given** all three behaviors are corrected
+**When** UX and QA recheck the affected Counter.Web surfaces
+**Then** the story or spec records focused deterministic results for each finding, the tested source revision and applicable CI links for OI-16 review under PRD §7.
+
 ## Approved Epic 16 disposition — 2026-11-15
 
 At `2026-11-15T21:58:49Z`, jpiquot approved the concrete six-provision planning amendment separately as Product Owner, Architect and Release Owner; see the [actual receipt](sprint-change-proposal-2026-11-15-epic-16-approval-lineage.md#planning-approval-receipt--2026-11-15). This dated resolution supersedes earlier pending planning/identity/coordination assessments only from the recorded confirmations and preserves all earlier story requirements and outcomes as history.
 
 - **16.1: done for engineering capture.** The immutable accepted record and D1 acceptance remain unchanged; no capture itself grants migration approval.
-- **16.2: not invoked; tracking remains backlog.** jpiquot separately confirmed the original EventStore-maintainer remit/availability alongside FrontComposer maintainer, Release Owner, Product Owner and Architect capacities at `2026-11-15T21:49:02Z`. No approval duty or authority transfers.
+- **16.2: done, transfer not invoked.** jpiquot separately confirmed the original EventStore-maintainer remit and availability alongside FrontComposer maintainer, Release Owner, Product Owner and Architect capacities at `2026-11-15T21:49:02Z`. Tracking was `backlog` at the November 15 disposition. The November 16 Product Owner closure superseded that tracking state and recorded EVT-XFER-1 as `not-required`. The original EventStore maintainer retains the approval duty. [Story 16.2 closure](../implementation-artifacts/spec-16-2-transfer-migration-approval-ownership-explicitly.md#not-invoked-record--2026-11-16)
 - **16.3: in-progress.** jpiquot's three actual migration approve statements remain received only for tested C `e0eef14ddbbcd03823863a4f417a4b07f6f5bafc`, EventStore `fdb59895975e86a1e234325a01237f259cdbd53b`, Builds `73e60af8a1fcdf3f06726d5d1b6e1199cce778ee`, catalog `5.1.0`. They do not become operative through this amendment or later coordination and never transfer to R `695d23149c56a6104e81d23a54116b4fb914df95` or another descendant. Operative current-candidate evidence and named receipts remain required.
 
 jpiquot is additionally the explicitly confirmed workspace automation owner and attests actual prospective session/automation coordination from receipt `2026-11-15T21:58:49Z` to at most unchanged outer deadline `2026-11-16T17:27:10Z`, with earlier termination on decision, drift or urgent fix. No earlier global hold, individual roster or independently observed acknowledgments are invented.
@@ -4613,7 +4641,7 @@ jpiquot is additionally the explicitly confirmed workspace automation owner and 
 
 The [review clarifications](sprint-change-proposal-2026-11-15-epic-16-approval-lineage.md#review-clarifications--2026-11-15) preserve the approved rule and earlier records. Accept jpiquot's resolved automation-owner identity and coordination attestation from `2026-11-15T21:58:49Z`; provision 4's active-session roster/acknowledgments remain undocumented and required. Hold-ending “decision” means final migration disposition or named terminal blocker disposition, with drift, urgent fix or original deadline `2026-11-16T17:27:10Z` also ending it; the planning approval at hold start does not end it.
 
-The structural record-descendant/current-main cycle remains blocked: committing another capture/receipt advances main, so another capture alone is insufficient. jpiquot as Release Owner with Architect must bound its resolution under unchanged exact-current-main/evidence/receipt and release guards, or record a terminal blocker and next action by that outer deadline. The supplied parent GitHub main and C/R run queries completed by `2026-11-15T21:59:14Z`; separate parent review metadata at `2026-11-15T22:13:43Z` reports R's last required success `2026-11-15T20:57:29Z` and capture deadline **`2026-11-15T22:57:29Z`**. This establishes time-only eligibility at that observation, without capture/receipt transfer, deadline extension, recapture, retry or new-attempt authorization. No new remote check is made. **16.3 remains in-progress; G-3 remains open**, with 16.1 done and 16.2 not invoked/backlog.
+The structural record-descendant/current-main cycle remains blocked: committing another capture/receipt advances main, so another capture alone is insufficient. jpiquot as Release Owner with Architect must bound its resolution under unchanged exact-current-main/evidence/receipt and release guards, or record a terminal blocker and next action by that outer deadline. The supplied parent GitHub main and C/R run queries completed by `2026-11-15T21:59:14Z`; separate parent review metadata at `2026-11-15T22:13:43Z` reports R's last required success `2026-11-15T20:57:29Z` and capture deadline **`2026-11-15T22:57:29Z`**. This establishes time-only eligibility at that observation, without capture/receipt transfer, deadline extension, recapture, retry or new-attempt authorization. No new remote check is made. **16.3 remains in-progress; G-3 remains open**, with 16.1 done and 16.2 still `backlog` when this review was written. Story 16.2 closed as `done` on November 16 with the transfer recorded as not invoked.
 
 ## Approved Epic 16 candidate identity and readiness — 2026-11-16
 
