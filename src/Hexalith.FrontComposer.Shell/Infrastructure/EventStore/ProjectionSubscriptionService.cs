@@ -25,7 +25,8 @@ namespace Hexalith.FrontComposer.Shell.Infrastructure.EventStore;
 internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscription, IAsyncDisposable {
     private static readonly TimeSpan GateWaitTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan DisposalWaitTimeout = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan RecoveryAttemptTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan ClosedRestartTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan ReconnectGateRetryTimeout = ClosedRestartTimeout;
     private static readonly TimeSpan RecoveryRetryDelay = TimeSpan.FromSeconds(1);
 
     private readonly IProjectionHubConnection _connection;
@@ -598,7 +599,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
 
     private async Task HandleReconnectedEpochAsync(long epoch)
     {
-        using CancellationTokenSource timeout = new(RecoveryAttemptTimeout, _timeProvider);
+        using CancellationTokenSource timeout = new(ReconnectGateRetryTimeout, _timeProvider);
         using CancellationTokenSource gateWait = CancellationTokenSource.CreateLinkedTokenSource(_disposalToken, timeout.Token);
         CancellationToken waitToken = gateWait.Token;
 
@@ -727,7 +728,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
 
         try {
             while (CanRestartClosedConnection()) {
-                using CancellationTokenSource timeoutCts = new(RecoveryAttemptTimeout, _timeProvider);
+                using CancellationTokenSource timeoutCts = new(ClosedRestartTimeout, _timeProvider);
                 using CancellationTokenSource restartCts = CancellationTokenSource.CreateLinkedTokenSource(
                     _disposalToken,
                     timeoutCts.Token);
