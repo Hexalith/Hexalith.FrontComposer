@@ -5,6 +5,8 @@ using System.Xml.Linq;
 namespace Hexalith.FrontComposer.Cli;
 
 internal static class ProjectDocumentLoader {
+    private const string LegacyMsBuildNamespace = "http://schemas.microsoft.com/developer/msbuild/2003";
+
     public static bool HasTopLevelImports(string projectPath) {
         XElement? project = ReadProject(projectPath).Project;
         return project?.Elements().Any(x => string.Equals(x.Name.LocalName, "Import", StringComparison.Ordinal)) == true;
@@ -154,7 +156,9 @@ internal static class ProjectDocumentLoader {
         try
         {
             XElement? root = XDocument.Load(projectPath).Root;
-            return root?.Name.LocalName == "Project"
+            return root is not null
+                && root.Name.LocalName == "Project"
+                && root.Name.NamespaceName is "" or LegacyMsBuildNamespace
                 ? (root, null)
                 : (null, "Project file does not have an MSBuild Project root.");
         }

@@ -16,6 +16,7 @@ public sealed class MigrationProjectLoadFailureTests
     [InlineData("--dry-run", "<Project><PrivateProjectData>", "malformed XML")]
     [InlineData("--apply", "<Project><PrivateProjectData>", "malformed XML")]
     [InlineData("--apply", "<PrivateProjectData />", "MSBuild Project root")]
+    [InlineData("--apply", """<Project xmlns="urn:PrivateProjectData" />""", "MSBuild Project root")]
     public async Task MalformedProjectProducesOneFailedEntryAsync(string mode, string projectXml, string reason)
     {
         using var fixture = CliFixture.Create();
@@ -45,6 +46,27 @@ public sealed class MigrationProjectLoadFailureTests
         json.ShouldNotContain(fixture.Root, Case.Sensitive);
         json.ShouldNotContain("PrivateProjectData", Case.Sensitive);
         File.ReadAllText(source).ShouldBe(OriginalSource);
+    }
+
+    /// <summary>Accepts legacy MSBuild project files with the canonical XML namespace.</summary>
+    [Fact]
+    public async Task ProjectWithLegacyNamespaceRemainsEligibleAsync()
+    {
+        using var fixture = CliFixture.Create();
+        string project = fixture.WriteProject("Acme.App", "net10.0");
+        _ = fixture.WriteSource("Acme.App", "Program.cs", OriginalSource);
+        File.WriteAllText(project, """
+            <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+              <ItemGroup><Compile Include="Program.cs" /></ItemGroup>
+            </Project>
+            """);
+
+        MigrationEdge edge = MigrationCatalog.Resolve("9.1.0", "9.2.0")!;
+        MigrationPlan plan = await MigrationPlanner.PlanAsync(project, edge, TestContext.Current.CancellationToken);
+
+        plan.FileEdits.Count.ShouldBe(1);
+        plan.Summary.Changed.ShouldBe(1);
+        plan.Summary.Failed.ShouldBe(0);
     }
 
     /// <summary>Handles loss of the selected project or access to it between selection and planning.</summary>
