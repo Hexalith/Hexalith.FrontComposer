@@ -2504,9 +2504,15 @@ public sealed class AnalyzerPolicyGovernanceTests
         StringValue(properties, "AnalysisMode").ShouldBe("Recommended");
         if (expectSourceDocNoWarn)
         {
-            SplitDiagnosticIds(StringValue(properties, "NoWarn")).ShouldBe(
-                ["0419", "1570", "1572", "1573", "1574", "1734"],
-                ignoreOrder: false);
+            // Effective MSBuild properties can include SDK and package suppressions.
+            // ConfiguredControlKeys checks repository-authored controls separately.
+            string[] effectiveNoWarn = SplitDiagnosticIds(StringValue(properties, "NoWarn"));
+            string[] requiredNoWarn = ["0419", "1570", "1572", "1573", "1574", "1734"];
+            requiredNoWarn.Except(effectiveNoWarn, StringComparer.Ordinal).ShouldBeEmpty(
+                $"{project} ({targetFramework}) must retain all source documentation suppressions.");
+            effectiveNoWarn.ShouldNotContain(
+                static id => id == "1591" || id.Equals("CS1591", StringComparison.OrdinalIgnoreCase),
+                "CS1591 must remain controlled by the approved EditorConfig scopes.");
         }
     }
 
