@@ -135,6 +135,10 @@ public sealed class ExpandInRowJSModule : IExpandInRowJSModule, IAsyncDisposable
         catch (JSException) {
             // JS-side dispose failed; best-effort only.
         }
+        catch (OperationCanceledException)
+        {
+            // JS-side disposal is best-effort during circuit teardown.
+        }
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "BL0016", Justification = "InitializeAsync awaits the shared import task and handles circuit and JS failures while clearing the failed import for retry.")]
