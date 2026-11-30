@@ -15,6 +15,17 @@ public sealed class AuthBoundaryTests {
             ],
         };
 
+    // Exempt only the literal each approved file needs for token-name options or outbound relay.
+    private static readonly Dictionary<string, string> TokenLiteralExemptions
+        = new(StringComparer.Ordinal)
+        {
+            [Normalize("src/Hexalith.FrontComposer.Shell/Services/Auth/FrontComposerAccessTokenProvider.cs")] = "access_token",
+            // The validator names the default option in a configuration diagnostic.
+            [Normalize("src/Hexalith.FrontComposer.Shell/Services/Auth/FrontComposerAuthenticationOptionsValidator.cs")] = "access_token",
+            // The relay sets the header on an outbound request. The storage checks still apply.
+            [Normalize("src/Hexalith.FrontComposer.Shell/Services/Auth/FrontComposerGatewayAuthorizationHandler.cs")] = "Headers.Authorization",
+        };
+
     [Fact]
     public void ProviderSpecificAuthenticationTypes_DoNotLeakOutsideShellAuthArea() {
         string root = FindRepositoryRoot();
@@ -175,26 +186,10 @@ public sealed class AuthBoundaryTests {
                 StringComparison.OrdinalIgnoreCase))
             .ToArray();
 
-        // P18 — exemptions are per-literal, not per-file. Only `access_token` and the
-        // Authorization header literals are allowed in the two files where token-name plumbing
-        // legitimately lives. Other token-sensitive literals remain banned even there.
-        Dictionary<string, HashSet<string>> perFileLiteralExemptions = new(StringComparer.OrdinalIgnoreCase) {
-            [Normalize("FrontComposerAuthenticationOptions.cs")] = new(StringComparer.Ordinal) { "access_token" },
-            [Normalize("FrontComposerAccessTokenProvider.cs")] = new(StringComparer.Ordinal) { "access_token" },
-            // Validator emits a teaching diagnostic that NAMES the token-name option default
-            // ("default 'access_token'") so adopters know what to set; not a token value.
-            [Normalize("FrontComposerAuthenticationOptionsValidator.cs")] = new(StringComparer.Ordinal) { "access_token" },
-            // The token relay is a DelegatingHandler that attaches the per-user bearer token to the
-            // OUTBOUND request (`request.Headers.Authorization = Bearer ...`). That is its whole job
-            // and is not a write to framework token STORAGE — the storage check above still guards
-            // against IStorageService/localStorage/.SetAsync, which this file does not use.
-            [Normalize("FrontComposerGatewayAuthorizationHandler.cs")] = new(StringComparer.Ordinal) { "Headers.Authorization" },
-        };
-
         List<string> violations = [];
         foreach (string file in authFiles) {
             string text = File.ReadAllText(file);
-            string relative = Normalize(Path.GetRelativePath(root, file));
+            string relative = Path.GetRelativePath(root, file);
             if (text.Contains("IStorageService", StringComparison.Ordinal)
                 || text.Contains("localStorage", StringComparison.Ordinal)
                 || text.Contains(".SetAsync(", StringComparison.Ordinal)) {
@@ -206,10 +201,7 @@ public sealed class AuthBoundaryTests {
                     continue;
                 }
 
-                bool exempt = perFileLiteralExemptions
-                    .Any(kvp => relative.EndsWith(kvp.Key, StringComparison.OrdinalIgnoreCase)
-                        && kvp.Value.Contains(tokenName));
-                if (!exempt) {
+                if (!IsTokenLiteralExempt(relative, tokenName)) {
                     violations.Add(relative + " contains token-sensitive literal " + tokenName);
                 }
             }
@@ -217,6 +209,25 @@ public sealed class AuthBoundaryTests {
 
         violations.ShouldBeEmpty();
     }
+
+    /// <summary>Verifies that an approved literal exemption belongs to one repository-relative file.</summary>
+    [Fact]
+    public void TokenLiteralExemptionsRequireExactPathAndLiteral()
+    {
+        const string handlerName = "FrontComposerGatewayAuthorizationHandler.cs";
+        const string header = "Headers.Authorization";
+        string authDirectory = Normalize("src/Hexalith.FrontComposer.Shell/Services/Auth");
+
+        IsTokenLiteralExempt(Path.Combine(authDirectory, handlerName), header).ShouldBeTrue();
+        IsTokenLiteralExempt(Path.Combine(authDirectory, handlerName), "refresh_token").ShouldBeFalse();
+        IsTokenLiteralExempt(Path.Combine(authDirectory, "Other" + handlerName), header).ShouldBeFalse();
+        IsTokenLiteralExempt(Path.Combine(authDirectory, "Other", handlerName), header).ShouldBeFalse();
+        IsTokenLiteralExempt(Path.Combine(authDirectory, handlerName.ToLowerInvariant()), header).ShouldBeFalse();
+    }
+
+    private static bool IsTokenLiteralExempt(string relativePath, string literal)
+        => TokenLiteralExemptions.TryGetValue(relativePath, out string? allowedLiteral)
+            && string.Equals(allowedLiteral, literal, StringComparison.Ordinal);
 
     private static string StripComments(string source) {
         // Block comments first (greedy reluctant), then line comments.
