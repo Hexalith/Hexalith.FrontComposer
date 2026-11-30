@@ -6,8 +6,8 @@ internal static class UnifiedDiff {
     private const int ContextLines = 3;
 
     public static string Create(string relativePath, string original, string updated) {
-        string[] oldLines = SplitLines(original);
-        string[] newLines = SplitLines(updated);
+        List<string> oldLines = SplitLines(original);
+        List<string> newLines = SplitLines(updated);
         StringBuilder builder = new();
         _ = builder.Append("--- a/").Append(relativePath).Append('\n');
         _ = builder.Append("+++ b/").Append(relativePath).Append('\n');
@@ -32,16 +32,22 @@ internal static class UnifiedDiff {
                 .Append(',').Append(NewCount)
                 .Append(" @@\n");
             foreach ((char prefix, string line) in Lines) {
-                // AC27: sanitize each diff line to strip ANSI escapes, control bytes, and DEL while
-                // preserving \r\n\t so the hunk body remains line-structured.
-                _ = builder.Append(prefix).Append(OutputSanitizer.SanitizeMultiLine(line, 1_000)).Append('\n');
+                bool hasNewline = line.EndsWith('\n');
+                string content = hasNewline ? line[..^1] : line;
+
+                // AC27: sanitize source text while preserving the hunk's line structure.
+                _ = builder.Append(prefix).Append(OutputSanitizer.SanitizeMultiLine(content, 1_000)).Append('\n');
+                if (!hasNewline)
+                {
+                    _ = builder.Append("\\ No newline at end of file\n");
+                }
             }
         }
 
         return builder.ToString();
     }
 
-    private static List<(int OldStart, int OldCount, int NewStart, int NewCount, List<(char, string)> Lines)> ComputeHunks(string[] oldLines, string[] newLines, int context) {
+    private static List<(int OldStart, int OldCount, int NewStart, int NewCount, List<(char, string)> Lines)> ComputeHunks(List<string> oldLines, List<string> newLines, int context) {
         // Identify diff segments via simple two-pointer walk — emit insert/delete groups with surrounding context.
         List<(char Op, int OldIdx, int NewIdx, string Line)> ops = DiffOps(oldLines, newLines);
         List<(int OldStart, int OldCount, int NewStart, int NewCount, List<(char, string)> Lines)> hunks = [];
@@ -140,14 +146,14 @@ internal static class UnifiedDiff {
         return hunks;
     }
 
-    private static List<(char Op, int OldIdx, int NewIdx, string Line)> DiffOps(string[] oldLines, string[] newLines) {
+    private static List<(char Op, int OldIdx, int NewIdx, string Line)> DiffOps(List<string> oldLines, List<string> newLines) {
         // Simple O(N+M) walk anchored on line equality; conservative — emits all old as deletes and all new as inserts
         // when the lines diverge, then re-syncs at the next match. Sufficient for the small migration diffs this CLI
         // produces; not a full Myers diff.
         List<(char, int, int, string)> ops = [];
         int i = 0;
         int j = 0;
-        while (i < oldLines.Length && j < newLines.Length) {
+        while (i < oldLines.Count && j < newLines.Count) {
             if (string.Equals(oldLines[i], newLines[j], StringComparison.Ordinal)) {
                 ops.Add(('=', i, j, oldLines[i]));
                 i++;
@@ -157,13 +163,13 @@ internal static class UnifiedDiff {
 
             int nextMatchOld = -1;
             int nextMatchNew = -1;
-            for (int k = 1; k <= 32 && (i + k < oldLines.Length || j + k < newLines.Length); k++) {
-                if (i + k < oldLines.Length && string.Equals(oldLines[i + k], newLines[j], StringComparison.Ordinal)) {
+            for (int k = 1; k <= 32 && (i + k < oldLines.Count || j + k < newLines.Count); k++) {
+                if (i + k < oldLines.Count && string.Equals(oldLines[i + k], newLines[j], StringComparison.Ordinal)) {
                     nextMatchOld = i + k;
                     break;
                 }
 
-                if (j + k < newLines.Length && string.Equals(oldLines[i], newLines[j + k], StringComparison.Ordinal)) {
+                if (j + k < newLines.Count && string.Equals(oldLines[i], newLines[j + k], StringComparison.Ordinal)) {
                     nextMatchNew = j + k;
                     break;
                 }
@@ -189,12 +195,12 @@ internal static class UnifiedDiff {
             }
         }
 
-        while (i < oldLines.Length) {
+        while (i < oldLines.Count) {
             ops.Add(('-', i, -1, oldLines[i]));
             i++;
         }
 
-        while (j < newLines.Length) {
+        while (j < newLines.Count) {
             ops.Add(('+', -1, j, newLines[j]));
             j++;
         }
@@ -202,6 +208,24 @@ internal static class UnifiedDiff {
         return ops;
     }
 
-    private static string[] SplitLines(string text)
-        => text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
+    private static List<string> SplitLines(string text)
+    {
+        string normalized = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        List<string> lines = [];
+        int start = 0;
+        int newline;
+        while ((newline = normalized.IndexOf('\n', start)) >= 0)
+        {
+            // Include the terminator in line equality so a newline-only edit appears in a hunk.
+            lines.Add(newline == start ? "\n" : normalized[start..(newline + 1)]);
+            start = newline + 1;
+        }
+
+        if (start < normalized.Length)
+        {
+            lines.Add(normalized[start..]);
+        }
+
+        return lines;
+    }
 }
