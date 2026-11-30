@@ -21,11 +21,8 @@ public static class AddFrontComposerDevModeExtensions {
     public static IServiceCollection AddFrontComposerDevMode(this IServiceCollection services) {
         ArgumentNullException.ThrowIfNull(services);
 
-        IHostEnvironment? environment = FindRegisteredEnvironment(services);
-        if (environment is not null) {
-            _ = services.AddFrontComposerDevMode(environment);
-        }
-        return services;
+        bool? isDevelopment = FindRegisteredDevelopmentEnvironment(services);
+        return isDevelopment is bool development ? RegisterDevModeServices(services, development) : services;
     }
 
     /// <summary>
@@ -38,7 +35,11 @@ public static class AddFrontComposerDevModeExtensions {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(environment);
 
-        if (environment.IsDevelopment()) {
+        return RegisterDevModeServices(services, environment.IsDevelopment());
+    }
+
+    private static IServiceCollection RegisterDevModeServices(IServiceCollection services, bool isDevelopment) {
+        if (isDevelopment) {
 #if DEBUG
             services.TryAddScoped<IDevModeOverlayController, DevModeOverlayController>();
             services.TryAddScoped<IRazorEmitter, RazorEmitter>();
@@ -58,26 +59,20 @@ public static class AddFrontComposerDevModeExtensions {
         return services;
     }
 
-    private static IHostEnvironment? FindRegisteredEnvironment(IServiceCollection services) {
+    private static bool? FindRegisteredDevelopmentEnvironment(IServiceCollection services) {
         for (int i = services.Count - 1; i >= 0; i--) {
             ServiceDescriptor descriptor = services[i];
-            if (descriptor.ServiceType == typeof(IHostEnvironment)
-                && descriptor.ImplementationInstance is IHostEnvironment environment) {
-                return environment;
-            }
-        }
-
-        // Factory-registered IHostEnvironment path: build a temporary provider to resolve the
-        // environment. Call AddFrontComposerDevMode() only after ILoggingBuilder and IHostEnvironment
-        // are registered; any missing dependency will throw here in DEBUG builds.
-        for (int i = services.Count - 1; i >= 0; i--) {
-            ServiceDescriptor descriptor = services[i];
-            if (descriptor.ServiceType != typeof(IHostEnvironment) || descriptor.ImplementationFactory is null) {
+            if (descriptor.ServiceType != typeof(IHostEnvironment) || descriptor.IsKeyedService) {
                 continue;
             }
 
+            if (descriptor.ImplementationInstance is IHostEnvironment environment) {
+                return environment.IsDevelopment();
+            }
+
+            // Resolve factory and implementation-type registrations with their dependencies.
             using ServiceProvider provider = services.BuildServiceProvider();
-            return provider.GetService<IHostEnvironment>();
+            return provider.GetService<IHostEnvironment>()?.IsDevelopment();
         }
 
         return null;

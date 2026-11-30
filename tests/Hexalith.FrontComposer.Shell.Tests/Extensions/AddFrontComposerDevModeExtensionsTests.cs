@@ -2,6 +2,7 @@ using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Services.DevMode;
 using Hexalith.FrontComposer.Shell.Services.Diagnostics;
 
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
@@ -61,6 +62,47 @@ public sealed class AddFrontComposerDevModeExtensionsTests {
     }
 #endif
 
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    public void AddFrontComposerDevMode_UsesTypeRegisteredEnvironment(string environmentName) {
+        ServiceCollection services = [];
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["TestEnvironment"] = environmentName })
+            .Build());
+        services.AddSingleton<IHostEnvironment, TestHostEnvironment>();
+
+        services.AddFrontComposerDevMode();
+
+        bool isDevelopment = environmentName == Environments.Development;
+#if DEBUG
+        services.Any(d => d.ServiceType == typeof(IDevModeOverlayController)
+            && d.Lifetime == ServiceLifetime.Scoped).ShouldBe(isDevelopment);
+        services.Any(d => d.ServiceType == typeof(IHostedService)).ShouldBeTrue();
+#else
+        services.ShouldNotContain(d => d.ServiceType == typeof(IDevModeOverlayController));
+        services.Any(d => d.ServiceType == typeof(IHostedService)).ShouldBe(!isDevelopment);
+#endif
+    }
+
+    [Fact]
+    public void AddFrontComposerDevMode_UsesLastUnkeyedEnvironmentRegistration() {
+        ServiceCollection services = [];
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["TestEnvironment"] = Environments.Production })
+            .Build());
+        services.AddSingleton<IHostEnvironment>(new TestHostEnvironment(Environments.Development));
+        services.AddSingleton<IHostEnvironment, TestHostEnvironment>();
+        services.AddKeyedSingleton<IHostEnvironment>("development", new TestHostEnvironment(Environments.Development));
+
+        services.AddFrontComposerDevMode();
+
+        services.ShouldNotContain(d => d.ServiceType == typeof(IDevModeOverlayController));
+        services.ShouldContain(d => d.ServiceType == typeof(IHostedService));
+    }
+
     [Fact]
     public void AddFrontComposerDevMode_IsNoOpOutsideDevelopment() {
         ServiceCollection services = [];
@@ -111,6 +153,10 @@ public sealed class AddFrontComposerDevModeExtensionsTests {
     }
 
     private sealed class TestHostEnvironment(string environmentName) : IHostEnvironment {
+        public TestHostEnvironment(IConfiguration configuration)
+            : this(configuration["TestEnvironment"] ?? Environments.Production) {
+        }
+
         public string EnvironmentName { get; set; } = environmentName;
         public string ApplicationName { get; set; } = "Tests";
         public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
