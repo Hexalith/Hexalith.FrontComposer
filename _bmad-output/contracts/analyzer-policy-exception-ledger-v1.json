@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "1.1",
+  "schemaVersion": "2.0",
   "contractId": "frontcomposer-analyzer-policy-exception-ledger-v1",
   "decision": "Activate Recommended analyzers centrally after the staged category burn-down; classify every warning control and preserve only narrow, owner-bound exceptions.",
   "owner": "Architect + Framework Maintainer",
@@ -164,7 +164,11 @@
     {
       "key": "policy-root-twae",
       "sourceKind": "MSBuild",
-      "exactScope": "Directory.Build.props",
+      "exactScope": {
+        "warningControls": [
+          "msbuild-root-twae"
+        ]
+      },
       "mechanism": "TreatWarningsAsErrors=true",
       "decision": "remain",
       "rationale": "Warnings remain blocking across the repository; scoped census instrumentation is the only temporary command-line relaxation.",
@@ -177,7 +181,11 @@
     {
       "key": "policy-root-analysis-mode",
       "sourceKind": "MSBuild",
-      "exactScope": "Directory.Build.props",
+      "exactScope": {
+        "warningControls": [
+          "msbuild-root-analysis-mode"
+        ]
+      },
       "mechanism": "AnalysisMode=Recommended",
       "decision": "remain",
       "rationale": "Recommended is the approved repository-wide analyzer posture and v1.0 release gate.",
@@ -190,7 +198,16 @@
     {
       "key": "aspire17-obsolete-hosting",
       "sourceKind": "MSBuild and pragma",
-      "exactScope": "Directory.Build.props, AppHost project, and AppHost AddProject call sites",
+      "exactScope": {
+        "locations": [
+          "src/Hexalith.FrontComposer.AppHost/LocalReadinessTopology.cs",
+          "src/Hexalith.FrontComposer.AppHost/Program.cs"
+        ],
+        "warningControls": [
+          "msbuild-root-aspire17-warnings-not-as-errors",
+          "msbuild-apphost-aspire012-nowarn"
+        ]
+      },
       "mechanism": "WarningsNotAsErrors CS0618/ASPIRE012, AppHost NoWarn ASPIRE012, and CS0618 pragmas on AddProject helpers",
       "decision": "remain",
       "rationale": "Aspire 17 keeps AddProject and Aspire.AppHost.Sdk available but obsolete until the approved Project v2 migration. FrontComposer still hosts through those surfaces, so the obsolete diagnostics stay visible as warnings rather than breaking TreatWarningsAsErrors.",
@@ -203,7 +220,11 @@
     {
       "key": "naming-ca1707-diagnostic-id-compatibility",
       "sourceKind": "EditorConfig",
-      "exactScope": "src/Hexalith.FrontComposer.Contracts/Diagnostics/FcDiagnosticIds.cs",
+      "exactScope": {
+        "warningControls": [
+          "editorconfig-ca1707-contracts"
+        ]
+      },
       "mechanism": "dotnet_diagnostic.CA1707.severity = none",
       "decision": "remain",
       "rationale": "The 89 shipped public constant names are reflection-tested compatibility surface and cannot be renamed in 2.x.",
@@ -216,7 +237,11 @@
     {
       "key": "naming-ca1707-test-convention",
       "sourceKind": "EditorConfig",
-      "exactScope": "tests/**.cs",
+      "exactScope": {
+        "warningControls": [
+          "editorconfig-ca1707-tests"
+        ]
+      },
       "mechanism": "dotnet_diagnostic.CA1707.severity = none",
       "decision": "remain",
       "rationale": "FrontComposer tests require the three-part Subject_Scenario_Expectation naming convention.",
@@ -229,7 +254,11 @@
     {
       "key": "naming-ca1711-diagnostic-registry-fix",
       "sourceKind": "source",
-      "exactScope": "tests/Hexalith.FrontComposer.SourceTools.Tests/Diagnostics/DiagnosticRegistryTestGroup.cs",
+      "exactScope": {
+        "locations": [
+          "tests/Hexalith.FrontComposer.SourceTools.Tests/Diagnostics/DiagnosticRegistryTestGroup.cs"
+        ]
+      },
       "mechanism": "Rename collection-definition type while preserving collection string",
       "decision": "fix",
       "rationale": "The infrastructure type can follow CA1711 without changing test membership or shipped API.",
@@ -242,7 +271,11 @@
     {
       "key": "naming-ca1711-drift-culture-fix",
       "sourceKind": "source",
-      "exactScope": "tests/Hexalith.FrontComposer.SourceTools.Tests/Drift/Regression/DriftCultureTestGroup.cs",
+      "exactScope": {
+        "locations": [
+          "tests/Hexalith.FrontComposer.SourceTools.Tests/Drift/Regression/DriftCultureTestGroup.cs"
+        ]
+      },
       "mechanism": "Rename collection-definition type while preserving collection string",
       "decision": "fix",
       "rationale": "The infrastructure type can follow CA1711 without changing culture-isolation behavior.",
@@ -255,7 +288,16 @@
     {
       "key": "source-documentation-compiler-policy",
       "sourceKind": "MSBuild and EditorConfig",
-      "exactScope": "src/Directory.Build.props",
+      "exactScope": {
+        "warningControls": [
+          "msbuild-source-doc-nowarn",
+          "editorconfig-cs1591-default",
+          "editorconfig-cs1591-attributes",
+          "editorconfig-cs1591-rendering",
+          "editorconfig-cs1591-mcp",
+          "editorconfig-cs1591-conformance"
+        ]
+      },
       "mechanism": "compiler NoWarn 0419/1570/1572/1573/1574/1734 plus explicit CS1591 EditorConfig boundaries",
       "decision": "remain",
       "rationale": "Story 11.19a owns documentation enforcement independently of analyzer elevation.",
@@ -268,7 +310,14 @@
     {
       "key": "analyzer-explicit-severity-policy",
       "sourceKind": "EditorConfig",
-      "exactScope": ".editorconfig",
+      "exactScope": {
+        "warningControls": [
+          "editorconfig-ca1062",
+          "editorconfig-ca1822",
+          "editorconfig-ca2007",
+          "editorconfig-ca1014"
+        ]
+      },
       "mechanism": "specific CA1062/CA1822/CA2007 warning and CA1014 none severities",
       "decision": "remain",
       "rationale": "These explicit rule decisions predate Recommended elevation and remain individually visible and owner-bound.",
@@ -281,7 +330,13 @@
     {
       "key": "package-warning-policy",
       "sourceKind": "MSBuild",
-      "exactScope": "listed packable project files",
+      "exactScope": {
+        "warningControls": [
+          "msbuild-testing-package-nowarn",
+          "msbuild-contracts-ui-nowarn",
+          "msbuild-shell-package-nowarn"
+        ]
+      },
       "mechanism": "project-local NU5104 and NU5128 NoWarn entries",
       "decision": "remain",
       "rationale": "Package validation controls remain under package-policy ownership and are independent of CA adoption.",
@@ -294,7 +349,19 @@
     {
       "key": "asp0006-generator-debt",
       "sourceKind": "MSBuild and emitter pragma",
-      "exactScope": "no remaining control; formerly the five sample/test project NoWarn entries and the two SourceTools emitter pragma pairs",
+      "exactScope": {
+        "locations": [
+          "samples/Counter/Counter.Domain/Counter.Domain.csproj",
+          "samples/Counter/Counter.Specimens.Domain/Counter.Specimens.Domain.csproj",
+          "samples/Counter/Counter.Specimens/Counter.Specimens.csproj",
+          "samples/Counter/Counter.Web/Counter.Web.csproj",
+          "samples/IdeParityCounter/IdeParityCounter.csproj",
+          "src/Hexalith.FrontComposer.SourceTools/Emitters/CommandFormEmitter.cs",
+          "src/Hexalith.FrontComposer.SourceTools/Emitters/CommandRendererEmitter.cs",
+          "tests/Hexalith.FrontComposer.SourceTools.Tests/Integration/PackagedAnalyzerConsumerTests.cs",
+          "tests/Hexalith.FrontComposer.Testing.Tests/Hexalith.FrontComposer.Testing.Tests.csproj"
+        ]
+      },
       "mechanism": "ASP0006 NoWarn and emitted pragma",
       "decision": "fix",
       "rationale": "Story 11.21 replaced every runtime RenderTreeBuilder sequence counter with a literal assigned at generator execution time (RenderTreeSequenceRewriter), removed the emitted ASP0006 pragma pairs from CommandFormEmitter and CommandRendererEmitter, and removed the ASP0006 NoWarn entries from Counter.Domain, Counter.Specimens.Domain, Counter.Specimens, Counter.Web, IdeParityCounter, Testing.Tests, and the packaged consumer template.",
@@ -308,7 +375,11 @@
     {
       "key": "testing-ca2007-audit",
       "sourceKind": "MSBuild and source",
-      "exactScope": "no remaining control; formerly tests/Hexalith.FrontComposer.Testing.Tests/Hexalith.FrontComposer.Testing.Tests.csproj",
+      "exactScope": {
+        "locations": [
+          "tests/Hexalith.FrontComposer.Testing.Tests/Hexalith.FrontComposer.Testing.Tests.csproj"
+        ]
+      },
       "mechanism": "removed CA2007 NoWarn after context-preserving configured async disposal",
       "decision": "fix",
       "rationale": "Story 11.22 replaced the six await-using declarations with ConfigureAwait(true) disposal lifetimes, preserving xUnit continuation context while allowing CA2007 to remain active.",
@@ -321,7 +392,11 @@
     {
       "key": "benchmark-twae-exception",
       "sourceKind": "MSBuild",
-      "exactScope": "no remaining control; formerly tests/Hexalith.FrontComposer.Shell.Tests.Bench/Hexalith.FrontComposer.Shell.Tests.Bench.csproj",
+      "exactScope": {
+        "locations": [
+          "tests/Hexalith.FrontComposer.Shell.Tests.Bench/Hexalith.FrontComposer.Shell.Tests.Bench.csproj"
+        ]
+      },
       "mechanism": "removed TreatWarningsAsErrors=false",
       "decision": "fix",
       "rationale": "The benchmark harness is clean under central Recommended analysis, so its warning-as-error exception is no longer needed.",
@@ -334,7 +409,13 @@
     {
       "key": "source-local-compatibility-controls",
       "sourceKind": "pragma and suppression attribute",
-      "exactScope": "exact root-owned source paths in warningControls",
+      "exactScope": {
+        "warningControls": [
+          "source-emitter-pragmas",
+          "source-pragmas",
+          "source-suppression-attributes"
+        ]
+      },
       "mechanism": "source-local pragma and SuppressMessage/UnconditionalSuppressMessage",
       "decision": "remain",
       "rationale": "Compatibility, trimming, reflection, style, and test-fixture controls remain visible at their narrow source locations.",
@@ -347,7 +428,13 @@
     {
       "key": "hfc1002-fixture-narrowing",
       "sourceKind": "suppression attribute",
-      "exactScope": "three unsupported sample fixture properties",
+      "exactScope": {
+        "locations": [
+          "samples/Counter/Counter.Domain/CounterProjection.cs#Metadata",
+          "samples/Counter/Counter.Specimens.Domain/SpecimenFormattingProjection.cs#Approvers",
+          "samples/Counter/Counter.Specimens.Domain/SpecimenFormattingProjection.cs#OpaquePayload"
+        ]
+      },
       "mechanism": "property-level SuppressMessage recognized by the source generator",
       "decision": "narrow",
       "rationale": "The sample properties Metadata, Approvers, and OpaquePayload intentionally exercise unsupported generated UI field types.",
@@ -360,7 +447,12 @@
     {
       "key": "stale-project-controls-removal",
       "sourceKind": "MSBuild",
-      "exactScope": "samples/IdeParityCounter/IdeParityCounter.csproj and tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj",
+      "exactScope": {
+        "locations": [
+          "samples/IdeParityCounter/IdeParityCounter.csproj",
+          "tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj"
+        ]
+      },
       "mechanism": "remove stale HFC1002, IDE1006, CS1656, and IDE0058 NoWarn entries",
       "decision": "fix",
       "rationale": "Negative-control forced builds prove these broad project controls no longer suppress a finding.",
@@ -373,7 +465,13 @@
     {
       "key": "design-ca1000-generic-static-compatibility",
       "sourceKind": "suppression attribute",
-      "exactScope": "three exact public members: QueryResult<T>.NotModified, QueryResult<T>.NotModifiedFromCache, ProjectionTestDataBuilder<TProjection>.BuildMany",
+      "exactScope": {
+        "locations": [
+          "src/Hexalith.FrontComposer.Contracts/Communication/QueryResult.cs#NotModified",
+          "src/Hexalith.FrontComposer.Contracts/Communication/QueryResult.cs#NotModifiedFromCache",
+          "src/Hexalith.FrontComposer.Testing/ProjectionTestDataBuilder.cs#BuildMany"
+        ]
+      },
       "mechanism": "member-level SuppressMessage with justification",
       "decision": "remain",
       "rationale": "CA1000's prescribed correction is relocating each static factory off its generic type, which deletes a shipped public member from the 2.x Contracts and Testing surfaces. The three members are published factory entry points with owned PublicAPI baselines; the exception preserves binary and source compatibility. Suppression is applied per member rather than per file so any newly added generic static member still reports. The ledger's findings array is the Naming-census reconciliation set whose counts must sum to the sealed Naming totals, so this Design-category exception is recorded as a disposition plus its source-control inventory entry rather than a findings row.",
@@ -388,7 +486,11 @@
     {
       "key": "asp0006-hand-authored-fixture-debt",
       "sourceKind": "MSBuild and source",
-      "exactScope": "no remaining control; formerly tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj",
+      "exactScope": {
+        "locations": [
+          "tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj"
+        ]
+      },
       "mechanism": "removed ASP0006 NoWarn after replacing 17 runtime render-tree counters with stable call-site literals",
       "decision": "fix",
       "rationale": "Story 11.22 replaced the 17 hand-authored bUnit fixture sequence counters with stable literals without changing component structure or behavior, so the project-wide control is no longer needed.",
@@ -401,7 +503,12 @@
     {
       "key": "story1122-ca2012-datagrid-focus-valuetask-fixtures",
       "sourceKind": "pragma",
-      "exactScope": "tests/Hexalith.FrontComposer.Shell.Tests/Services/DataGridFocusScopeTests.cs#MethodsReuseImportedKeyboardModule_AndDisposeItOnce: six directive-adjacent NSubstitute statements; #FaultedImport_IsClearedSoLaterCallCanRetry: three directive-adjacent NSubstitute statements",
+      "exactScope": {
+        "locations": [
+          "tests/Hexalith.FrontComposer.Shell.Tests/Services/DataGridFocusScopeTests.cs#MethodsReuseImportedKeyboardModule_AndDisposeItOnce",
+          "tests/Hexalith.FrontComposer.Shell.Tests/Services/DataGridFocusScopeTests.cs#FaultedImport_IsClearedSoLaterCallCanRetry"
+        ]
+      },
       "mechanism": "statement-scoped #pragma warning disable/restore CA2012",
       "decision": "remain",
       "rationale": "NSubstitute must retain reusable and ordered ValueTask instances to exercise module reuse and retry; each production invocation awaits its returned fixture exactly once.",
@@ -417,7 +524,12 @@
     {
       "key": "story1122-ca2012-pending-poll-valuetask-fixtures",
       "sourceKind": "pragma",
-      "exactScope": "tests/Hexalith.FrontComposer.Shell.Tests/State/PendingCommands/PendingCommandPollingCoordinatorTests.cs: one directive-adjacent NSubstitute Returns statement in #PollOnce_ProcessesPendingCommandsOldestFirstWithinCap and one in #PollOnce_StatusQueryThrows_LogsAndContinues",
+      "exactScope": {
+        "locations": [
+          "tests/Hexalith.FrontComposer.Shell.Tests/State/PendingCommands/PendingCommandPollingCoordinatorTests.cs#PollOnce_ProcessesPendingCommandsOldestFirstWithinCap",
+          "tests/Hexalith.FrontComposer.Shell.Tests/State/PendingCommands/PendingCommandPollingCoordinatorTests.cs#PollOnce_StatusQueryThrows_LogsAndContinues"
+        ]
+      },
       "mechanism": "statement-scoped #pragma warning disable/restore CA2012",
       "decision": "remain",
       "rationale": "NSubstitute owns each callback-produced ValueTask while the coordinator awaits each callback result once; the fixture shape is required to select results by invocation argument and to inject a transient failure.",
@@ -433,7 +545,11 @@
     {
       "key": "story134-ca2012-polling-budget-valuetask-fixture",
       "sourceKind": "pragma",
-      "exactScope": "tests/Hexalith.FrontComposer.Shell.Tests/State/PendingCommands/PendingCommandPollingCoordinatorTests.cs#ConfirmationReturningAtThePollingBudgetClosesAsExhausted: one directive-adjacent NSubstitute Returns statement",
+      "exactScope": {
+        "locations": [
+          "tests/Hexalith.FrontComposer.Shell.Tests/State/PendingCommands/PendingCommandPollingCoordinatorTests.cs#ConfirmationReturningAtThePollingBudgetClosesAsExhausted"
+        ]
+      },
       "mechanism": "statement-scoped #pragma warning disable/restore CA2012",
       "decision": "remain",
       "rationale": "NSubstitute owns each callback-created ValueTask while the coordinator awaits the callback result once; advancing fake time inside the callback proves that a confirmation returning at or after the polling deadline is stored as exhausted.",
@@ -449,7 +565,11 @@
     {
       "key": "story1122-ca2201-exception-guard-fatal-fixtures",
       "sourceKind": "pragma",
-      "exactScope": "tests/Hexalith.FrontComposer.Shell.Tests/Services/ExceptionGuardTests.cs#IsFatal_FourAuthoritativeFatalTypes_ReturnsTrue: three directive-adjacent fatal exception construction expressions",
+      "exactScope": {
+        "locations": [
+          "tests/Hexalith.FrontComposer.Shell.Tests/Services/ExceptionGuardTests.cs#IsFatal_FourAuthoritativeFatalTypes_ReturnsTrue"
+        ]
+      },
       "mechanism": "expression-scoped #pragma warning disable/restore CA2201",
       "decision": "remain",
       "rationale": "The test intentionally constructs the four authoritative fatal exception types to verify classification; replacing them with generic exceptions would destroy the fixture's purpose.",
@@ -465,7 +585,11 @@
     {
       "key": "story1122-ca2201-empty-state-fatal-fixture",
       "sourceKind": "pragma",
-      "exactScope": "tests/Hexalith.FrontComposer.Shell.Tests/Services/EmptyStateCtaResolverTests.cs#RegistryThrowsAccessViolation_PropagatesFatalException: one directive-adjacent NSubstitute Returns statement",
+      "exactScope": {
+        "locations": [
+          "tests/Hexalith.FrontComposer.Shell.Tests/Services/EmptyStateCtaResolverTests.cs#RegistryThrowsAccessViolation_PropagatesFatalException"
+        ]
+      },
       "mechanism": "single-expression #pragma warning disable/restore CA2201",
       "decision": "remain",
       "rationale": "The test must throw AccessViolationException from the registry to prove that the resolver propagates fatal exceptions instead of recovering from them.",
@@ -481,7 +605,12 @@
     {
       "key": "canonical-platform-mtls-source-adoption",
       "sourceKind": "EditorConfig",
-      "exactScope": "references/Hexalith.Platform/DaprSelfHostedMtls.cs",
+      "exactScope": {
+        "warningControls": [
+          "editorconfig-platform-mtls-ca1050",
+          "editorconfig-platform-mtls-ca1859"
+        ]
+      },
       "mechanism": "Exact-file CA1050 and CA1859 EditorConfig severity",
       "decision": "narrow",
       "rationale": "The user approved reuse of canonical Platform b742b1b7a496ac72d6961ca6db5213d3df42d234 unchanged. Its global public helper type and existing IReadOnlyDictionary parameter trigger these two consumer rules. Scope only these diagnostics on that exact imported file; retain Recommended analysis and warnings-as-errors for FrontComposer-owned code. This is source-adoption bookkeeping under the canonical enrollment approval, not a separate human or Architect sign-off.",
@@ -499,7 +628,6 @@
       "path": "Directory.Build.props",
       "property": "TreatWarningsAsErrors",
       "propertyValue": "true",
-      "exactScope": "repository",
       "mechanism": "TreatWarningsAsErrors",
       "dispositionKey": "policy-root-twae"
     },
@@ -509,7 +637,6 @@
       "path": "Directory.Build.props",
       "property": "AnalysisMode",
       "propertyValue": "Recommended",
-      "exactScope": "repository",
       "mechanism": "AnalysisMode",
       "dispositionKey": "policy-root-analysis-mode"
     },
@@ -521,7 +648,6 @@
       "diagnosticIds": [
         "$(WarningsNotAsErrors);CS0618;ASPIRE012"
       ],
-      "exactScope": "repository",
       "mechanism": "WarningsNotAsErrors",
       "dispositionKey": "aspire17-obsolete-hosting"
     },
@@ -533,7 +659,6 @@
       "diagnosticIds": [
         "ASPIRE012"
       ],
-      "exactScope": "AppHost project",
       "mechanism": "NoWarn",
       "dispositionKey": "aspire17-obsolete-hosting"
     },
@@ -550,7 +675,6 @@
         "1574",
         "1734"
       ],
-      "exactScope": "src projects",
       "mechanism": "NoWarn",
       "dispositionKey": "source-documentation-compiler-policy"
     },
@@ -563,7 +687,6 @@
         "NU5104",
         "NU5128"
       ],
-      "exactScope": "Testing package",
       "mechanism": "NoWarn",
       "dispositionKey": "package-warning-policy"
     },
@@ -575,7 +698,6 @@
       "diagnosticIds": [
         "NU5104"
       ],
-      "exactScope": "Contracts.UI package",
       "mechanism": "NoWarn",
       "dispositionKey": "package-warning-policy"
     },
@@ -587,7 +709,6 @@
       "diagnosticIds": [
         "NU5104"
       ],
-      "exactScope": "Shell package",
       "mechanism": "NoWarn",
       "dispositionKey": "package-warning-policy"
     },
@@ -601,7 +722,6 @@
       "diagnosticIds": [
         "CA1062"
       ],
-      "exactScope": "repository C# sources",
       "mechanism": "EditorConfig severity",
       "dispositionKey": "analyzer-explicit-severity-policy"
     },
@@ -615,7 +735,6 @@
       "diagnosticIds": [
         "CA1822"
       ],
-      "exactScope": "repository C# sources",
       "mechanism": "EditorConfig severity",
       "dispositionKey": "analyzer-explicit-severity-policy"
     },
@@ -629,7 +748,6 @@
       "diagnosticIds": [
         "CA2007"
       ],
-      "exactScope": "repository C# sources",
       "mechanism": "EditorConfig severity",
       "dispositionKey": "analyzer-explicit-severity-policy"
     },
@@ -643,7 +761,6 @@
       "diagnosticIds": [
         "CA1014"
       ],
-      "exactScope": "repository C# sources",
       "mechanism": "EditorConfig severity",
       "dispositionKey": "analyzer-explicit-severity-policy"
     },
@@ -657,7 +774,6 @@
       "diagnosticIds": [
         "CS1591"
       ],
-      "exactScope": "repository C# sources",
       "mechanism": "EditorConfig severity",
       "dispositionKey": "source-documentation-compiler-policy"
     },
@@ -671,7 +787,6 @@
       "diagnosticIds": [
         "CS1591"
       ],
-      "exactScope": "Contracts Attributes sources",
       "mechanism": "EditorConfig severity",
       "dispositionKey": "source-documentation-compiler-policy"
     },
@@ -685,7 +800,6 @@
       "diagnosticIds": [
         "CS1591"
       ],
-      "exactScope": "Contracts Rendering sources",
       "mechanism": "EditorConfig severity",
       "dispositionKey": "source-documentation-compiler-policy"
     },
@@ -699,7 +813,6 @@
       "diagnosticIds": [
         "CS1591"
       ],
-      "exactScope": "Contracts Mcp sources",
       "mechanism": "EditorConfig severity",
       "dispositionKey": "source-documentation-compiler-policy"
     },
@@ -713,7 +826,6 @@
       "diagnosticIds": [
         "CS1591"
       ],
-      "exactScope": "Contracts Conformance sources",
       "mechanism": "EditorConfig severity",
       "dispositionKey": "source-documentation-compiler-policy"
     },
@@ -727,7 +839,6 @@
       "diagnosticIds": [
         "CA1707"
       ],
-      "exactScope": "tracked test C# sources",
       "mechanism": "EditorConfig severity",
       "dispositionKey": "naming-ca1707-test-convention"
     },
@@ -741,7 +852,6 @@
       "diagnosticIds": [
         "CA1707"
       ],
-      "exactScope": "FcDiagnosticIds.cs",
       "mechanism": "EditorConfig severity",
       "dispositionKey": "naming-ca1707-diagnostic-id-compatibility"
     },
@@ -756,7 +866,6 @@
         "CS0612",
         "CS0618"
       ],
-      "exactScope": "listed root-owned source paths",
       "mechanism": "emitted pragma warning disable",
       "dispositionKey": "source-local-compatibility-controls"
     },
@@ -843,7 +952,6 @@
         "xUnit1000",
         "xUnit1051"
       ],
-      "exactScope": "listed root-owned source paths",
       "mechanism": "pragma warning disable",
       "dispositionKey": "source-local-compatibility-controls"
     },
@@ -922,7 +1030,6 @@
         "IL2091",
         "IL3050"
       ],
-      "exactScope": "listed root-owned source paths",
       "mechanism": "SuppressMessage or UnconditionalSuppressMessage",
       "dispositionKey": "source-local-compatibility-controls"
     },
@@ -936,7 +1043,6 @@
       "diagnosticIds": [
         "CA1050"
       ],
-      "exactScope": "references/Hexalith.Platform/DaprSelfHostedMtls.cs",
       "mechanism": "EditorConfig severity",
       "dispositionKey": "canonical-platform-mtls-source-adoption"
     },
@@ -950,7 +1056,6 @@
       "diagnosticIds": [
         "CA1859"
       ],
-      "exactScope": "references/Hexalith.Platform/DaprSelfHostedMtls.cs",
       "mechanism": "EditorConfig severity",
       "dispositionKey": "canonical-platform-mtls-source-adoption"
     }

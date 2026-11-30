@@ -121,13 +121,15 @@ public sealed class AnalyzerPolicyGovernanceTests
     {
         string root = RepositoryRoot();
         JsonObject ledger = LoadLedger(root);
+        HashSet<string> trackedFiles = new(TrackedFiles(root), StringComparer.Ordinal);
+        string[] Validate(JsonObject document) => ValidateDocument(document, root, trackedFiles);
 
         // Accumulate every positive lane before asserting so a single failing lane cannot
         // mask the others. The identifier seal and the executable proofs are separate facts
         // so that seal drift - historically the common failure - never skips them.
         List<string> errors =
         [
-            .. ValidateDocument(ledger),
+            .. Validate(ledger),
             .. ValidateControlParity(root, ledger),
             .. ValidateRepositoryPolicy(root, ledger),
             .. ValidateConfigurationClosure(root),
@@ -139,28 +141,28 @@ public sealed class AnalyzerPolicyGovernanceTests
 
         JsonObject missingOwner = Clone(ledger);
         RequiredArray(missingOwner, "dispositions")[0]!["owner"] = string.Empty;
-        ValidateDocument(missingOwner).ShouldContain(static error => error.Contains("owner", StringComparison.Ordinal));
+        Validate(missingOwner).ShouldContain(static error => error.Contains("owner", StringComparison.Ordinal));
 
         JsonObject expiredReview = Clone(ledger);
         RequiredArray(expiredReview, "dispositions")[0]!["reviewDate"] = "2026-01-01";
-        ValidateDocument(expiredReview).ShouldContain(static error => error.Contains("expired", StringComparison.Ordinal));
+        Validate(expiredReview).ShouldContain(static error => error.Contains("expired", StringComparison.Ordinal));
 
         // A malformed review date must fail closed rather than silently skipping the expiry check.
         JsonObject unparseableReview = Clone(ledger);
         RequiredArray(unparseableReview, "dispositions")[0]!["reviewDate"] = "not-a-date";
-        ValidateDocument(unparseableReview)
+        Validate(unparseableReview)
             .ShouldContain(static error => error.Contains("unparseable review date", StringComparison.Ordinal));
 
         // A culture-dependent parse would accept this on some machines; the invariant
         // yyyy-MM-dd contract must reject it everywhere.
         JsonObject localisedReview = Clone(ledger);
         RequiredArray(localisedReview, "dispositions")[0]!["reviewDate"] = "17/07/2027";
-        ValidateDocument(localisedReview)
+        Validate(localisedReview)
             .ShouldContain(static error => error.Contains("unparseable review date", StringComparison.Ordinal));
 
         JsonObject unparseableDecision = Clone(ledger);
         RequiredArray(unparseableDecision, "dispositions")[0]!["decisionDate"] = "07-17-2026";
-        ValidateDocument(unparseableDecision)
+        Validate(unparseableDecision)
             .ShouldContain(static error => error.Contains("unparseable decision date", StringComparison.Ordinal));
 
         JsonObject emptyDiagnosticIds = Clone(ledger);
@@ -171,50 +173,49 @@ public sealed class AnalyzerPolicyGovernanceTests
             ["path"] = "Directory.Build.props",
             ["property"] = "NoWarn",
             ["diagnosticIds"] = new JsonArray(),
-            ["exactScope"] = "repository",
             ["mechanism"] = "NoWarn",
             ["dispositionKey"] = "policy-root-twae",
         });
-        ValidateDocument(emptyDiagnosticIds)
+        Validate(emptyDiagnosticIds)
             .ShouldContain(static error => error.Contains("missing or empty diagnosticIds", StringComparison.Ordinal));
 
         JsonObject blankDiagnosticId = Clone(ledger);
         FindWarningControl(blankDiagnosticId, "msbuild-source-doc-nowarn")["diagnosticIds"]
             = new JsonArray(string.Empty);
-        ValidateDocument(blankDiagnosticId)
+        Validate(blankDiagnosticId)
             .ShouldContain(static error => error.Contains("missing or empty diagnosticIds", StringComparison.Ordinal));
 
         JsonObject legacyScalarShape = Clone(ledger);
         JsonObject legacyScalarControl = FindWarningControl(legacyScalarShape, "msbuild-root-twae");
         _ = legacyScalarControl.Remove("propertyValue");
         legacyScalarControl["diagnosticIds"] = new JsonArray("true");
-        ValidateDocument(legacyScalarShape)
+        Validate(legacyScalarShape)
             .ShouldContain(static error => error.Contains("scalar MSBuild shape", StringComparison.Ordinal));
 
         JsonObject ambiguousScalarShape = Clone(ledger);
         FindWarningControl(ambiguousScalarShape, "msbuild-root-analysis-mode")["diagnosticIds"]
             = new JsonArray("Recommended");
-        ValidateDocument(ambiguousScalarShape)
+        Validate(ambiguousScalarShape)
             .ShouldContain(static error => error.Contains("scalar MSBuild shape", StringComparison.Ordinal));
 
         JsonObject unexpectedScalarField = Clone(ledger);
         FindWarningControl(unexpectedScalarField, "msbuild-root-twae")["section"] = "[*.cs]";
-        ValidateDocument(unexpectedScalarField)
+        Validate(unexpectedScalarField)
             .ShouldContain(static error => error.Contains("unexpected warning-control field", StringComparison.Ordinal));
 
         JsonObject emptyScalarValue = Clone(ledger);
         FindWarningControl(emptyScalarValue, "msbuild-root-analysis-mode")["propertyValue"] = string.Empty;
-        ValidateDocument(emptyScalarValue)
+        Validate(emptyScalarValue)
             .ShouldContain(static error => error.Contains("missing or empty propertyValue", StringComparison.Ordinal));
 
         JsonObject propertyIncompatibleList = Clone(ledger);
         FindWarningControl(propertyIncompatibleList, "msbuild-source-doc-nowarn")["propertyValue"] = "0419";
-        ValidateDocument(propertyIncompatibleList)
+        Validate(propertyIncompatibleList)
             .ShouldContain(static error => error.Contains("list MSBuild shape", StringComparison.Ordinal));
 
         JsonObject emptySourceControlDiagnosticIds = Clone(ledger);
         FindWarningControl(emptySourceControlDiagnosticIds, "source-pragmas")["diagnosticIds"] = new JsonArray();
-        ValidateDocument(emptySourceControlDiagnosticIds)
+        Validate(emptySourceControlDiagnosticIds)
             .ShouldContain(static error => error.Contains("entryCount, paths, and diagnosticIds disagree", StringComparison.Ordinal));
 
         JsonObject unbackedZeroSourceControl = Clone(ledger);
@@ -222,13 +223,13 @@ public sealed class AnalyzerPolicyGovernanceTests
         emitterPragmas["paths"] = new JsonArray();
         emitterPragmas["entryCount"] = 0;
         emitterPragmas["diagnosticIds"] = new JsonArray("CA1822");
-        ValidateDocument(unbackedZeroSourceControl)
+        Validate(unbackedZeroSourceControl)
             .ShouldContain(static error => error.Contains("entryCount, paths, and diagnosticIds disagree", StringComparison.Ordinal));
 
         JsonObject contradictoryEditorConfigDiagnostic = Clone(ledger);
         FindWarningControl(contradictoryEditorConfigDiagnostic, "editorconfig-ca1062")["diagnosticIds"]
             = new JsonArray("CA1822");
-        ValidateDocument(contradictoryEditorConfigDiagnostic)
+        Validate(contradictoryEditorConfigDiagnostic)
             .ShouldContain(static error => error.Contains("diagnosticIds/property mismatch", StringComparison.Ordinal));
 
         string[] configuredKeys = ConfiguredControlKeys(root);
@@ -245,11 +246,10 @@ public sealed class AnalyzerPolicyGovernanceTests
             ["path"] = "Directory.Build.props",
             ["property"] = "NoWarn",
             ["diagnosticIds"] = new JsonArray("CA9999"),
-            ["exactScope"] = "repository",
             ["mechanism"] = "NoWarn",
             ["dispositionKey"] = "policy-root-twae",
         });
-        ValidateDocument(rootNoWarn).ShouldContain(static error => error.Contains("root NoWarn", StringComparison.Ordinal));
+        Validate(rootNoWarn).ShouldContain(static error => error.Contains("root NoWarn", StringComparison.Ordinal));
 
         // WarningsNotAsErrors neutralises TreatWarningsAsErrors=true for a named CA rule, so a
         // root-scoped entry is a policy bypass even though the diagnostic still reports.
@@ -263,11 +263,10 @@ public sealed class AnalyzerPolicyGovernanceTests
                 ["path"] = "Directory.Build.props",
                 ["property"] = bypassProperty,
                 ["diagnosticIds"] = new JsonArray("CA1707"),
-                ["exactScope"] = "repository",
                 ["mechanism"] = bypassProperty,
                 ["dispositionKey"] = "policy-root-twae",
             });
-            ValidateDocument(rootBypass)
+            Validate(rootBypass)
                 .ShouldContain(error => error.Contains("root " + bypassProperty, StringComparison.Ordinal));
         }
 
@@ -295,26 +294,33 @@ public sealed class AnalyzerPolicyGovernanceTests
                 ["property"] = disableProperty,
                 ["value"] = disableValue,
                 ["diagnosticIds"] = new JsonArray("category-Naming"),
-                ["exactScope"] = "repository",
                 ["mechanism"] = "EditorConfig severity",
                 ["dispositionKey"] = "policy-root-twae",
             });
-            ValidateDocument(categoryDisable)
+            Validate(categoryDisable)
                 .ShouldContain(static error => error.Contains("category disable", StringComparison.Ordinal));
         }
 
-        JsonObject wildcardProduction = Clone(ledger);
-        JsonObject productionDisposition = RequiredObject(RequiredArray(wildcardProduction, "dispositions")[1], "disposition");
-        productionDisposition["exactScope"] = "src/**.cs";
-        ValidateDocument(wildcardProduction).ShouldContain(static error => error.Contains("wildcard production", StringComparison.Ordinal));
+        foreach (string broadenedSection in new[] { "[src/**.cs]", "[Directory.Build.props]" })
+        {
+            JsonObject broadenedEditorConfig = Clone(ledger);
+            FindWarningControl(broadenedEditorConfig, "editorconfig-ca1707-contracts")["section"] = broadenedSection;
+            Validate(broadenedEditorConfig)
+                .ShouldContain(static error => error.Contains("invalid EditorConfig warning-control scope", StringComparison.Ordinal));
+        }
+
+        JsonObject proseWarningControl = Clone(ledger);
+        FindWarningControl(proseWarningControl, "msbuild-root-twae")["exactScope"] = "repository";
+        Validate(proseWarningControl)
+            .ShouldContain(static error => error.Contains("unexpected warning-control field exactScope", StringComparison.Ordinal));
 
         JsonObject countDrift = Clone(ledger);
         RequiredObject(countDrift, "implementationSnapshot")["namingFindings"] = 42;
-        ValidateDocument(countDrift).ShouldContain(static error => error.Contains("count drift", StringComparison.Ordinal));
+        Validate(countDrift).ShouldContain(static error => error.Contains("count drift", StringComparison.Ordinal));
 
         JsonObject unmatchedFinding = Clone(ledger);
         RequiredObject(RequiredArray(unmatchedFinding, "findings")[0], "finding")["dispositionKey"] = "missing-disposition";
-        ValidateDocument(unmatchedFinding)
+        Validate(unmatchedFinding)
             .ShouldContain(static error => error.Contains("unmatched finding disposition", StringComparison.Ordinal));
 
         JsonObject story1122CountDrift = Clone(ledger);
@@ -326,7 +332,10 @@ public sealed class AnalyzerPolicyGovernanceTests
         JsonObject broadenedDisposition = RequiredArray(broadenedFixtureScope, "dispositions")
             .Select(static item => RequiredObject(item, "disposition"))
             .Single(static disposition => StringValue(disposition, "key") == "story1122-ca2201-empty-state-fatal-fixture");
-        broadenedDisposition["exactScope"] = "tests/Hexalith.FrontComposer.Shell.Tests/Services/EmptyStateCtaResolverTests.cs";
+        broadenedDisposition["exactScope"] = new JsonObject
+        {
+            ["locations"] = new JsonArray("tests/Hexalith.FrontComposer.Shell.Tests/Services/EmptyStateCtaResolverTests.cs"),
+        };
         ValidateStory1122Evidence(broadenedFixtureScope)
             .ShouldContain(static error => error.Contains("exact scope drift", StringComparison.Ordinal));
 
@@ -647,7 +656,27 @@ public sealed class AnalyzerPolicyGovernanceTests
         result.Command.ShouldContain("-p:AnalysisMode=Recommended");
     }
 
-    private static string[] ValidateDocument(JsonObject ledger)
+    [Theory]
+    [InlineData("\"listed packable project files\"", "invalid exactScope")]
+    [InlineData("{\"locations\":[\"repository\"]}", "invalid exactScope location")]
+    [InlineData("{\"locations\":[\"../Directory.Build.props\"]}", "invalid exactScope location")]
+    [InlineData("{\"locations\":[\"src/**.cs\"]}", "wildcard production scope")]
+    [InlineData("{\"locations\":[\"src/Hexalith.FrontComposer.Contracts/Communication/QueryResult.cs#Missing\"]}", "invalid exactScope location")]
+    [InlineData("{\"locations\":[42]}", "invalid exactScope location")]
+    [InlineData("{\"warningControls\":[\"msbuild-root-analysis-mode\"]}", "invalid exactScope warning-control reference")]
+    [InlineData("{\"warningControls\":[\"msbuild-root-twae\",\"msbuild-root-twae\"]}", "invalid exactScope warning-control reference")]
+    [InlineData("{\"locations\":[\"Directory.Build.props\"]}", "warning control absent from exactScope")]
+    public void AnalyzerPolicyRejectsUnverifiableDispositionScope(string scopeJson, string reason)
+    {
+        string root = RepositoryRoot();
+        JsonObject ledger = LoadLedger(root);
+        RequiredArray(ledger, "dispositions")[0]!["exactScope"] = JsonNode.Parse(scopeJson);
+
+        ValidateDocument(ledger, root, new HashSet<string>(TrackedFiles(root), StringComparer.Ordinal))
+            .ShouldContain(error => error.Contains(reason, StringComparison.Ordinal));
+    }
+
+    private static string[] ValidateDocument(JsonObject ledger, string root, HashSet<string> trackedFiles)
     {
         List<string> errors = [];
         RequireValue(ledger, "schemaVersion", errors);
@@ -683,7 +712,7 @@ public sealed class AnalyzerPolicyGovernanceTests
 
         ValidateCommit(StringValue(postPolicy, "sourceCommit"), "postPolicyCensus sourceCommit", errors);
 
-        if (!string.Equals(StringValue(ledger, "schemaVersion"), "1.1", StringComparison.Ordinal))
+        if (!string.Equals(StringValue(ledger, "schemaVersion"), "2.0", StringComparison.Ordinal))
         {
             errors.Add("unsupported schemaVersion");
         }
@@ -738,15 +767,6 @@ public sealed class AnalyzerPolicyGovernanceTests
             {
                 errors.Add($"unparseable decision date for {key}: {decisionDateText}");
             }
-
-            string exactScope = StringValue(disposition, "exactScope");
-            if (exactScope.StartsWith("src/", StringComparison.Ordinal)
-                && exactScope.Contains('*', StringComparison.Ordinal))
-            {
-                errors.Add($"wildcard production scope for {key}");
-            }
-
-            ValidateSafePath(exactScope, $"disposition {key}", errors);
 
             if (decision == "move" && string.IsNullOrWhiteSpace(StringValue(disposition, "followUpStory")))
             {
@@ -808,25 +828,26 @@ public sealed class AnalyzerPolicyGovernanceTests
         }
 
         JsonArray controls = RequiredArray(ledger, "warningControls");
-        HashSet<string> controlKeys = new(StringComparer.Ordinal);
+        Dictionary<string, string> controlOwners = new(StringComparer.Ordinal);
         foreach (JsonNode? item in controls)
         {
             JsonObject control = RequiredObject(item, "control");
             foreach (string field in new[]
             {
-                "key", "sourceKind", "exactScope", "mechanism", "dispositionKey",
+                "key", "sourceKind", "mechanism", "dispositionKey",
             })
             {
                 RequireValue(control, field, errors);
             }
 
             string key = StringValue(control, "key");
-            if (!controlKeys.Add(key))
+            string dispositionKey = StringValue(control, "dispositionKey");
+            if (!controlOwners.TryAdd(key, dispositionKey))
             {
                 errors.Add($"duplicate warning control key {key}");
             }
 
-            if (!dispositionKeys.Contains(StringValue(control, "dispositionKey")))
+            if (!dispositionKeys.Contains(dispositionKey))
             {
                 errors.Add($"unmatched control disposition for {key}");
             }
@@ -840,6 +861,11 @@ public sealed class AnalyzerPolicyGovernanceTests
             {
                 RequireValue(control, "path", errors);
                 RequireValue(control, "property", errors);
+                if (!trackedFiles.Contains(path) || !IsMsBuildFile(path))
+                {
+                    errors.Add($"invalid MSBuild warning-control path for {key}: {path}");
+                }
+
                 if (IsScalarMsBuildWarningProperty(property))
                 {
                     RequireValue(control, "propertyValue", errors);
@@ -877,6 +903,12 @@ public sealed class AnalyzerPolicyGovernanceTests
                 foreach (string field in new[] { "path", "section", "property", "value", "diagnosticIds" })
                 {
                     RequireValue(control, field, errors);
+                }
+
+                string section = StringValue(control, "section");
+                if (path != ".editorconfig" || !IsApprovedEditorConfigScope(section, property, value, trackedFiles))
+                {
+                    errors.Add($"invalid EditorConfig warning-control scope for {key}: {section}");
                 }
 
                 if (diagnosticIds.Length == 0
@@ -930,6 +962,14 @@ public sealed class AnalyzerPolicyGovernanceTests
                     errors.Add($"missing or empty diagnosticIds for {key}");
                 }
 
+                foreach (string controlPath in controlPaths)
+                {
+                    if (!trackedFiles.Contains(controlPath) || !controlPath.EndsWith(".cs", StringComparison.Ordinal))
+                    {
+                        errors.Add($"invalid source warning-control path for {key}: {controlPath}");
+                    }
+                }
+
                 if (control.ContainsKey("propertyValue") || control.ContainsKey("value"))
                 {
                     errors.Add($"invalid source control shape for {key}");
@@ -966,6 +1006,8 @@ public sealed class AnalyzerPolicyGovernanceTests
             }
         }
 
+        errors.AddRange(ValidateDispositionScopes(dispositions, controlOwners, root, trackedFiles));
+
         string[] approvedCa1707Sections =
         [
             "[tests/**.cs]",
@@ -990,6 +1032,133 @@ public sealed class AnalyzerPolicyGovernanceTests
         }
 
         return [.. errors];
+    }
+
+    private static string[] ValidateDispositionScopes(
+        JsonArray dispositions,
+        Dictionary<string, string> controlOwners,
+        string root,
+        HashSet<string> trackedFiles)
+    {
+        List<string> errors = [];
+        HashSet<string> unreferencedControls = new(controlOwners.Keys, StringComparer.Ordinal);
+        foreach (JsonNode? item in dispositions)
+        {
+            JsonObject disposition = RequiredObject(item, "disposition");
+            string key = StringValue(disposition, "key");
+            if (disposition["exactScope"] is not JsonObject { Count: > 0 } scope
+                || scope.Any(static field =>
+                    field.Key is not ("locations" or "warningControls")
+                    || field.Value is not JsonArray { Count: > 0 }))
+            {
+                errors.Add($"invalid exactScope for {key}: expected nonempty locations or warningControls arrays");
+                continue;
+            }
+
+            if (scope["locations"] is JsonArray locations)
+            {
+                HashSet<string> seen = new(StringComparer.Ordinal);
+                foreach (JsonNode? locationNode in locations)
+                {
+                    string location = ReadScopeValue(locationNode) ?? string.Empty;
+                    if (location.StartsWith("src/", StringComparison.Ordinal) && ContainsGlob(location))
+                    {
+                        errors.Add($"wildcard production scope for {key}: {location}");
+                    }
+                    else if (!seen.Add(location) || !IsExactLocation(location, root, trackedFiles))
+                    {
+                        errors.Add($"invalid exactScope location for {key}: {location}");
+                    }
+                }
+            }
+
+            if (scope["warningControls"] is JsonArray warningControls)
+            {
+                foreach (JsonNode? controlNode in warningControls)
+                {
+                    string control = ReadScopeValue(controlNode) ?? string.Empty;
+                    if (!controlOwners.TryGetValue(control, out string? owner)
+                        || owner != key
+                        || !unreferencedControls.Remove(control))
+                    {
+                        errors.Add($"invalid exactScope warning-control reference for {key}: {control}");
+                    }
+                }
+            }
+        }
+
+        errors.AddRange(unreferencedControls.Select(static key => $"warning control absent from exactScope: {key}"));
+        return [.. errors];
+    }
+
+    private static string? ReadScopeValue(JsonNode? node)
+        => node is JsonValue value && value.TryGetValue<string>(out string? text) ? text : null;
+
+    private static bool IsExactLocation(string location, string root, HashSet<string> trackedFiles)
+    {
+        string[] parts = location.Split('#', 2);
+        string path = parts[0];
+        if (!trackedFiles.Contains(path)
+            || ContainsGlob(path)
+            || path.Contains('\\')
+            || path.Contains(':')
+            || !(IsMsBuildFile(path) || path.EndsWith(".cs", StringComparison.Ordinal) || path == ".editorconfig"))
+        {
+            return false;
+        }
+
+        if (parts.Length == 1)
+        {
+            return true;
+        }
+
+        string member = parts[1];
+        if (!path.EndsWith(".cs", StringComparison.Ordinal) || !SyntaxFacts.IsValidIdentifier(member))
+        {
+            return false;
+        }
+
+        SyntaxNode syntax = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root, path))).GetRoot();
+        return syntax.DescendantNodes().Count(node => node switch
+        {
+            MethodDeclarationSyntax method => method.Identifier.ValueText == member,
+            PropertyDeclarationSyntax property => property.Identifier.ValueText == member,
+            _ => false,
+        }) == 1;
+    }
+
+    private static bool ContainsGlob(string path)
+        => path.IndexOfAny(['*', '?', '[', '{']) >= 0;
+
+    private static bool IsApprovedEditorConfigScope(
+        string section,
+        string property,
+        string value,
+        HashSet<string> trackedFiles)
+    {
+        if (section.Length < 3 || section[0] != '[' || section[^1] != ']')
+        {
+            return false;
+        }
+
+        string selector = section[1..^1];
+        return selector switch
+        {
+            "*.cs" => (property, value) is
+                ("dotnet_diagnostic.CA1062.severity", "warning")
+                or ("dotnet_diagnostic.CA1822.severity", "warning")
+                or ("dotnet_diagnostic.CA2007.severity", "warning")
+                or ("dotnet_diagnostic.CA1014.severity", "none")
+                or ("dotnet_diagnostic.CS1591.severity", "none"),
+            "tests/**.cs" => property == "dotnet_diagnostic.CA1707.severity" && value == "none",
+            "src/Hexalith.FrontComposer.Contracts/Attributes/**.cs"
+                or "src/Hexalith.FrontComposer.Contracts/Rendering/**.cs"
+                or "src/Hexalith.FrontComposer.Contracts/Mcp/**.cs"
+                or "src/Hexalith.FrontComposer.Contracts/Conformance/**.cs"
+                => property == "dotnet_diagnostic.CS1591.severity" && value == "warning",
+            "references/Hexalith.Platform/DaprSelfHostedMtls.cs" => true,
+            _ => selector.Contains('/') && !ContainsGlob(selector) && trackedFiles.Contains(selector),
+        };
     }
 
     private static string[] ValidateControlParity(string root, JsonObject ledger)
@@ -1148,10 +1317,10 @@ public sealed class AnalyzerPolicyGovernanceTests
             && testingDisposition is not null
             && aspDisposition is not null
             && (StringValue(testingDisposition, "decision") != "fix"
-                || !StringValue(testingDisposition, "exactScope").StartsWith("no remaining control", StringComparison.Ordinal)
+                || !HasExactScopeLocations(testingDisposition, ["tests/Hexalith.FrontComposer.Testing.Tests/Hexalith.FrontComposer.Testing.Tests.csproj"])
                 || !string.IsNullOrWhiteSpace(StringValue(testingDisposition, "followUpStory"))
                 || StringValue(aspDisposition, "decision") != "fix"
-                || !StringValue(aspDisposition, "exactScope").StartsWith("no remaining control", StringComparison.Ordinal)
+                || !HasExactScopeLocations(aspDisposition, ["tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj"])
                 || !string.IsNullOrWhiteSpace(StringValue(aspDisposition, "followUpStory"))))
         {
             errors.Add("Story 11.22 moved-control dispositions are not closed as fixes");
@@ -1170,31 +1339,37 @@ public sealed class AnalyzerPolicyGovernanceTests
             ledger,
             "story1122-ca2012-datagrid-focus-valuetask-fixtures",
             "CA2012",
-            "tests/Hexalith.FrontComposer.Shell.Tests/Services/DataGridFocusScopeTests.cs#MethodsReuseImportedKeyboardModule_AndDisposeItOnce: six directive-adjacent NSubstitute statements; #FaultedImport_IsClearedSoLaterCallCanRetry: three directive-adjacent NSubstitute statements",
+            [
+                "tests/Hexalith.FrontComposer.Shell.Tests/Services/DataGridFocusScopeTests.cs#MethodsReuseImportedKeyboardModule_AndDisposeItOnce",
+                "tests/Hexalith.FrontComposer.Shell.Tests/Services/DataGridFocusScopeTests.cs#FaultedImport_IsClearedSoLaterCallCanRetry",
+            ],
             errors);
         ValidateFixtureDisposition(
             ledger,
             "story1122-ca2012-pending-poll-valuetask-fixtures",
             "CA2012",
-            "tests/Hexalith.FrontComposer.Shell.Tests/State/PendingCommands/PendingCommandPollingCoordinatorTests.cs: one directive-adjacent NSubstitute Returns statement in #PollOnce_ProcessesPendingCommandsOldestFirstWithinCap and one in #PollOnce_StatusQueryThrows_LogsAndContinues",
+            [
+                "tests/Hexalith.FrontComposer.Shell.Tests/State/PendingCommands/PendingCommandPollingCoordinatorTests.cs#PollOnce_ProcessesPendingCommandsOldestFirstWithinCap",
+                "tests/Hexalith.FrontComposer.Shell.Tests/State/PendingCommands/PendingCommandPollingCoordinatorTests.cs#PollOnce_StatusQueryThrows_LogsAndContinues",
+            ],
             errors);
         ValidateFixtureDisposition(
             ledger,
             "story134-ca2012-polling-budget-valuetask-fixture",
             "CA2012",
-            "tests/Hexalith.FrontComposer.Shell.Tests/State/PendingCommands/PendingCommandPollingCoordinatorTests.cs#ConfirmationReturningAtThePollingBudgetClosesAsExhausted: one directive-adjacent NSubstitute Returns statement",
+            ["tests/Hexalith.FrontComposer.Shell.Tests/State/PendingCommands/PendingCommandPollingCoordinatorTests.cs#ConfirmationReturningAtThePollingBudgetClosesAsExhausted"],
             errors);
         ValidateFixtureDisposition(
             ledger,
             "story1122-ca2201-exception-guard-fatal-fixtures",
             "CA2201",
-            "tests/Hexalith.FrontComposer.Shell.Tests/Services/ExceptionGuardTests.cs#IsFatal_FourAuthoritativeFatalTypes_ReturnsTrue: three directive-adjacent fatal exception construction expressions",
+            ["tests/Hexalith.FrontComposer.Shell.Tests/Services/ExceptionGuardTests.cs#IsFatal_FourAuthoritativeFatalTypes_ReturnsTrue"],
             errors);
         ValidateFixtureDisposition(
             ledger,
             "story1122-ca2201-empty-state-fatal-fixture",
             "CA2201",
-            "tests/Hexalith.FrontComposer.Shell.Tests/Services/EmptyStateCtaResolverTests.cs#RegistryThrowsAccessViolation_PropagatesFatalException: one directive-adjacent NSubstitute Returns statement",
+            ["tests/Hexalith.FrontComposer.Shell.Tests/Services/EmptyStateCtaResolverTests.cs#RegistryThrowsAccessViolation_PropagatesFatalException"],
             errors);
 
         if (IntValue(completion, "visibleFindingsBefore") != 345
@@ -1567,7 +1742,7 @@ public sealed class AnalyzerPolicyGovernanceTests
         JsonObject ledger,
         string key,
         string diagnosticId,
-        string exactScope,
+        string[] exactLocations,
         List<string> errors)
     {
         if (!TryFindDisposition(ledger, key, errors, out JsonObject? disposition) || disposition is null)
@@ -1575,7 +1750,7 @@ public sealed class AnalyzerPolicyGovernanceTests
             return;
         }
 
-        if (StringValue(disposition, "exactScope") != exactScope)
+        if (!HasExactScopeLocations(disposition, exactLocations))
         {
             errors.Add($"Story 11.22 exact scope drift for {key}");
         }
@@ -1586,6 +1761,11 @@ public sealed class AnalyzerPolicyGovernanceTests
             errors.Add($"Story 11.22 diagnostic disposition drift for {key}");
         }
     }
+
+    private static bool HasExactScopeLocations(JsonObject disposition, string[] exactLocations)
+        => disposition["exactScope"] is JsonObject { Count: 1 } scope
+            && scope["locations"] is JsonArray locations
+            && locations.Select(ReadScopeValue).SequenceEqual(exactLocations, StringComparer.Ordinal);
 
     private static async Task AssertNegativeControlProbeCleanAsync(
         string root,
@@ -2430,7 +2610,6 @@ public sealed class AnalyzerPolicyGovernanceTests
         {
             "key",
             "sourceKind",
-            "exactScope",
             "mechanism",
             "dispositionKey",
         };
