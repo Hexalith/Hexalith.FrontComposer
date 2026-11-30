@@ -28,11 +28,35 @@ public static class SkillBenchmarkArtifactWriter {
             return RedactionFailedDiagnostic;
         }
 
-        if (ContainsRawLocalPath(result.SanitizedDiagnostics)) {
+        // Treat identity and provenance metadata as evidence text too. Reject unsafe
+        // values so the artifact retains the exact identity supplied by its producer.
+        string[] artifactText =
+        [
+            .. result.SanitizedDiagnostics,
+            result.PromptId,
+            result.FrameworkVersion,
+            result.CorpusVersion,
+            result.ModelId,
+            result.ProviderConfigHash,
+            result.ScorerVersion,
+            result.ValidatorVersion,
+            result.GeneratedArtifactToken,
+            result.CorpusHash,
+            result.RedactionPolicyVersion,
+            result.ProviderId,
+            result.ProviderFingerprint ?? string.Empty,
+            result.CacheKey,
+            result.SanitizedArtifactToken,
+        ];
+
+        if (artifactText.Any(static value => LooksLikeLocalPathRegex.IsMatch(value)))
+        {
             return SanitizationShapeDiagnostic;
         }
 
-        if (ContainsUnsafeSummary(result.SanitizedDiagnostics)) {
+        if (artifactText.Any(static value =>
+            !string.Equals(value, SkillBenchmarkSummarySanitizer.Sanitize(value), StringComparison.Ordinal)))
+        {
             return UnsafeSummaryDiagnostic;
         }
 
@@ -50,27 +74,6 @@ public static class SkillBenchmarkArtifactWriter {
             true,
             [],
             JsonSerializer.Serialize(result, SkillBenchmarkJsonContext.Default.SkillBenchmarkResult));
-    }
-
-    private static bool ContainsRawLocalPath(IReadOnlyList<string> diagnostics) {
-        foreach (string diagnostic in diagnostics) {
-            if (LooksLikeLocalPathRegex.IsMatch(diagnostic)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool ContainsUnsafeSummary(IReadOnlyList<string> diagnostics) {
-        foreach (string diagnostic in diagnostics) {
-            string sanitized = SkillBenchmarkSummarySanitizer.Sanitize(diagnostic);
-            if (!string.Equals(diagnostic, sanitized, StringComparison.Ordinal)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     public static bool HasProviderMetadata(SkillBenchmarkResult result) {

@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using Hexalith.FrontComposer.Mcp.Skills;
 
@@ -214,6 +216,46 @@ public sealed class BenchmarkHarnessTests {
         artifact.ArtifactJson!.ShouldContain("\"PromptId\":\"p01\"");
     }
 
+    /// <summary>Checks every scalar string emitted by the benchmark result JSON contract.</summary>
+    /// <param name="unsafeText">The text to put in each serialized string field.</param>
+    /// <param name="expectedDiagnostic">The diagnostic for rejected evidence.</param>
+    [Theory]
+    [InlineData("/private/build/fixture.cs", SkillBenchmarkArtifactWriter.SanitizationShapeDiagnostic)]
+    [InlineData("tenantId=fixture", SkillBenchmarkArtifactWriter.UnsafeSummaryDiagnostic)]
+    public void ResultPersistenceRejectsUnsafeTextInEverySerializedStringField(string unsafeText, string expectedDiagnostic)
+    {
+        SkillBenchmarkResult clean = BenchmarkResultFor("p01", passed: true);
+        JsonObject artifact = JsonSerializer.SerializeToNode(clean, SkillBenchmarkJsonContext.Default.SkillBenchmarkResult)!.AsObject();
+        string[] stringFields = [.. artifact.Where(field => field.Value?.GetValueKind() == JsonValueKind.String)
+            .Select(field => field.Key)];
+        stringFields.ShouldContain(nameof(SkillBenchmarkResult.ProviderFingerprint));
+
+        foreach (string field in stringFields)
+        {
+            JsonObject candidate = artifact.DeepClone().AsObject();
+            candidate[field] = unsafeText;
+            SkillBenchmarkResult result = candidate.Deserialize(SkillBenchmarkJsonContext.Default.SkillBenchmarkResult)!;
+
+            SkillBenchmarkArtifactWriter.CanPersist(result).ShouldBeFalse($"Unsafe evidence field: {field}");
+            SkillBenchmarkArtifactBuildResult rejected = SkillBenchmarkArtifactWriter.TryBuildArtifact(result);
+            rejected.CanPersist.ShouldBeFalse();
+            rejected.ArtifactJson.ShouldBeNull();
+            rejected.Diagnostics.ShouldBe([expectedDiagnostic]);
+        }
+    }
+
+    /// <summary>Preserves the JSON contract when optional provider metadata is absent.</summary>
+    [Fact]
+    public void ResultPersistencePreservesCleanJsonWithNullProviderFingerprint()
+    {
+        SkillBenchmarkResult result = BenchmarkResultFor("p01", passed: true) with { ProviderFingerprint = null };
+        SkillBenchmarkArtifactBuildResult artifact = SkillBenchmarkArtifactWriter.TryBuildArtifact(result);
+
+        SkillBenchmarkArtifactWriter.CanPersist(result).ShouldBeTrue();
+        artifact.CanPersist.ShouldBeTrue();
+        artifact.ArtifactJson.ShouldBe(JsonSerializer.Serialize(result, SkillBenchmarkJsonContext.Default.SkillBenchmarkResult));
+    }
+
     [Fact]
     public void OfflineScorer_PicksHighestPriorityCategoryWhenMultipleAreReported() {
         // P-14: when multiple categories appear (e.g., PackageBoundary + TenantSpoofing), the
@@ -354,6 +396,7 @@ public sealed class BenchmarkHarnessTests {
             pass with { SanitizedDiagnostics = ["error in /private/build/file.cs"] },
             pass with { SanitizedDiagnostics = ["::warning:: rejected summary"] },
             pass with { ProviderId = "" },
+            pass with { ProviderFingerprint = "tenantId=fixture" },
             pass with { FailureCategory = GeneratedCodeFailureCategory.Compile },
             pass with { CompileSucceeded = false },
             pass with { ValidatorSucceeded = false },
