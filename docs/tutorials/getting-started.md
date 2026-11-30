@@ -62,3 +62,50 @@ public sealed partial class OrderSummaryProjection
 ```
 
 After the first build, keep generated files read-only. Edit the domain type, rebuild, and use the generated-output reference when an IDE or CLI report points to an `obj/.../generated/HexalithFrontComposer` path.
+
+## Use NuGet packages in your own solution
+
+The Counter checkout builds the analyzer from source. In your own solution, use the
+published FrontComposer packages and pin them to one release version. If you use
+central package management, add the versions to `Directory.Packages.props`.
+
+```xml
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <FrontComposerPackageVersion>YOUR_FRONT_COMPOSER_VERSION</FrontComposerPackageVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Hexalith.FrontComposer.Contracts" Version="$(FrontComposerPackageVersion)" />
+    <PackageVersion Include="Hexalith.FrontComposer.Contracts.UI" Version="$(FrontComposerPackageVersion)" />
+    <PackageVersion Include="Hexalith.FrontComposer.Shell" Version="$(FrontComposerPackageVersion)" />
+    <PackageVersion Include="Hexalith.FrontComposer.SourceTools" Version="$(FrontComposerPackageVersion)" />
+  </ItemGroup>
+</Project>
+```
+
+Replace `YOUR_FRONT_COMPOSER_VERSION` with the exact version you want to restore.
+In the Razor class library that declares `[Projection]` and `[Command]`, add these
+references. With project-level versioning, put the chosen version in a `Version`
+attribute on each `PackageReference`. SourceTools supplies the analyzer assets to
+the compiler. `PrivateAssets="all"` keeps SourceTools out of downstream projects' dependencies.
+
+```xml
+<ItemGroup>
+  <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  <PackageReference Include="Hexalith.FrontComposer.Contracts" />
+  <PackageReference Include="Hexalith.FrontComposer.Contracts.UI" />
+  <PackageReference Include="Hexalith.FrontComposer.Shell" />
+  <PackageReference Include="Hexalith.FrontComposer.SourceTools" PrivateAssets="all" />
+</ItemGroup>
+```
+
+Reference the domain project and the Shell package from the Blazor host. If the
+host declares `[ProjectionTemplate]` markers, add the same private SourceTools
+package reference there so the analyzer discovers the markers in that compilation.
+
+Build the host and domain together to generate and compile their output. To render
+the generated views, register `AddHexalithFrontComposerQuickstart` first and scan
+the domain assembly with `ScanAssemblies`. Register `AddHexalithDomain<TMarker>()`
+next, then call `AddHexalithEventStore` with the host endpoint. The package-based
+fixture and its rendering checks are in the [adopter bootstrap proof](../how-to/adopter-bootstrap-proof.md).

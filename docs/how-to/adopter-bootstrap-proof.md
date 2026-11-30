@@ -18,7 +18,7 @@ The selected external maintainer owns the independent run and its dated result. 
 
 Use an exact, full 40-character FrontComposer Git SHA and a directory containing these **four `.nupkg` files at one exact version**: `Hexalith.FrontComposer.Contracts`, `Hexalith.FrontComposer.Contracts.UI`, `Hexalith.FrontComposer.Shell`, and `Hexalith.FrontComposer.SourceTools`. The package repository metadata must identify that SHA for every package. The runner checks each package's ID, version, repository URL, and repository commit before it builds or starts the fixture. A version label or historical package cannot establish candidate provenance by itself.
 
-Install Python 3, the .NET 10 SDK, and matching `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App` runtime patch versions. Record the chosen runtime version from `dotnet --list-runtimes`. The runner pins the copied fixture to the newest installed stable .NET 10 SDK, so an installed preview or later SDK does not build it. Fluent UI Blazor comes from the candidate Shell package's pinned dependency, so the fixture never carries its own Fluent UI version. Supply an EventStore base endpoint for the real command/query registration; this render-only proof does not require that endpoint to respond. The proof only renders the generated surfaces; it does not send a command or save a domain payload.
+Install Python 3, a stable .NET 11 SDK at version 11.0.100 or later in the 11.0 band, and matching 11.0 versions of `Microsoft.NETCore.App` and `Microsoft.AspNetCore.App`. Record the chosen runtime patch from `dotnet --list-runtimes`. The copied fixture uses the runner's stable SDK selection policy with `latestFeature` roll-forward. Fluent UI Blazor comes from the candidate Shell package's pinned dependency, so the fixture never carries its own Fluent UI version. Supply an EventStore base endpoint for the real command/query registration; this render-only proof does not require that endpoint to respond. The proof only renders the generated surfaces; it does not send a command or save a domain payload.
 
 Copy `samples/AdopterProofKit/v1` and `eng/adopter_proof.py` from the candidate SHA's checkout, so the kit matches the candidate's rendered markup and diagnostics, to a clean consumer checkout, preserving their relative layout (`eng/` beside `samples/`). Use candidate packages from a local feed directory. The script restores the fixture in a temporary directory with a fresh NuGet cache, so prior packages cannot satisfy the run.
 
@@ -27,7 +27,7 @@ python3 eng/adopter_proof.py \
   --candidate-sha 0123456789abcdef0123456789abcdef01234567 \
   --package-version 12.1.0-candidate \
   --package-source /path/to/candidate-packages \
-  --runtime-version 10.0.12 \
+  --runtime-version 11.0.0 \
   --eventstore-endpoint https://eventstore.example.test \
   --result adopter-proof-result.json
 ```
