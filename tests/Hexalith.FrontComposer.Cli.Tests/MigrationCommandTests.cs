@@ -174,7 +174,9 @@ public sealed class MigrationCommandTests {
         entry.GetProperty("kind").GetString().ShouldBe("safe-fix");
         entry.GetProperty("path").GetString().ShouldBe("Program.cs");
         entry.GetProperty("docsLink").GetString().ShouldBe("docs/migrations/9.1-to-9.2.md");
-        entry.GetProperty("diff").GetString()!.ShouldContain("AddFrontComposerDevMode");
+        string diff = entry.GetProperty("diff").GetString().ShouldNotBeNull();
+        diff.ShouldContain("-services.AddFrontComposerDebugOverlay();\n\\ No newline at end of file\n");
+        diff.ShouldContain("+services.AddFrontComposerDevMode();\n\\ No newline at end of file\n");
         entry.GetProperty("formattingApplied").GetBoolean().ShouldBeFalse();
     }
 
