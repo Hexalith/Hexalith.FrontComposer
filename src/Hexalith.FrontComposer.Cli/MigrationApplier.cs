@@ -42,6 +42,12 @@ internal static class MigrationApplier {
                     continue;
                 }
 
+                if (current.Encoding.CodePage != edit.OriginalContent.Encoding.CodePage
+                    || !current.Encoding.Preamble.SequenceEqual(edit.OriginalContent.Encoding.Preamble)) {
+                    entries.Add(Failed(edit, plan.Edge, "Source encoding or byte-order mark changed between planning and apply."));
+                    continue;
+                }
+
                 await SourceFile.WriteAsync(edit.FullPath, edit.UpdatedText, edit.OriginalContent.Encoding, cancellationToken).ConfigureAwait(false);
                 changed.AddRange(edit.Entries);
             }
