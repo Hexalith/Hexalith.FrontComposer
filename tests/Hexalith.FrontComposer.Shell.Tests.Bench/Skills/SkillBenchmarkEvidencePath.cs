@@ -9,15 +9,13 @@ public static class SkillBenchmarkEvidencePath {
             throw new InvalidOperationException("evidence path must be relative");
         }
 
-        string root = Path.GetFullPath(evidenceRoot);
-        string candidate = Path.GetFullPath(Path.Combine(root, artifactName));
-        string comparisonRoot = root.EndsWith(Path.DirectorySeparatorChar)
-            ? root
-            : root + Path.DirectorySeparatorChar;
-        if (!candidate.StartsWith(comparisonRoot, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) {
-            throw new InvalidOperationException("evidence path escapes approved root");
+        try {
+            // An evidence file must be a descendant of the approved root.
+            return SkillCorpusReferenceValidator.ResolveUnderRoot(evidenceRoot, artifactName, false)
+                ?? throw new InvalidOperationException("evidence path escapes approved root");
         }
-
-        return candidate;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) {
+            throw new InvalidOperationException("evidence path could not be resolved", ex);
+        }
     }
 }

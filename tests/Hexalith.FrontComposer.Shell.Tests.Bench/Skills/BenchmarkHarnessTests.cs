@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Text;
 
@@ -463,10 +464,66 @@ public sealed class BenchmarkHarnessTests {
     public void EvidencePath_NormalizesUnderApprovedRootAndRejectsEscapes() {
         string root = Path.Combine(Path.GetTempPath(), $"fc-benchmark-{Guid.NewGuid():N}");
         string safe = SkillBenchmarkEvidencePath.NormalizeUnderRoot(root, "summaries/result.json");
-
-        safe.ShouldStartWith(Path.GetFullPath(root));
+        safe.ShouldEndWith(Path.Combine(Path.GetFileName(root), "summaries", "result.json"));
         _ = Should.Throw<InvalidOperationException>(() => SkillBenchmarkEvidencePath.NormalizeUnderRoot(root, "../outside.json"));
         _ = Should.Throw<InvalidOperationException>(() => SkillBenchmarkEvidencePath.NormalizeUnderRoot(root, Path.Combine(Path.GetPathRoot(root)!, "outside.json")));
+        _ = Should.Throw<InvalidOperationException>(() => SkillBenchmarkEvidencePath.NormalizeUnderRoot(root, "."));
+    }
+
+    [Fact]
+    public void EvidencePathResolvesLinkedDirectories() {
+        DirectoryInfo fixture = Directory.CreateTempSubdirectory("fc-benchmark-");
+        try {
+            DirectoryInfo root = fixture.CreateSubdirectory("approved");
+            DirectoryInfo summaries = root.CreateSubdirectory("summaries");
+            DirectoryInfo sibling = fixture.CreateSubdirectory("approved-sibling");
+            string rootAlias = Path.Combine(fixture.FullName, "approved-alias");
+            CreateDirectoryLink(rootAlias, root.FullName);
+            CreateDirectoryLink(Path.Combine(root.FullName, "inside"), summaries.FullName);
+            CreateDirectoryLink(Path.Combine(root.FullName, "outside"), sibling.FullName);
+
+            const string Artifact = "summaries/new/result.json";
+            string safe = SkillBenchmarkEvidencePath.NormalizeUnderRoot(root.FullName, Artifact);
+            safe.ShouldEndWith(Path.Combine("approved", "summaries", "new", "result.json"));
+            SkillBenchmarkEvidencePath.NormalizeUnderRoot(rootAlias + Path.DirectorySeparatorChar, Artifact).ShouldBe(safe);
+            SkillBenchmarkEvidencePath.NormalizeUnderRoot(root.FullName, "inside/new/result.json").ShouldBe(safe);
+            _ = Should.Throw<InvalidOperationException>(() => SkillBenchmarkEvidencePath.NormalizeUnderRoot(root.FullName, "outside/new/result.json"));
+
+            if (OperatingSystem.IsWindows()) {
+                // Either an alias of the existing root or a distinct directory on a case-sensitive volume.
+                string uppercaseRoot = Path.Combine(fixture.FullName, "APPROVED");
+                if (Directory.Exists(uppercaseRoot)) {
+                    CreateDirectoryLink(Path.Combine(root.FullName, "uppercase"), Path.Combine(uppercaseRoot, "summaries"));
+                    string alias = SkillBenchmarkEvidencePath.NormalizeUnderRoot(root.FullName, "uppercase/new/result.json");
+                    string.Equals(alias, safe, StringComparison.OrdinalIgnoreCase).ShouldBeTrue();
+                }
+                else {
+                    DirectoryInfo distinct = Directory.CreateDirectory(Path.Combine(uppercaseRoot, "summaries"));
+                    CreateDirectoryLink(Path.Combine(root.FullName, "uppercase"), distinct.FullName);
+                    _ = Should.Throw<InvalidOperationException>(() => SkillBenchmarkEvidencePath.NormalizeUnderRoot(root.FullName, "uppercase/new/result.json"));
+                }
+            }
+        }
+        finally {
+            fixture.Delete(recursive: true);
+        }
+    }
+
+    private static void CreateDirectoryLink(string link, string target) {
+        if (!OperatingSystem.IsWindows()) {
+            _ = Directory.CreateSymbolicLink(link, target);
+            return;
+        }
+
+        // Junctions exercise Windows directory reparse points without symlink privileges.
+        ProcessStartInfo start = new("cmd") { UseShellExecute = false, RedirectStandardError = true };
+        foreach (string argument in new[] { "/c", "mklink", "/J", link, target }) {
+            start.ArgumentList.Add(argument);
+        }
+
+        using Process process = Process.Start(start)!;
+        process.WaitForExit(10_000).ShouldBeTrue();
+        process.ExitCode.ShouldBe(0, process.StandardError.ReadToEnd());
     }
 
     [Fact]

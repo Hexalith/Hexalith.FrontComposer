@@ -15,6 +15,7 @@ public sealed class SkillTypeOrganizationGovernanceTests {
     private static readonly string[] ExpectedInternalReferences = [
         "SkillCorpusParser.Sha256Hex",
         "SkillCorpusParser.Sha256Hex",
+        "SkillCorpusReferenceValidator.ResolveUnderRoot",
     ];
 
     private const string SkillNamespace = "Hexalith.FrontComposer.Mcp.Skills";
@@ -120,7 +121,7 @@ public sealed class SkillTypeOrganizationGovernanceTests {
     }
 
     [Fact]
-    public void BenchHarness_ConsumesOnlyTheApprovedMcpInternalHashSeam() {
+    public void BenchHarnessConsumesOnlyTheApprovedMcpInternalSeams() {
         string repositoryRoot = LocateRepositoryRoot();
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         (string Path, string Content)[] sources = LoadProductionSources(Path.Combine(

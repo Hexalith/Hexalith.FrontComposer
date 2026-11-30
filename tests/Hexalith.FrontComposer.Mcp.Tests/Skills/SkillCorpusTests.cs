@@ -437,6 +437,63 @@ public sealed class SkillCorpusTests {
     }
 
     [Fact]
+    public void ReferenceValidatorChecksResolvedSamplePaths() {
+        DirectoryInfo fixture = Directory.CreateTempSubdirectory("fc-samples-");
+        try {
+            DirectoryInfo project = fixture.CreateSubdirectory("project");
+            DirectoryInfo samples = project.CreateSubdirectory("samples");
+            File.WriteAllText(Path.Combine(samples.FullName, "example.txt"), "sample");
+            string projectRoot = project.FullName;
+            List<string> samplePaths = ["samples/example.txt", "missing.txt"];
+            List<string> expected = ["Sample path 'missing.txt' was not found."];
+            if (!OperatingSystem.IsWindows()) {
+                DirectoryInfo sibling = fixture.CreateSubdirectory("project-sibling");
+                string siblingFile = Path.Combine(sibling.FullName, "example.txt");
+                File.WriteAllText(siblingFile, "other sample");
+                projectRoot = Path.Combine(fixture.FullName, "project-alias");
+                _ = Directory.CreateSymbolicLink(projectRoot, project.FullName);
+                _ = Directory.CreateSymbolicLink(Path.Combine(project.FullName, "inside"), "samples");
+                _ = Directory.CreateSymbolicLink(Path.Combine(project.FullName, "outside"), sibling.FullName);
+                _ = Directory.CreateSymbolicLink(Path.Combine(project.FullName, "current"), ".");
+                _ = File.CreateSymbolicLink(Path.Combine(project.FullName, "linked-file.txt"), siblingFile);
+                _ = File.CreateSymbolicLink(Path.Combine(project.FullName, "dangling.txt"), "missing-target.txt");
+                _ = File.CreateSymbolicLink(Path.Combine(project.FullName, "missing-directory.txt"), "missing/../samples/example.txt");
+                _ = File.CreateSymbolicLink(Path.Combine(project.FullName, "file-as-directory.txt"), "samples/example.txt/../../samples/example.txt");
+
+                string excessiveLinks = string.Join('/', Enumerable.Repeat("current", 65).Append("samples/example.txt"));
+                samplePaths.AddRange([
+                    "inside/example.txt", "outside/example.txt", "linked-file.txt", "dangling.txt",
+                    "missing-directory.txt", "file-as-directory.txt", excessiveLinks,
+                ]);
+                expected.AddRange([
+                    "Sample path 'outside/example.txt' resolves outside project root.",
+                    "Sample path 'linked-file.txt' resolves outside project root.",
+                    "Sample path 'dangling.txt' could not be resolved.",
+                    "Sample path 'missing-directory.txt' could not be resolved.",
+                    "Sample path 'file-as-directory.txt' could not be resolved.",
+                    $"Sample path '{excessiveLinks}' could not be resolved.",
+                ]);
+            }
+
+            SkillCorpusSnapshot snapshot = SkillCorpusLoader.LoadEmbedded();
+            SkillCorpusValidationResult result = SkillCorpusReferenceValidator.Validate(
+                snapshot with {
+                    Resources = [
+                        snapshot.Resources[0] with { PublicApiReferences = [], SamplePaths = samplePaths },
+                    ],
+                },
+                [],
+                projectRoot);
+
+            result.Diagnostics.ShouldAllBe(diagnostic => diagnostic.Category == SkillCorpusDiagnosticCategory.MissingSamplePath);
+            result.Diagnostics.Select(diagnostic => diagnostic.Message).ShouldBe(expected);
+        }
+        finally {
+            fixture.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void ReleaseGuard_RequiresMigrationOwnerForBreakingCorpusChanges() {
         SkillCorpusSnapshot snapshot = SkillCorpusLoader.LoadEmbedded();
         SkillCorpusResource resource = snapshot.Resources.Single(r => r.ResourceUri == "frontcomposer://skills/index");

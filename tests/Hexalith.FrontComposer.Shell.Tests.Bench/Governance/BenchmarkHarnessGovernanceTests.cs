@@ -30,6 +30,7 @@ public sealed class BenchmarkHarnessGovernanceTests {
         "SummarySanitizerAndArtifactWriter_BlockHostileEvidenceContent",
         "ResultPersistenceAndGate_BlockMissingProviderMetadata",
         "EvidencePath_NormalizesUnderApprovedRootAndRejectsEscapes",
+        "EvidencePathResolvesLinkedDirectories",
         "PromptSet_LoadsExpectedTwentyIdsByOrdinalOrderingFromFixture",
     ];
 
