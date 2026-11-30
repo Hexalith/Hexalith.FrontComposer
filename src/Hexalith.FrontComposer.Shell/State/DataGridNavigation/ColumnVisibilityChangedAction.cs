@@ -60,4 +60,10 @@ public sealed record ColumnVisibilityChangedAction {
 
     /// <summary>Gets a value indicating whether the column should be visible after this action.</summary>
     public bool IsVisible { get; init; }
+
+    /// <summary>Gets the UTC timestamp to use when this action creates a grid view snapshot.</summary>
+    public DateTimeOffset CapturedAt {
+        get;
+        init => field = value.ToUniversalTime();
+    } = TimeProvider.System.GetUtcNow();
 }

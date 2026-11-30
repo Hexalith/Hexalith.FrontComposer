@@ -10,6 +10,7 @@ using Hexalith.FrontComposer.Shell.Tests.Components;
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.FluentUI.AspNetCore.Components;
 
 using NSubstitute;
@@ -114,6 +115,8 @@ public sealed class FcColumnPrioritizerTests : BunitContext {
 
     [Fact]
     public void ClickingCheckbox_DispatchesColumnVisibilityChangedAction() {
+        DateTimeOffset capturedAt = new(2026, 11, 30, 10, 0, 0, TimeSpan.Zero);
+        Services.AddSingleton<TimeProvider>(new FakeTimeProvider(capturedAt));
         IRenderedComponent<FcColumnPrioritizer> cut = RenderPrioritizer(
             MakeColumns(16),
             hidden: Array.Empty<string>());
@@ -127,7 +130,8 @@ public sealed class FcColumnPrioritizerTests : BunitContext {
         _dispatcher.Received(1).Dispatch(ArgEx.Is<ColumnVisibilityChangedAction>(a =>
             a.ViewKey == "acme:OrdersProjection"
             && a.ColumnKey == "Col3"
-            && a.IsVisible == false));
+            && a.IsVisible == false
+            && a.CapturedAt == capturedAt));
     }
 
     [Fact]

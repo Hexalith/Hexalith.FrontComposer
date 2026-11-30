@@ -32,7 +32,7 @@ public static class VirtualizationViewStateReducers {
                 sortDescending: false,
                 expandedRowId: null,
                 selectedRowId: null,
-                capturedAt: DateTimeOffset.UtcNow);
+                capturedAt: action.CapturedAt);
 
         HashSet<string> hidden = ParseHiddenCsv(current.Filters);
         if (action.IsVisible) {
@@ -102,7 +102,7 @@ public static class VirtualizationViewStateReducers {
                 sortDescending: false,
                 expandedRowId: null,
                 selectedRowId: null,
-                capturedAt: DateTimeOffset.UtcNow);
+                capturedAt: action.CapturedAt);
 
         if (current.ScrollTop.Equals(action.ScrollTop)) {
             return state;

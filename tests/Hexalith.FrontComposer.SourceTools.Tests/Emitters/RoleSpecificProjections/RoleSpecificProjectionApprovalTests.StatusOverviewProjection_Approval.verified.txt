@@ -703,7 +703,7 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
         _viewportScrollTop = scrollTop;
         int priorViewportSkip = _currentViewportSkip;
         UpdateCurrentViewportSkip();
-        Dispatcher.Dispatch(new global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.ScrollCapturedAction(viewKey, scrollTop));
+        Dispatcher.Dispatch(new global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.ScrollCapturedAction(viewKey, scrollTop) { CapturedAt = TimeProvider.GetUtcNow() });
         if (priorViewportSkip != _currentViewportSkip) { _ = InvokeAsync(StateHasChanged); }
     }
 

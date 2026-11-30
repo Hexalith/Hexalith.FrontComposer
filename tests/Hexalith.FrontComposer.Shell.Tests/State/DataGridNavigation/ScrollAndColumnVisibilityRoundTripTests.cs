@@ -84,6 +84,40 @@ public sealed class ScrollAndColumnVisibilityRoundTripTests {
     }
 
     [Fact]
+    public void ScrollCapturedUsesActionTimestampOnlyForNewSnapshots() {
+        DateTimeOffset capturedAt = new(2026, 11, 30, 10, 0, 0, TimeSpan.Zero);
+        DataGridNavigationState empty = new(ImmutableDictionary<string, GridViewSnapshot>.Empty, Cap: 50);
+        ScrollCapturedAction action = new(ViewKey, 100) { CapturedAt = capturedAt };
+
+        DataGridNavigationState first = VirtualizationViewStateReducers.ReduceScrollCaptured(empty, action);
+        GridViewSnapshot replayed = VirtualizationViewStateReducers.ReduceScrollCaptured(empty, action).ViewStates[ViewKey];
+        GridViewSnapshot updated = VirtualizationViewStateReducers.ReduceScrollCaptured(
+            first, new ScrollCapturedAction(ViewKey, 200) { CapturedAt = capturedAt.AddMinutes(1) }).ViewStates[ViewKey];
+
+        first.ViewStates[ViewKey].CapturedAt.ShouldBe(capturedAt);
+        first.ViewStates[ViewKey].ShouldBe(replayed);
+        updated.CapturedAt.ShouldBe(capturedAt);
+        updated.ScrollTop.ShouldBe(200);
+    }
+
+    [Fact]
+    public void ColumnVisibilityChangedUsesActionTimestampOnlyForNewSnapshots() {
+        DateTimeOffset capturedAt = new(2026, 11, 30, 10, 0, 0, TimeSpan.Zero);
+        DataGridNavigationState empty = new(ImmutableDictionary<string, GridViewSnapshot>.Empty, Cap: 50);
+        ColumnVisibilityChangedAction action = new(ViewKey, "Created", isVisible: false) { CapturedAt = capturedAt };
+
+        DataGridNavigationState first = VirtualizationViewStateReducers.ReduceColumnVisibilityChanged(empty, action);
+        GridViewSnapshot replayed = VirtualizationViewStateReducers.ReduceColumnVisibilityChanged(empty, action).ViewStates[ViewKey];
+        GridViewSnapshot updated = VirtualizationViewStateReducers.ReduceColumnVisibilityChanged(
+            first, new ColumnVisibilityChangedAction(ViewKey, "Owner", isVisible: false) { CapturedAt = capturedAt.AddMinutes(1) }).ViewStates[ViewKey];
+
+        first.ViewStates[ViewKey].CapturedAt.ShouldBe(capturedAt);
+        first.ViewStates[ViewKey].ShouldBe(replayed);
+        updated.CapturedAt.ShouldBe(capturedAt);
+        updated.Filters[VirtualizationReservedKeys.HiddenColumnsKey].ShouldBe("Created,Owner");
+    }
+
+    [Fact]
     public void CrossSessionHydration_ClampsScrollTop_ButPreservesHiddenColumns() {
         DataGridNavigationState state = new(ImmutableDictionary<string, GridViewSnapshot>.Empty, Cap: 50);
 

@@ -5,6 +5,7 @@ using Hexalith.FrontComposer.Shell.Components.Icons;
 using Hexalith.FrontComposer.Shell.Resources;
 
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
 using Microsoft.FluentUI.AspNetCore.Components;
 
@@ -77,6 +78,9 @@ public partial class FcColumnPrioritizer : ComponentBase {
     [Inject]
     private IStringLocalizer<FcShellResources> Localizer { get; set; } = default!;
 
+    [Inject]
+    private IServiceProvider Services { get; set; } = default!;
+
     /// <inheritdoc />
     protected override void OnParametersSet() {
         _hiddenSet = new HashSet<string>(HiddenColumns, StringComparer.Ordinal);
@@ -100,7 +104,10 @@ public partial class FcColumnPrioritizer : ComponentBase {
     }
 
     private Task OnVisibilityChangedAsync(string columnKey, bool isVisible) {
-        Dispatcher.Dispatch(new ColumnVisibilityChangedAction(ViewKey, columnKey, isVisible));
+        TimeProvider clock = Services.GetService<TimeProvider>() ?? TimeProvider.System;
+        Dispatcher.Dispatch(new ColumnVisibilityChangedAction(ViewKey, columnKey, isVisible) {
+            CapturedAt = clock.GetUtcNow(),
+        });
         return Task.CompletedTask;
     }
 

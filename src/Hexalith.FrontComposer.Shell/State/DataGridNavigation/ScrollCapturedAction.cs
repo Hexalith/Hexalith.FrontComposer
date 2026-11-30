@@ -41,4 +41,10 @@ public sealed record ScrollCapturedAction {
             field = value;
         }
     }
+
+    /// <summary>Gets the UTC timestamp to use when this action creates a grid view snapshot.</summary>
+    public DateTimeOffset CapturedAt {
+        get;
+        init => field = value.ToUniversalTime();
+    } = TimeProvider.System.GetUtcNow();
 }

@@ -59,7 +59,7 @@ public sealed class RazorEmitterItemsProviderTests {
         string src = RazorEmitter.Emit(Model());
         src.ShouldContain("[global::Microsoft.JSInterop.JSInvokable]");
         src.ShouldContain("public void HandleScrollAsync(string viewKey, double scrollTop)");
-        src.ShouldContain("new global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.ScrollCapturedAction(viewKey, scrollTop)");
+        src.ShouldContain("new global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.ScrollCapturedAction(viewKey, scrollTop) { CapturedAt = TimeProvider.GetUtcNow() }");
         src.ShouldContain("double.IsNaN(scrollTop) || double.IsInfinity(scrollTop) || scrollTop < 0");
     }
 }

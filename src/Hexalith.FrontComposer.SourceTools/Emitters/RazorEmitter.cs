@@ -1432,7 +1432,7 @@ public static class RazorEmitter {
             _ = sb.AppendLine("        _viewportScrollTop = scrollTop;");
             _ = sb.AppendLine("        int priorViewportSkip = _currentViewportSkip;");
             _ = sb.AppendLine("        UpdateCurrentViewportSkip();");
-            _ = sb.AppendLine("        Dispatcher.Dispatch(new global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.ScrollCapturedAction(viewKey, scrollTop));");
+            _ = sb.AppendLine("        Dispatcher.Dispatch(new global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.ScrollCapturedAction(viewKey, scrollTop) { CapturedAt = TimeProvider.GetUtcNow() });");
             _ = sb.AppendLine("        if (priorViewportSkip != _currentViewportSkip) { _ = InvokeAsync(StateHasChanged); }");
             _ = sb.AppendLine("    }");
             _ = sb.AppendLine();
