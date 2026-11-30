@@ -1,9 +1,17 @@
 using System.Collections.Frozen;
 using System.Text.RegularExpressions;
 
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
 namespace Hexalith.FrontComposer.Mcp.Skills;
 
 public static partial class GeneratedBoundedContextValidator {
+    private const string ContractsAttributesNamespace = "Hexalith.FrontComposer.Contracts.Attributes";
+    private const string DependencyInjectionNamespace = "Microsoft.Extensions.DependencyInjection";
+    private const string TestAttributesNamespace = "Xunit";
+
     // P-18: comparer is OrdinalIgnoreCase to match NuGet's case-insensitive package identity,
     // and the list now includes the test infrastructure packages that legitimate test scaffolds
     // need.
@@ -64,13 +72,52 @@ public static partial class GeneratedBoundedContextValidator {
         // A single run that has both a package-boundary issue AND tenant-spoofing should report
         // both so consumers can prioritize and authors can fix in one round-trip.
 
-        bool hasCommand = input.Any(f => isMatch(CommandAttributeRegex(), f.Content));
-        bool hasProjection = input.Any(f => isMatch(ProjectionAttributeRegex(), f.Content));
-        // P-10: registration must invoke a method matching `\bAdd[A-Z]\w*FrontComposer\w*\(` —
-        // the substring heuristic was too loose to be useful.
-        bool hasRegistration = input.Any(f => isMatch(RegistrationCallRegex(), f.Content));
-        bool hasValidator = input.Any(f => f.Path.Contains("Validator", StringComparison.OrdinalIgnoreCase));
-        bool hasTests = input.Any(f => f.Path.Contains(".Tests", StringComparison.OrdinalIgnoreCase) || f.Path.EndsWith("Tests.cs", StringComparison.OrdinalIgnoreCase));
+        bool hasCommand = false;
+        bool hasProjection = false;
+        bool hasRegistration = false;
+        bool hasValidator = false;
+        bool hasTests = false;
+        foreach (GeneratedCodeFile file in input)
+        {
+            string path = file.Path.TrimEnd();
+            if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                || path.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            foreach (SyntaxNode node in CSharpSyntaxTree.ParseText(file.Content).GetRoot().DescendantNodes())
+            {
+                switch (node)
+                {
+                    case TypeDeclarationSyntax type when !type.Identifier.IsMissing
+                        && !type.ContainsDiagnostics
+                        && (type is ClassDeclarationSyntax
+                            || (type is RecordDeclarationSyntax record && !record.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword))):
+                        if (type.Modifiers.Any(SyntaxKind.PartialKeyword))
+                        {
+                            hasCommand = hasCommand
+                                || HasAttribute(type.AttributeLists, "type", ContractsAttributesNamespace, "Command");
+                            hasProjection = hasProjection
+                                || HasAttribute(type.AttributeLists, "type", ContractsAttributesNamespace, "Projection");
+                        }
+
+                        hasValidator = hasValidator
+                            || (type.Identifier.ValueText.EndsWith("Validator", StringComparison.OrdinalIgnoreCase)
+                                && type.Members.OfType<MethodDeclarationSyntax>().Any(IsValidationMethod));
+                        break;
+                    case MethodDeclarationSyntax method when HasImplementation(method):
+                        hasRegistration = hasRegistration
+                            || (IsRegistrationExtension(method) && isMatch(RegistrationNameRegex(), method.Identifier.ValueText));
+                        hasTests = hasTests || IsTestMethod(method);
+                        break;
+                    case InvocationExpressionSyntax invocation when !invocation.ContainsDiagnostics:
+                        hasRegistration = hasRegistration || isMatch(RegistrationNameRegex(), GetUnqualifiedName(invocation.Expression));
+                        break;
+                }
+            }
+        }
+
         // P-11: precise `/obj/` segment match so `MyObjective/file.g.cs` does not slip through.
         // Path is normalized to forward slashes before the comparison.
         bool hasSourceToolsManifest = input.Any(f => {
@@ -122,6 +169,60 @@ public static partial class GeneratedBoundedContextValidator {
                 "Generated bounded context did not compile."));
         }
     }
+
+    private static bool HasImplementation(MethodDeclarationSyntax method)
+        => !method.ContainsDiagnostics && (method.Body is { Statements.Count: > 0 } || method.ExpressionBody is not null);
+
+    private static bool IsValidationMethod(MethodDeclarationSyntax method)
+        => method.Identifier.ValueText is "Validate" or "ValidateAsync" or "IsValid" or "IsValidAsync"
+            && HasImplementation(method);
+
+    private static bool IsRegistrationExtension(MethodDeclarationSyntax method)
+        => method.Modifiers.Any(SyntaxKind.StaticKeyword)
+            && method.Parent is ClassDeclarationSyntax type && type.Modifiers.Any(SyntaxKind.StaticKeyword)
+            && method.ParameterList.Parameters.FirstOrDefault() is { } first
+            && first.Modifiers.Any(SyntaxKind.ThisKeyword)
+            && MatchesTypeName(first.Type, DependencyInjectionNamespace, "IServiceCollection")
+            && MatchesTypeName(method.ReturnType, DependencyInjectionNamespace, "IServiceCollection");
+
+    private static bool IsTestMethod(MethodDeclarationSyntax method)
+        => HasAttribute(method.AttributeLists, "method", TestAttributesNamespace, "Theory")
+            || (method.TypeParameterList is null
+                && method.ParameterList.Parameters.All(parameter => parameter.Default is not null || parameter.Modifiers.Any(SyntaxKind.ParamsKeyword))
+                && HasAttribute(method.AttributeLists, "method", TestAttributesNamespace, "Fact"));
+
+    private static bool HasAttribute(SyntaxList<AttributeListSyntax> lists, string target, string namespaceName, string name)
+        => lists
+            .Where(list => list.Target is null || list.Target.Identifier.ValueText == target)
+            .SelectMany(list => list.Attributes)
+            .Any(attribute => !attribute.ContainsDiagnostics
+                && (MatchesTypeName(attribute.Name, namespaceName, name)
+                    || MatchesTypeName(attribute.Name, namespaceName, name + "Attribute")));
+
+    private static bool MatchesTypeName(TypeSyntax? type, string namespaceName, string name)
+    {
+        if (type is IdentifierNameSyntax identifier)
+        {
+            return identifier.Identifier.ValueText == name;
+        }
+
+        if (type is not QualifiedNameSyntax and not AliasQualifiedNameSyntax)
+        {
+            return false;
+        }
+
+        string qualifiedName = string.Concat(type.DescendantTokens().Select(token => token.ValueText));
+        return qualifiedName == namespaceName + "." + name || qualifiedName == "global::" + namespaceName + "." + name;
+    }
+
+    private static string GetUnqualifiedName(ExpressionSyntax expression)
+        => expression switch
+        {
+            SimpleNameSyntax simple => simple.Identifier.ValueText,
+            MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+            MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText,
+            _ => string.Empty,
+        };
 
     private static void ValidateFile(
         GeneratedCodeFile file,
@@ -179,12 +280,6 @@ public static partial class GeneratedBoundedContextValidator {
         }
     }
 
-    [GeneratedRegex("\\[Command\\b", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 500)]
-    private static partial Regex CommandAttributeRegex();
-
-    [GeneratedRegex("\\[Projection\\b", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 500)]
-    private static partial Regex ProjectionAttributeRegex();
-
     // P-9: bounded match plus timeout. NonBacktracking would compile this into a symbolic
     // NFA that exceeds the default node limit because of the `[\s\S]*?` span; using the standard
     // engine with a 500 ms timeout is safer and more predictable for adversarial inputs.
@@ -197,8 +292,8 @@ public static partial class GeneratedBoundedContextValidator {
     [GeneratedRegex("\\b(?:public|protected|internal|private)\\s+(?:static\\s+|virtual\\s+|override\\s+|sealed\\s+|partial\\s+|required\\s+)*(?:string|System\\.String|Guid|System\\.Guid)\\s+(?:TenantId|UserId)\\b", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 500)]
     private static partial Regex SpoofedTenantUserFieldRegex();
 
-    [GeneratedRegex("\\bAdd[A-Z]\\w*FrontComposer\\w*\\s*\\(", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 500)]
-    private static partial Regex RegistrationCallRegex();
+    [GeneratedRegex("^Add(?:[A-Z]\\w*)?FrontComposer\\w*$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 500)]
+    private static partial Regex RegistrationNameRegex();
 
     // P-3 + P-7: forbidden MSBuild constructs anchored at element boundaries. `<Target\b(?!Framework|Frameworks)`
     // matches the actual `<Target>` element while letting `<TargetFramework>` and `<TargetFrameworks>`

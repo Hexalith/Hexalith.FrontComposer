@@ -16,6 +16,74 @@ public sealed class GeneratedCodeValidatorTests {
     }
 
     [Fact]
+    public void ValidatorAcceptsQualifiedAttributesAndGenericRegistrationInvocation()
+    {
+        GeneratedCodeFile[] input = CreateValidContext();
+        input[1] = new("Billing/Commands.cs", """
+            [type: global::Hexalith.FrontComposer.Contracts.Attributes.CommandAttribute]
+            public partial record class CreateInvoiceCommand(string MessageId);
+            """);
+        input[2] = new("Billing/Projections.cs", """
+            [global::Hexalith.FrontComposer.Contracts.Attributes.Projection]
+            public partial record InvoiceProjection(string InvoiceNumber);
+            """);
+        input[3] = new("Billing/Program.cs", "builder.Services.AddBillingFrontComposer<InvoiceProjection>();");
+        input[4] = new("Billing/Rules.cs", """
+            public sealed class CreateInvoiceCommandValidator
+            {
+                public bool IsValid(CreateInvoiceCommand command) => command.MessageId.Length > 0;
+            }
+            """);
+        input[5] = new("Billing.Tests/Scenarios.cs", """
+            public sealed class CreateInvoiceScenarios
+            {
+                [method: global::Xunit.TheoryAttribute]
+                [global::Xunit.InlineData("id")]
+                public void AcceptsValidMessageId(string id) => global::Xunit.Assert.NotEmpty(id);
+            }
+            """);
+
+        GeneratedCodeValidationResult result = GeneratedBoundedContextValidator.Validate(input);
+
+        result.Diagnostics.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(1, "// [Command] class CreateInvoiceCommand {}", GeneratedCodeFailureCategory.InvalidAttribute)]
+    [InlineData(1, "[Command] class {}", GeneratedCodeFailureCategory.InvalidAttribute)]
+    [InlineData(1, "[assembly: Command] public class CreateInvoiceCommand {}", GeneratedCodeFailureCategory.InvalidAttribute)]
+    [InlineData(1, "[Command] public class CreateInvoiceCommand {}", GeneratedCodeFailureCategory.InvalidAttribute)]
+    [InlineData(1, "[Command] public partial class CreateInvoiceCommand { int i = ; }", GeneratedCodeFailureCategory.InvalidAttribute)]
+    [InlineData(1, "[Command] public partial record struct CreateInvoiceCommand(string MessageId);", GeneratedCodeFailureCategory.InvalidAttribute)]
+    [InlineData(2, "class Sample { const string Source = \"[Projection] class InvoiceProjection {}\"; }", GeneratedCodeFailureCategory.InvalidAttribute)]
+    [InlineData(2, "[Other.Projection] public partial class InvoiceProjection {}", GeneratedCodeFailureCategory.InvalidAttribute)]
+    [InlineData(3, "// services.AddBillingFrontComposer();", GeneratedCodeFailureCategory.MissingRegistration)]
+    [InlineData(3, "const string Source = \"services.AddBillingFrontComposer();\";", GeneratedCodeFailureCategory.MissingRegistration)]
+    [InlineData(3, "static class R { public static int AddBillingFrontComposer() => 42; }", GeneratedCodeFailureCategory.MissingRegistration)]
+    [InlineData(3, "static class R { public static IServiceCollection AddBillingFrontComposer(this IServiceCollection services) {} }", GeneratedCodeFailureCategory.MissingRegistration)]
+    [InlineData(4, "", GeneratedCodeFailureCategory.ValidationShape)]
+    [InlineData(4, "class CreateInvoiceCommandValidator { /* Validation goes here. */ }", GeneratedCodeFailureCategory.ValidationShape)]
+    [InlineData(4, "class CreateInvoiceCommandValidator { public CreateInvoiceCommandValidator() {} }", GeneratedCodeFailureCategory.ValidationShape)]
+    [InlineData(5, "// [Fact] public void AcceptsValidCommand() {}", GeneratedCodeFailureCategory.TestScaffold)]
+    [InlineData(5, "class Tests { [Fact] public void BrokenTest() { int i = ; } }", GeneratedCodeFailureCategory.TestScaffold)]
+    [InlineData(5, "class Tests { [return: Fact] public bool LooksLikeATest() => true; }", GeneratedCodeFailureCategory.TestScaffold)]
+    [InlineData(5, "class Tests { [Fact] public void NeedsArgument(string id) => Xunit.Assert.NotEmpty(id); }", GeneratedCodeFailureCategory.TestScaffold)]
+    [InlineData(5, "class Tests { [Other.Theory] public void WrongTheory(string id) => Xunit.Assert.NotEmpty(id); }", GeneratedCodeFailureCategory.TestScaffold)]
+    public void ValidatorRejectsMarkersWithoutRequiredSourceStructure(
+        int fileIndex,
+        string source,
+        GeneratedCodeFailureCategory category)
+    {
+        GeneratedCodeFile[] input = CreateValidContext();
+        input[fileIndex] = input[fileIndex] with { Content = source };
+
+        GeneratedCodeValidationResult result = GeneratedBoundedContextValidator.Validate(input);
+
+        result.IsValid.ShouldBeFalse();
+        result.Diagnostics.ShouldHaveSingleItem().Category.ShouldBe(category);
+    }
+
+    [Fact]
     public void Validator_AcceptsTargetFrameworkElementInCsproj() {
         // P-3: <TargetFramework> must NOT collide with the <Target> denylist — every real
         // SDK-style csproj declares a TargetFramework, and the prior substring match rejected
@@ -152,9 +220,7 @@ public sealed class GeneratedCodeValidatorTests {
 
     [Fact]
     public void Validator_FlagsMissingRegistrationWithoutAddXFrontComposerCall() {
-        // P-10 / P-32: registration heuristic requires a method matching `Add[A-Z]\w*FrontComposer\w*\(`.
-        // A file containing only `using` directives or comments mentioning FrontComposer should
-        // still be flagged.
+        // A using directive or a comment about registration cannot supply a registration method.
         GeneratedCodeValidationResult result = GeneratedBoundedContextValidator.Validate([
             new GeneratedCodeFile("Sales/Sales.csproj", """
                 <Project Sdk="Microsoft.NET.Sdk">
@@ -214,11 +280,9 @@ public sealed class GeneratedCodeValidatorTests {
             input,
             (pattern, content) =>
             {
-                // Both command predicates match a command class. Only the aggregate predicate
-                // also matches the bare attribute.
-                if (content == command.Content
-                    && pattern.IsMatch("[Command] class CreateInvoiceCommand")
-                    && pattern.IsMatch("[Command]") == duringContext)
+                if (duringContext
+                    ? content == "AddBillingFrontComposer"
+                    : content == command.Content && pattern.IsMatch("[Command] class CreateInvoiceCommand"))
                 {
                     throw new RegexMatchTimeoutException(content, pattern.ToString(), pattern.MatchTimeout);
                 }
@@ -273,9 +337,31 @@ public sealed class GeneratedCodeValidatorTests {
                 [BoundedContext("Billing")]
                 public partial class InvoiceProjection { public string InvoiceNumber { get; set; } = ""; }
                 """),
-            new GeneratedCodeFile("Billing/BillingRegistration.cs", "namespace Billing; public static class BillingRegistration { public static void AddBillingFrontComposer() {} }"),
-            new GeneratedCodeFile("Billing/CreateInvoiceCommandValidator.cs", "namespace Billing; public sealed class CreateInvoiceCommandValidator {}"),
-            new GeneratedCodeFile("Billing.Tests/CreateInvoiceCommandTests.cs", "namespace Billing.Tests; public sealed class CreateInvoiceCommandTests {}"),
+            new GeneratedCodeFile("Billing/BillingRegistration.cs", """
+                using Microsoft.Extensions.DependencyInjection;
+                namespace Billing;
+                public static class BillingRegistration
+                {
+                    public static IServiceCollection AddBillingFrontComposer(this IServiceCollection services)
+                        => services.AddScoped<CreateInvoiceCommandValidator>();
+                }
+                """),
+            new GeneratedCodeFile("Billing/CreateInvoiceCommandValidator.cs", """
+                namespace Billing;
+                public sealed class CreateInvoiceCommandValidator
+                {
+                    public bool IsValid(CreateInvoiceCommand command) => command.InvoiceNumber.Length > 0;
+                }
+                """),
+            new GeneratedCodeFile("Billing.Tests/CreateInvoiceCommandTests.cs", """
+                namespace Billing.Tests;
+                public sealed class CreateInvoiceCommandTests
+                {
+                    [Xunit.Fact]
+                    public void ValidatesInvoiceNumber()
+                        => Xunit.Assert.True(new CreateInvoiceCommandValidator().IsValid(new() { InvoiceNumber = "42" }));
+                }
+                """),
             new GeneratedCodeFile("Billing/obj/Debug/net10.0/FrontComposer.McpManifest.g.cs", "generated manifest"),
         ];
 }
