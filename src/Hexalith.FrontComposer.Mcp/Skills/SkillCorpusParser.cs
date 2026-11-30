@@ -299,27 +299,32 @@ public static partial class SkillCorpusParser {
         StringBuilder current = new();
         HashSet<string> seenKinds = new(StringComparer.Ordinal);
 
-        // P-20: track triple-backtick fenced code-block state so markers inside fences do not
-        // toggle section state. The marker grammar is reserved for narrative-vs-agent boundaries
-        // outside code samples; corpus authors documenting marker syntax should not have their
-        // examples interpreted as live markers.
-        bool insideFence = false;
+        // P-20: section markers in fenced examples are part of the Markdown.
+        MarkdownCodeFence? openFence = null;
 
         foreach (string rawLine in body.Split('\n')) {
             string line = rawLine.Trim();
+            bool insideFence = openFence.HasValue;
 
-            if (line.StartsWith("```", StringComparison.Ordinal)) {
-                insideFence = !insideFence;
-                if (active is not null) {
-                    _ = current.AppendLine(rawLine);
+            if (openFence is MarkdownCodeFence activeFence)
+            {
+                if (activeFence.IsClosing(line))
+                {
+                    openFence = null;
                 }
-                continue;
+            }
+            else if (MarkdownCodeFence.TryOpen(line, out MarkdownCodeFence openingFence, out _))
+            {
+                openFence = openingFence;
             }
 
-            if (insideFence) {
-                if (active is not null) {
+            if (insideFence || openFence.HasValue)
+            {
+                if (active is not null)
+                {
                     _ = current.AppendLine(rawLine);
                 }
+
                 continue;
             }
 

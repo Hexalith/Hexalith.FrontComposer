@@ -144,11 +144,21 @@ public sealed class SkillCorpusTests {
         }
     }
 
-    [Fact]
-    public void Extraction_IgnoresMarkersInsideFencedCodeBlocks() {
+    [Theory]
+    [InlineData("```", "```", "")]
+    [InlineData("~~~", "~~~", "")]
+    [InlineData(" ~~~~", "   ~~~~~", "~~~")]
+    [InlineData("~~~", "~~~", "```")]
+    [InlineData("~~~", "~~~", "~~~sample")]
+    [InlineData("````", "````", "```")]
+    public void Extraction_IgnoresMarkersInsideFencedCodeBlocks(
+        string openingFence,
+        string closingFence,
+        string fenceExamples)
+    {
         // P-20: a doc that documents the marker syntax via fenced code must not have its
         // examples interpreted as live markers.
-        const string Source = """
+        string source = $$"""
             ---
             id: docs-marker-example
             title: Docs marker example
@@ -162,25 +172,38 @@ public sealed class SkillCorpusTests {
             narrative: true
             references: true
             ---
+            {{openingFence}}markdown
+            <!-- frontcomposer:section agent-reference -->
+            Sample outside the actual agent reference.
+            <!-- /frontcomposer:section -->
+            {{closingFence}}
+
             <!-- frontcomposer:section agent-reference -->
             Authors mark agent-only sections like:
 
-            ```markdown
+            {{openingFence}}markdown
+            {{fenceExamples}}
             <!-- frontcomposer:section narrative -->
             Inside fence; not a real marker.
             <!-- /frontcomposer:section -->
-            ```
+            {{closingFence}}
 
             The agent can copy that pattern.
             <!-- /frontcomposer:section -->
             """;
 
         SkillCorpusSnapshot snapshot = SkillCorpusParser.Parse([
-            new SkillCorpusSource("docs/skills/frontcomposer/docs/marker-example.md", Source),
+            new SkillCorpusSource("docs/skills/frontcomposer/docs/marker-example.md", source),
         ]);
 
         snapshot.Diagnostics.ShouldBeEmpty();
-        snapshot.Resources.Single().Markdown.ShouldContain("Inside fence; not a real marker.");
+        string markdown = snapshot.Resources.ShouldHaveSingleItem().Markdown;
+        markdown.ShouldNotContain("Sample outside the actual agent reference.");
+        markdown.ShouldContain(openingFence + "markdown");
+        markdown.ShouldContain("<!-- frontcomposer:section narrative -->");
+        markdown.ShouldContain("Inside fence; not a real marker.");
+        markdown.ShouldContain(closingFence);
+        markdown.ShouldEndWith("The agent can copy that pattern.");
     }
 
     [Fact]
