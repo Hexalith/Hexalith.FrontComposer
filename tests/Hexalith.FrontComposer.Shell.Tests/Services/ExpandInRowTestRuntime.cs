@@ -26,30 +26,25 @@ internal sealed class ExpandInRowTestRuntime : IJSRuntime, IJSObjectReference {
     /// <summary>Gets the number of module disposal calls.</summary>
     public int DisposalCalls => Volatile.Read(ref _disposalCalls);
 
-#pragma warning disable BL0016 // These fixture methods only delegate to local completion gates.
     /// <inheritdoc />
-    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
-        => HandleAsync<TValue>(identifier, CancellationToken.None);
-
-    /// <inheritdoc />
-    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
-        => HandleAsync<TValue>(identifier, cancellationToken);
-#pragma warning restore BL0016
-
-    private async ValueTask<TValue> HandleAsync<TValue>(string identifier, CancellationToken cancellationToken) {
+    public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) {
         switch (identifier) {
             case "import":
                 Interlocked.Increment(ref _importCalls);
-                await ImportCompletion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                await ImportCompletion.Task.ConfigureAwait(false);
                 return (TValue)(object)this;
             case "initializeExpandInRow":
                 Interlocked.Increment(ref _invocationCalls);
-                await InvocationCompletion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                await InvocationCompletion.Task.ConfigureAwait(false);
                 return default!;
             default:
                 throw new InvalidOperationException($"Unexpected interop call: {identifier}.");
         }
     }
+
+    /// <inheritdoc />
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+        => throw new NotSupportedException("This fixture exercises interop calls without a cancellation token.");
 
     /// <inheritdoc />
     public ValueTask DisposeAsync() {
