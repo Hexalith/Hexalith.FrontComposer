@@ -5,16 +5,55 @@ namespace Hexalith.FrontComposer.Cli;
 internal static class SourceFile {
     public const long MaxSupportedBytes = 16 * 1024 * 1024;
 
-    public static async Task<SourceFileContent> ReadAsync(string path, CancellationToken cancellationToken) {
-        FileInfo file = new(path);
-        if (file.Exists && file.Length > MaxSupportedBytes) {
+    /// <summary>
+    /// Reads and decodes a source file within the migration byte limit.
+    /// </summary>
+    public static async Task<SourceFileContent> ReadAsync(string path, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using FileStream source = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return await ReadAsync(source, source.Length, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reads a source stream up to the migration byte limit and one extra byte to detect growth.
+    /// </summary>
+    internal static async Task<SourceFileContent> ReadAsync(Stream source, long initialLength, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentOutOfRangeException.ThrowIfNegative(initialLength);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        const int maximumBufferSize = (int)MaxSupportedBytes + 1;
+        if (initialLength > MaxSupportedBytes)
+        {
             throw new IOException("Source file exceeds the maximum supported migration size of 16 MiB.");
         }
 
-        byte[] bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-        Encoding encoding = DetectEncoding(bytes);
-        string text = encoding.GetString(PreambleFree(bytes, encoding));
-        return new SourceFileContent(text, encoding);
+        byte[] bytes = new byte[(int)initialLength + 1];
+        int totalRead = 0;
+        while (true)
+        {
+            Memory<byte> remaining = bytes.AsMemory(totalRead);
+            int read = await source.ReadAtLeastAsync(remaining, remaining.Length, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+            totalRead += read;
+            if (totalRead == maximumBufferSize)
+            {
+                throw new IOException("Source file exceeds the maximum supported migration size of 16 MiB.");
+            }
+
+            if (read < remaining.Length)
+            {
+                if (totalRead < initialLength)
+                {
+                    throw new EndOfStreamException("Source file became shorter while it was being read.");
+                }
+
+                return Decode(bytes.AsSpan(0, totalRead));
+            }
+
+            Array.Resize(ref bytes, Math.Min(bytes.Length * 2, maximumBufferSize));
+        }
     }
 
     public static async Task WriteAsync(string path, string text, Encoding encoding, CancellationToken cancellationToken) {
@@ -35,7 +74,15 @@ internal static class SourceFile {
         }
     }
 
-    private static Encoding DetectEncoding(byte[] bytes) {
+    private static SourceFileContent Decode(ReadOnlySpan<byte> bytes)
+    {
+        Encoding encoding = DetectEncoding(bytes);
+        ReadOnlySpan<byte> preamble = encoding.Preamble;
+        ReadOnlySpan<byte> payload = bytes.StartsWith(preamble) ? bytes[preamble.Length..] : bytes;
+        return new SourceFileContent(encoding.GetString(payload), encoding);
+    }
+
+    private static Encoding DetectEncoding(ReadOnlySpan<byte> bytes) {
         if (bytes.Length >= 4 && bytes[0] == 0x00 && bytes[1] == 0x00 && bytes[2] == 0xFE && bytes[3] == 0xFF) {
             return new UTF32Encoding(bigEndian: true, byteOrderMark: true);
         }
@@ -58,12 +105,5 @@ internal static class SourceFile {
 
         // Strict UTF-8: fail closed on invalid bytes rather than silently replacing with U+FFFD.
         return new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-    }
-
-    private static byte[] PreambleFree(byte[] bytes, Encoding encoding) {
-        byte[] preamble = encoding.GetPreamble();
-        return preamble.Length > 0 && bytes.AsSpan().StartsWith(preamble)
-            ? bytes[preamble.Length..]
-            : bytes;
     }
 }
