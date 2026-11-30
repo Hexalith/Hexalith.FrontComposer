@@ -1,7 +1,5 @@
 using System.Collections.Immutable;
 
-using Hexalith.FrontComposer.SourceTools.Diagnostics;
-
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -545,10 +543,9 @@ public static class AttributeParser {
 
             string newline = "\n";
 
-            DiagnosticDescriptor descriptor = DiagnosticDescriptors.UnsupportedFieldType;
-            if (!HasSuppressMessage(propertySymbol, descriptor, compilation.Assembly)) {
+            if (!HasSuppressMessage(propertySymbol, "HFC1002")) {
                 diagnostics.Add(new DiagnosticInfo(
-                    descriptor.Id,
+                    "HFC1002",
                     string.Format(
                         "What: Property '{0}' on type '{1}' is not supported for auto-generation.{3}Expected: One of: string, int, long, decimal, double, float, bool, DateTime, DateTimeOffset, DateOnly, TimeOnly, enum (backed by int), Guid, or nullable/collection variants.{3}Got: {2}{3}Fix: Use a supported type, or provide a custom renderer through the projection slot or command customization path.{3}DocsLink: https://hexalith.github.io/FrontComposer/diagnostics/HFC1002",
                         propertySymbol.Name,
@@ -1221,62 +1218,22 @@ public static class AttributeParser {
             && enumType.TypeKind == TypeKind.Enum
             && enumType.EnumUnderlyingType?.SpecialType == SpecialType.System_Int32;
 
-    private static bool HasSuppressMessage(
-        IPropertySymbol property,
-        DiagnosticDescriptor descriptor,
-        IAssemblySymbol compilationAssembly)
-    {
-        return property.GetAttributes().Any(attribute => IsSuppressMessage(attribute, descriptor))
-            || property.ContainingType.GetAttributes().Any(attribute =>
-                IsSuppressMessage(attribute, descriptor)
-                && !attribute.NamedArguments.Any(static argument =>
-                    (argument.Key is "Scope" or "Target") && argument.Value.Value is not null))
-            || compilationAssembly.GetAttributes().Any(attribute =>
-                IsSuppressMessage(attribute, descriptor) && TargetsPropertyOrDeclaringType(attribute, property));
-    }
+    private static bool HasSuppressMessage(ISymbol symbol, string diagnosticId) {
+        foreach (AttributeData attribute in symbol.GetAttributes()) {
+            string? attributeName = attribute.AttributeClass?.ToDisplayString();
+            if (attributeName is not (SuppressMessageAttributeName or UnconditionalSuppressMessageAttributeName)
+                || attribute.ConstructorArguments.Length < 2
+                || attribute.ConstructorArguments[1].Value is not string checkId) {
+                continue;
+            }
 
-    private static bool IsSuppressMessage(AttributeData attribute, DiagnosticDescriptor descriptor)
-    {
-        return attribute.AttributeClass?.ToDisplayString() is SuppressMessageAttributeName or UnconditionalSuppressMessageAttributeName
-            && attribute.ConstructorArguments.Length >= 2
-            && string.Equals(attribute.ConstructorArguments[0].Value as string, descriptor.Category, StringComparison.Ordinal)
-            && attribute.ConstructorArguments[1].Value is string checkId
-            && (checkId.Equals(descriptor.Id, StringComparison.OrdinalIgnoreCase)
-                || checkId.StartsWith(descriptor.Id + ":", StringComparison.OrdinalIgnoreCase))
-            && attribute.NamedArguments.Any(static argument =>
-                argument.Key == "Justification" && !string.IsNullOrWhiteSpace(argument.Value.Value as string));
-    }
-
-    private static bool TargetsPropertyOrDeclaringType(AttributeData attribute, IPropertySymbol property)
-    {
-        string? scope = null;
-        string? target = null;
-        foreach (KeyValuePair<string, TypedConstant> argument in attribute.NamedArguments)
-        {
-            switch (argument.Key)
-            {
-                case "Scope":
-                    scope = argument.Value.Value as string;
-                    break;
-                case "Target":
-                    target = argument.Value.Value as string;
-                    break;
+            if (checkId.Equals(diagnosticId, StringComparison.OrdinalIgnoreCase)
+                || checkId.StartsWith(diagnosticId + ":", StringComparison.OrdinalIgnoreCase)) {
+                return true;
             }
         }
 
-        ISymbol? targetSymbol = scope?.ToLowerInvariant() switch
-        {
-            "member" => property,
-            "type" => property.ContainingType,
-            _ => null,
-        };
-        if (targetSymbol is null || target is null)
-        {
-            return false;
-        }
-
-        string documentationId = target.StartsWith("~", StringComparison.Ordinal) ? target.Substring(1) : target;
-        return string.Equals(documentationId, targetSymbol.GetDocumentationCommentId(), StringComparison.Ordinal);
+        return false;
     }
 
     private static string DescribeUnsupportedType(ITypeSymbol propertyType, bool isEnumType) {

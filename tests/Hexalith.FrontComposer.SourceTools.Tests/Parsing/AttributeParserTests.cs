@@ -118,7 +118,7 @@ public class AttributeParserTests {
             public partial class OtherCheckIdFixtureProjection
             {
                 [SuppressMessage(
-                    "HexalithFrontComposer",
+                    "Style",
                     "IDE0057:Use range operator",
                     Justification = "Unrelated rule; must not suppress HFC1002.")]
                 public Dictionary<string, string> OtherRuleSuppressed { get; set; } = new();
@@ -179,7 +179,7 @@ public class AttributeParserTests {
             public partial class UnconditionalOtherCheckIdFixtureProjection
             {
                 [UnconditionalSuppressMessage(
-                    "HexalithFrontComposer",
+                    "Style",
                     "IDE0057:Use range operator",
                     Justification = "Unrelated rule; must not suppress HFC1002.")]
                 public Dictionary<string, string> OtherRuleUnconditionallySuppressed { get; set; } = new();
@@ -196,55 +196,6 @@ public class AttributeParserTests {
             .ShouldContain("OtherRuleUnconditionallySuppressed");
     }
 
-    [Theory]
-    [Trait("Category", "MutationErrorRegression")]
-    [InlineData("property", "SuppressMessage", "HexalithFrontComposer", null)]
-    [InlineData("property", "UnconditionalSuppressMessage", "HexalithFrontComposer", "")]
-    [InlineData("property", "SuppressMessage", "HexalithFrontComposer", "   ")]
-    [InlineData("property", "SuppressMessage", "UnrelatedCategory", "Intentional fixture field.")]
-    [InlineData("property", "UnconditionalSuppressMessage", "hexalithfrontcomposer", "Intentional fixture field.")]
-    [InlineData("type", "SuppressMessage", "HexalithFrontComposer", "   ")]
-    [InlineData("type", "UnconditionalSuppressMessage", "UnrelatedCategory", "Intentional fixture field.")]
-    [InlineData("assembly", "SuppressMessage", "UnrelatedCategory", "Intentional fixture field.")]
-    [InlineData("assembly", "UnconditionalSuppressMessage", "HexalithFrontComposer", "   ")]
-    public void InvalidHfc1002SuppressionRetainsTheWarning(
-        string scope,
-        string attribute,
-        string category,
-        string? justification)
-    {
-        string rationale = justification is null ? string.Empty : $", Justification = \"{justification}\"";
-        string arguments = $"\"{category}\", \"HFC1002\"{rationale}";
-        string assemblyAttribute = scope == "assembly"
-            ? $"[assembly: {attribute}({arguments}, Scope = \"member\", Target = \"~P:TestDomain.SuppressionProjection.Payload\")]"
-            : string.Empty;
-        string typeAttribute = scope == "type" ? $"[{attribute}({arguments})]" : string.Empty;
-        string propertyAttribute = scope == "property" ? $"[{attribute}({arguments})]" : string.Empty;
-        string source = $$"""
-            using System.Diagnostics.CodeAnalysis;
-            using Hexalith.FrontComposer.Contracts.Attributes;
-
-            {{assemblyAttribute}}
-
-            namespace TestDomain;
-
-            [Projection]
-            {{typeAttribute}}
-            public partial class SuppressionProjection
-            {
-                {{propertyAttribute}}
-                public object Payload { get; set; } = new();
-            }
-            """;
-        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
-        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
-
-        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
-
-        Diagnostic diagnostic = driver.GetRunResult().Diagnostics.Single(diagnostic => diagnostic.Id == "HFC1002");
-        diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldContain("'Payload'");
-    }
-
     [Fact]
     [Trait("Category", "MutationErrorRegression")]
     public void Parse_TypeLevelSuppressMessageForHfc1002_StillReportsHFC1002() {
@@ -259,14 +210,8 @@ public class AttributeParserTests {
             [SuppressMessage(
                 "HexalithFrontComposer",
                 "HFC1002:Unsupported field type",
-                Justification = "All unsupported fields in this fixture are intentional.")]
+                Justification = "Type-level suppression must not silence property HFC1002.")]
             public partial class TypeLevelHfc1002FixtureProjection
-            {
-                public Dictionary<string, string> Suppressed { get; set; } = new();
-            }
-
-            [Projection]
-            public partial class UnrelatedFixtureProjection
             {
                 public Dictionary<string, string> StillReported { get; set; } = new();
             }
@@ -279,74 +224,6 @@ public class AttributeParserTests {
 
         diagnostics.Length.ShouldBe(1);
         diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldContain("StillReported");
-    }
-
-    [Theory]
-    [Trait("Category", "MutationErrorRegression")]
-    [InlineData("SuppressMessage", "member", "~P:TestDomain.GlobalSuppressionProjection.Targeted", 2)]
-    [InlineData("UnconditionalSuppressMessage", "member", "P:TestDomain.GlobalSuppressionProjection.Targeted", 2)]
-    [InlineData("UnconditionalSuppressMessage", "TYPE", "~T:TestDomain.GlobalSuppressionProjection", 1)]
-    [InlineData("SuppressMessage", "member", "~P:TestDomain.GlobalSuppressionProjection.targeted", 3)]
-    [InlineData("SuppressMessage", "type", "~P:TestDomain.GlobalSuppressionProjection.Targeted", 3)]
-    [InlineData("SuppressMessage", "module", null, 3)]
-    public void AssemblySuppressionMatchesOnlyExactTargets(
-        string attribute,
-        string scope,
-        string? target,
-        int expectedCount)
-    {
-        const string projections = """
-            using Hexalith.FrontComposer.Contracts.Attributes;
-
-            namespace TestDomain;
-
-            [Projection]
-            public partial class GlobalSuppressionProjection
-            {
-                public object Targeted { get; set; } = new();
-                public object Sibling { get; set; } = new();
-            }
-
-            [Projection]
-            public partial class UnrelatedFixtureProjection
-            {
-                public object Unrelated { get; set; } = new();
-            }
-            """;
-        string targetArgument = target is null ? "null" : $"\"{target}\"";
-        SyntaxTree globalSuppressions = CSharpSyntaxTree.ParseText(
-            $$"""
-            using System.Diagnostics.CodeAnalysis;
-
-            [assembly: {{attribute}}("HexalithFrontComposer", "HFC1002:Unsupported field type",
-                Scope = "{{scope}}", Target = {{targetArgument}}, Justification = "Intentional fixture field.")]
-            """,
-            path: "GlobalSuppressions.cs",
-            cancellationToken: TestContext.Current.CancellationToken);
-        CSharpCompilation compilation = CompilationHelper.CreateCompilation(projections);
-        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
-
-        driver = driver.RunGenerators(compilation, cancellationToken);
-        GetWarnings(driver).Length.ShouldBe(3);
-
-        driver = driver.RunGenerators(compilation.AddSyntaxTrees(globalSuppressions), cancellationToken);
-        string[] warnings = GetWarnings(driver);
-        warnings.Length.ShouldBe(expectedCount);
-        warnings.ShouldContain(message => message.Contains("'Unrelated'", StringComparison.Ordinal));
-        if (expectedCount == 2)
-        {
-            warnings.ShouldContain(message => message.Contains("'Sibling'", StringComparison.Ordinal));
-        }
-
-        driver = driver.RunGenerators(compilation, cancellationToken);
-        GetWarnings(driver).Length.ShouldBe(3);
-
-        static string[] GetWarnings(GeneratorDriver driver) =>
-            driver.GetRunResult().Diagnostics
-                .Where(diagnostic => diagnostic.Id == "HFC1002")
-                .Select(diagnostic => diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture))
-                .ToArray();
     }
 
     [Fact]
