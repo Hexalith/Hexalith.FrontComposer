@@ -1,11 +1,15 @@
+using System.Collections;
 using System.Security.Claims;
 
 using Hexalith.FrontComposer.Contracts.Communication;
 using Hexalith.FrontComposer.Contracts.Mcp;
 using Hexalith.FrontComposer.Mcp.Invocation;
+using Hexalith.FrontComposer.Mcp.Rendering;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+
+using NSubstitute;
 
 using Shouldly;
 
@@ -27,6 +31,53 @@ public sealed class ProjectionReaderTests {
         result.Text.ShouldContain("# Invoices");
         result.Text.ShouldContain("| Number | Amount |");
         result.Text.ShouldContain("INV-1");
+    }
+
+    /// <summary>Verifies that canceling during materialization releases the enumerator before rendering.</summary>
+    /// <param name="cancelFromMoveNext">Whether cancellation is requested while advancing rather than reading the current row.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReadAsyncStopsConsumingProjectionRowsAfterCancellationAsync(bool cancelFromMoveNext)
+    {
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var enumerator = Substitute.For<IEnumerator<InvoiceProjection>>();
+        enumerator.MoveNext().Returns(
+            _ =>
+            {
+                if (cancelFromMoveNext)
+                {
+                    cancellation.Cancel();
+                }
+
+                return true;
+            },
+            _ => false);
+        ((IEnumerator)enumerator).Current.Returns(_ =>
+        {
+            cancellation.Cancel();
+            return new InvoiceProjection { Number = "INV-1", Amount = 42 };
+        });
+        var items = Substitute.For<IReadOnlyList<InvoiceProjection>>();
+        ((IEnumerable)items).GetEnumerator().Returns(enumerator);
+        var query = Substitute.For<IQueryService>();
+        _ = query.QueryAsync<InvoiceProjection>(Arg.Any<QueryRequest>(), cancellation.Token)
+            .Returns(new QueryResult<InvoiceProjection>(items, 2, null));
+        var renderer = Substitute.For<IFrontComposerMcpProjectionRenderer>();
+        IServiceCollection services = Services(query);
+        _ = services.AddSingleton(renderer);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var reader = provider.GetRequiredService<FrontComposerMcpProjectionReader>();
+
+        FrontComposerMcpResult result = await reader.ReadAsync("frontcomposer://Billing/projections/InvoiceProjection", cancellation.Token);
+
+        _ = enumerator.Received(1).MoveNext();
+        _ = ((IEnumerator)enumerator).Received(cancelFromMoveNext ? 0 : 1).Current;
+        enumerator.Received(1).Dispose();
+        _ = renderer.DidNotReceive().Render(Arg.Any<McpProjectionRenderRequest>(), Arg.Any<FrontComposerMcpOptions>(), Arg.Any<CancellationToken>());
+        result.IsError.ShouldBeTrue();
+        result.Category.ShouldBe(FrontComposerMcpFailureCategory.Canceled);
+        result.Text.ShouldNotContain("INV-1");
     }
 
     [Fact]
@@ -54,6 +105,35 @@ public sealed class ProjectionReaderTests {
         result.Text.ShouldNotContain("Suggestions:");
     }
 
+    /// <summary>Verifies that canceling during the suggestion lookup prevents rendering.</summary>
+    [Fact]
+    public async Task ReadAsyncSkipsRenderingWhenSuggestionLookupCancelsAsync()
+    {
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var catalog = Substitute.For<IFrontComposerMcpVisibleToolCatalogProvider>();
+        _ = SubstituteExtensions.Returns(catalog.BuildVisibleCatalogAsync(cancellation.Token), _ =>
+        {
+            cancellation.Cancel();
+            return new McpVisibleToolCatalog(
+                new McpToolVisibilityContext("tenant-a", "agent-a", new ClaimsPrincipal()),
+                [],
+                IsTruncated: false);
+        });
+        var renderer = Substitute.For<IFrontComposerMcpProjectionRenderer>();
+        IServiceCollection services = Services(new EmptyQueryService(), ManifestWithCreateCommand());
+        _ = services.AddSingleton(catalog);
+        _ = services.AddSingleton(renderer);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        var reader = provider.GetRequiredService<FrontComposerMcpProjectionReader>();
+
+        FrontComposerMcpResult result = await reader.ReadAsync("frontcomposer://Billing/projections/InvoiceProjection", cancellation.Token);
+
+        _ = await catalog.Received(1).BuildVisibleCatalogAsync(cancellation.Token);
+        _ = renderer.DidNotReceive().Render(Arg.Any<McpProjectionRenderRequest>(), Arg.Any<FrontComposerMcpOptions>(), Arg.Any<CancellationToken>());
+        result.IsError.ShouldBeTrue();
+        result.Category.ShouldBe(FrontComposerMcpFailureCategory.Canceled);
+    }
+
     [Fact]
     public async Task ReadAsync_QueryCatchAll_LogsSanitizedFailure() {
         CapturingLogger<FrontComposerMcpProjectionReader> logger = new();
@@ -77,10 +157,10 @@ public sealed class ProjectionReaderTests {
         entry.Exception.ShouldBeNull();
     }
 
-    private static ServiceCollection Services(IQueryService queryService) {
+    private static ServiceCollection Services(IQueryService queryService, McpManifest? manifest = null) {
         var services = new ServiceCollection();
         _ = services.AddSingleton(queryService);
-        _ = services.Configure<FrontComposerMcpOptions>(o => o.Manifests.Add(Manifest()));
+        _ = services.Configure<FrontComposerMcpOptions>(o => o.Manifests.Add(manifest ?? Manifest()));
         _ = services.AddSingleton<FrontComposerMcpDescriptorRegistry>();
         _ = services.AddScoped<IFrontComposerMcpAgentContextAccessor>(_ => new StaticAgentContextAccessor());
         _ = services.AddScoped<FrontComposerMcpProjectionReader>();

@@ -237,7 +237,9 @@ public sealed class FrontComposerMcpProjectionReader(
     private async Task<McpProjectionRenderRequest> BuildRenderRequestAsync(
         FrontComposerMcpProjectionReadSnapshot snapshot,
         object queryResult,
-        CancellationToken cancellationToken) {
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         McpResourceDescriptor descriptor = snapshot.Descriptor.ToDescriptor();
         Type resultType = queryResult.GetType();
         object? itemsValue = resultType.GetProperty("Items")?.GetValue(queryResult);
@@ -250,18 +252,32 @@ public sealed class FrontComposerMcpProjectionReader(
         // entry would mark IsTruncated=true.
         List<object> items = [];
         long rawCount = 0;
-        if (itemsValue is IEnumerable raw) {
-            foreach (object? item in raw) {
-                rawCount++;
-                if (item is not null) {
-                    items.Add(item);
+        if (itemsValue is IEnumerable raw)
+        {
+            IEnumerator enumerator = raw.GetEnumerator();
+            try
+            {
+                while (!cancellationToken.IsCancellationRequested && enumerator.MoveNext())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    rawCount++;
+                    if (enumerator.Current is { } item)
+                    {
+                        items.Add(item);
+                    }
                 }
+            }
+            finally
+            {
+                (enumerator as IDisposable)?.Dispose();
             }
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         IReadOnlyList<string>? suggestions = items.Count == 0
             ? await BuildSafeSuggestionsAsync(descriptor, cancellationToken).ConfigureAwait(false)
             : null;
+        cancellationToken.ThrowIfCancellationRequested();
 
         return new McpProjectionRenderRequest(
             descriptor,
