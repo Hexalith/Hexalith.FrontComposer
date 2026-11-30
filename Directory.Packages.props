@@ -7,8 +7,8 @@
     <HexalithCommonsVersion>3.0.4</HexalithCommonsVersion>
     <HexalithConversationsVersion>2.2.1</HexalithConversationsVersion>
     <HexalithPolymorphicSerializationsVersion>2.0.3</HexalithPolymorphicSerializationsVersion>
-    <HexalithEventStoreVersion>5.7.1</HexalithEventStoreVersion>
-    <HexalithCatalogEventStoreVersion>5.7.1</HexalithCatalogEventStoreVersion>
+    <HexalithEventStoreVersion>5.8.0</HexalithEventStoreVersion>
+    <HexalithCatalogEventStoreVersion>5.8.0</HexalithCatalogEventStoreVersion>
     <HexalithMemoriesVersion>4.1.5</HexalithMemoriesVersion>
     <HexalithTenantsVersion>8.1.1</HexalithTenantsVersion>
     <HexalithPartiesVersion>4.0.3</HexalithPartiesVersion>

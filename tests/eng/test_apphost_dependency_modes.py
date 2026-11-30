@@ -109,7 +109,10 @@ class AppHostDependencyModeTests(unittest.TestCase):
             check("5.7.1", True)
             check("5.7.0", False)
             catalog(sibling, "5.8.0")
-            check("5.8.0", False)
+            check("5.8.0", True)
+            check("5.7.1", False)
+            catalog(sibling, "5.8.1")
+            check("5.8.1", False)
             sibling.write_text("<Project />")
             check("5.4.0", False)
             catalog(owner / "references/Hexalith.Builds/Props/Directory.Packages.props", "5.4.0")
@@ -118,7 +121,8 @@ class AppHostDependencyModeTests(unittest.TestCase):
             check("5.5.2", False)
             check("5.6.0", False)
             check("5.7.0", False)
-            check("5.7.1", True)
+            check("5.7.1", False)
+            check("5.8.0", True)
             nested = owner / "references/Hexalith.Commons"
             nested.mkdir(parents=True)
             (nested / "Directory.Packages.props").write_bytes((owner / "Directory.Packages.props").read_bytes())
@@ -130,7 +134,7 @@ class AppHostDependencyModeTests(unittest.TestCase):
             catalog(owner / "references/Hexalith.Builds/Props/Directory.Packages.props", "5.5.1")
             nested_result = subprocess.run(
                 ["dotnet", "msbuild", str(nested_probe), "-nologo",
-                 "-t:ValidateFrontComposerEventStoreVersion", "-p:HexalithEventStoreVersion=5.7.1"],
+                 "-t:ValidateFrontComposerEventStoreVersion", "-p:HexalithEventStoreVersion=5.8.0"],
                 cwd=nested, capture_output=True, text=True, timeout=30)
             self.assertEqual(nested_result.returncode, 0, nested_result.stdout + nested_result.stderr)
 
