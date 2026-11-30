@@ -546,7 +546,7 @@ public static class AttributeParser {
             string newline = "\n";
 
             DiagnosticDescriptor descriptor = DiagnosticDescriptors.UnsupportedFieldType;
-            if (!HasSuppressMessage(propertySymbol, descriptor)) {
+            if (!HasSuppressMessage(propertySymbol, descriptor, compilation.Assembly)) {
                 diagnostics.Add(new DiagnosticInfo(
                     descriptor.Id,
                     string.Format(
@@ -1221,14 +1221,17 @@ public static class AttributeParser {
             && enumType.TypeKind == TypeKind.Enum
             && enumType.EnumUnderlyingType?.SpecialType == SpecialType.System_Int32;
 
-    private static bool HasSuppressMessage(IPropertySymbol property, DiagnosticDescriptor descriptor)
+    private static bool HasSuppressMessage(
+        IPropertySymbol property,
+        DiagnosticDescriptor descriptor,
+        IAssemblySymbol compilationAssembly)
     {
         return property.GetAttributes().Any(attribute => IsSuppressMessage(attribute, descriptor))
             || property.ContainingType.GetAttributes().Any(attribute =>
                 IsSuppressMessage(attribute, descriptor)
                 && !attribute.NamedArguments.Any(static argument =>
                     (argument.Key is "Scope" or "Target") && argument.Value.Value is not null))
-            || property.ContainingAssembly.GetAttributes().Any(attribute =>
+            || compilationAssembly.GetAttributes().Any(attribute =>
                 IsSuppressMessage(attribute, descriptor) && TargetsPropertyOrDeclaringType(attribute, property));
     }
 

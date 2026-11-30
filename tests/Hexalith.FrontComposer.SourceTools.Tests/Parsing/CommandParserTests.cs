@@ -694,6 +694,60 @@ public class CommandParserTests {
 
     [Fact]
     [Trait("Category", "MutationErrorRegression")]
+    public void AssemblySuppressionForInheritedMetadataPropertyUsesConsumerAssembly()
+    {
+        const string baseSource = """
+            using System.Diagnostics.CodeAnalysis;
+
+            [assembly: UnconditionalSuppressMessage("HexalithFrontComposer", "HFC1002",
+                Scope = "member", Target = "~P:MetadataFixtures.UnsupportedBaseCommand.UpstreamSuppressed",
+                Justification = "Intentional unsupported property in the upstream fixture.")]
+
+            namespace MetadataFixtures;
+
+            public abstract class UnsupportedBaseCommand
+            {
+                public object ConsumerSuppressed { get; set; } = new();
+                public object UpstreamSuppressed { get; set; } = new();
+            }
+            """;
+        CSharpCompilation baseCompilation = CompilationHelper.CreateCompilation(
+            baseSource,
+            assemblyName: "UnsupportedCommandBase");
+        using MemoryStream stream = new();
+        baseCompilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken).Success.ShouldBeTrue();
+        MetadataReference baseReference = MetadataReference.CreateFromImage(stream.ToArray());
+        const string commandSource = """
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+            using MetadataFixtures;
+
+            [assembly: SuppressMessage("HexalithFrontComposer", "HFC1002:Unsupported field type",
+                Scope = "member", Target = "~P:MetadataFixtures.UnsupportedBaseCommand.ConsumerSuppressed",
+                Justification = "Intentional unsupported property in the consumer fixture.")]
+
+            namespace SetterFixtures;
+
+            [Command]
+            public sealed class InheritedMetadataCommand : UnsupportedBaseCommand
+            {
+                public string Payload { get; set; } = string.Empty;
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(
+            commandSource,
+            additionalReferences: [baseReference]);
+
+        CommandParseResult result = CompilationHelper.ParseCommand(
+            compilation,
+            "SetterFixtures.InheritedMetadataCommand");
+
+        DiagnosticInfo warning = result.Diagnostics.Single(diagnostic => diagnostic.Id == "HFC1002");
+        warning.Message.ShouldContain("'UpstreamSuppressed'");
+    }
+
+    [Fact]
+    [Trait("Category", "MutationErrorRegression")]
     public void Parse_InvalidSetterWithSizeViolations_AccumulatesAllDiagnosticsBeforeSuppression() {
         var source = new System.Text.StringBuilder();
         _ = source.AppendLine("using Hexalith.FrontComposer.Contracts.Attributes;");
