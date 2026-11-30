@@ -119,7 +119,7 @@ public sealed class AnalyzerPolicyGovernanceTests
     [Fact]
     public void AnalyzerPolicy_GovernanceContract_FailsClosed()
     {
-        string root = RepositoryRoot();
+        string root = CiGovernanceTests.RepositoryRoot();
         JsonObject ledger = LoadLedger(root);
         HashSet<string> trackedFiles = new(TrackedFiles(root), StringComparer.Ordinal);
         string[] Validate(JsonObject document) => ValidateDocument(document, root, trackedFiles);
@@ -489,7 +489,7 @@ public sealed class AnalyzerPolicyGovernanceTests
     [Fact]
     public void AnalyzerPolicy_IdentifierInventory_MatchesSeal()
     {
-        string root = RepositoryRoot();
+        string root = CiGovernanceTests.RepositoryRoot();
         ValidateIdentifierInventory(root, LoadLedger(root)).ShouldBeEmpty();
 
         const string stableSource = """
@@ -559,17 +559,17 @@ public sealed class AnalyzerPolicyGovernanceTests
 
     [Fact]
     public async Task AnalyzerPolicy_EffectiveBuildGraphs_MatchCanonicalPolicy()
-        => await ValidateEffectiveBuildGraphsAsync(RepositoryRoot()).ConfigureAwait(true);
+        => await ValidateEffectiveBuildGraphsAsync(CiGovernanceTests.RepositoryRoot()).ConfigureAwait(true);
 
     [Fact]
     public async Task AnalyzerPolicy_CompileSpecimens_ProveExactCa1707Scopes()
-        => await ValidateCompileSpecimensAsync(RepositoryRoot()).ConfigureAwait(true);
+        => await ValidateCompileSpecimensAsync(CiGovernanceTests.RepositoryRoot()).ConfigureAwait(true);
 
     [Fact]
     [Trait("Category", "GovernanceBuild")]
     public async Task AnalyzerPolicy_Story1122RecordedProjects_RemainRecommendedClean()
     {
-        string root = RepositoryRoot();
+        string root = CiGovernanceTests.RepositoryRoot();
         Story1122StrictProjects.Length.ShouldBe(13);
         ValidateStory1122SolutionMembership(XDocument.Load(Path.Combine(root, "Hexalith.FrontComposer.slnx")))
             .ShouldBeEmpty();
@@ -586,7 +586,7 @@ public sealed class AnalyzerPolicyGovernanceTests
     [Trait("Category", "GovernanceBuild")]
     public async Task AnalyzerPolicy_Story1122HiddenControlNegativeProbes_RemainClean()
     {
-        string root = RepositoryRoot();
+        string root = CiGovernanceTests.RepositoryRoot();
         JsonObject ledger = LoadLedger(root);
         JsonObject hiddenControlProbes = RequiredObject(RequiredObject(ledger, "story1122Census"), "hiddenControlProbes");
         hiddenControlProbes.Count.ShouldBe(2);
@@ -684,7 +684,7 @@ public sealed class AnalyzerPolicyGovernanceTests
     [InlineData("{\"locations\":[\"Directory.Build.props\"]}", "warning control absent from exactScope")]
     public void AnalyzerPolicyRejectsUnverifiableDispositionScope(string scopeJson, string reason)
     {
-        string root = RepositoryRoot();
+        string root = CiGovernanceTests.RepositoryRoot();
         JsonObject ledger = LoadLedger(root);
         RequiredArray(ledger, "dispositions")[0]!["exactScope"] = JsonNode.Parse(scopeJson);
 
@@ -697,7 +697,7 @@ public sealed class AnalyzerPolicyGovernanceTests
     [InlineData("hfc1002-fixture-narrowing")]
     public void AnalyzerPolicyRejectsUnrelatedFilesForApprovedSuppressions(string key)
     {
-        string root = RepositoryRoot();
+        string root = CiGovernanceTests.RepositoryRoot();
         JsonObject ledger = LoadLedger(root);
         JsonObject disposition = RequiredArray(ledger, "dispositions")
             .Select(static item => RequiredObject(item, "disposition"))
@@ -2877,7 +2877,7 @@ public sealed class AnalyzerPolicyGovernanceTests
         // test's cancellation surface inside the other, and would cache the cancelled task forever.
         // `SolutionBuildTimeout` remains the only bound, which is what the shared evidence needs.
         (int exitCode, string output) = await RunDotnetResultAsync(
-            RepositoryRoot(),
+            CiGovernanceTests.RepositoryRoot(),
             arguments,
             SolutionBuildTimeout,
             CancellationToken.None).ConfigureAwait(false);
@@ -2905,17 +2905,6 @@ public sealed class AnalyzerPolicyGovernanceTests
         }
 
         return [.. arguments];
-    }
-
-    private static string RepositoryRoot()
-    {
-        DirectoryInfo? directory = new(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Hexalith.FrontComposer.slnx")))
-        {
-            directory = directory.Parent;
-        }
-
-        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
     }
 
     private static Task<(int ExitCode, string Output)> RunDotnetResultAsync(

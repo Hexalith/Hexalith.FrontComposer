@@ -123,7 +123,7 @@ public sealed class FluentConformanceTests {
 
     [Fact]
     public void Shell_components_use_fluent_v5_only_except_documented_carveouts() {
-        string root = Path.Combine(RepositoryRoot(), "src", "Hexalith.FrontComposer.Shell");
+        string root = Path.Combine(CiGovernanceTests.RepositoryRoot(), "src", "Hexalith.FrontComposer.Shell");
 
         // Documented carve-out (architecture.md §4.1): FcHomeCard is framework chrome — a full-card link
         // button (role="link" + custom keyboard activation, scoped .fc-home-card-button CSS) that hosts an
@@ -138,14 +138,14 @@ public sealed class FluentConformanceTests {
     public void CounterWeb_components_use_fluent_v5_only() {
         // The Counter *web app* is a shipped UI surface and must be Fluent-clean. The Counter.Specimens
         // project is deliberately excluded: its raw controls ARE the a11y/visual specimen fixtures.
-        string root = Path.Combine(RepositoryRoot(), "samples", "Counter", "Counter.Web");
+        string root = Path.Combine(CiGovernanceTests.RepositoryRoot(), "samples", "Counter", "Counter.Web");
 
         AssertNoRawControls(root, carveOuts: []);
     }
 
     [Fact]
     public void Shell_styles_use_no_legacy_fluent_v4_tokens_except_migration_backlog() {
-        string root = Path.Combine(RepositoryRoot(), "src", "Hexalith.FrontComposer.Shell");
+        string root = Path.Combine(CiGovernanceTests.RepositoryRoot(), "src", "Hexalith.FrontComposer.Shell");
 
         // Migration backlog (architecture.md §4.1): scoped/global styles still referencing Fluent v4 / FAST
         // design tokens instead of Fluent 2 tokens (--colorNeutralForeground*, --fontSizeBase*, …) or Fluent
@@ -163,7 +163,7 @@ public sealed class FluentConformanceTests {
 
     [Fact]
     public void Shell_wwwroot_css_files_are_linked_through_frontcomposer_shell() {
-        string repoRoot = RepositoryRoot();
+        string repoRoot = CiGovernanceTests.RepositoryRoot();
         string shellRoot = Path.Combine(repoRoot, "src", "Hexalith.FrontComposer.Shell");
         string cssRoot = Path.Combine(shellRoot, "wwwroot", "css");
         string shellMarkupPath = Path.Combine(shellRoot, "Components", "Layout", "FrontComposerShell.razor");
@@ -222,7 +222,7 @@ public sealed class FluentConformanceTests {
 
     [Fact]
     public void Shell_scoped_css_does_not_target_classes_only_on_fluent_component_roots() {
-        string repoRoot = RepositoryRoot();
+        string repoRoot = CiGovernanceTests.RepositoryRoot();
         string root = Path.Combine(repoRoot, "src", "Hexalith.FrontComposer.Shell", "Components");
         Directory.Exists(root).ShouldBeTrue($"Scoped-CSS scan root not found: {root}");
 
@@ -260,7 +260,7 @@ public sealed class FluentConformanceTests {
 
     [Fact]
     public void Shell_chrome_styles_never_use_accent_as_surface_background() {
-        string root = Path.Combine(RepositoryRoot(), "src", "Hexalith.FrontComposer.Shell");
+        string root = Path.Combine(CiGovernanceTests.RepositoryRoot(), "src", "Hexalith.FrontComposer.Shell");
 
         // Accent-as-background backlog (architecture.md §4.1): Shell chrome must keep header, navigation,
         // and footer surfaces on neutral Fluent 2 background tokens. The accent remains a semantic thread for
@@ -273,7 +273,7 @@ public sealed class FluentConformanceTests {
 
     [Fact]
     public void Fluent_package_versions_are_v5_only_and_icons_match_components() {
-        string repoRoot = RepositoryRoot();
+        string repoRoot = CiGovernanceTests.RepositoryRoot();
         EnumerationOptions options = new() {
             RecurseSubdirectories = true,
             AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden,
@@ -320,7 +320,7 @@ public sealed class FluentConformanceTests {
 
     [Fact]
     public void Shell_fluent_icons_declare_v5_color_intent() {
-        string repoRoot = RepositoryRoot();
+        string repoRoot = CiGovernanceTests.RepositoryRoot();
         string root = Path.Combine(repoRoot, "src", "Hexalith.FrontComposer.Shell");
         EnumerationOptions options = new() {
             RecurseSubdirectories = true,
@@ -490,7 +490,7 @@ public sealed class FluentConformanceTests {
             IgnoreInaccessible = true,
         };
 
-        string repoRoot = RepositoryRoot();
+        string repoRoot = CiGovernanceTests.RepositoryRoot();
         string[] roots = [Path.Combine(repoRoot, "src"), Path.Combine(repoRoot, "samples")];
 
         List<string> offenders = [];
@@ -522,7 +522,7 @@ public sealed class FluentConformanceTests {
     [Fact]
     public void Generator_emits_v5_Header_attribute_for_accordion_items() {
         string emittersRoot = Path.Combine(
-            RepositoryRoot(), "src", "Hexalith.FrontComposer.SourceTools", "Emitters");
+            CiGovernanceTests.RepositoryRoot(), "src", "Hexalith.FrontComposer.SourceTools", "Emitters");
         Directory.Exists(emittersRoot).ShouldBeTrue($"Emitter scan root not found: {emittersRoot}");
 
         EnumerationOptions options = new() {
@@ -549,7 +549,7 @@ public sealed class FluentConformanceTests {
                 }
 
                 if (insideAccordionItem && line.Contains(emittedV4HeadingAttribute, StringComparison.Ordinal)) {
-                    string relative = Path.GetRelativePath(RepositoryRoot(), file).Replace('\\', '/');
+                    string relative = Path.GetRelativePath(CiGovernanceTests.RepositoryRoot(), file).Replace('\\', '/');
                     offenders.Add($"{relative}:{lineNumber}");
                 }
 
@@ -568,7 +568,7 @@ public sealed class FluentConformanceTests {
     [Fact]
     public void Projection_grid_css_uses_density_spacing_and_fluent2_hover_token() {
         string cssPath = Path.Combine(
-            RepositoryRoot(),
+            CiGovernanceTests.RepositoryRoot(),
             "src",
             "Hexalith.FrontComposer.Shell",
             "wwwroot",
@@ -688,7 +688,7 @@ public sealed class FluentConformanceTests {
             IgnoreInaccessible = true,
         };
 
-        string repoRoot = RepositoryRoot();
+        string repoRoot = CiGovernanceTests.RepositoryRoot();
         string[] styleFiles = Directory
             .EnumerateFiles(root, "*.css", options)
             .Concat(Directory.EnumerateFiles(root, "*.razor", options))
@@ -900,18 +900,5 @@ public sealed class FluentConformanceTests {
                 yield return match.Value;
             }
         }
-    }
-
-    private static string RepositoryRoot() {
-        DirectoryInfo? dir = new(AppContext.BaseDirectory);
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir.FullName, "Hexalith.FrontComposer.slnx"))) {
-                return dir.FullName;
-            }
-
-            dir = dir.Parent;
-        }
-
-        throw new InvalidOperationException("Could not locate repository root.");
     }
 }

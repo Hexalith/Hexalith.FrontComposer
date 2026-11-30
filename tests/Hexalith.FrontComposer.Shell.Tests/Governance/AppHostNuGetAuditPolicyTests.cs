@@ -30,7 +30,7 @@ public sealed class AppHostNuGetAuditPolicyTests {
 
     [Fact]
     public void AppHostAuditPolicy_EffectiveProjectAndImports_HaveNoFamilySuppressionAndNonEmptyGraph() {
-        string root = RepositoryRoot();
+        string root = CiGovernanceTests.RepositoryRoot();
         string project = AppHostProject(root);
         string evaluation = RunProcess(root, "dotnet", [
             "msbuild",
@@ -88,7 +88,7 @@ public sealed class AppHostNuGetAuditPolicyTests {
 
     [Fact]
     public void AppHostAuditPolicy_ActualAdvisorySuppressions_AreUniqueExactAndReviewable() {
-        string root = RepositoryRoot();
+        string root = CiGovernanceTests.RepositoryRoot();
         string evaluation = RunProcess(root, "dotnet", [
             "msbuild",
             AppHostProject(root),
@@ -329,14 +329,5 @@ public sealed class AppHostNuGetAuditPolicyTests {
         string error = errorTask.GetAwaiter().GetResult();
         process.ExitCode.ShouldBe(0, $"{fileName} {string.Join(' ', arguments)} failed. stdout={output} stderr={error}");
         return output;
-    }
-
-    private static string RepositoryRoot() {
-        DirectoryInfo? directory = new(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Hexalith.FrontComposer.slnx"))) {
-            directory = directory.Parent;
-        }
-
-        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
     }
 }

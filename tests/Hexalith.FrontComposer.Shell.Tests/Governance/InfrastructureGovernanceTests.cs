@@ -23,7 +23,7 @@ public sealed class InfrastructureGovernanceTests {
 
     [Fact]
     public void FrameworkProjects_DoNotDeclareForbiddenInfrastructurePackages() {
-        string root = RepositoryRoot();
+        string root = CiGovernanceTests.RepositoryRoot();
         List<GovernanceViolation> violations = [];
         foreach (string project in FrameworkProjectRelativePaths) {
             violations.AddRange(InfrastructureGovernance.ScanProjectReferences(Path.Combine(root, project), root));
@@ -34,7 +34,7 @@ public sealed class InfrastructureGovernanceTests {
 
     [Fact]
     public void CentralPackageVersions_WhenCatalogIsCentralized_AreInheritedFromPinnedBuilds() {
-        string root = RepositoryRoot();
+        string root = CiGovernanceTests.RepositoryRoot();
         DependencyGraphValidationResult result = RunDependencyGraphValidate(root);
         result.Ok.ShouldBeTrue(result.Error ?? "dependency graph validation failed");
         result.SelectorsValidated.ShouldBeGreaterThanOrEqualTo(
@@ -56,7 +56,7 @@ public sealed class InfrastructureGovernanceTests {
 
     [Fact]
     public void RestoredAssets_DoNotContainForbiddenTransitiveProviderPackages() {
-        string root = RepositoryRoot();
+        string root = CiGovernanceTests.RepositoryRoot();
         List<GovernanceViolation> violations = [];
         int scanned = 0;
         foreach (string project in FrameworkProjectRelativePaths) {
@@ -76,7 +76,7 @@ public sealed class InfrastructureGovernanceTests {
 
     [Fact]
     public void FrameworkAssemblies_DoNotReferenceProviderAssemblies() {
-        string root = RepositoryRoot();
+        string root = CiGovernanceTests.RepositoryRoot();
         Assembly contracts = typeof(ICommandService).Assembly;
         Assembly shell = typeof(EventStoreCommandClient).Assembly;
 
@@ -90,7 +90,7 @@ public sealed class InfrastructureGovernanceTests {
 
     [Fact]
     public void FrameworkSourceAndGeneratedBaselines_DoNotUseProviderNamespaces() {
-        string root = RepositoryRoot();
+        string root = CiGovernanceTests.RepositoryRoot();
 
         List<GovernanceViolation> violations = [
             .. InfrastructureGovernance.ScanSourceTree(Path.Combine(root, "src/Hexalith.FrontComposer.Contracts"), root, allowSignalRClient: false),
@@ -104,7 +104,7 @@ public sealed class InfrastructureGovernanceTests {
 
     [Fact]
     public void SensitiveTelemetryPaths_DoNotUseInterpolatedTemplatesOrRawExceptions() {
-        string root = RepositoryRoot();
+        string root = CiGovernanceTests.RepositoryRoot();
         string[] paths = [
             "src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore",
             "src/Hexalith.FrontComposer.Shell/State/ProjectionConnection",
@@ -414,20 +414,6 @@ public sealed class InfrastructureGovernanceTests {
         violations.Single().ProviderFamily.ShouldBe(expectedFamily);
     }
 
-    /// <summary>Finds the repository that supplies the governance fixtures.</summary>
-    internal static string RepositoryRoot() {
-        DirectoryInfo? dir = new(AppContext.BaseDirectory);
-        while (dir is not null) {
-            if (File.Exists(Path.Combine(dir.FullName, "Hexalith.FrontComposer.slnx"))) {
-                return dir.FullName;
-            }
-
-            dir = dir.Parent;
-        }
-
-        throw new InvalidOperationException("Could not locate repository root.");
-    }
-
     /// <summary>
     /// Invokes the GOV-1 committed-object dependency-graph engine (the single canonical
     /// semantic-policy implementation per FC-DEP-1/AD-6) against the currently checked-out
@@ -575,7 +561,7 @@ internal static class InfrastructureGovernance {
 
     private static readonly Dictionary<string, string> NamespaceRules =
         JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(
-            InfrastructureGovernanceTests.RepositoryRoot(), "tests", "contract-fixtures", "infrastructure-namespace-rules.json")))
+            CiGovernanceTests.RepositoryRoot(), "tests", "contract-fixtures", "infrastructure-namespace-rules.json")))
         is { Count: > 0 } rules
         ? rules
         : throw new InvalidDataException("The shared infrastructure namespace policy is empty.");
