@@ -116,6 +116,7 @@ public sealed partial class DiagnosticRegistryTests {
         hfc1601Exception.NumericRangeOwner.ShouldBe("SourceTools");
         hfc1601Exception.ApprovingStory.ShouldBe("11-2-diagnostic-registry-and-documentation-governance-follow-ups");
         hfc1601Exception.HelpLinkUri.ShouldBe(string.Format(CultureInfo.InvariantCulture, CanonicalHelpLinkCompositeFormat, "HFC1601"));
+        HashSet<(string Id, string OwnerPackage)> approvedExceptions = [(hfc1601Exception.Id, hfc1601Exception.OwnerPackage)];
 
         _ = registry.Diagnostics.ShouldNotBeNull();
         registry.Diagnostics.Length.ShouldBeGreaterThan(0, "registry has no diagnostics — accidental wipe.");
@@ -148,7 +149,8 @@ public sealed partial class DiagnosticRegistryTests {
             DiagnosticRange? range = registry.Ranges.SingleOrDefault(r => r.OwnerPackage == diagnostic.OwnerPackage);
             _ = range.ShouldNotBeNull($"{diagnostic.Id} ownerPackage '{diagnostic.OwnerPackage}' has no range.");
             int numericId = int.Parse(diagnostic.Id[3..], NumberStyles.None, CultureInfo.InvariantCulture);
-            numericId.ShouldBeInRange(range.Start, range.End, $"{diagnostic.Id} is outside {diagnostic.OwnerPackage} range.");
+            IsDiagnosticRangeAllowed((diagnostic.Id, diagnostic.OwnerPackage), numericId, (range.Start, range.End), approvedExceptions)
+                .ShouldBeTrue($"{diagnostic.Id} needs approval outside the {diagnostic.OwnerPackage} range {range.Start}–{range.End}.");
 
             if (diagnostic.RelatedIds is not null) {
                 // Pass-2 R25: duplicate entries within a single relatedIds array are rejected so
@@ -1743,23 +1745,71 @@ public sealed partial class DiagnosticRegistryTests {
     }
 
     [Fact]
-    public void RegistryValidator_CrossPackageRangeException_NegativeControl() {
-        // Story 11.2 code-review P4 (AC29): the cross-package-range exception list is pinned to
-        // HFC1601 by the current validator. Negative control: dropping the exception entry must
-        // cause the registry to still pass overall (because HFC1601's numericId 1601 is naturally
-        // inside SourceTools range 1000-1999), proving that the exception data is provenance
-        // metadata rather than a load-bearing bypass. If a future cross-package id appears that
-        // IS out of its ownerPackage range, the validator must learn to read the exception's
-        // id field rather than hardcoded literal — that follow-up is tracked separately.
-        JsonObject pristine = RegistryJson().DeepClone().AsObject();
-        string[] pristineCategories = ValidateRegistryJson(pristine).ToArray();
-        pristineCategories.ShouldNotContain("out-of-range-id", "HFC1601 is in SourceTools range; pristine registry must pass range check.");
+    public void RegistryValidator_CrossPackageRangeException_NegativeControl()
+    {
+        var fixtureApproval = (Id: "HFC1998", OwnerPackage: "Shell", ConsumingPackage: "Aspire", NumericRangeOwner: "SourceTools");
+        JsonObject exception = new()
+        {
+            ["id"] = fixtureApproval.Id,
+            ["ownerPackage"] = fixtureApproval.OwnerPackage,
+            ["consumingPackage"] = fixtureApproval.ConsumingPackage,
+            ["numericRangeOwner"] = fixtureApproval.NumericRangeOwner,
+            ["helpLinkUri"] = string.Format(CultureInfo.InvariantCulture, CanonicalHelpLinkCompositeFormat, fixtureApproval.Id),
+            ["reason"] = "Synthetic approval for a diagnostic outside its owner's numeric range.",
+            ["approvingStory"] = "fixture",
+            ["introducedIn"] = "1.0.0",
+            ["approvedOn"] = "2000-01-01",
+        };
+        JsonArray exceptions = new(exception);
+        JsonObject approvedDiagnostic = FixtureDiagnostic(fixtureApproval.Id);
+        JsonArray diagnostics = new(approvedDiagnostic);
+        JsonObject fixture = new()
+        {
+            ["schemaVersion"] = SupportedSchemaVersion,
+            ["externalBoundaries"] = new JsonArray(
+                FixtureBoundary("Hexalith.EventStore", "external-range"),
+                FixtureBoundary("Hexalith.Tenants", "no-range-reserved")),
+            ["allowedExceptions"] = new JsonObject { ["crossPackageRange"] = exceptions },
+            ["diagnostics"] = diagnostics,
+        };
 
-        JsonObject negative = pristine.DeepClone().AsObject();
-        negative["allowedExceptions"]!["crossPackageRange"] = new JsonArray();
-        string[] negativeCategories = ValidateRegistryJson(negative).ToArray();
-        negativeCategories.ShouldNotContain("out-of-range-id",
-            "Removing the exception entry must not change the range-check outcome for HFC1601 (it is naturally in range). The exception is provenance metadata; if it ever needs to gate an actually out-of-range id, the validator must check exception.id, not a hardcoded literal.");
+        ValidateRegistryJson(fixture, fixtureApproval).ShouldBeEmpty();
+        ValidateRegistryJson(fixture).ShouldBe(["invalid-cross-package-exception", "out-of-range-id"]);
+
+        exception["consumingPackage"] = "Contracts";
+        ValidateRegistryJson(fixture, fixtureApproval).ShouldBe(["invalid-cross-package-exception", "out-of-range-id"]);
+        exception["consumingPackage"] = fixtureApproval.ConsumingPackage;
+
+        exception["numericRangeOwner"] = "Contracts";
+        ValidateRegistryJson(fixture, fixtureApproval).ShouldBe(["invalid-cross-package-exception", "out-of-range-id"]);
+        exception["numericRangeOwner"] = fixtureApproval.NumericRangeOwner;
+
+        approvedDiagnostic["ownerPackage"] = "Mcp";
+        ValidateRegistryJson(fixture, fixtureApproval).ShouldBe(["out-of-range-id"]);
+        approvedDiagnostic["ownerPackage"] = fixtureApproval.OwnerPackage;
+
+        diagnostics.Add(FixtureDiagnostic("HFC1999"));
+        ValidateRegistryJson(fixture, fixtureApproval).ShouldBe(["out-of-range-id"]);
+
+        exceptions.Clear();
+        ValidateRegistryJson(fixture, fixtureApproval).ShouldBe(["out-of-range-id", "out-of-range-id"]);
+
+        static JsonObject FixtureBoundary(string package, string rangePolicy) => new()
+        {
+            ["package"] = package,
+            ["rangePolicy"] = rangePolicy,
+            ["provenance"] = "fixture",
+            ["updatePolicy"] = "fixture",
+            ["rationale"] = "fixture",
+        };
+
+        static JsonObject FixtureDiagnostic(string id) => new()
+        {
+            ["id"] = id,
+            ["docsSlug"] = $"diagnostics/{id}",
+            ["ownerPackage"] = "Shell",
+            ["lifecycle"] = "active",
+        };
     }
 
     [Fact]
@@ -2123,7 +2173,10 @@ public sealed partial class DiagnosticRegistryTests {
         "diagnostics",
     };
 
-    private static IEnumerable<string> ValidateRegistryJson(JsonObject json) {
+    private static IEnumerable<string> ValidateRegistryJson(
+        JsonObject json,
+        (string Id, string OwnerPackage, string ConsumingPackage, string NumericRangeOwner)? fixtureApproval = null)
+    {
         if (!TryGetString(json, "schemaVersion", out string? schemaVersion)
             || schemaVersion != SupportedSchemaVersion) {
             yield return "unsupported-schema";
@@ -2186,7 +2239,8 @@ public sealed partial class DiagnosticRegistryTests {
 
         (int Start, int End)[] ranges = ExpectedRangeBounds;
         string[] orderedOwners = ["Contracts", "SourceTools", "Shell", "EventStore", "Mcp", "Aspire"];
-        HashSet<string> crossPackageExceptions = [];
+        var approvedException = fixtureApproval ?? ("HFC1601", "SourceTools", "Shell", "SourceTools");
+        HashSet<(string Id, string OwnerPackage)> crossPackageExceptions = [];
         if (json["allowedExceptions"] is JsonObject exceptions
             && exceptions["crossPackageRange"] is JsonArray crossPackageRange) {
             foreach (JsonNode? node in crossPackageRange) {
@@ -2200,10 +2254,7 @@ public sealed partial class DiagnosticRegistryTests {
                     || !TryGetString(exception, "approvingStory", out _)
                     || !TryGetString(exception, "introducedIn", out string? exIntroducedIn)
                     || !TryGetString(exception, "approvedOn", out _)
-                    || id != "HFC1601"
-                    || ownerPackage != "SourceTools"
-                    || consumingPackage != "Shell"
-                    || numericRangeOwner != "SourceTools"
+                    || (id, ownerPackage, consumingPackage, numericRangeOwner) != approvedException
                     || helpLinkUri != string.Format(CultureInfo.InvariantCulture, CanonicalHelpLinkCompositeFormat, id)
                     // Pass-2 R34: cross-package-exception introducedIn must follow SemVer shape.
                     || !SemverShapeRegex().IsMatch(exIntroducedIn!)) {
@@ -2211,7 +2262,7 @@ public sealed partial class DiagnosticRegistryTests {
                     continue;
                 }
 
-                _ = crossPackageExceptions.Add(id);
+                _ = crossPackageExceptions.Add((approvedException.Id, approvedException.OwnerPackage));
             }
         }
 
@@ -2269,13 +2320,19 @@ public sealed partial class DiagnosticRegistryTests {
 
             if (id.Length == 7 && id.StartsWith("HFC", StringComparison.Ordinal)
                 && int.TryParse(id[3..], NumberStyles.None, CultureInfo.InvariantCulture, out int numericId)) {
-                (int start, int end) = ranges[ownerIndex];
-                if ((numericId < start || numericId > end) && !crossPackageExceptions.Contains(id)) {
+                if (!IsDiagnosticRangeAllowed((id, owner), numericId, ranges[ownerIndex], crossPackageExceptions)) {
                     yield return "out-of-range-id";
                 }
             }
         }
     }
+
+    private static bool IsDiagnosticRangeAllowed(
+        (string Id, string OwnerPackage) diagnostic,
+        int numericId,
+        (int Start, int End) range,
+        HashSet<(string Id, string OwnerPackage)> approvedExceptions)
+        => (numericId >= range.Start && numericId <= range.End) || approvedExceptions.Contains(diagnostic);
 
     /// <summary>
     /// Read the approved suppression reason from the release policy so the C# allowlist and
