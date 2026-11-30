@@ -30,6 +30,10 @@ public sealed class Cs1591DocumentationPolicyTests
         @"(?:/nowarn:|/p:NoWarn=|-p:NoWarn=|--property:NoWarn=)[^\s""']*1591",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
+    private static readonly Regex _editorConfigSectionHeader = new(
+        @"^(?<header>\[.+?\])\s*(?:[#;].*)?$",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
     [Theory]
     [InlineData("net10.0")]
     [InlineData("netstandard2.0")]
@@ -99,15 +103,44 @@ public sealed class Cs1591DocumentationPolicyTests
         string root = FindRepoRoot();
         string editorConfig = File.ReadAllText(Path.Combine(root, ".editorconfig"));
 
-        GetEditorConfigSection(editorConfig, "[*.cs]")
-            .ShouldContain("dotnet_diagnostic.CS1591.severity = none");
+        GetEditorConfigSeverity(editorConfig, "[*.cs]")
+            .ShouldBe("none", "The default C# section must explicitly disable CS1591.");
 
         foreach (string scope in _freezeScopes)
         {
             string header = $"[src/Hexalith.FrontComposer.Contracts/{scope}/**.cs]";
-            GetEditorConfigSection(editorConfig, header)
-                .ShouldContain("dotnet_diagnostic.CS1591.severity = warning");
+            GetEditorConfigSeverity(editorConfig, header)
+                .ShouldBe("warning", $"{header} must explicitly enable CS1591.");
         }
+    }
+
+    [Theory]
+    [InlineData("", "dotnet_diagnostic.CS1591.severity = none", "none")]
+    [InlineData("", "DOTNET_DIAGNOSTIC.cs1591.SEVERITY : none", "none")]
+    [InlineData("", "# dotnet_diagnostic.CS1591.severity = none", "warning")]
+    [InlineData("", "indent_size = 4", "warning")]
+    [InlineData(" # repeated section ]", "dotnet_diagnostic.CS1591.severity = none ; disabled", "none")]
+    public void ContractsDocumentationPolicy_RepeatedFreezeSection_UsesLastSeverityAssignment(
+        string repeatedSectionHeaderSuffix,
+        string repeatedSectionProperty,
+        string expectedSeverity)
+    {
+        const string header = "[src/Hexalith.FrontComposer.Contracts/Attributes/**.cs]";
+        string editorConfig = $"""
+            {header}
+            dotnet_diagnostic.CS1591.severity = warning
+
+            [*.md]
+            indent_size = 2
+
+            {header}{repeatedSectionHeaderSuffix}
+            {repeatedSectionProperty}
+
+            [tests/**.cs]
+            dotnet_diagnostic.CS1591.severity = none
+            """;
+
+        GetEditorConfigSeverity(editorConfig, header).ShouldBe(expectedSeverity);
     }
 
     [Fact]
@@ -332,15 +365,34 @@ public sealed class Cs1591DocumentationPolicyTests
             [';', ',', ' ', '\r', '\n', '\t'],
             StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    private static string GetEditorConfigSection(string editorConfig, string header)
+    private static string? GetEditorConfigSeverity(string editorConfig, string header)
     {
-        int sectionStart = editorConfig.IndexOf(header, StringComparison.Ordinal);
-        sectionStart.ShouldBeGreaterThanOrEqualTo(0, $"Missing EditorConfig section {header}.");
+        const string severityKey = "dotnet_diagnostic.CS1591.severity";
+        string? severity = null;
+        bool matchesHeader = false;
+        using StringReader reader = new(editorConfig);
+        while (reader.ReadLine() is { } rawLine)
+        {
+            string line = rawLine.Trim();
+            Match sectionHeader = _editorConfigSectionHeader.Match(line);
+            if (sectionHeader.Success)
+            {
+                matchesHeader = sectionHeader.Groups["header"].Value.Equals(header, StringComparison.Ordinal);
+                continue;
+            }
 
-        int nextSection = editorConfig.IndexOf("\n[", sectionStart + header.Length, StringComparison.Ordinal);
-        return nextSection < 0
-            ? editorConfig[sectionStart..]
-            : editorConfig[sectionStart..nextSection];
+            int separator = line.IndexOfAny(['=', ':']);
+            if (matchesHeader
+                && separator >= 0
+                && line.AsSpan(0, separator).Trim().Equals(severityKey, StringComparison.OrdinalIgnoreCase))
+            {
+                ReadOnlySpan<char> value = line.AsSpan(separator + 1);
+                int comment = value.IndexOfAny('#', ';');
+                severity = (comment < 0 ? value : value[..comment]).Trim().ToString().ToLowerInvariant();
+            }
+        }
+
+        return severity;
     }
 
     private static Task WriteSpecimenAsync(string directory, string symbolSuffix, bool documented)
