@@ -3067,14 +3067,20 @@ class PolicyShapeTests(unittest.TestCase):
             self.assertEqual([], list(catalog.iter(name)), name)
 
     def test_unified_sdk11_immutable_catalog_rejects_package_outputs(self) -> None:
-        root = ET.fromstring((ROOT / "references/Hexalith.Builds/Props/Directory.Packages.props").read_bytes())
+        root = ET.fromstring(self._ordinary_frontcomposer_property_catalog())
+        package = "System.Collections.Immutable"
+        version = self._frontcomposer_profile()["selected_catalog_required_packages"][package]
+        ET.SubElement(root.find("PropertyGroup"), "HexalithImmutableVersion").text = version
+        package_row = next(row for row in root.iter("PackageVersion") if row.get("Include") == package)
+        package_row.set("Version", "$(HexalithImmutableVersion)")
+        self.assertEqual(1, self._evaluate_frontcomposer_profile(self._catalog_xml_bytes(root))["selectors_validated"])
+
         target = ET.SubElement(root, "Target", {"Name": "ForgeImmutable"})
-        create_item = ET.SubElement(target, "CreateItem", {"Include": "System.Collections.Immutable"})
+        create_item = ET.SubElement(target, "CreateItem", {"Include": package})
         ET.SubElement(create_item, "Output", {"TaskParameter": "Include", "ItemName": "PackageVersion"})
         self._assert_frontcomposer_profile_failure(
             self._catalog_xml_bytes(root),
             "cannot prove package authority with executable tasks or outputs",
-            logging_target=self._analyzer_logging_target(),
         )
 
     def test_timesheets_catalog_requires_a_qualified_eventstore_and_tenants_pair(self) -> None:
@@ -3478,8 +3484,8 @@ class PolicyShapeTests(unittest.TestCase):
         profile = self._frontcomposer_profile()
         package_id = "ModelContextProtocol.AspNetCore"
         expected_version = profile["selected_catalog_required_packages"][package_id]
-        catalog_path = ROOT / "references/Hexalith.Builds/Props/Directory.Packages.props"
-        catalog = self._frontcomposer_catalog()
+        catalog = self._ordinary_frontcomposer_property_catalog()
+        self.assertEqual(1, self._evaluate_frontcomposer_profile(catalog)["selectors_validated"])
         expected_row = f'<PackageVersion Include="{package_id}" Version="{expected_version}" />'.encode("utf-8")
         changed_row = f'<PackageVersion Include="{package_id}" Version="999.0.0" />'.encode("utf-8")
         self.assertEqual(catalog.count(expected_row), 1)
