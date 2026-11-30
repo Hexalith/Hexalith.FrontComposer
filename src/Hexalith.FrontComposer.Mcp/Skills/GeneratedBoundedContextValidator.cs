@@ -1,5 +1,7 @@
 using System.Collections.Frozen;
 using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -25,6 +27,22 @@ public static partial class GeneratedBoundedContextValidator {
         "coverlet.collector",
         "Shouldly",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly FrozenSet<string> ApprovedProjectSdks = new[]
+    {
+        "Microsoft.NET.Sdk",
+        "Microsoft.NET.Sdk.Razor",
+        "Microsoft.NET.Sdk.Web",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    private static readonly FrozenSet<string> DeniedProjectElements = new[]
+    {
+        "Target", "Exec", "Import", "ImportGroup", "UsingTask", "Choose", "When", "Otherwise",
+        "Sdk", "PackageSource", "RestoreSources", "RestoreAdditionalProjectSources", "RestoreConfigFile",
+        "PostBuildEvent", "PreBuildEvent",
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly XNamespace LegacyMsBuildNamespace = "http://schemas.microsoft.com/developer/msbuild/2003";
 
     /// <summary>Validates generated bounded-context files and reports admission failures.</summary>
     public static GeneratedCodeValidationResult Validate(IEnumerable<GeneratedCodeFile> files)
@@ -249,36 +267,123 @@ public static partial class GeneratedBoundedContextValidator {
                 "Agent-authored command inputs must not contain tenant/user spoofing fields."));
         }
 
-        // P-7 + P-3: project-shape admission applies to .csproj/.props/.targets and uses regex
-        // patterns anchored at element boundaries so `<TargetFramework>` does not collide with
-        // `<Target>`.
-        bool isProjectShape = normalizedPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+        if (normalizedPath.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
             || normalizedPath.EndsWith(".props", StringComparison.OrdinalIgnoreCase)
-            || normalizedPath.EndsWith(".targets", StringComparison.OrdinalIgnoreCase);
-        if (!isProjectShape) {
+            || normalizedPath.EndsWith(".targets", StringComparison.OrdinalIgnoreCase))
+        {
+            ValidateProjectShape(file, diagnostics);
+        }
+    }
+
+    private static void ValidateProjectShape(GeneratedCodeFile file, List<GeneratedCodeDiagnostic> diagnostics)
+    {
+        XElement? project = ReadProject(file.Content);
+        if (project is null || project.Name.LocalName != "Project"
+            || (project.Name.Namespace != XNamespace.None && project.Name.Namespace != LegacyMsBuildNamespace))
+        {
+            AddUnsafeProjectDiagnostic(file, diagnostics);
             return;
         }
 
-        if (isMatch(UnsafeProjectShapeRegex(), file.Content)) {
-            diagnostics.Add(new GeneratedCodeDiagnostic(
-                GeneratedCodeFailureCategory.PackageBoundary,
-                file.Path,
-                "Unsafe MSBuild project shape is not allowed."));
-        }
+        bool unsafeShape = false;
+        List<GeneratedCodeDiagnostic> unapprovedPackages = [];
+        foreach (XElement element in project.DescendantsAndSelf())
+        {
+            string elementName = element.Name.LocalName;
+            unsafeShape |= element.Name.Namespace != project.Name.Namespace
+                || DeniedProjectElements.Contains(elementName)
+                || element.Attributes().Any(attribute => IsUnsafeProjectAttribute(element == project, attribute));
 
-        // P-6: regex captures both Include= and Update= and tolerates either attribute order
-        // (Version=... Include=... is valid MSBuild syntax). Long-form <PackageReference><Include>
-        // is also caught by AnyPackageReferenceRegex below.
-        foreach (Match match in PackageReferenceRegex().Matches(file.Content)) {
-            string packageName = match.Groups["name"].Value;
-            if (!ApprovedPackages.Contains(packageName)) {
-                diagnostics.Add(new GeneratedCodeDiagnostic(
-                    GeneratedCodeFailureCategory.PackageBoundary,
-                    file.Path,
-                    $"PackageReference '{packageName}' is not approved."));
+            if (elementName.Equals("ProjectReference", StringComparison.OrdinalIgnoreCase))
+            {
+                unsafeShape |= ReadReferenceTargets(element).Any(target => !IsSafeProjectReference(target));
+            }
+            else if (elementName.Equals("PackageReference", StringComparison.OrdinalIgnoreCase)
+                || elementName.Equals("GlobalPackageReference", StringComparison.OrdinalIgnoreCase)
+                || elementName.Equals("PackageDownload", StringComparison.OrdinalIgnoreCase))
+            {
+                string itemName = elementName.Equals("PackageReference", StringComparison.OrdinalIgnoreCase)
+                    ? "PackageReference"
+                    : elementName;
+                foreach (string packageName in ReadReferenceTargets(element))
+                {
+                    if (packageName.Length == 0
+                        || !packageName.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '_'))
+                    {
+                        unsafeShape = true;
+                    }
+                    else if (!ApprovedPackages.Contains(packageName))
+                    {
+                        unapprovedPackages.Add(new GeneratedCodeDiagnostic(
+                            GeneratedCodeFailureCategory.PackageBoundary,
+                            file.Path,
+                            $"{itemName} '{packageName}' is not approved."));
+                    }
+                }
             }
         }
+
+        if (unsafeShape)
+        {
+            AddUnsafeProjectDiagnostic(file, diagnostics);
+        }
+
+        diagnostics.AddRange(unapprovedPackages);
     }
+
+    private static XElement? ReadProject(string content)
+    {
+        // Inspect the supplied document only. Never load its imports, SDKs, or document type.
+        using StringReader source = new(content.StartsWith('\uFEFF') ? content[1..] : content);
+        using XmlReader reader = XmlReader.Create(source, new XmlReaderSettings
+        {
+            DtdProcessing = DtdProcessing.Prohibit,
+            XmlResolver = null,
+        });
+
+        try
+        {
+            return XDocument.Load(reader).Root;
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsUnsafeProjectAttribute(bool isRoot, XAttribute attribute)
+        => !attribute.IsNamespaceDeclaration && (attribute.Name.Namespace != XNamespace.None
+            || (attribute.Name.LocalName.Equals("Sdk", StringComparison.OrdinalIgnoreCase)
+                && (!isRoot || SplitReferenceTargets(attribute.Value).Any(sdk => !ApprovedProjectSdks.Contains(sdk)))));
+
+    private static IEnumerable<string> ReadReferenceTargets(XElement reference)
+        => reference.Attributes()
+            .Where(attribute => !attribute.IsNamespaceDeclaration && IsReferenceTarget(attribute.Name.LocalName))
+            .Select(attribute => attribute.Value)
+            .Concat(reference.Elements()
+                .Where(element => IsReferenceTarget(element.Name.LocalName))
+                .Select(element => element.HasElements ? string.Empty : element.Value))
+            .SelectMany(SplitReferenceTargets);
+
+    private static bool IsReferenceTarget(string name)
+        => name.Equals("Include", StringComparison.OrdinalIgnoreCase) || name.Equals("Update", StringComparison.OrdinalIgnoreCase);
+
+    private static string[] SplitReferenceTargets(string value)
+        => value.Split(';', StringSplitOptions.TrimEntries);
+
+    private static bool IsSafeProjectReference(string target)
+        => target.Length != 0
+            && target[0] is not ('/' or '\\')
+            && !target.Any(character => character is ':' or '%' or '*' or '?' || char.IsControl(character))
+            && !target.Contains("$(", StringComparison.Ordinal)
+            && !target.Contains("@(", StringComparison.Ordinal)
+            && !target.Split('/', '\\').Any(segment => segment.TrimEnd() == "..");
+
+    private static void AddUnsafeProjectDiagnostic(GeneratedCodeFile file, List<GeneratedCodeDiagnostic> diagnostics)
+        => diagnostics.Add(new GeneratedCodeDiagnostic(
+            GeneratedCodeFailureCategory.PackageBoundary,
+            file.Path,
+            "Unsafe MSBuild project shape is not allowed."));
 
     // P-9: bounded match plus timeout. NonBacktracking would compile this into a symbolic
     // NFA that exceeds the default node limit because of the `[\s\S]*?` span; using the standard
@@ -294,35 +399,4 @@ public static partial class GeneratedBoundedContextValidator {
 
     [GeneratedRegex("^Add(?:[A-Z]\\w*)?FrontComposer\\w*$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 500)]
     private static partial Regex RegistrationNameRegex();
-
-    // P-3 + P-7: forbidden MSBuild constructs anchored at element boundaries. `<Target\b(?!Framework|Frameworks)`
-    // matches the actual `<Target>` element while letting `<TargetFramework>` and `<TargetFrameworks>`
-    // through. Other denylist members (Exec, Import, UsingTask, Choose, Sdk Name=, PackageSource,
-    // RestoreSources, post-build events, project-reference path traversal) are listed explicitly.
-    [GeneratedRegex(
-        "<Target\\b(?!Framework|Frameworks)" +
-        "|<Exec\\b" +
-        "|<Import\\b" +
-        "|<UsingTask\\b" +
-        "|<Choose\\b" +
-        "|<When\\b" +
-        "|<Otherwise\\b" +
-        "|<Sdk\\s+Name=" +
-        "|<PackageSource\\b" +
-        "|<RestoreSources\\b" +
-        "|<RestoreAdditionalProjectSources\\b" +
-        "|PostBuildEvent" +
-        "|PreBuildEvent" +
-        "|<ProjectReference\\b[^>]*Include=\"[^\"]*\\.\\.[/\\\\]",
-        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
-        matchTimeoutMilliseconds: 500)]
-    private static partial Regex UnsafeProjectShapeRegex();
-
-    // P-6: matches both `Include="..."` and `Update="..."` shorthand in any attribute order
-    // (Version=... Include=... is valid MSBuild). Long-form `<PackageReference><Include>name</Include>`
-    // would not appear in agent-generated csproj output in practice; if encountered, the
-    // unsafe-project-shape gate will reject it because every long-form usage is paired with
-    // additional XML elements.
-    [GeneratedRegex("<PackageReference\\b[^>]*\\b(?:Include|Update)=\"(?<name>[^\"]+)\"", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 500)]
-    private static partial Regex PackageReferenceRegex();
 }
