@@ -309,6 +309,22 @@ public sealed class AnalyzerPolicyGovernanceTests
                 .ShouldContain(static error => error.Contains("invalid EditorConfig warning-control scope", StringComparison.Ordinal));
         }
 
+        JsonObject broadenedPlatform = Clone(ledger);
+        JsonObject platformControl = FindWarningControl(broadenedPlatform, "editorconfig-platform-mtls-ca1050");
+        platformControl["property"] = "dotnet_diagnostic.CA1062.severity";
+        platformControl["diagnosticIds"] = new JsonArray("CA1062");
+        Validate(broadenedPlatform)
+            .ShouldContain(static error => error.Contains(
+                "invalid EditorConfig warning-control scope for editorconfig-platform-mtls-ca1050",
+                StringComparison.Ordinal));
+
+        JsonObject changedPlatformSeverity = Clone(ledger);
+        FindWarningControl(changedPlatformSeverity, "editorconfig-platform-mtls-ca1859")["value"] = "silent";
+        Validate(changedPlatformSeverity)
+            .ShouldContain(static error => error.Contains(
+                "invalid EditorConfig warning-control scope for editorconfig-platform-mtls-ca1859",
+                StringComparison.Ordinal));
+
         JsonObject proseWarningControl = Clone(ledger);
         FindWarningControl(proseWarningControl, "msbuild-root-twae")["exactScope"] = "repository";
         Validate(proseWarningControl)
@@ -676,6 +692,22 @@ public sealed class AnalyzerPolicyGovernanceTests
             .ShouldContain(error => error.Contains(reason, StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("design-ca1000-generic-static-compatibility")]
+    [InlineData("hfc1002-fixture-narrowing")]
+    public void AnalyzerPolicyRejectsUnrelatedFilesForApprovedSuppressions(string key)
+    {
+        string root = RepositoryRoot();
+        JsonObject ledger = LoadLedger(root);
+        JsonObject disposition = RequiredArray(ledger, "dispositions")
+            .Select(static item => RequiredObject(item, "disposition"))
+            .Single(candidate => StringValue(candidate, "key") == key);
+        disposition["exactScope"] = new JsonObject { ["locations"] = new JsonArray("Directory.Build.props") };
+
+        ValidateDocument(ledger, root, new HashSet<string>(TrackedFiles(root), StringComparer.Ordinal))
+            .ShouldContain(error => error == $"approved suppression exact scope drift for {key}");
+    }
+
     private static string[] ValidateDocument(JsonObject ledger, string root, HashSet<string> trackedFiles)
     {
         List<string> errors = [];
@@ -1007,6 +1039,29 @@ public sealed class AnalyzerPolicyGovernanceTests
         }
 
         errors.AddRange(ValidateDispositionScopes(dispositions, controlOwners, root, trackedFiles));
+        ValidateSourceSuppressionDisposition(
+            ledger,
+            root,
+            "design-ca1000-generic-static-compatibility",
+            "CA1000",
+            [
+                "src/Hexalith.FrontComposer.Contracts/Communication/QueryResult.cs#NotModified",
+                "src/Hexalith.FrontComposer.Contracts/Communication/QueryResult.cs#NotModifiedFromCache",
+                "src/Hexalith.FrontComposer.Testing/ProjectionTestDataBuilder.cs#BuildMany",
+            ],
+            errors);
+        ValidateSourceSuppressionDisposition(
+            ledger,
+            root,
+            "hfc1002-fixture-narrowing",
+            "HFC1002",
+            [
+                "samples/Counter/Counter.Domain/CounterProjection.cs#Metadata",
+                "samples/Counter/Counter.Specimens.Domain/SpecimenFormattingProjection.cs#Approvers",
+                "samples/Counter/Counter.Specimens.Domain/SpecimenFormattingProjection.cs#OpaquePayload",
+            ],
+            errors);
+
 
         string[] approvedCa1707Sections =
         [
@@ -1118,13 +1173,53 @@ public sealed class AnalyzerPolicyGovernanceTests
             return false;
         }
 
+        return FindScopeMember(root, path, member) is not null;
+    }
+
+    private static MemberDeclarationSyntax? FindScopeMember(string root, string path, string member)
+    {
         SyntaxNode syntax = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root, path))).GetRoot();
-        return syntax.DescendantNodes().Count(node => node switch
+        MemberDeclarationSyntax[] matches = syntax.DescendantNodes().OfType<MemberDeclarationSyntax>()
+            .Where(node => node switch
+            {
+                MethodDeclarationSyntax method => method.Identifier.ValueText == member,
+                PropertyDeclarationSyntax property => property.Identifier.ValueText == member,
+                _ => false,
+            })
+            .Take(2)
+            .ToArray();
+        return matches is [MemberDeclarationSyntax match] ? match : null;
+    }
+
+    private static void ValidateSourceSuppressionDisposition(
+        JsonObject ledger,
+        string root,
+        string key,
+        string diagnosticId,
+        string[] exactLocations,
+        List<string> errors)
+    {
+        if (!TryFindDisposition(ledger, key, errors, out JsonObject? disposition) || disposition is null)
         {
-            MethodDeclarationSyntax method => method.Identifier.ValueText == member,
-            PropertyDeclarationSyntax property => property.Identifier.ValueText == member,
-            _ => false,
-        }) == 1;
+            return;
+        }
+
+        if (!HasExactScopeLocations(disposition, exactLocations))
+        {
+            errors.Add($"approved suppression exact scope drift for {key}");
+            return;
+        }
+
+        foreach (string location in exactLocations)
+        {
+            string[] parts = location.Split('#', 2);
+            MemberDeclarationSyntax? member = FindScopeMember(root, parts[0], parts[1]);
+            if (member is null || member.AttributeLists.SelectMany(static list => list.Attributes)
+                    .Count(attribute => SuppressionDiagnosticId(attribute) == diagnosticId) != 1)
+            {
+                errors.Add($"expected one direct {diagnosticId} suppression at {location} for {key}");
+            }
+        }
     }
 
     private static bool ContainsGlob(string path)
@@ -1156,7 +1251,9 @@ public sealed class AnalyzerPolicyGovernanceTests
                 or "src/Hexalith.FrontComposer.Contracts/Mcp/**.cs"
                 or "src/Hexalith.FrontComposer.Contracts/Conformance/**.cs"
                 => property == "dotnet_diagnostic.CS1591.severity" && value == "warning",
-            "references/Hexalith.Platform/DaprSelfHostedMtls.cs" => true,
+            "references/Hexalith.Platform/DaprSelfHostedMtls.cs" => (property, value) is
+                ("dotnet_diagnostic.CA1050.severity", "none")
+                or ("dotnet_diagnostic.CA1859.severity", "none"),
             _ => selector.Contains('/') && !ContainsGlob(selector) && trackedFiles.Contains(selector),
         };
     }
@@ -1728,8 +1825,8 @@ public sealed class AnalyzerPolicyGovernanceTests
         {
             errors.Add(
                 matches.Length == 0
-                    ? $"Story 11.22 missing disposition {key}"
-                    : $"Story 11.22 duplicate disposition {key}");
+                    ? $"missing disposition {key}"
+                    : $"duplicate disposition {key}");
             disposition = null;
             return false;
         }
@@ -1982,32 +2079,14 @@ public sealed class AnalyzerPolicyGovernanceTests
             {
                 foreach (AttributeSyntax attribute in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<AttributeSyntax>())
                 {
-                    string attributeName = attribute.Name.ToString();
-                    if (!attributeName.EndsWith("SuppressMessage", StringComparison.Ordinal)
-                        && !attributeName.EndsWith("SuppressMessageAttribute", StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    AttributeArgumentSyntax? checkIdArgument = attribute.ArgumentList?.Arguments
-                        .FirstOrDefault(static argument =>
-                            argument.NameEquals?.Name.Identifier.ValueText == "CheckId"
-                            || argument.NameColon?.Name.Identifier.ValueText is "CheckId" or "checkId")
-                        ?? attribute.ArgumentList?.Arguments.ElementAtOrDefault(1);
-                    if (checkIdArgument?.Expression is not LiteralExpressionSyntax literal
-                        || !literal.IsKind(SyntaxKind.StringLiteralExpression))
-                    {
-                        continue;
-                    }
-
-                    Match idMatch = Regex.Match(literal.Token.ValueText, @"^[A-Za-z]+\d+", RegexOptions.CultureInvariant);
-                    if (!idMatch.Success)
+                    string? diagnosticId = SuppressionDiagnosticId(attribute);
+                    if (diagnosticId is null)
                     {
                         continue;
                     }
 
                     paths.Add(Normalize(relativePath));
-                    ids.Add(idMatch.Value);
+                    ids.Add(diagnosticId);
                     count++;
                 }
 
@@ -2036,6 +2115,36 @@ public sealed class AnalyzerPolicyGovernanceTests
         }
 
         return CanonicalSourceSummary(sourceKind, count, paths, ids);
+    }
+
+    private static string? SuppressionDiagnosticId(AttributeSyntax attribute)
+    {
+        string attributeName = attribute.Name switch
+        {
+            IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+            QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+            AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
+            _ => string.Empty,
+        };
+        if (attributeName is not ("SuppressMessage" or "SuppressMessageAttribute"
+            or "UnconditionalSuppressMessage" or "UnconditionalSuppressMessageAttribute"))
+        {
+            return null;
+        }
+
+        AttributeArgumentSyntax? checkIdArgument = attribute.ArgumentList?.Arguments
+            .FirstOrDefault(static argument =>
+                argument.NameEquals?.Name.Identifier.ValueText == "CheckId"
+                || argument.NameColon?.Name.Identifier.ValueText is "CheckId" or "checkId")
+            ?? attribute.ArgumentList?.Arguments.ElementAtOrDefault(1);
+        if (checkIdArgument?.Expression is not LiteralExpressionSyntax literal
+            || !literal.IsKind(SyntaxKind.StringLiteralExpression))
+        {
+            return null;
+        }
+
+        string diagnosticId = literal.Token.ValueText.Split(':', 2)[0];
+        return Regex.IsMatch(diagnosticId, @"^[A-Za-z]+\d+\z", RegexOptions.CultureInvariant) ? diagnosticId : null;
     }
 
     private static string CanonicalSourceSummary(
