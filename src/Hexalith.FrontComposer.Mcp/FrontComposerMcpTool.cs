@@ -33,6 +33,7 @@ internal sealed class FrontComposerMcpTool(McpCommandDescriptor descriptor) : Mc
         FrontComposerMcpResult result = await invoker.InvokeAsync(
             descriptor.ProtocolName,
             request.Params?.Arguments is null ? null : new Dictionary<string, JsonElement>(request.Params.Arguments, StringComparer.Ordinal),
+            request.JsonRpcRequest.Params,
             cancellationToken).ConfigureAwait(false);
 
         return BuildResult(result);

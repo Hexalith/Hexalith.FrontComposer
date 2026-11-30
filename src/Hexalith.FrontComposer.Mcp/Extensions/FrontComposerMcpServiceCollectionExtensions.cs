@@ -174,6 +174,7 @@ public static class FrontComposerMcpServiceCollectionExtensions {
         FrontComposerMcpResult result = await invoker.InvokeAsync(
             request.Params?.Name!,
             BuildArguments(request.Params?.Arguments),
+            request.JsonRpcRequest.Params,
             cancellationToken).ConfigureAwait(false);
 
         return FrontComposerMcpProtocolMapper.ToCallToolResult(result);

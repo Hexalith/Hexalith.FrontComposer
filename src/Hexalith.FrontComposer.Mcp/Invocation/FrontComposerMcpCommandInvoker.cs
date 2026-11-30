@@ -29,12 +29,22 @@ public sealed class FrontComposerMcpCommandInvoker(
         "CorrelationId",
     };
 
-    public async Task<FrontComposerMcpResult> InvokeAsync(
+    public Task<FrontComposerMcpResult> InvokeAsync(
         string toolName,
         IReadOnlyDictionary<string, JsonElement>? arguments,
-        CancellationToken cancellationToken = default) {
+        CancellationToken cancellationToken = default)
+        => InvokeAsync(toolName, arguments, rawParameters: null, cancellationToken);
+
+    /// <summary>
+    /// Invokes a command with the original protocol parameters available for argument validation.
+    /// </summary>
+    internal async Task<FrontComposerMcpResult> InvokeAsync(
+        string toolName,
+        IReadOnlyDictionary<string, JsonElement>? arguments,
+        JsonNode? rawParameters,
+        CancellationToken cancellationToken) {
         long startedAt = Stopwatch.GetTimestamp();
-        FrontComposerMcpResult result = await InvokeCoreAsync(toolName, arguments, cancellationToken).ConfigureAwait(false);
+        FrontComposerMcpResult result = await InvokeCoreAsync(toolName, arguments, rawParameters, cancellationToken).ConfigureAwait(false);
         FrontComposerMcpLog.OperationCompleted(logger, "command", "Acknowledged", result, startedAt);
         return result;
     }
@@ -42,6 +52,7 @@ public sealed class FrontComposerMcpCommandInvoker(
     private async Task<FrontComposerMcpResult> InvokeCoreAsync(
         string toolName,
         IReadOnlyDictionary<string, JsonElement>? arguments,
+        JsonNode? rawParameters,
         CancellationToken cancellationToken) {
         // D8: capture messageId/correlationId on the outer scope so the catch blocks can emit
         // them in the rejection envelope. ApplyDerivableValues populates them before validation
@@ -75,6 +86,7 @@ public sealed class FrontComposerMcpCommandInvoker(
             }
 
             ValidateArguments(descriptor, arguments);
+            ValidateRawArgumentNames(rawParameters);
             Type commandType = ResolveType(descriptor.CommandTypeName);
             object command = CreateInstanceOrThrow(commandType);
             ApplyArguments(command, descriptor, arguments);
@@ -267,6 +279,23 @@ public sealed class FrontComposerMcpCommandInvoker(
                 && supplied.ValueKind is not JsonValueKind.Null) {
                 ValidatePrimitiveShape(parameter, supplied);
             }
+        }
+    }
+
+    private static void ValidateRawArgumentNames(JsonNode? rawParameters) {
+        if (rawParameters is not JsonObject parameters
+            || parameters["arguments"] is not JsonObject argumentObject) {
+            return;
+        }
+
+        // The SDK's typed dictionary keeps the last occurrence of an exact key. Forcing the
+        // original JsonObject to materialize its keys detects duplicates without copying values.
+        try {
+            _ = argumentObject.Count;
+        }
+        catch (ArgumentException) {
+            // JsonObject reports the rejected key in its exception message. Keep it private.
+            throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.ValidationFailed);
         }
     }
 

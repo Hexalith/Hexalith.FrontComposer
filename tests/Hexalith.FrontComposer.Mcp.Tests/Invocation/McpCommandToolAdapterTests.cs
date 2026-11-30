@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -248,7 +249,7 @@ public sealed class McpCommandToolAdapterTests {
         using IServiceScope scope = provider.CreateScope();
 
         CallToolResult result = await InvokeCallToolHandlerAsync(
-            CallRequest(scope.ServiceProvider, "Billing.PayInvoiceCommand.Execute", Args("""{"Amount":42}""")),
+            RawCommandRequest(scope.ServiceProvider, """{"Amount":42}"""),
             TestContext.Current.CancellationToken);
 
         result.IsError.GetValueOrDefault().ShouldBeFalse();
@@ -258,6 +259,60 @@ public sealed class McpCommandToolAdapterTests {
         structured.GetProperty("correlationId").GetString().ShouldBe("01JZ0R5K9N8W4Y7V3Q2P6C1A0D");
         dispatcher.DispatchCount.ShouldBe(1);
         dispatcher.Dispatched.ShouldBeOfType<PayInvoiceCommand>().Amount.ShouldBe(42);
+    }
+
+    [Theory]
+    [InlineData("""{"Amount":1,"Amount":2}""", false)]
+    [InlineData("""{"Amount":1,"\u0041mount":2}""", false)]
+    [InlineData("""{"Amount":1,"Amount":2}""", true)]
+    public async Task RawDuplicateCommandArgumentsAreRejectedBeforeDispatch(string arguments, bool useToolAdapter) {
+        LifecycleAwareCommandService dispatcher = new();
+        CapturingLogger<FrontComposerMcpCommandInvoker> logger = new();
+        await using ServiceProvider provider = BuildMcpHandlerServices(
+            dispatcher,
+            configureServices: services => services.AddSingleton<ILogger<FrontComposerMcpCommandInvoker>>(logger));
+        using IServiceScope scope = provider.CreateScope();
+        RequestContext<CallToolRequestParams> request = RawCommandRequest(scope.ServiceProvider, arguments);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        // The SDK has already collapsed the typed arguments when either adapter runs.
+        request.Params!.Arguments!.Count.ShouldBe(1);
+        CallToolResult result = useToolAdapter
+            ? await new FrontComposerMcpTool(Descriptor()).InvokeAsync(request, cancellationToken)
+            : await InvokeCallToolHandlerAsync(request, cancellationToken);
+
+        result.IsError.GetValueOrDefault().ShouldBeTrue();
+        result.Content.Single().ShouldBeOfType<TextContentBlock>().Text.ShouldBe("Request failed.");
+        result.StructuredContent.ShouldBeNull();
+        LogEntry failure = logger.Entries.Single(entry => entry.Level == LogLevel.Warning);
+        failure.Message.ShouldBe("MCP command invocation failed with category ValidationFailed.");
+        failure.Exception.ShouldBeNull();
+        dispatcher.DispatchCount.ShouldBe(0);
+        provider.GetRequiredService<IUlidFactory>().ShouldBeOfType<CountingUlidFactory>().Count.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task HiddenCommandResultTakesPrecedenceOverRawDuplicateArguments() {
+        LifecycleAwareCommandService dispatcher = new();
+        await using ServiceProvider provider = BuildMcpHandlerServices(
+            dispatcher,
+            configureServices: services => services.AddSingleton<IFrontComposerMcpTenantToolGate>(new DenyingTenantToolGate()));
+        using IServiceScope scope = provider.CreateScope();
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        CallToolResult control = await InvokeCallToolHandlerAsync(
+            RawCommandRequest(scope.ServiceProvider, """{"Amount":2}"""),
+            cancellationToken);
+        CallToolResult duplicate = await InvokeCallToolHandlerAsync(
+            RawCommandRequest(scope.ServiceProvider, """{"Amount":1,"Amount":2}"""),
+            cancellationToken);
+
+        duplicate.IsError.GetValueOrDefault().ShouldBeTrue();
+        duplicate.Content.Single().ShouldBeOfType<TextContentBlock>().Text
+            .ShouldBe(control.Content.Single().ShouldBeOfType<TextContentBlock>().Text);
+        duplicate.StructuredContent.ShouldNotBeNull().GetRawText()
+            .ShouldBe(control.StructuredContent.ShouldNotBeNull().GetRawText());
+        dispatcher.DispatchCount.ShouldBe(0);
     }
 
     [Fact]
@@ -557,6 +612,22 @@ public sealed class McpCommandToolAdapterTests {
             Services = services,
         };
         return context;
+    }
+
+    private static RequestContext<CallToolRequestParams> RawCommandRequest(IServiceProvider services, string arguments) {
+        string json = $$"""
+            {"jsonrpc":"2.0","id":"test-call","method":"tools/call","params":{
+              "name":"Billing.PayInvoiceCommand.Execute","arguments":{{arguments}}
+            }
+            }
+            """;
+        JsonRpcRequest request = JsonSerializer.Deserialize<JsonRpcMessage>(json, McpJsonUtilities.ProtocolOptions)
+            .ShouldBeOfType<JsonRpcRequest>();
+        CallToolRequestParams parameters = request.Params.Deserialize<CallToolRequestParams>(McpJsonUtilities.ProtocolOptions)
+            .ShouldNotBeNull();
+        return new RequestContext<CallToolRequestParams>(Substitute.For<McpServer>(), request, parameters) {
+            Services = services,
+        };
     }
 
     private static Dictionary<string, JsonElement> Args(string json)

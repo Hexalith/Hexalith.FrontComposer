@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using Hexalith.FrontComposer.Contracts.Communication;
 using Hexalith.FrontComposer.Contracts.Lifecycle;
@@ -789,6 +790,7 @@ public sealed class McpSecurityGovernanceTests {
         ListToolsResult tools;
         CallToolResult acknowledgement;
         CallToolResult spoofed;
+        CallToolResult duplicate;
         HttpClientTransport transport = new(new HttpClientTransportOptions {
             Endpoint = new Uri(address + "/mcp"),
             TransportMode = HttpTransportMode.StreamableHttp,
@@ -806,6 +808,13 @@ public sealed class McpSecurityGovernanceTests {
                 spoofed = await client.CallToolAsync(
                     new CallToolRequestParams { Name = SiblingToolName, Arguments = SpoofedDerivableArguments() },
                     timeout.Token).ConfigureAwait(true);
+                JsonRpcResponse rawResponse = await client.SendRequestAsync(new JsonRpcRequest {
+                    Method = RequestMethods.ToolsCall,
+                    Params = JsonNode.Parse($$"""
+                        {"name":"{{SiblingToolName}}","arguments":{"Amount":1,"Amount":2} }
+                        """).ShouldNotBeNull(),
+                }, timeout.Token).ConfigureAwait(true);
+                duplicate = rawResponse.Result.Deserialize<CallToolResult>(McpJsonUtilities.ProtocolOptions).ShouldNotBeNull();
             }
         }
 
@@ -834,10 +843,14 @@ public sealed class McpSecurityGovernanceTests {
             spoofedAnswer.ShouldNotContain(value, Case.Insensitive);
         }
 
-        dispatcher.Dispatched.Count.ShouldBe(1, "the spoofed call must not dispatch.");
-        ShouldNotCarryServerOnlyValues(Wire(tools) + Wire(acknowledgement) + spoofedAnswer, "the mapped host responses");
+        duplicate.IsError.ShouldBe(true);
+        duplicate.StructuredContent.ShouldBeNull();
+        dispatcher.Dispatched.Count.ShouldBe(1, "the spoofed and duplicate-argument calls must not dispatch.");
+        ShouldNotCarryServerOnlyValues(Wire(tools) + Wire(acknowledgement) + spoofedAnswer + Wire(duplicate), "the mapped host responses");
         string allLogs = JoinLogs(logs, frontComposerOnly: false);
         allLogs.ShouldContain("was successfully authenticated");
+        logs.Entries.Count(entry => entry.Contains("MCP command invocation failed with category ValidationFailed.", StringComparison.Ordinal))
+            .ShouldBe(2, "both malformed calls must reach FrontComposer command validation.");
         ShouldHaveCapturedSdkTraceLogs(logs);
         ShouldNotCarryServerOnlyValues(allLogs, "any log category at Trace level");
     }
