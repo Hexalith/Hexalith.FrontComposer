@@ -11,7 +11,9 @@ internal readonly record struct MarkdownCodeFence(char Delimiter, int Length)
         out MarkdownCodeFence fence,
         out ReadOnlySpan<char> info)
     {
-        line = RemoveFenceIndent(line);
+        // Backtick examples historically accept list indentation in skill documents.
+        ReadOnlySpan<char> trimmed = line.TrimStart();
+        line = !trimmed.IsEmpty && trimmed[0] == '`' ? trimmed : RemoveTopLevelIndent(line);
         fence = default;
         info = default;
         if (line.Length < 3 || line[0] is not ('`' or '~'))
@@ -34,11 +36,18 @@ internal readonly record struct MarkdownCodeFence(char Delimiter, int Length)
     /// <summary>Checks for a closing marker with the same delimiter and sufficient length.</summary>
     internal bool IsClosing(ReadOnlySpan<char> line)
     {
-        line = RemoveFenceIndent(line).TrimEnd();
+        line = Delimiter == '`' ? line.Trim() : RemoveTopLevelIndent(line).TrimEnd();
         return line.Length >= Length && CountDelimiters(line, Delimiter) == line.Length;
     }
 
-    private static ReadOnlySpan<char> RemoveFenceIndent(ReadOnlySpan<char> line)
+    /// <summary>Checks whether the line has indentation for a top-level code block.</summary>
+    internal static bool HasCodeIndentation(ReadOnlySpan<char> line)
+    {
+        ReadOnlySpan<char> text = RemoveTopLevelIndent(line);
+        return !text.IsEmpty && text[0] is ' ' or '\t';
+    }
+
+    private static ReadOnlySpan<char> RemoveTopLevelIndent(ReadOnlySpan<char> line)
     {
         // Four spaces or a tab start indented code at the top level.
         int indent = 0;

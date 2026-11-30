@@ -151,7 +151,7 @@ public sealed class SkillCorpusTests {
     [InlineData("~~~", "~~~", "```")]
     [InlineData("~~~", "~~~", "~~~sample")]
     [InlineData("~~~", "~~~", "    ~~~")]
-    [InlineData("```", "```", "\t```")]
+    [InlineData("~~~", "~~~", "\t~~~")]
     [InlineData("````", "````", "```")]
     public void Extraction_IgnoresMarkersInsideFencedCodeBlocks(
         string openingFence,
@@ -210,7 +210,7 @@ public sealed class SkillCorpusTests {
 
     [Theory]
     [InlineData("    ", "~~~")]
-    [InlineData("\t", "```")]
+    [InlineData("\t", "~~~")]
     public void ExtractionTreatsIndentedFenceTextAsLiteral(string indentation, string fence)
     {
         const string Path = "docs/skills/frontcomposer/indented-example.md";
@@ -246,6 +246,126 @@ public sealed class SkillCorpusTests {
         markdown.ShouldEndWith("Actual agent reference.");
         SkillCorpusSnippetValidator.Validate(snapshot, [typeof(Contracts.Attributes.CommandAttribute).Assembly])
             .Diagnostics.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("    ", "  ")]
+    [InlineData("  ", "    ")]
+    public void ExtractionPreservesListIndentedBacktickFences(string openingIndent, string closingIndent)
+    {
+        string body = $$"""
+            <!-- frontcomposer:section agent-reference -->
+            - An example inside a list:
+
+            {{openingIndent}}```markdown
+              <!-- frontcomposer:section narrative -->
+              A literal marker in a list fence.
+              <!-- /frontcomposer:section -->
+            {{closingIndent}}```
+
+            Actual agent reference.
+            <!-- /frontcomposer:section -->
+            """;
+
+        SkillCorpusSnapshot snapshot = ParseMarkerBody(body);
+
+        snapshot.Diagnostics.ShouldBeEmpty();
+        string markdown = snapshot.Resources.ShouldHaveSingleItem().Markdown;
+        markdown.ShouldContain("<!-- frontcomposer:section narrative -->");
+        markdown.ShouldEndWith("Actual agent reference.");
+    }
+
+    [Fact]
+    public void ExtractionKeepsIndentedSectionMarkersLiteral()
+    {
+        const string Body = """
+                <!-- frontcomposer:section agent-reference -->
+                Example outside the agent reference.
+                <!-- /frontcomposer:section -->
+
+            <!-- frontcomposer:section agent-reference -->
+                <!-- frontcomposer:section narrative -->
+                Example inside the agent reference.
+                <!-- /frontcomposer:section -->
+
+            Actual agent reference.
+            <!-- /frontcomposer:section -->
+            """;
+
+        SkillCorpusSnapshot snapshot = ParseMarkerBody(Body);
+
+        snapshot.Diagnostics.ShouldBeEmpty();
+        string markdown = snapshot.Resources.ShouldHaveSingleItem().Markdown;
+        markdown.ShouldNotContain("Example outside the agent reference.");
+        markdown.ShouldStartWith("    <!-- frontcomposer:section narrative -->");
+        markdown.ShouldEndWith("Actual agent reference.");
+    }
+
+    [Fact]
+    public void ExtractionIgnoresFenceTextInsideMultilineHtmlComments()
+    {
+        const string Body = """
+            <!-- Comments can document the opening syntax.
+            ~~~csharp
+            -->
+
+            <!-- frontcomposer:section agent-reference -->
+            <!-- This comment documents a tilde fence.
+            ~~~
+            -->
+            Actual agent reference.
+            <!-- /frontcomposer:section -->
+            """;
+
+        SkillCorpusSnapshot snapshot = ParseMarkerBody(Body);
+
+        snapshot.Diagnostics.ShouldBeEmpty();
+        string markdown = snapshot.Resources.ShouldHaveSingleItem().Markdown;
+        markdown.ShouldNotContain("Comments can document the opening syntax.");
+        markdown.ShouldContain("This comment documents a tilde fence.");
+        markdown.ShouldEndWith("Actual agent reference.");
+    }
+
+    [Theory]
+    [InlineData("```cs{title=Demo}")]
+    [InlineData("~~~csharp")]
+    public void ExtractionReportsUnterminatedCSharpFenceAtSource(string fence)
+    {
+        string body = $$"""
+            <!-- frontcomposer:section agent-reference -->
+            {{fence}}
+            System.Console.WriteLine("example");
+            <!-- /frontcomposer:section -->
+            """;
+
+        SkillCorpusSnapshot snapshot = ParseMarkerBody(body);
+
+        snapshot.Resources.ShouldBeEmpty();
+        SkillCorpusDiagnostic diagnostic = snapshot.Diagnostics.ShouldHaveSingleItem();
+        diagnostic.Category.ShouldBe(SkillCorpusDiagnosticCategory.BrokenSnippet);
+        diagnostic.Source.ShouldBe("docs/skills/frontcomposer/marker-example.md");
+    }
+
+    private static SkillCorpusSnapshot ParseMarkerBody(string body)
+    {
+        const string Path = "docs/skills/frontcomposer/marker-example.md";
+        string text = $$"""
+            ---
+            id: marker-example
+            title: Example markers
+            version: 1.0.0
+            audience: agent
+            docfx: true
+            mcpResource: true
+            resourceUri: frontcomposer://skills/marker-example
+            order: 1
+            sourceDoc: {{Path}}
+            narrative: true
+            references: true
+            ---
+            {{body}}
+            """;
+        return SkillCorpusParser.Parse([new SkillCorpusSource(Path, text)]);
     }
 
     [Fact]

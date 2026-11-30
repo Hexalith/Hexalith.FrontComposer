@@ -310,8 +310,16 @@ public static partial class SkillCorpusParser {
 
         // P-20: section markers in fenced examples are part of the Markdown.
         MarkdownCodeFence? openFence = null;
+        bool isCSharpFence = false;
+        bool insideHtmlComment = false;
 
         foreach (string rawLine in body.Split('\n')) {
+            bool isHtmlCommentBody = insideHtmlComment;
+            if (isHtmlCommentBody)
+            {
+                insideHtmlComment = !rawLine.Contains("-->", StringComparison.Ordinal);
+            }
+
             bool insideFence = openFence.HasValue;
 
             if (openFence is MarkdownCodeFence activeFence)
@@ -321,12 +329,14 @@ public static partial class SkillCorpusParser {
                     openFence = null;
                 }
             }
-            else if (MarkdownCodeFence.TryOpen(rawLine, out MarkdownCodeFence openingFence, out _))
+            else if (!isHtmlCommentBody
+                && MarkdownCodeFence.TryOpen(rawLine, out MarkdownCodeFence openingFence, out ReadOnlySpan<char> info))
             {
                 openFence = openingFence;
+                isCSharpFence = SkillCorpusSnippetValidator.IsCSharpInfo(info);
             }
 
-            if (insideFence || openFence.HasValue)
+            if (insideFence || openFence.HasValue || isHtmlCommentBody || MarkdownCodeFence.HasCodeIndentation(rawLine))
             {
                 if (active is not null)
                 {
@@ -392,17 +402,31 @@ public static partial class SkillCorpusParser {
                 continue;
             }
 
+            insideHtmlComment = line.StartsWith("<!--", StringComparison.Ordinal)
+                && !line.AsSpan(4).Contains("-->", StringComparison.Ordinal);
+
             if (active is not null) {
                 _ = current.AppendLine(rawLine);
             }
         }
 
         if (active is not null) {
-            diagnostics.Add(new SkillCorpusDiagnostic(
-                SkillCorpusDiagnosticCategory.InvalidSectionMarker,
-                source,
-                $"Section marker '{active}' is not terminated.",
-                active));
+            if (openFence.HasValue && isCSharpFence && string.Equals(active, "agent-reference", StringComparison.Ordinal))
+            {
+                diagnostics.Add(new SkillCorpusDiagnostic(
+                    SkillCorpusDiagnosticCategory.BrokenSnippet,
+                    source,
+                    "Skill snippet has an unterminated C# fence."));
+            }
+            else
+            {
+                diagnostics.Add(new SkillCorpusDiagnostic(
+                    SkillCorpusDiagnosticCategory.InvalidSectionMarker,
+                    source,
+                    $"Section marker '{active}' is not terminated.",
+                    active));
+            }
+
             return null;
         }
 
