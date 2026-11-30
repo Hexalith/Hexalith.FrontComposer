@@ -237,8 +237,9 @@ public sealed partial class DocsSiteValidationTests {
         reference.ShouldContain("Handled CLI failures print messages without stack traces");
         reference.ShouldContain("echoed without escaping or a length budget");
         reference.ShouldContain("Single-line fields escape C0 controls (`U+0000`–`U+001F`) and DEL (`U+007F`)");
-        reference.ShouldContain("retain carriage returns, line feeds, and tabs; they escape other C0 controls and DEL");
-        reference.ShouldContain("C1 controls (`U+0080`–`U+009F`) remain unchanged");
+        reference.ShouldContain("Diff bodies retain carriage returns, line feeds, and tabs and escape other C0 controls and DEL");
+        reference.ShouldContain("C1 controls (`U+0080`–`U+009F`) remain unchanged in the body");
+        reference.ShouldContain("Diff header paths escape backslashes, control characters, Unicode line separators, and bidirectional controls");
         reference.ShouldNotContain("terminal-safe");
         reference.ShouldContain("filesystem exception messages may still contain private absolute paths");
         reference.ShouldContain("Migration sidecars accept arrays of diagnostic objects or objects containing a `diagnostics` array");
