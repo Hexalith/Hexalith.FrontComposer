@@ -81,14 +81,14 @@ internal static class MigrationCommand {
                 continue;
             }
 
-            if (diffBudget <= 0) {
-                output.WriteLine("[diff omitted: aggregate diff budget exceeded]");
-                continue;
+            bool omitDiff = diffBudget <= 0;
+            string rendered = MigrationJson.TakeDiffWithBudget(entry.Diff, ref diffBudget);
+            if (omitDiff) {
+                output.WriteLine(rendered);
             }
-
-            string rendered = OutputSanitizer.SanitizeMultiLine(entry.Diff, Math.Min(diffBudget, MigrationJson.MaxPerEntryDiffChars));
-            output.Write(rendered);
-            diffBudget -= rendered.Length;
+            else {
+                output.Write(rendered);
+            }
         }
     }
 }

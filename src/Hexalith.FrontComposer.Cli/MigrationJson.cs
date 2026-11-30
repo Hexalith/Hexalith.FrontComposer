@@ -1,8 +1,8 @@
 namespace Hexalith.FrontComposer.Cli;
 
 internal static class MigrationJson {
-    // Top-level cap on accumulated diff bytes across all entries; once exceeded subsequent diffs
-    // are emitted as a `[diff omitted: budget]` placeholder so JSON cannot grow unbounded.
+    // Cap on accumulated diff previews. Entries after the budget is spent report a fixed
+    // omission status in place of diff content.
     internal const int MaxAggregateDiffChars = 64_000;
     internal const int MaxPerEntryDiffChars = 8_000;
 
@@ -38,7 +38,11 @@ internal static class MigrationJson {
         };
     }
 
-    private static string TakeDiffWithBudget(string? diff, ref int budget) {
+    /// <summary>Renders a bounded diff preview and charges it against the remaining report budget.</summary>
+    /// <param name="diff">The original diff, if present.</param>
+    /// <param name="budget">The remaining budget in UTF-16 code units.</param>
+    /// <returns>A diff preview, a fixed omission status, or an empty string.</returns>
+    internal static string TakeDiffWithBudget(string? diff, ref int budget) {
         if (string.IsNullOrEmpty(diff)) {
             return string.Empty;
         }

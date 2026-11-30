@@ -1003,35 +1003,28 @@ public sealed class MigrationCommandTests {
 
     [Fact]
     public void MigrationJson_CapsPerEntryAndAggregateDiffs() {
-        string longDiff = new('x', 12_000);
-        MigrationEntry[] entries = Enumerable.Range(0, 10)
-            .Select(i => new MigrationEntry(
-                MigrationDiagnostics.ObsoleteDevOverlay.Id,
-                "safe-fix",
-                "File" + i.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".cs",
-                "what",
-                "expected",
-                "got",
-                "fix",
-                "docs/migrations/9.1-to-9.2.md",
-                longDiff))
-            .ToArray();
-        MigrationResult result = new(false, entries, MigrationSummary.From(entries));
-
-        string json = JsonSerializer.Serialize(MigrationJson.From(result), JsonOptions.Stable);
+        string json = JsonSerializer.Serialize(MigrationJson.From(CreateDiffBudgetResult()), JsonOptions.Stable);
 
         using var document = JsonDocument.Parse(json);
-        JsonElement[] jsonEntries = document.RootElement.GetProperty("entries").EnumerateArray().ToArray();
-        string firstDiff = jsonEntries[0].GetProperty("diff").GetString()!;
-        firstDiff.Length.ShouldBeLessThan(8_100);
-        firstDiff.ShouldContain("[truncated:");
-        string lastDiff = jsonEntries[^1].GetProperty("diff").GetString()!;
-        lastDiff.ShouldBe("[diff omitted: aggregate diff budget exceeded]");
+        string[] diffs = [.. document.RootElement.GetProperty("entries").EnumerateArray()
+            .Select(entry => entry.GetProperty("diff").GetString()!)];
+
+        AssertDiffBudget(diffs);
     }
 
     [Fact]
     public void MigrationText_CapsPerEntryAndAggregateDiffs() {
-        string longDiff = new('x', 12_000);
+        using StringWriter writer = new() { NewLine = "\n" };
+        MigrationCommand.RenderText(CreateDiffBudgetResult(), writer, apply: false);
+        string[] diffs = [.. writer.ToString().Split("- safe-fix HFCM9001 ", StringSplitOptions.None)
+            .Skip(1)
+            .Select(entry => entry[(entry.IndexOf('\n') + 1)..].TrimEnd('\n'))];
+
+        AssertDiffBudget(diffs);
+    }
+
+    private static MigrationResult CreateDiffBudgetResult() {
+        string longDiff = "\u001b" + new string('x', 12_000);
         MigrationEntry[] entries = Enumerable.Range(0, 10)
             .Select(i => new MigrationEntry(
                 MigrationDiagnostics.ObsoleteDevOverlay.Id,
@@ -1042,20 +1035,24 @@ public sealed class MigrationCommandTests {
                 "got",
                 "fix",
                 "docs/migrations/9.1-to-9.2.md",
-                longDiff))
+                i == 0 ? new string('x', 7_975) : longDiff))
             .ToArray();
-        MigrationResult result = new(false, entries, MigrationSummary.From(entries));
+        return new MigrationResult(false, entries, MigrationSummary.From(entries));
+    }
 
-        using StringWriter writer = new();
-        MigrationCommand.RenderText(result, writer, apply: false);
-        string text = writer.ToString();
+    private static void AssertDiffBudget(string[] diffs) {
+        diffs.Length.ShouldBe(10);
+        diffs[0].ShouldBe(new string('x', 7_975));
+        foreach (string cappedDiff in diffs[1..8]) {
+            cappedDiff.Length.ShouldBe(8_000);
+            cappedDiff.ShouldStartWith("\\u001B");
+            cappedDiff.ShouldEndWith(" [truncated:4023]");
+        }
 
-        // Per-entry cap: at least one rendered diff is truncated to the 8,000-char budget.
-        text.ShouldContain("[truncated:");
-        // Aggregate cap: once 64,000 chars of diff are emitted, later entries are omitted in text mode too.
-        text.ShouldContain("[diff omitted: aggregate diff budget exceeded]");
-        // The last file's diff body must not leak past the aggregate budget.
-        text.ShouldContain("- safe-fix HFCM9001 File9.cs:");
+        diffs[8].Length.ShouldBe(25);
+        diffs[8].ShouldBe("\\u001Bx [truncated:11999]");
+        diffs[..9].Sum(diff => diff.Length).ShouldBe(64_000);
+        diffs[9].ShouldBe("[diff omitted: aggregate diff budget exceeded]");
     }
 
     [Fact]
