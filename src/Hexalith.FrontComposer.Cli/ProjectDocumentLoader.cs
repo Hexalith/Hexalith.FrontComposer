@@ -182,7 +182,7 @@ internal static class ProjectDocumentLoader {
             : projectRoot + Path.DirectorySeparatorChar;
 
         foreach (string pattern in include.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
-            foreach (string path in Expand(projectDirectory, pattern, excludes)) {
+            foreach (string path in Expand(projectDirectory, pattern, excludes, hasLink: !string.IsNullOrWhiteSpace(link))) {
                 string canonical = PathUtilities.Canonical(path);
                 bool insideProject = string.Equals(canonical, projectRoot, PathUtilities.PathComparison)
                     || canonical.StartsWith(projectRootWithSep, PathUtilities.PathComparison);
@@ -214,7 +214,7 @@ internal static class ProjectDocumentLoader {
         }
     }
 
-    private static IEnumerable<string> Expand(string projectDirectory, string pattern, string[][] excludes) {
+    private static IEnumerable<string> Expand(string projectDirectory, string pattern, string[][] excludes, bool hasLink) {
         string normalized = pattern.Replace('\\', '/');
         if (!normalized.Contains('*', StringComparison.Ordinal)) {
             string path;
@@ -225,7 +225,10 @@ internal static class ProjectDocumentLoader {
                 return [];
             }
 
-            return File.Exists(path) ? [path] : [];
+            return !IsExcludedBeforeProbe(projectDirectory, path, excludes, hasLink, directory: false)
+                && GetExistingPathAttributes(path) is FileAttributes attributes && (attributes & FileAttributes.Directory) == 0
+                ? [path]
+                : [];
         }
 
         if (normalized is "**/*.cs" or "**.cs") {
@@ -248,19 +251,34 @@ internal static class ProjectDocumentLoader {
             return [];
         }
 
-        FileAttributes rootAttributes;
+        return !IsExcludedBeforeProbe(projectDirectory, searchRoot, excludes, hasLink, directory: true)
+            && GetExistingPathAttributes(searchRoot) is FileAttributes rootAttributes && (rootAttributes & FileAttributes.Directory) != 0
+            ? EnumerateFiles(projectDirectory, searchRoot, filePattern, search, excludes)
+            : [];
+    }
+
+    private static bool IsExcludedBeforeProbe(string projectDirectory, string path, string[][] excludes, bool hasLink, bool directory)
+    {
+        if (hasLink || excludes.Length == 0)
+        {
+            return false;
+        }
+
+        // Unlinked includes can only report project-relative files. Links need the later canonical path check.
+        string relativePath = PathUtilities.ToProjectRelative(projectDirectory, path);
+        return relativePath != PathUtilities.RedactedPathSentinel && IsExcluded(relativePath, excludes, directory);
+    }
+
+    private static FileAttributes? GetExistingPathAttributes(string path)
+    {
         try
         {
-            rootAttributes = File.GetAttributes(searchRoot);
+            return File.GetAttributes(path);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            return [];
+            return null;
         }
-
-        return (rootAttributes & FileAttributes.Directory) != 0
-            ? EnumerateFiles(projectDirectory, searchRoot, filePattern, search, excludes)
-            : [];
     }
 
     private static IEnumerable<string> EnumerateFiles(string projectDirectory, string searchRoot, string pattern, SearchOption search, string[][] excludes) {
