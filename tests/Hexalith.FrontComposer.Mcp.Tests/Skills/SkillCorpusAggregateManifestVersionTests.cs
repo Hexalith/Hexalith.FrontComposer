@@ -19,7 +19,7 @@ public sealed class SkillCorpusAggregateManifestVersionTests
     [InlineData("1.0.0+build.z", "1.0.0+build.A", "1.0.0+build.z")]
     [InlineData("1.0.0+build.z", "1.0.1+build.A", "1.0.1+build.A")]
     [InlineData("1.0.0-rc.09", "1.0.0-rc.10", "1.0.0-rc.10")]
-    [InlineData("1.0.0", "legacy", "legacy")]
+    [InlineData("1.0.0", "legacy", "1.0.0")]
     [InlineData("Legacy-a", "Legacy-Z", "Legacy-a")]
     public void Build_SelectsVersionIndependentlyOfResourceOrder(string first, string second, string expected)
     {
@@ -29,6 +29,25 @@ public sealed class SkillCorpusAggregateManifestVersionTests
         SkillCorpusAggregateManifestBuilder.Build(new SkillCorpusSnapshot(resources, [])).CorpusVersion.ShouldBe(expected);
         Array.Reverse(resources);
         SkillCorpusAggregateManifestBuilder.Build(new SkillCorpusSnapshot(resources, [])).CorpusVersion.ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("0-local")]
+    [InlineData("5-local")]
+    [InlineData("legacy")]
+    public void BuildPrefersSemanticVersionsOverLegacyLabels(string label)
+    {
+        SkillCorpusResource resource = SkillCorpusLoader.LoadEmbedded().Resources[0];
+        SkillCorpusResource[] resources =
+        [
+            resource with { Version = "9.0.0" },
+            resource with { Version = label },
+            resource with { Version = "10.0.0" },
+        ];
+
+        SkillCorpusAggregateManifestBuilder.Build(new SkillCorpusSnapshot(resources, [])).CorpusVersion.ShouldBe("10.0.0");
+        Array.Reverse(resources);
+        SkillCorpusAggregateManifestBuilder.Build(new SkillCorpusSnapshot(resources, [])).CorpusVersion.ShouldBe("10.0.0");
     }
 
     [Fact]

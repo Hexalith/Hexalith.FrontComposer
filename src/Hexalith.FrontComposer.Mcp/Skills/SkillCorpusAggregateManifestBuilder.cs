@@ -78,7 +78,8 @@ public static class SkillCorpusAggregateManifestBuilder {
 
     private static string SelectCorpusVersion(IReadOnlyList<SkillCorpusResource> resources)
     {
-        Match? highest = null;
+        Match? highestSemanticVersion = null;
+        string? highestLegacyLabel = null;
         foreach (SkillCorpusResource resource in resources)
         {
             if (resource.Version is not { } version)
@@ -89,18 +90,22 @@ public static class SkillCorpusAggregateManifestBuilder {
             Match candidate = SemanticVersionPattern.Match(version);
             if (!candidate.Success)
             {
-                // Older corpora may carry arbitrary labels. Order those corpora consistently
-                // without imposing a new relative priority between labels and SemVer values.
-                return resources.Select(static resource => resource.Version).Max(StringComparer.Ordinal) ?? "0.0.0";
+                if (string.CompareOrdinal(version, highestLegacyLabel) > 0)
+                {
+                    highestLegacyLabel = version;
+                }
+
+                continue;
             }
 
-            if (highest is null || CompareSemanticVersions(candidate, highest) > 0)
+            if (highestSemanticVersion is null || CompareSemanticVersions(candidate, highestSemanticVersion) > 0)
             {
-                highest = candidate;
+                highestSemanticVersion = candidate;
             }
         }
 
-        return highest?.Value ?? "0.0.0";
+        // Free-form labels remain valid fallbacks for corpora without semantic versions.
+        return highestSemanticVersion?.Value ?? highestLegacyLabel ?? "0.0.0";
     }
 
     private static int CompareSemanticVersions(Match left, Match right)
