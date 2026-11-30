@@ -36,6 +36,11 @@ internal static class MigrationPlanner {
         }
 
         ProjectDocumentSet documentSet = ProjectDocumentLoader.Load(projectPath);
+        if (documentSet.Failure is string failure)
+        {
+            return new MigrationPlan(projectDirectory, edge, [], [Failed(Path.GetFileName(projectPath), edge, failure)]);
+        }
+
         var (generatedDiagnostics, unreadableSidecars) = MigrationDiagnosticSidecarReader.Read(documentSet.ProjectDirectory);
         HashSet<string> unmatchedDiagnosticPaths = new(generatedDiagnostics.Keys, PathUtilities.PathComparer);
         List<MigrationEntry> entries = [];

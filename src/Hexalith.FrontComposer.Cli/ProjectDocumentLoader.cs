@@ -1,20 +1,21 @@
 using System.IO.Enumeration;
+using System.Xml;
 using System.Xml.Linq;
 
 namespace Hexalith.FrontComposer.Cli;
 
 internal static class ProjectDocumentLoader {
     public static bool HasTopLevelImports(string projectPath) {
-        XDocument? project = TryLoadProject(projectPath);
-        return project?.Root?.Elements().Any(x => string.Equals(x.Name.LocalName, "Import", StringComparison.Ordinal)) == true;
+        XElement? project = ReadProject(projectPath).Project;
+        return project?.Elements().Any(x => string.Equals(x.Name.LocalName, "Import", StringComparison.Ordinal)) == true;
     }
 
     public static ProjectDocumentSet Load(string projectPath) {
         string projectFullPath = Path.GetFullPath(projectPath);
         string projectDirectory = Path.GetDirectoryName(projectFullPath)!;
-        XElement? project = TryLoadProject(projectFullPath)?.Root;
+        (XElement? project, string? failure) = ReadProject(projectFullPath);
         if (project is null) {
-            return new ProjectDocumentSet(projectDirectory, []);
+            return new ProjectDocumentSet(projectDirectory, [], failure);
         }
 
         List<ProjectDocument> documents = [];
@@ -139,15 +140,25 @@ internal static class ProjectDocumentLoader {
             .SelectMany(group => group.Elements())
             .Where(item => item.Attribute("Condition") is null);
 
-    private static XDocument? TryLoadProject(string projectPath) {
-        try {
-            return XDocument.Load(projectPath);
+    private static (XElement? Project, string? Failure) ReadProject(string projectPath)
+    {
+        try
+        {
+            XElement? root = XDocument.Load(projectPath).Root;
+            return root?.Name.LocalName == "Project"
+                ? (root, null)
+                : (null, "Project file does not have an MSBuild Project root.");
         }
-        catch (System.Xml.XmlException) {
-            return null;
-        }
-        catch (IOException) {
-            return null;
+        catch (Exception ex) when (ex is XmlException or IOException or UnauthorizedAccessException)
+        {
+            string failure = ex switch
+            {
+                XmlException => "Project file contains malformed XML.",
+                FileNotFoundException or DirectoryNotFoundException => "Project file was not found during migration planning.",
+                UnauthorizedAccessException => "Project file could not be read because access was denied.",
+                _ => "Project file could not be read during migration planning.",
+            };
+            return (null, failure);
         }
     }
 
