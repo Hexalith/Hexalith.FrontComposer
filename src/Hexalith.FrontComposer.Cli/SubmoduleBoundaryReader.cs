@@ -9,27 +9,29 @@ internal static class SubmoduleBoundaryReader {
     // future readers know it is intentional rather than arbitrary.
     private const int MaxAncestorWalk = 64;
 
-    public static HashSet<string> Read(string projectDirectory) {
+    /// <summary>
+    /// Reads the nearest repository's declared submodule roots, or returns <see langword="null"/>
+    /// when the manifest cannot be inspected or read.
+    /// </summary>
+    public static HashSet<string>? Read(string projectDirectory)
+    {
         HashSet<string> roots = new(PathUtilities.PathComparer);
-        string? repositoryRoot = FindRepositoryRoot(projectDirectory);
-        if (repositoryRoot is null) {
-            return roots;
-        }
+        string repositoryRoot;
+        string[] lines;
+        try
+        {
+            string? gitmodules = FindManifest(projectDirectory);
+            if (gitmodules is null)
+            {
+                return roots;
+            }
 
-        string gitmodules = Path.Combine(repositoryRoot, ".gitmodules");
-        if (!File.Exists(gitmodules)) {
-            return roots;
-        }
-
-        IEnumerable<string> lines;
-        try {
-            // Materialize so that an IOException during enumeration cannot abort planning later.
+            repositoryRoot = Path.GetDirectoryName(gitmodules)!;
             lines = File.ReadAllLines(gitmodules);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
-            // Treat an unreadable .gitmodules as "no submodule boundaries detected"; planning continues
-            // and the WriteSafetyPolicy still excludes generated/bin/obj/etc. via PathUtilities.
-            return roots;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
 
         bool inSubmoduleSection = false;
@@ -99,13 +101,26 @@ internal static class SubmoduleBoundaryReader {
         return builder.ToString();
     }
 
-    private static string? FindRepositoryRoot(string start) {
+    private static string? FindManifest(string start)
+    {
         DirectoryInfo? directory = new(Path.GetFullPath(start));
         int walked = 0;
-        while (directory is not null && walked < MaxAncestorWalk) {
-            string gitMarker = Path.Combine(directory.FullName, ".git");
-            if (Directory.Exists(gitMarker) || File.Exists(gitMarker) || File.Exists(Path.Combine(directory.FullName, ".gitmodules"))) {
-                return directory.FullName;
+        while (directory is not null && walked < MaxAncestorWalk)
+        {
+            string gitmodules = Path.Combine(directory.FullName, ".gitmodules");
+            try
+            {
+                // File.Exists suppresses access errors and reports directories as absent.
+                _ = File.GetAttributes(gitmodules);
+                return gitmodules;
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                string gitMarker = Path.Combine(directory.FullName, ".git");
+                if (Directory.Exists(gitMarker) || File.Exists(gitMarker))
+                {
+                    return null;
+                }
             }
 
             directory = directory.Parent;

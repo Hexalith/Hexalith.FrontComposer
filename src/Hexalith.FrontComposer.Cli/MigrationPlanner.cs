@@ -19,10 +19,16 @@ internal static class MigrationPlanner {
     ];
 
     public static async Task<MigrationPlan> PlanAsync(string projectPath, MigrationEdge edge, CancellationToken cancellationToken) {
+        string projectDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath))!;
+        HashSet<string>? submoduleRoots = SubmoduleBoundaryReader.Read(projectDirectory);
+        if (submoduleRoots is null)
+        {
+            return new MigrationPlan(projectDirectory, edge, [], [MigrationEntry.UnreadableSubmoduleBoundaries(edge)]);
+        }
+
         ProjectDocumentSet documentSet = ProjectDocumentLoader.Load(projectPath);
         var (generatedDiagnostics, unreadableSidecars) = MigrationDiagnosticSidecarReader.Read(documentSet.ProjectDirectory);
         HashSet<string> unmatchedDiagnosticPaths = new(generatedDiagnostics.Keys, PathUtilities.PathComparer);
-        HashSet<string> submoduleRoots = SubmoduleBoundaryReader.Read(documentSet.ProjectDirectory);
         List<MigrationEntry> entries = [];
         List<PlannedFileEdit> fileEdits = [];
 

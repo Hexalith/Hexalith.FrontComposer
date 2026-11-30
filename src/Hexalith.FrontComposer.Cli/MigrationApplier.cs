@@ -4,7 +4,18 @@ internal static class MigrationApplier {
     public static async Task<MigrationResult> ApplyAsync(MigrationPlan plan, CancellationToken cancellationToken) {
         List<MigrationEntry> entries = [.. plan.Entries.Where(x => x.Kind != "safe-fix")];
         List<MigrationEntry> changed = [];
-        HashSet<string> submoduleSnapshot = SubmoduleBoundaryReader.Read(plan.ProjectDirectory);
+        if (plan.FileEdits.Count == 0)
+        {
+            return ToResult(entries);
+        }
+
+        HashSet<string>? submoduleSnapshot = SubmoduleBoundaryReader.Read(plan.ProjectDirectory);
+        if (submoduleSnapshot is null)
+        {
+            entries.Add(MigrationEntry.UnreadableSubmoduleBoundaries(plan.Edge));
+            return ToResult(entries);
+        }
+
         PlannedFileEdit[] orderedEdits = plan.FileEdits.OrderBy(x => x.RelativePath, StringComparer.Ordinal).ToArray();
         for (int index = 0; index < orderedEdits.Length; index++) {
             PlannedFileEdit edit = orderedEdits[index];
@@ -47,8 +58,12 @@ internal static class MigrationApplier {
             }
         }
 
-        List<MigrationEntry> final = [.. entries, .. changed];
-        final = [.. final.OrderBy(x => x.Path, StringComparer.Ordinal).ThenBy(x => x.DiagnosticId, StringComparer.Ordinal).ThenBy(x => x.Kind, StringComparer.Ordinal)];
+        return ToResult([.. entries, .. changed]);
+    }
+
+    private static MigrationResult ToResult(List<MigrationEntry> entries)
+    {
+        List<MigrationEntry> final = [.. entries.OrderBy(x => x.Path, StringComparer.Ordinal).ThenBy(x => x.DiagnosticId, StringComparer.Ordinal).ThenBy(x => x.Kind, StringComparer.Ordinal)];
         // `Applied` reports whether apply ran to completion AND every planned write succeeded.
         // Cancellation OR any per-file Failed entry flips it to false so callers cannot mistake
         // a partial-write run for a clean apply.
