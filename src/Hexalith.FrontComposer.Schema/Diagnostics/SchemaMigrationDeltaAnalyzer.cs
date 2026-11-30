@@ -2,8 +2,14 @@ using Hexalith.FrontComposer.Contracts.Schema;
 
 namespace Hexalith.FrontComposer.Schema.Diagnostics;
 
+/// <summary>
+/// Compares schema snapshots and reports compatibility with bounded diagnostic details.
+/// </summary>
 public static class SchemaMigrationDeltaAnalyzer {
+    // SchemaMigrationDeltaTruncationTests covers the default count and how findings and markers share it.
     private const int _maxDeltaCount = 25;
+
+    // SchemaMigrationDeltaPathTruncationTests covers the retained prefix, marker, and surrogate boundary.
     private const int _maxPathLength = 256;
 
     private static readonly HashSet<string> _boundsKeyPrefixes = new(StringComparer.Ordinal) {
@@ -42,11 +48,17 @@ public static class SchemaMigrationDeltaAnalyzer {
     /// </summary>
     /// <param name="baseline">The baseline schema snapshot.</param>
     /// <param name="current">The current schema snapshot.</param>
-    /// <param name="maxDeltaCount">The maximum number of findings and markers to retain.</param>
+    /// <param name="maxDeltaCount">The positive limit on returned findings and markers, which defaults to 25.</param>
     /// <returns>
-    /// The compatibility decision and retained deltas. When space is limited, the result retains a
-    /// concrete finding first and reports overflow through <see cref="SchemaMigrationDeltaResult.IsTruncated"/>.
+    /// The compatibility decision computed from all findings and the deltas retained within the limit.
+    /// On overflow, the result retains a concrete finding and sets <see cref="SchemaMigrationDeltaResult.IsTruncated"/>.
     /// </returns>
+    /// <remarks>
+    /// Each diagnostic path keeps at most 256 UTF-16 code units from the original path. A shortened path
+    /// ends in three ASCII periods, so the complete path can occupy up to 259 UTF-16 code units.
+    /// The prefix is shortened further when the cut would leave an unpaired surrogate at its end.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxDeltaCount"/> is zero or negative.</exception>
     public static SchemaMigrationDeltaResult Compare(
         SchemaBaselineSnapshot baseline,
         SchemaBaselineSnapshot current,
