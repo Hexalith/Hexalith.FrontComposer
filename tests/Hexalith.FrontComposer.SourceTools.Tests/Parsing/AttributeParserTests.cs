@@ -118,7 +118,7 @@ public class AttributeParserTests {
             public partial class OtherCheckIdFixtureProjection
             {
                 [SuppressMessage(
-                    "Style",
+                    "HexalithFrontComposer",
                     "IDE0057:Use range operator",
                     Justification = "Unrelated rule; must not suppress HFC1002.")]
                 public Dictionary<string, string> OtherRuleSuppressed { get; set; } = new();
@@ -179,7 +179,7 @@ public class AttributeParserTests {
             public partial class UnconditionalOtherCheckIdFixtureProjection
             {
                 [UnconditionalSuppressMessage(
-                    "Style",
+                    "HexalithFrontComposer",
                     "IDE0057:Use range operator",
                     Justification = "Unrelated rule; must not suppress HFC1002.")]
                 public Dictionary<string, string> OtherRuleUnconditionallySuppressed { get; set; } = new();
@@ -194,6 +194,55 @@ public class AttributeParserTests {
         diagnostics.Length.ShouldBe(1);
         diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture)
             .ShouldContain("OtherRuleUnconditionallySuppressed");
+    }
+
+    [Theory]
+    [Trait("Category", "MutationErrorRegression")]
+    [InlineData("property", "SuppressMessage", "HexalithFrontComposer", null)]
+    [InlineData("property", "UnconditionalSuppressMessage", "HexalithFrontComposer", "")]
+    [InlineData("property", "SuppressMessage", "HexalithFrontComposer", "   ")]
+    [InlineData("property", "SuppressMessage", "UnrelatedCategory", "Intentional fixture field.")]
+    [InlineData("property", "UnconditionalSuppressMessage", "hexalithfrontcomposer", "Intentional fixture field.")]
+    [InlineData("type", "SuppressMessage", "HexalithFrontComposer", "   ")]
+    [InlineData("type", "UnconditionalSuppressMessage", "UnrelatedCategory", "Intentional fixture field.")]
+    [InlineData("assembly", "SuppressMessage", "UnrelatedCategory", "Intentional fixture field.")]
+    [InlineData("assembly", "UnconditionalSuppressMessage", "HexalithFrontComposer", "   ")]
+    public void InvalidHfc1002SuppressionRetainsTheWarning(
+        string scope,
+        string attribute,
+        string category,
+        string? justification)
+    {
+        string rationale = justification is null ? string.Empty : $", Justification = \"{justification}\"";
+        string arguments = $"\"{category}\", \"HFC1002\"{rationale}";
+        string assemblyAttribute = scope == "assembly"
+            ? $"[assembly: {attribute}({arguments}, Scope = \"member\", Target = \"~P:TestDomain.SuppressionProjection.Payload\")]"
+            : string.Empty;
+        string typeAttribute = scope == "type" ? $"[{attribute}({arguments})]" : string.Empty;
+        string propertyAttribute = scope == "property" ? $"[{attribute}({arguments})]" : string.Empty;
+        string source = $$"""
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            {{assemblyAttribute}}
+
+            namespace TestDomain;
+
+            [Projection]
+            {{typeAttribute}}
+            public partial class SuppressionProjection
+            {
+                {{propertyAttribute}}
+                public object Payload { get; set; } = new();
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+
+        Diagnostic diagnostic = driver.GetRunResult().Diagnostics.Single(diagnostic => diagnostic.Id == "HFC1002");
+        diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldContain("'Payload'");
     }
 
     [Fact]

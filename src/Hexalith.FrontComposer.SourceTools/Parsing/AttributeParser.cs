@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 
+using Hexalith.FrontComposer.SourceTools.Diagnostics;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -543,9 +545,10 @@ public static class AttributeParser {
 
             string newline = "\n";
 
-            if (!HasSuppressMessage(propertySymbol, "HFC1002")) {
+            DiagnosticDescriptor descriptor = DiagnosticDescriptors.UnsupportedFieldType;
+            if (!HasSuppressMessage(propertySymbol, descriptor)) {
                 diagnostics.Add(new DiagnosticInfo(
-                    "HFC1002",
+                    descriptor.Id,
                     string.Format(
                         "What: Property '{0}' on type '{1}' is not supported for auto-generation.{3}Expected: One of: string, int, long, decimal, double, float, bool, DateTime, DateTimeOffset, DateOnly, TimeOnly, enum (backed by int), Guid, or nullable/collection variants.{3}Got: {2}{3}Fix: Use a supported type, or provide a custom renderer through the projection slot or command customization path.{3}DocsLink: https://hexalith.github.io/FrontComposer/diagnostics/HFC1002",
                         propertySymbol.Name,
@@ -1218,24 +1221,27 @@ public static class AttributeParser {
             && enumType.TypeKind == TypeKind.Enum
             && enumType.EnumUnderlyingType?.SpecialType == SpecialType.System_Int32;
 
-    private static bool HasSuppressMessage(IPropertySymbol property, string diagnosticId)
+    private static bool HasSuppressMessage(IPropertySymbol property, DiagnosticDescriptor descriptor)
     {
-        return property.GetAttributes().Any(attribute => IsSuppressMessage(attribute, diagnosticId))
+        return property.GetAttributes().Any(attribute => IsSuppressMessage(attribute, descriptor))
             || property.ContainingType.GetAttributes().Any(attribute =>
-                IsSuppressMessage(attribute, diagnosticId)
+                IsSuppressMessage(attribute, descriptor)
                 && !attribute.NamedArguments.Any(static argument =>
                     (argument.Key is "Scope" or "Target") && argument.Value.Value is not null))
             || property.ContainingAssembly.GetAttributes().Any(attribute =>
-                IsSuppressMessage(attribute, diagnosticId) && TargetsPropertyOrDeclaringType(attribute, property));
+                IsSuppressMessage(attribute, descriptor) && TargetsPropertyOrDeclaringType(attribute, property));
     }
 
-    private static bool IsSuppressMessage(AttributeData attribute, string diagnosticId)
+    private static bool IsSuppressMessage(AttributeData attribute, DiagnosticDescriptor descriptor)
     {
         return attribute.AttributeClass?.ToDisplayString() is SuppressMessageAttributeName or UnconditionalSuppressMessageAttributeName
             && attribute.ConstructorArguments.Length >= 2
+            && string.Equals(attribute.ConstructorArguments[0].Value as string, descriptor.Category, StringComparison.Ordinal)
             && attribute.ConstructorArguments[1].Value is string checkId
-            && (checkId.Equals(diagnosticId, StringComparison.OrdinalIgnoreCase)
-                || checkId.StartsWith(diagnosticId + ":", StringComparison.OrdinalIgnoreCase));
+            && (checkId.Equals(descriptor.Id, StringComparison.OrdinalIgnoreCase)
+                || checkId.StartsWith(descriptor.Id + ":", StringComparison.OrdinalIgnoreCase))
+            && attribute.NamedArguments.Any(static argument =>
+                argument.Key == "Justification" && !string.IsNullOrWhiteSpace(argument.Value.Value as string));
     }
 
     private static bool TargetsPropertyOrDeclaringType(AttributeData attribute, IPropertySymbol property)
