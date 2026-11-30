@@ -8,14 +8,20 @@ public sealed class ExpandInRowJSModule : IExpandInRowJSModule, IAsyncDisposable
     private const string ModulePath = "./_content/Hexalith.FrontComposer.Shell/js/fc-expandinrow.js";
 
     private readonly IJSRuntime _js;
-    private readonly object _importGate = new();
+    private readonly object _lifetimeGate = new();
     private Task<IJSObjectReference>? _moduleTask;
+    private Task? _disposeTask;
+    private TaskCompletionSource? _invocationsDrained;
+    private int _activeInvocations;
 
     public ExpandInRowJSModule(IJSRuntime js) => _js = js ?? throw new ArgumentNullException(nameof(js));
 
     /// <inheritdoc/>
     public async Task InitializeAsync(ElementReference element) {
-        Task<IJSObjectReference> importTask = GetOrStartImport();
+        Task<IJSObjectReference>? importTask = GetOrStartImport();
+        if (importTask is null) {
+            return;
+        }
 
         IJSObjectReference module;
         try {
@@ -42,6 +48,14 @@ public sealed class ExpandInRowJSModule : IExpandInRowJSModule, IAsyncDisposable
             return;
         }
 
+        lock (_lifetimeGate) {
+            if (_disposeTask is not null) {
+                return;
+            }
+
+            _activeInvocations++;
+        }
+
         try {
             await module.InvokeVoidAsync("initializeExpandInRow", element).ConfigureAwait(false);
         }
@@ -55,19 +69,44 @@ public sealed class ExpandInRowJSModule : IExpandInRowJSModule, IAsyncDisposable
         catch (OperationCanceledException) {
             // Ignored.
         }
+        finally {
+            lock (_lifetimeGate) {
+                if (--_activeInvocations == 0) {
+                    _invocationsDrained?.SetResult();
+                }
+            }
+        }
     }
 
     /// <inheritdoc/>
-    public async ValueTask DisposeAsync() {
-        Task<IJSObjectReference>? snapshot;
-        lock (_importGate) {
-            snapshot = _moduleTask;
+    public ValueTask DisposeAsync() {
+        Task disposeTask;
+        TaskCompletionSource? readyToDispose = null;
+        lock (_lifetimeGate) {
+            if (_disposeTask is not null) {
+                return new ValueTask(_disposeTask);
+            }
+
+            if (_moduleTask is null) {
+                _disposeTask = Task.CompletedTask;
+                return ValueTask.CompletedTask;
+            }
+
+            // Start cleanup only after admission is closed and accepted invocations finish.
+            _invocationsDrained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _disposeTask = disposeTask = DisposeModuleAsync(_moduleTask, _invocationsDrained.Task);
             _moduleTask = null;
+            if (_activeInvocations == 0) {
+                readyToDispose = _invocationsDrained;
+            }
         }
 
-        if (snapshot is null) {
-            return;
-        }
+        readyToDispose?.SetResult();
+        return new ValueTask(disposeTask);
+    }
+
+    private static async Task DisposeModuleAsync(Task<IJSObjectReference> snapshot, Task invocationsDrained) {
+        await invocationsDrained.ConfigureAwait(false);
 
         IJSObjectReference module;
         try {
@@ -95,8 +134,12 @@ public sealed class ExpandInRowJSModule : IExpandInRowJSModule, IAsyncDisposable
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "BL0016", Justification = "InitializeAsync awaits the shared import task and handles circuit and JS failures while clearing the failed import for retry.")]
-    private Task<IJSObjectReference> GetOrStartImport() {
-        lock (_importGate) {
+    private Task<IJSObjectReference>? GetOrStartImport() {
+        lock (_lifetimeGate) {
+            if (_disposeTask is not null) {
+                return null;
+            }
+
             try {
                 _moduleTask ??= _js.InvokeAsync<IJSObjectReference>("import", ModulePath).AsTask();
                 return _moduleTask;
@@ -109,7 +152,7 @@ public sealed class ExpandInRowJSModule : IExpandInRowJSModule, IAsyncDisposable
     }
 
     private void ClearFaultedImport(Task<IJSObjectReference> faulted) {
-        lock (_importGate) {
+        lock (_lifetimeGate) {
             if (ReferenceEquals(_moduleTask, faulted)) {
                 _moduleTask = null;
             }
