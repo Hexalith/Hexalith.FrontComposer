@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Linq;
 
 using Shouldly;
@@ -147,31 +148,41 @@ public sealed class Cs1591DocumentationPolicyTests
     public void ContractsDocumentationPolicy_RootOwnedNoWarnEntries_ExcludeCs1591()
     {
         string root = FindRepoRoot();
-        string[] extensions = { ".csproj", ".props", ".targets" };
         string[] excludedSegments = { ".git", "bin", "obj", "node_modules", "references" };
 
-        IEnumerable<string> files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
-            .Where(path => extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
-            .Where(path => !Path.GetRelativePath(root, path)
-                .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                .Any(segment => excludedSegments.Contains(segment, StringComparer.OrdinalIgnoreCase)));
-
-        foreach (string file in files)
-        {
-            foreach (XElement property in XDocument.Load(file).Descendants()
-                .Where(element => element.Name.LocalName is "NoWarn" or "WarningsNotAsErrors"))
-            {
-                bool suppressesCs1591 = SplitDiagnosticIds(property.Value)
-                    .Any(id => id.Equals("1591", StringComparison.OrdinalIgnoreCase)
-                        || id.Equals("CS1591", StringComparison.OrdinalIgnoreCase));
-
-                suppressesCs1591.ShouldBeFalse(
-                    $"{Path.GetRelativePath(root, file)} must not suppress CS1591 through {property.Name.LocalName}.");
-            }
-        }
-
+        AssertNoMsBuildCs1591Suppressions(root, excludedSegments);
         AssertNoCs1591PragmaDisables(root, excludedSegments);
         AssertNoCliCs1591Suppressions(root, excludedSegments);
+    }
+
+    [Fact]
+    public void ContractsDocumentationPolicyReportsMalformedXmlAndOtherViolations()
+    {
+        DirectoryInfo fixture = Directory.CreateTempSubdirectory("fc-doc-policy-");
+        try
+        {
+            string root = fixture.FullName;
+            File.WriteAllText(Path.Combine(root, "01-malformed.props"), "<Project>");
+            File.WriteAllText(
+                Path.Combine(root, "02-suppressed.csproj"),
+                "<Project><PropertyGroup><NoWarn>CS1591</NoWarn></PropertyGroup></Project>");
+            File.WriteAllText(Path.Combine(root, "03-malformed.targets"), "<Project><PropertyGroup>");
+            File.WriteAllText(
+                Path.Combine(root, "04-demoted.props"),
+                "<Project><PropertyGroup><WarningsNotAsErrors>1591</WarningsNotAsErrors></PropertyGroup></Project>");
+
+            ShouldAssertException failure = Should.Throw<ShouldAssertException>(
+                () => AssertNoMsBuildCs1591Suppressions(root, []));
+
+            failure.Message.ShouldContain("01-malformed.props could not be parsed as MSBuild XML");
+            failure.Message.ShouldContain("02-suppressed.csproj must not suppress CS1591 through NoWarn.");
+            failure.Message.ShouldContain("03-malformed.targets could not be parsed as MSBuild XML");
+            failure.Message.ShouldContain("04-demoted.props must not suppress CS1591 through WarningsNotAsErrors.");
+        }
+        finally
+        {
+            fixture.Delete(recursive: true);
+        }
     }
 
     [Fact]
@@ -287,6 +298,46 @@ public sealed class Cs1591DocumentationPolicyTests
                 Directory.Delete(temporaryRoot, recursive: true);
             }
         }
+    }
+
+    private static void AssertNoMsBuildCs1591Suppressions(string root, string[] excludedSegments)
+    {
+        string[] extensions = { ".csproj", ".props", ".targets" };
+        IEnumerable<string> files = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .Where(path => extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+            .Where(path => !Path.GetRelativePath(root, path)
+                .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .Any(segment => excludedSegments.Contains(segment, StringComparer.OrdinalIgnoreCase)))
+            .Order(StringComparer.Ordinal);
+
+        List<string> violations = [];
+        foreach (string file in files)
+        {
+            string relativePath = Path.GetRelativePath(root, file);
+            XDocument document;
+            try
+            {
+                document = XDocument.Load(file);
+            }
+            catch (XmlException exception)
+            {
+                violations.Add($"{relativePath} could not be parsed as MSBuild XML. {exception.Message}");
+                continue;
+            }
+
+            foreach (XElement property in document.Descendants()
+                .Where(element => element.Name.LocalName is "NoWarn" or "WarningsNotAsErrors"))
+            {
+                if (SplitDiagnosticIds(property.Value)
+                    .Any(id => id.Equals("1591", StringComparison.OrdinalIgnoreCase)
+                        || id.Equals("CS1591", StringComparison.OrdinalIgnoreCase)))
+                {
+                    violations.Add($"{relativePath} must not suppress CS1591 through {property.Name.LocalName}.");
+                }
+            }
+        }
+
+        violations.ShouldBeEmpty(string.Join(Environment.NewLine, violations));
     }
 
     private static void AssertNoCs1591PragmaDisables(string root, string[] excludedSegments)
