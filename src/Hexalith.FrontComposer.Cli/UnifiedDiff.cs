@@ -12,7 +12,7 @@ internal static class UnifiedDiff {
         _ = builder.Append("--- a/").Append(relativePath).Append('\n');
         _ = builder.Append("+++ b/").Append(relativePath).Append('\n');
 
-        // Compute LCS-based hunks; each hunk has its own @@ -L1,N1 +L2,N2 @@ header.
+        // Each hunk has its own @@ -L1,N1 +L2,N2 @@ header.
         List<(int OldStart, int OldCount, int NewStart, int NewCount, List<(char Prefix, string Line)> Lines)> hunks =
             ComputeHunks(oldLines, newLines, ContextLines);
         if (hunks.Count == 0) {
@@ -51,49 +51,34 @@ internal static class UnifiedDiff {
         // Identify diff segments via simple two-pointer walk — emit insert/delete groups with surrounding context.
         List<(char Op, int OldIdx, int NewIdx, string Line)> ops = DiffOps(oldLines, newLines);
         List<(int OldStart, int OldCount, int NewStart, int NewCount, List<(char, string)> Lines)> hunks = [];
-        if (ops.Count == 0) {
-            return hunks;
+        int nextChange = 0;
+        while (nextChange < ops.Count && ops[nextChange].Op == '=')
+        {
+            nextChange++;
         }
 
-        int i = 0;
-        while (i < ops.Count) {
-            // skip equals
-            while (i < ops.Count && ops[i].Op == '=') {
-                i++;
-            }
-
-            if (i >= ops.Count) {
-                break;
-            }
-
-            int hunkStart = Math.Max(0, i - context);
-            int j = i;
-            while (j < ops.Count) {
-                while (j < ops.Count && ops[j].Op != '=') {
-                    j++;
+        while (nextChange < ops.Count)
+        {
+            int hunkStart = Math.Max(0, nextChange - context);
+            int changeEnd;
+            do
+            {
+                changeEnd = nextChange;
+                while (changeEnd < ops.Count && ops[changeEnd].Op != '=')
+                {
+                    changeEnd++;
                 }
 
-                int trailingContext = 0;
-                while (j < ops.Count && ops[j].Op == '=' && trailingContext < context * 2) {
-                    j++;
-                    trailingContext++;
-                }
-
-                if (j >= ops.Count || ops[j].Op == '=') {
-                    break;
+                nextChange = changeEnd;
+                while (nextChange < ops.Count && ops[nextChange].Op == '=')
+                {
+                    nextChange++;
                 }
             }
+            while (nextChange < ops.Count && nextChange - changeEnd <= context * 2);
 
-            int hunkEnd = Math.Min(ops.Count, j);
-            // trim equals beyond context lines
-            int trailing = 0;
-            while (hunkEnd > 0 && ops[hunkEnd - 1].Op == '=' && trailing < context) {
-                hunkEnd--;
-                trailing++;
-                if (hunkEnd == 0) {
-                    break;
-                }
-            }
+            // Keep up to the configured context past the last change, including at EOF.
+            int hunkEnd = Math.Min(nextChange, changeEnd + context);
 
             int oldStart = -1;
             int newStart = -1;
@@ -136,11 +121,6 @@ internal static class UnifiedDiff {
             }
 
             hunks.Add((oldStart, oldCount, newStart, newCount, lines));
-            i = hunkEnd;
-            // consume any equals between hunks
-            while (i < ops.Count && ops[i].Op == '=') {
-                i++;
-            }
         }
 
         return hunks;
