@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { expect, test } from '../fixtures/index.js';
 import { fillFieldByLabel } from '../helpers/fluent-fields.js';
+import { expectFocusVisible, expectSurfaceContrast } from '../helpers/responsive-accessibility.js';
 import { spawnOwnedProcess, stopOwnedProcess, waitForOwnedServer, type OwnedProcess } from '../helpers/owned-process.js';
 import { CounterPage } from '../page-objects/counter.page.js';
 
@@ -85,6 +86,37 @@ test.describe('Story 6.4: override accessibility safety diagnostics', () => {
     const drawer = page.getByRole('complementary', { name: 'FrontComposer developer details' });
     await drawer.locator('.fc-devmode-copy-button').click();
     await expect(drawer.locator('.fc-devmode-source')).toHaveCSS('resize', 'vertical');
+  });
+
+  test('developer toggle preserves icon, border, and keyboard focus in forced colors with reduced motion', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'no-preference' });
+    await page.goto(new URL('/counter/counter-projection', developmentBaseUrl).href);
+    await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+
+    const toggle = page.getByRole('button', { name: 'Toggle developer overlay (Ctrl+Shift+D)', exact: true });
+    const buttonText = await toggle.evaluate(element => getComputedStyle(element).color);
+    await expect(toggle).toHaveCSS('border-top-color', buttonText);
+
+    await page.getByTitle('Change theme').first().focus();
+    await page.keyboard.press('Tab');
+    await expectFocusVisible(toggle);
+
+    const icon = toggle.locator('svg path');
+    await expect(icon).toBeVisible();
+    await expect(icon).toHaveCSS('fill', buttonText);
+    await expectSurfaceContrast(toggle, 'icon');
+    await expectSurfaceContrast(toggle, 'border');
+    await expectSurfaceContrast(toggle, 'focus');
+
+    await page.addStyleTag({
+      content: '.fc-devmode-toggle { animation-name: motion-control; transition-property: opacity; }',
+    });
+    await expect(toggle).toHaveCSS('animation-name', 'motion-control');
+    await expect(toggle).toHaveCSS('transition-property', 'opacity');
+
+    await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+    await expect(toggle).toHaveCSS('animation-name', 'none');
+    await expect(toggle).toHaveCSS('transition-property', 'none');
   });
 
   test('non-development debug host suppresses the mismatch panel even when a rejection is recorded', async ({ page }) => {

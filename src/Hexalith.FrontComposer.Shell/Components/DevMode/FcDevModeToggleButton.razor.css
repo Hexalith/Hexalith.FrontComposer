@@ -15,3 +15,27 @@
     outline: 2px solid var(--colorStrokeFocus2);
     outline-offset: 2px;
 }
+
+@media (forced-colors: active) {
+    .fc-devmode-toggle-host ::deep .fc-devmode-toggle {
+        background-color: ButtonFace;
+        border-color: ButtonText;
+        color: ButtonText;
+    }
+
+    /* FluentIcon emits its brand fill inline. Use the system button text color for the glyph. */
+    .fc-devmode-toggle-host ::deep .fc-devmode-toggle > svg {
+        fill: ButtonText !important;
+    }
+
+    .fc-devmode-toggle-host ::deep .fc-devmode-toggle:focus-visible {
+        outline-color: Highlight;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fc-devmode-toggle-host ::deep .fc-devmode-toggle {
+        animation: none;
+        transition: none;
+    }
+}
