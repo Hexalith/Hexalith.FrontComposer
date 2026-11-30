@@ -348,16 +348,16 @@ public sealed class PendingCommandOutcomeResolverTests {
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void AssociateAccepted_BlankIdentifier_ReturnsInvalidWithoutCanonicalizationFailure(bool blankMessage) {
+    public void AssociateAcceptedRejectsMalformedIdentifier(bool malformedMessage) {
         ILifecycleStateService lifecycle = Substitute.For<ILifecycleStateService>();
         PendingCommandOutcomeResolver sut = Create(lifecycle, out _);
-        PendingCommandRegistration registration = blankMessage
-            ? Registration() with { MessageId = " " }
-            : Registration() with { CorrelationId = " " };
+        PendingCommandRegistration registration = malformedMessage
+            ? Registration() with { MessageId = "invalid-ulid" }
+            : Registration() with { CorrelationId = "invalid-ulid" };
 
         PendingCommandRegistrationResult result = sut.AssociateAccepted(registration);
 
-        result.Status.ShouldBe(blankMessage
+        result.Status.ShouldBe(malformedMessage
             ? PendingCommandRegistrationStatus.InvalidMessageId
             : PendingCommandRegistrationStatus.InvalidCorrelationId);
     }

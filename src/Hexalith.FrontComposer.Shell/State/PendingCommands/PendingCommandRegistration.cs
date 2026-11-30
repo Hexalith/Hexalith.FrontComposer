@@ -5,11 +5,11 @@ namespace Hexalith.FrontComposer.Shell.State.PendingCommands;
 /// form values, tenant IDs, user IDs, and validation messages.
 /// </summary>
 /// <remarks>
-/// P11 — primary-constructor validation: <c>CorrelationId</c>, <c>MessageId</c>, and
-/// <c>CommandTypeName</c> are required non-null/non-whitespace. Failure surfaces at registration
-/// rather than deeper in the resolver.
+/// The correlation ID, message ID, and command type name must contain a non-whitespace value.
+/// This requirement applies when creating or copying the record.
 /// </remarks>
-public sealed record PendingCommandRegistration {
+public sealed record PendingCommandRegistration
+{
     /// <summary>Initializes registration metadata using the pre-Story-9.4 public shape.</summary>
     public PendingCommandRegistration(
         string CorrelationId,
@@ -20,10 +20,8 @@ public sealed record PendingCommandRegistration {
         string? EntityKey = null,
         string? ExpectedStatusSlot = null,
         string? PriorStatusSlot = null,
-        DateTimeOffset? SubmittedAt = null) {
-        ArgumentException.ThrowIfNullOrWhiteSpace(CorrelationId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(MessageId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(CommandTypeName);
+        DateTimeOffset? SubmittedAt = null)
+    {
         this.CorrelationId = CorrelationId;
         this.MessageId = MessageId;
         this.CommandTypeName = CommandTypeName;
@@ -35,11 +33,38 @@ public sealed record PendingCommandRegistration {
         this.SubmittedAt = SubmittedAt;
     }
 
-    public string CorrelationId { get; init; }
+    /// <summary>Gets the correlation identifier for the accepted command.</summary>
+    public string CorrelationId
+    {
+        get;
+        init
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(value, nameof(CorrelationId));
+            field = value;
+        }
+    }
 
-    public string MessageId { get; init; }
+    /// <summary>Gets the message identifier for the accepted command.</summary>
+    public string MessageId
+    {
+        get;
+        init
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(value, nameof(MessageId));
+            field = value;
+        }
+    }
 
-    public string CommandTypeName { get; init; }
+    /// <summary>Gets the type name of the accepted command.</summary>
+    public string CommandTypeName
+    {
+        get;
+        init
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(value, nameof(CommandTypeName));
+            field = value;
+        }
+    }
 
     public string? ProjectionTypeName { get; init; }
 
