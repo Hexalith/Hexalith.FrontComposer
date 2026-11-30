@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text;
 
 using Hexalith.FrontComposer.Contracts;
+using Hexalith.FrontComposer.Contracts.DevMode;
 using Hexalith.FrontComposer.Contracts.Diagnostics;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
@@ -27,6 +29,8 @@ namespace Hexalith.FrontComposer.Shell.Services.Customization;
 /// by all three registries.
 /// </remarks>
 internal sealed class CustomizationContractValidationGate : IHostedService {
+    private static readonly CompositeFormat _diagnosticLinkFormat = CompositeFormat.Parse(FcDiagnosticLinks.Format);
+
     private readonly IOptions<FcShellOptions> _options;
     private readonly ICustomizationContractRejectionLog _rejectionLog;
     private readonly ILogger<CustomizationContractValidationGate> _logger;
@@ -66,7 +70,7 @@ internal sealed class CustomizationContractValidationGate : IHostedService {
         StringBuilder message = new();
         _ = message.Append(
             "FrontComposer customization-contract validation is in FailClosedOnMajorMismatch mode and detected ");
-        _ = message.Append(rejections.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        _ = message.Append(rejections.Count.ToString(CultureInfo.InvariantCulture));
         _ = message.Append(" Major-mismatched override registration");
         _ = message.Append(rejections.Count == 1 ? "" : "s");
         _ = message.Append(". Adopters opting into strict validation must rebuild the affected ");
@@ -74,28 +78,32 @@ internal sealed class CustomizationContractValidationGate : IHostedService {
         _ = message.Append("or set FcShellOptions.CustomizationContractValidation = LogAndSkip.\n\n");
 
         for (int i = 0; i < rejections.Count; i++) {
-            CustomizationContractRejection r = rejections[i];
-            _ = message.Append('[').Append(i + 1).Append("] ");
-            _ = message.Append(r.DiagnosticId).Append(' ');
-            _ = message.Append(r.Level).Append(' ');
-            _ = message.Append("projection=").Append(r.ProjectionTypeName).Append(' ');
-            if (!string.IsNullOrWhiteSpace(r.FieldName)) {
-                _ = message.Append("field=").Append(r.FieldName).Append(' ');
-            }
+            CustomizationContractRejection rejection = rejections[i];
+            // The generic host can log this exception. Keep only framework diagnostic codes
+            // and version information from the registration rejection.
+            string diagnosticId = (rejection.Level, rejection.DiagnosticId) switch
+            {
+                (CustomizationLevel.Level2, FcDiagnosticIds.HFC1035_ProjectionTemplateContractVersionMismatch)
+                    or (CustomizationLevel.Level3, FcDiagnosticIds.HFC1041_ProjectionSlotContractVersionMismatch)
+                    or (CustomizationLevel.Level4, FcDiagnosticIds.HFC1045_ProjectionViewOverrideContractVersionMismatch) => rejection.DiagnosticId,
+                _ => FcDiagnosticIds.HFC1601_ManifestInvalid,
+            };
 
-            _ = message.Append("role=").Append(r.Role).Append(' ');
-            _ = message.Append("component=").Append(r.ComponentTypeName).Append(' ');
-            _ = message.Append("decision=").Append(r.Comparison.Decision).Append(' ');
+            _ = message.Append('[').Append(i + 1).Append("] ");
+            _ = message.Append(diagnosticId).Append(' ');
+            _ = message.Append(rejection.Level).Append(' ');
+            _ = message.Append("decision=").Append(rejection.Comparison.Decision).Append(' ');
             _ = message.Append("expected=")
-                .Append(r.Comparison.Expected.Major).Append('.')
-                .Append(r.Comparison.Expected.Minor).Append('.')
-                .Append(r.Comparison.Expected.Build).Append(' ');
+                .Append(rejection.Comparison.Expected.Major).Append('.')
+                .Append(rejection.Comparison.Expected.Minor).Append('.')
+                .Append(rejection.Comparison.Expected.Build).Append(' ');
             _ = message.Append("actual=")
-                .Append(r.Comparison.Actual.Major).Append('.')
-                .Append(r.Comparison.Actual.Minor).Append('.')
-                .Append(r.Comparison.Actual.Build).Append(' ');
-            _ = message.Append("docs=https://hexalith.github.io/FrontComposer/diagnostics/")
-                .Append(r.DiagnosticId).Append('\n');
+                .Append(rejection.Comparison.Actual.Major).Append('.')
+                .Append(rejection.Comparison.Actual.Minor).Append('.')
+                .Append(rejection.Comparison.Actual.Build).Append(' ');
+            _ = message.Append("docs=")
+                .AppendFormat(CultureInfo.InvariantCulture, _diagnosticLinkFormat, diagnosticId)
+                .Append('\n');
         }
 
         string final = message.ToString();
