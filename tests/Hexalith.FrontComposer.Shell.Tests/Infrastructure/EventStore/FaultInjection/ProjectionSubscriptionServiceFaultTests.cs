@@ -355,7 +355,7 @@ public sealed class ProjectionSubscriptionServiceFaultTests {
             ObjectDisposedException lateSubscribe = await Should.ThrowAsync<ObjectDisposedException>(
                 () => sut.SubscribeAsync("billing", "acme", cancellationToken)
                     .WaitAsync(completionTimeout, cancellationToken)).ConfigureAwait(true);
-            lateSubscribe.ObjectName.ShouldBe(typeof(ProjectionSubscriptionService).FullName);
+            lateSubscribe.ObjectName.ShouldBe(nameof(ProjectionSubscriptionService));
             await sut.UnsubscribeAsync("orders", "acme", cancellationToken)
                 .WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
             await sut.BlockStaleGroupsAsync().WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
@@ -372,7 +372,7 @@ public sealed class ProjectionSubscriptionServiceFaultTests {
 
         ObjectDisposedException originalSubscribe = await Should.ThrowAsync<ObjectDisposedException>(
             () => subscribe.WaitAsync(completionTimeout, cancellationToken)).ConfigureAwait(true);
-        originalSubscribe.ObjectName.ShouldBe(typeof(ProjectionSubscriptionService).FullName);
+        originalSubscribe.ObjectName.ShouldBe(nameof(ProjectionSubscriptionService));
         await hubDisposed.WaitAsync(completionTimeout, cancellationToken).ConfigureAwait(true);
         harness.GetHitCount(HarnessCheckpoint.Stop).ShouldBe(1);
         harness.GetHitCount(HarnessCheckpoint.Dispose).ShouldBe(1);

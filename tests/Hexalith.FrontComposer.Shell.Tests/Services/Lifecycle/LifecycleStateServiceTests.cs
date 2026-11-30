@@ -189,24 +189,36 @@ public class LifecycleStateServiceTests {
 
     [Fact]
     public void Subscribe_AfterDispose_ThrowsObjectDisposedException() {
-        // Story 11.21 CA1513 — pin fail-closed post-dispose Subscribe (mirrors McpLifecycleStoreDisposalTests).
         LifecycleStateService service = Create();
         service.Dispose();
 
         ObjectDisposedException disposed = Should.Throw<ObjectDisposedException>(
             () => service.Subscribe("c-disposed", _ => { }));
-        disposed.ObjectName.ShouldBe(typeof(LifecycleStateService).FullName);
+        disposed.ObjectName.ShouldBe(nameof(LifecycleStateService));
+        disposed.Message.ShouldBe(new ObjectDisposedException(nameof(LifecycleStateService)).Message);
     }
 
     [Fact]
     public void Transition_AfterDispose_ThrowsObjectDisposedException() {
-        // Story 11.21 CA1513 — pin fail-closed post-dispose Transition.
         LifecycleStateService service = Create();
         service.Dispose();
 
         ObjectDisposedException disposed = Should.Throw<ObjectDisposedException>(
             () => service.Transition("c-disposed", CommandLifecycleState.Submitting));
-        disposed.ObjectName.ShouldBe(typeof(LifecycleStateService).FullName);
+        disposed.ObjectName.ShouldBe(nameof(LifecycleStateService));
+        disposed.Message.ShouldBe(new ObjectDisposedException(nameof(LifecycleStateService)).Message);
+    }
+
+    [Fact]
+    public void TransitionObservedAfterDisposeUsesShortObjectName()
+    {
+        LifecycleStateService service = Create();
+        service.Dispose();
+
+        ObjectDisposedException disposed = Should.Throw<ObjectDisposedException>(
+            () => service.TransitionObserved("c-disposed", CommandLifecycleState.Submitting, null, DateTimeOffset.UnixEpoch));
+        disposed.ObjectName.ShouldBe(nameof(LifecycleStateService));
+        disposed.Message.ShouldBe(new ObjectDisposedException(nameof(LifecycleStateService)).Message);
     }
 
     [Fact]

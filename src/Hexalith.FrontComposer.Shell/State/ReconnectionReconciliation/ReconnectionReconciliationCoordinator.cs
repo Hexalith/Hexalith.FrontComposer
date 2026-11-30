@@ -359,5 +359,12 @@ public sealed class ReconnectionReconciliationCoordinator : IReconnectionReconci
     }
 
     private void ThrowIfDisposed()
-        => ObjectDisposedException.ThrowIf(_disposed != 0, typeof(ReconnectionReconciliationCoordinator));
+    {
+        if (_disposed != 0)
+        {
+            ThrowDisposed();
+        }
+
+        static void ThrowDisposed() => throw new ObjectDisposedException(nameof(ReconnectionReconciliationCoordinator));
+    }
 }

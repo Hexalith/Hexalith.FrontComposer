@@ -211,7 +211,8 @@ public sealed class ReconnectionReconciliationCoordinatorTests {
 
         ObjectDisposedException disposed = await Should.ThrowAsync<ObjectDisposedException>(
             () => sut.ReconcileAsync(TestContext.Current.CancellationToken));
-        disposed.ObjectName.ShouldBe(typeof(ReconnectionReconciliationCoordinator).FullName);
+        disposed.ObjectName.ShouldBe(nameof(ReconnectionReconciliationCoordinator));
+        disposed.Message.ShouldBe(new ObjectDisposedException(nameof(ReconnectionReconciliationCoordinator)).Message);
     }
 
     [Fact]

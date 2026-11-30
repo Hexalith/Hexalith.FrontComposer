@@ -931,7 +931,14 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
     }
 
     private void ThrowIfDisposed()
-        => ObjectDisposedException.ThrowIf(IsDisposed, typeof(ProjectionSubscriptionService));
+    {
+        if (IsDisposed)
+        {
+            ThrowDisposed();
+        }
+
+        static void ThrowDisposed() => throw new ObjectDisposedException(nameof(ProjectionSubscriptionService));
+    }
 
     private async ValueTask EnsureRequiredAccessTokenAvailableAsync(CancellationToken cancellationToken) {
         if (_configuredAccessTokenProvider is null) {

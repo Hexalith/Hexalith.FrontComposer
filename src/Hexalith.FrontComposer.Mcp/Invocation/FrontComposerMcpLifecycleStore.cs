@@ -326,7 +326,15 @@ public sealed partial class FrontComposerMcpLifecycleStore(
         return Math.Clamp((int)Math.Ceiling(ms), min, max);
     }
 
-    private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+    private void ThrowIfDisposed()
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            ThrowDisposed();
+        }
+
+        static void ThrowDisposed() => throw new ObjectDisposedException(nameof(FrontComposerMcpLifecycleStore));
+    }
 
     private static bool IsIdentifiedPrincipal(FrontComposerMcpAgentContext context)
         => !string.IsNullOrWhiteSpace(context.TenantId) && !string.IsNullOrWhiteSpace(context.UserId);

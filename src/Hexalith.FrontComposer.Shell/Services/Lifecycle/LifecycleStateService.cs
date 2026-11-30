@@ -90,7 +90,7 @@ public sealed class LifecycleStateService : ILifecycleStateService, IAsyncDispos
     public IDisposable Subscribe(string correlationId, Action<CommandLifecycleTransition> onTransition) {
         ArgumentNullException.ThrowIfNull(correlationId);
         ArgumentNullException.ThrowIfNull(onTransition);
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, typeof(LifecycleStateService));
+        ThrowIfDisposed();
 
         Subscription subscription = new(correlationId, onTransition);
 
@@ -179,7 +179,7 @@ public sealed class LifecycleStateService : ILifecycleStateService, IAsyncDispos
         string? messageId,
         bool idempotencyResolved) {
         ArgumentNullException.ThrowIfNull(correlationId);
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, typeof(LifecycleStateService));
+        ThrowIfDisposed();
         _ = TryTransitionForScope(ScopeGeneration, correlationId, newState, messageId, idempotencyResolved);
     }
 
@@ -191,8 +191,18 @@ public sealed class LifecycleStateService : ILifecycleStateService, IAsyncDispos
     public void TransitionObserved(string correlationId, CommandLifecycleState newState, string? messageId, DateTimeOffset observedAt)
     {
         ArgumentNullException.ThrowIfNull(correlationId);
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, typeof(LifecycleStateService));
+        ThrowIfDisposed();
         _ = TryTransitionForScope(ScopeGeneration, correlationId, newState, messageId, false, observedAt);
+    }
+
+    private void ThrowIfDisposed()
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            ThrowDisposed();
+        }
+
+        static void ThrowDisposed() => throw new ObjectDisposedException(nameof(LifecycleStateService));
     }
 
     /// <summary>Transitions only while the scope captured by the caller is still current.</summary>

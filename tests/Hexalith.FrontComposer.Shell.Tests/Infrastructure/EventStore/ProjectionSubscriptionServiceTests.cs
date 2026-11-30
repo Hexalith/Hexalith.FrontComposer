@@ -49,7 +49,8 @@ public sealed class ProjectionSubscriptionServiceTests {
 
         ObjectDisposedException disposed = await Should.ThrowAsync<ObjectDisposedException>(
             () => sut.SubscribeAsync("orders", "acme", TestContext.Current.CancellationToken));
-        disposed.ObjectName.ShouldBe(typeof(ProjectionSubscriptionService).FullName);
+        disposed.ObjectName.ShouldBe(nameof(ProjectionSubscriptionService));
+        disposed.Message.ShouldBe(new ObjectDisposedException(nameof(ProjectionSubscriptionService)).Message);
     }
 
     [Fact]

@@ -10,11 +10,7 @@ using Shouldly;
 namespace Hexalith.FrontComposer.Mcp.Tests.Invocation;
 
 /// <summary>
-/// Story 11.21 CA1513 regression cover. <c>FrontComposerMcpLifecycleStore.ThrowIfDisposed</c> was
-/// rewritten from an explicit <c>throw new ObjectDisposedException(...)</c> to
-/// <see cref="ObjectDisposedException.ThrowIf(bool, object)"/>. The store's fail-closed contract is
-/// that every guarded post-dispose operation still throws <see cref="ObjectDisposedException"/> and
-/// that disposal stays idempotent, so those properties are pinned here rather than left to the analyzer fix.
+/// Pins the store's short disposal exception name and idempotent disposal.
 /// </summary>
 public sealed class McpLifecycleStoreDisposalTests {
     private static readonly FrontComposerMcpAgentContext Reader = new(
@@ -27,8 +23,9 @@ public sealed class McpLifecycleStoreDisposalTests {
         FrontComposerMcpLifecycleStore store = CreateStore();
         store.Dispose();
 
-        _ = Should.Throw<ObjectDisposedException>(
+        ObjectDisposedException disposed = Should.Throw<ObjectDisposedException>(
             () => store.TrackAcknowledged(null!, null!, null!, null!, null!, new CancellationToken(canceled: true)));
+        disposed.ObjectName.ShouldBe(nameof(FrontComposerMcpLifecycleStore));
     }
 
     [Fact]
@@ -36,7 +33,7 @@ public sealed class McpLifecycleStoreDisposalTests {
         FrontComposerMcpLifecycleStore store = CreateStore();
         store.Dispose();
 
-        _ = Should.Throw<ObjectDisposedException>(
+        ObjectDisposedException disposed = Should.Throw<ObjectDisposedException>(
             () => store.TryRecordObservedTransition(new CommandLifecycleTransition(
                 "01JBX0000000000000000000AB",
                 CommandLifecycleState.Idle,
@@ -45,6 +42,7 @@ public sealed class McpLifecycleStoreDisposalTests {
                 DateTimeOffset.UnixEpoch,
                 DateTimeOffset.UnixEpoch,
                 false)));
+        disposed.ObjectName.ShouldBe(nameof(FrontComposerMcpLifecycleStore));
     }
 
     [Fact]
@@ -52,13 +50,15 @@ public sealed class McpLifecycleStoreDisposalTests {
         FrontComposerMcpLifecycleStore store = CreateStore();
         store.Dispose();
 
-        _ = Should.Throw<ObjectDisposedException>(
+        ObjectDisposedException disposed = Should.Throw<ObjectDisposedException>(
             () => store.TryReadSnapshot(
                 "01JBX0000000000000000000AB",
                 Reader,
                 new FrontComposerMcpOptions(),
                 out _,
                 out _));
+        disposed.ObjectName.ShouldBe(nameof(FrontComposerMcpLifecycleStore));
+        disposed.Message.ShouldBe(new ObjectDisposedException(nameof(FrontComposerMcpLifecycleStore)).Message);
     }
 
     [Fact]
