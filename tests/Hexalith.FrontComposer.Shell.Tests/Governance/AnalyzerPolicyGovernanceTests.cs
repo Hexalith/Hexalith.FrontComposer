@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -2187,8 +2188,29 @@ public sealed class AnalyzerPolicyGovernanceTests
         arguments.Add("-getProperty:NoWarn,TreatWarningsAsErrors,AnalysisMode,AnalysisModeNaming");
         arguments.Add("-nologo");
 
-        string output = await RunDotnetAsync(root, [.. arguments]).ConfigureAwait(true);
-        JsonObject properties = RequiredObject(RequiredObject(JsonNode.Parse(output), "evaluation"), "Properties");
+        (int exitCode, string standardOutput, string standardError) = await RunDotnetWithSeparateOutputAsync(
+            root,
+            [.. arguments],
+            DotnetTimeout,
+            TestContext.Current.CancellationToken).ConfigureAwait(true);
+        string diagnostics = $"dotnet {string.Join(' ', arguments)} exited with code {exitCode}.{Environment.NewLine}"
+            + $"Standard output:{Environment.NewLine}{standardOutput}{Environment.NewLine}"
+            + $"Standard error:{Environment.NewLine}{standardError}";
+        exitCode.ShouldBe(0, diagnostics);
+
+        JsonNode? evaluation;
+        try
+        {
+            evaluation = JsonNode.Parse(standardOutput);
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidOperationException(
+                $"MSBuild did not return valid JSON on standard output.{Environment.NewLine}{diagnostics}",
+                exception);
+        }
+
+        JsonObject properties = RequiredObject(RequiredObject(evaluation, "evaluation"), "Properties");
         StringValue(properties, "TreatWarningsAsErrors").ShouldBe("true");
         StringValue(properties, "AnalysisMode").ShouldBe("Recommended");
         if (expectSourceDocNoWarn)
@@ -2602,13 +2624,6 @@ public sealed class AnalyzerPolicyGovernanceTests
         return directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
     }
 
-    private static async Task<string> RunDotnetAsync(string workingDirectory, params string[] arguments)
-    {
-        (int exitCode, string output) = await RunDotnetResultAsync(workingDirectory, arguments).ConfigureAwait(true);
-        exitCode.ShouldBe(0, output);
-        return output;
-    }
-
     private static Task<(int ExitCode, string Output)> RunDotnetResultAsync(
         string workingDirectory,
         params string[] arguments)
@@ -2626,6 +2641,20 @@ public sealed class AnalyzerPolicyGovernanceTests
         TimeSpan deadline,
         CancellationToken cancellationToken)
     {
+        (int exitCode, string standardOutput, string standardError) = await RunDotnetWithSeparateOutputAsync(
+            workingDirectory,
+            arguments,
+            deadline,
+            cancellationToken).ConfigureAwait(true);
+        return (exitCode, standardOutput + standardError);
+    }
+
+    private static Task<(int ExitCode, string StandardOutput, string StandardError)> RunDotnetWithSeparateOutputAsync(
+        string workingDirectory,
+        string[] arguments,
+        TimeSpan deadline,
+        CancellationToken cancellationToken)
+    {
         ProcessStartInfo startInfo = new()
         {
             FileName = "dotnet",
@@ -2637,10 +2666,7 @@ public sealed class AnalyzerPolicyGovernanceTests
             startInfo.ArgumentList.Add(argument);
         }
 
-        return await GovernanceProcessRunner.RunAsync(
-            startInfo,
-            deadline,
-            cancellationToken).ConfigureAwait(true);
+        return GovernanceProcessRunner.RunAsync(startInfo, deadline, cancellationToken);
     }
 
     /// <summary>

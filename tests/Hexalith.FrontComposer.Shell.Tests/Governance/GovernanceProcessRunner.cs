@@ -11,16 +11,16 @@ internal static class GovernanceProcessRunner
     private static readonly TimeSpan CleanupGrace = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// Runs the configured process, returning its exit code and combined standard output and error.
+    /// Runs the configured process, capturing standard output and standard error separately.
     /// </summary>
     /// <param name="startInfo">The fully configured process start information.</param>
     /// <param name="deadline">The maximum duration for process exit and redirected pipe drainage.</param>
     /// <param name="cancellationToken">The caller cancellation token.</param>
-    /// <returns>The process exit code and combined redirected output.</returns>
+    /// <returns>The process exit code and the two redirected output streams.</returns>
     /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="deadline"/> is not positive.</exception>
     /// <exception cref="TimeoutException">Thrown after the process tree is terminated and its output is drained on deadline expiry.</exception>
     /// <exception cref="OperationCanceledException">Thrown after the process tree is terminated and its output is drained on caller cancellation.</exception>
-    internal static Task<(int ExitCode, string Output)> RunAsync(
+    internal static Task<(int ExitCode, string StandardOutput, string StandardError)> RunAsync(
         ProcessStartInfo startInfo,
         TimeSpan deadline,
         CancellationToken cancellationToken)
@@ -28,7 +28,7 @@ internal static class GovernanceProcessRunner
         // Caller cancellation must surface as a faulted OperationCanceledException that still
         // carries the drained child output. Letting RunCoreAsync's task cancel directly would
         // discard that message, so the cancellation signal is relayed through this source.
-        TaskCompletionSource<(int ExitCode, string Output)> completion = new(
+        TaskCompletionSource<(int ExitCode, string StandardOutput, string StandardError)> completion = new(
             TaskCreationOptions.RunContinuationsAsynchronously);
         _ = TransferCompletionAsync(
             RunCoreAsync(startInfo, deadline, cancellationToken),
@@ -36,7 +36,7 @@ internal static class GovernanceProcessRunner
         return completion.Task;
     }
 
-    private static async Task<(int ExitCode, string Output)> RunCoreAsync(
+    private static async Task<(int ExitCode, string StandardOutput, string StandardError)> RunCoreAsync(
         ProcessStartInfo startInfo,
         TimeSpan deadline,
         CancellationToken cancellationToken)
@@ -60,7 +60,7 @@ internal static class GovernanceProcessRunner
 
         Task<string> standardOutput = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
         Task<string> standardError = process.StandardError.ReadToEndAsync(CancellationToken.None);
-        Task<(int ExitCode, string Output)> completion = CompleteAsync(process, standardOutput, standardError);
+        Task<(int ExitCode, string StandardOutput, string StandardError)> completion = CompleteAsync(process, standardOutput, standardError);
 
         // On deadline or cancellation this task is abandoned while `process` is disposed under
         // it, so reading ExitCode can fault. Observe it here to keep that an inert result rather
@@ -114,8 +114,8 @@ internal static class GovernanceProcessRunner
     }
 
     private static async Task TransferCompletionAsync(
-        Task<(int ExitCode, string Output)> run,
-        TaskCompletionSource<(int ExitCode, string Output)> completion)
+        Task<(int ExitCode, string StandardOutput, string StandardError)> run,
+        TaskCompletionSource<(int ExitCode, string StandardOutput, string StandardError)> completion)
     {
         try
         {
@@ -134,14 +134,14 @@ internal static class GovernanceProcessRunner
         }
     }
 
-    private static async Task<(int ExitCode, string Output)> CompleteAsync(
+    private static async Task<(int ExitCode, string StandardOutput, string StandardError)> CompleteAsync(
         Process process,
         Task<string> standardOutput,
         Task<string> standardError)
     {
         await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
         string[] output = await Task.WhenAll(standardOutput, standardError).ConfigureAwait(false);
-        return (process.ExitCode, string.Concat(output));
+        return (process.ExitCode, output[0], output[1]);
     }
 
     private static async Task<(string Output, string CleanupFailure)> TerminateAndDrainAsync(

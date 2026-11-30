@@ -14,14 +14,14 @@ public sealed class GovernanceProcessRunnerTests
     {
         ProcessStartInfo startInfo = ShellProcess("printf 'stdout-success\\n'; printf 'stderr-success\\n' >&2");
 
-        (int exitCode, string output) = await GovernanceProcessRunner.RunAsync(
+        (int exitCode, string standardOutput, string standardError) = await GovernanceProcessRunner.RunAsync(
             startInfo,
             TimeSpan.FromSeconds(10),
             TestContext.Current.CancellationToken).ConfigureAwait(true);
 
         exitCode.ShouldBe(0);
-        output.ShouldContain("stdout-success");
-        output.ShouldContain("stderr-success");
+        standardOutput.TrimEnd().ShouldBe("stdout-success");
+        standardError.TrimEnd().ShouldBe("stderr-success");
     }
 
     [Fact]
@@ -30,14 +30,14 @@ public sealed class GovernanceProcessRunnerTests
         ProcessStartInfo startInfo = ShellProcess(
             "printf 'stdout-success\\n'; printf 'stderr-success\\n' >&2; exit 7");
 
-        (int exitCode, string output) = await GovernanceProcessRunner.RunAsync(
+        (int exitCode, string standardOutput, string standardError) = await GovernanceProcessRunner.RunAsync(
             startInfo,
             TimeSpan.FromSeconds(10),
             TestContext.Current.CancellationToken).ConfigureAwait(true);
 
         exitCode.ShouldBe(7);
-        output.ShouldContain("stdout-success");
-        output.ShouldContain("stderr-success");
+        standardOutput.TrimEnd().ShouldBe("stdout-success");
+        standardError.TrimEnd().ShouldBe("stderr-success");
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class GovernanceProcessRunnerTests
         try
         {
             ProcessStartInfo startInfo = LongRunningShellProcess(childPidPath);
-            Task<(int ExitCode, string Output)> run = GovernanceProcessRunner.RunAsync(
+            Task<(int ExitCode, string StandardOutput, string StandardError)> run = GovernanceProcessRunner.RunAsync(
                 startInfo,
                 TimeSpan.FromSeconds(30),
                 cancellation.Token);
