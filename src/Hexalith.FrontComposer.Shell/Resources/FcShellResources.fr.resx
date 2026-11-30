@@ -269,6 +269,9 @@
     <value>{0}, {1} éléments en attente</value>
     <comment>Story 11.19c AC1 — nom accessible complet. {0}=nom affiché du bounded context ; {1}=nombre agrégé.</comment>
   </data>
+  <data name="HomeCardSinglePendingAriaLabelTemplate" xml:space="preserve">
+    <value>{0}, {1} élément en attente</value>
+  </data>
   <data name="HomeActionQueueSubtitleTemplate" xml:space="preserve">
     <value>{0} {1} en attente d'action</value>
     <comment>Story 4-1 D18 / T8.4 — SHIPPED 2026-04-23 per native-French reviewer (jpiquot@itaneo.com). Singular pluralization issue affects EN+FR equally; ICU lands in Story 9-5.</comment>

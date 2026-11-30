@@ -19,7 +19,9 @@
     string ariaLabel = Card.DisplayCount > 0
         ? string.Format(
             System.Globalization.CultureInfo.CurrentCulture,
-            Localizer["HomeCardPendingAriaLabelTemplate"].Value,
+            Card.DisplayCount == 1
+                ? Localizer["HomeCardSinglePendingAriaLabelTemplate"].Value
+                : Localizer["HomeCardPendingAriaLabelTemplate"].Value,
             Card.Manifest.Name,
             Card.DisplayCount)
         : Card.Manifest.Name;

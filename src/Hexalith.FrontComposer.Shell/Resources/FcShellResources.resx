@@ -302,6 +302,9 @@
     <value>{0}, {1} items pending</value>
     <comment>Story 11.19c AC1 — whole accessible-name template. {0}=bounded-context display name; {1}=aggregate count.</comment>
   </data>
+  <data name="HomeCardSinglePendingAriaLabelTemplate" xml:space="preserve">
+    <value>{0}, {1} item pending</value>
+  </data>
   <data name="HomeActionQueueSubtitleTemplate" xml:space="preserve">
     <value>{0} {1} awaiting your action</value>
     <comment>Story 4-1 D18 / AC6 — contextual subtitle for ActionQueue-annotated projections. {0}=count (badge service), {1}=humanized entity plural. Native-French pre-pass required per D18 / T8.4.</comment>

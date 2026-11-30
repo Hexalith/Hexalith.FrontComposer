@@ -204,11 +204,15 @@ public sealed class FcHomeDirectoryTests : LayoutComponentTestBase {
     }
 
     [Theory]
-    [InlineData("en", "Order processing", "Order processing, 4 items pending")]
-    [InlineData("fr", "Traitement des commandes", "Traitement des commandes, 4 éléments en attente")]
+    [InlineData("en", "Order processing", 1, 0, "Order processing, 1 item pending")]
+    [InlineData("fr", "Traitement des commandes", 1, 0, "Traitement des commandes, 1 élément en attente")]
+    [InlineData("en", "Order processing", 3, 1, "Order processing, 4 items pending")]
+    [InlineData("fr", "Traitement des commandes", 3, 1, "Traitement des commandes, 4 éléments en attente")]
     public void HomeCard_PositiveCount_LocalizesAccessibleName(
         string cultureName,
         string displayName,
+        int stringCount,
+        int intCount,
         string expectedPendingSummary) {
         using CultureScope _ = new(cultureName);
         _registry.GetManifests().Returns([
@@ -219,7 +223,7 @@ public sealed class FcHomeDirectoryTests : LayoutComponentTestBase {
         dispatcher.Dispatch(new SeenCapabilitiesHydratedAction(
             ImmutableHashSet<string>.Empty.WithComparer(StringComparer.Ordinal)));
         dispatcher.Dispatch(new BadgeCountsSeededAction(
-            ImmutableDictionary<Type, int>.Empty.Add(typeof(string), 3).Add(typeof(int), 1)));
+            ImmutableDictionary<Type, int>.Empty.Add(typeof(string), stringCount).Add(typeof(int), intCount)));
 
         IRenderedComponent<FcHomeDirectory> cut = Render<FcHomeDirectory>();
 
@@ -234,9 +238,17 @@ public sealed class FcHomeDirectoryTests : LayoutComponentTestBase {
         cut.FindAll("button.fc-home-card-button .fc-home-card-projection").Count.ShouldBe(2);
         cut.Find("button.fc-home-card-button").TextContent.ShouldContain("String");
         cut.Find("button.fc-home-card-button").TextContent.ShouldContain("Int32");
-        cut.Find("[data-testid='fc-home-card-badge-Orders']").TextContent.Trim().ShouldBe("4");
-        cut.Find("[data-testid='fc-home-card-projection-badge-Orders-String']").TextContent.Trim().ShouldBe("3");
-        cut.Find("[data-testid='fc-home-card-projection-badge-Orders-Int32']").TextContent.Trim().ShouldBe("1");
+        cut.Find("[data-testid='fc-home-card-badge-Orders']").TextContent.Trim()
+            .ShouldBe((stringCount + intCount).ToString(CultureInfo.InvariantCulture));
+        cut.Find("[data-testid='fc-home-card-projection-badge-Orders-String']").TextContent.Trim()
+            .ShouldBe(stringCount.ToString(CultureInfo.InvariantCulture));
+        var intBadges = cut.FindAll("[data-testid='fc-home-card-projection-badge-Orders-Int32']");
+        if (intCount == 0) {
+            intBadges.ShouldBeEmpty();
+        }
+        else {
+            intBadges.ShouldHaveSingleItem().TextContent.Trim().ShouldBe(intCount.ToString(CultureInfo.InvariantCulture));
+        }
     }
 
     [Fact]
