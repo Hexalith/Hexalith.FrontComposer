@@ -85,7 +85,7 @@ include absolute filesystem paths. Single-line fields escape C0 controls
 truncation markers. Multiline migration diffs retain carriage returns, line feeds, and tabs; they
 escape other C0 controls and DEL. C1 controls
 (`U+0080`–`U+009F`) remain unchanged. Diff previews have an 8,000-character per-entry and
-64,000-character aggregate limit, including truncation markers. When the preview budget is
+64,000-character aggregate budget, including truncation markers. When the preview budget is
 exhausted, later entries with diffs show a fixed omission status. These protections do not
 semantically scrub arbitrary usernames, tenant values, or secrets embedded in free-form sidecar
 messages or source diffs. Review captured output before sharing it.
