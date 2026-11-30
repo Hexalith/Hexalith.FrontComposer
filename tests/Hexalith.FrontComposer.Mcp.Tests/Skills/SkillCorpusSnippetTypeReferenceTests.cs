@@ -71,6 +71,49 @@ public sealed class SkillCorpusSnippetTypeReferenceTests
         }
     }
 
+    [Theory]
+    [InlineData("```csharp\nclass Partial { }")]
+    [InlineData("   ```CS\r\nclass Partial { }\r\n")]
+    [InlineData("```csharp")]
+    [InlineData("```csharp\nclass Complete { }\n```\n\n```cs\nclass Partial { }")]
+    [InlineData("```csharp\nclass Partial { }\n```xml")]
+    [InlineData("````csharp\nclass Partial { }\n```")]
+    [InlineData("~~~csharp\nclass Partial { }\n```")]
+    public void ReportsUnterminatedCSharpFences(string markdown)
+    {
+        SkillCorpusValidationResult result = ValidateMarkdown(markdown);
+
+        result.IsValid.ShouldBeFalse();
+        SkillCorpusDiagnostic diagnostic = result.Diagnostics.ShouldHaveSingleItem();
+        diagnostic.Category.ShouldBe(SkillCorpusDiagnosticCategory.BrokenSnippet);
+        diagnostic.Source.ShouldBe(SourcePath);
+        diagnostic.Message.ShouldContain("unterminated");
+    }
+
+    [Theory]
+    [InlineData("```text\nThis remains outside C# validation.")]
+    [InlineData("```css\n@media (color) { }\n```")]
+    [InlineData("````markdown\n```csharp\n[Nonexistent]\nclass Illustrative { }\n```\n````")]
+    [InlineData("~~~markdown\n```csharp\n[Nonexistent]\nclass Illustrative { }\n```\n~~~")]
+    public void IgnoresFencesForOtherLanguages(string markdown)
+        => ValidateMarkdown(markdown).Diagnostics.ShouldBeEmpty();
+
+    [Theory]
+    [InlineData("```` csharp sample\nclass Example { }\n`````  ")]
+    [InlineData("~~~CS\r\nclass Example { }\r\n~~~\t")]
+    public void ValidatesCompleteCSharpFences(string markdown)
+        => ValidateMarkdown(markdown).Diagnostics.ShouldBeEmpty();
+
+    [Fact]
+    public void ChecksCSharpInsideCompleteTildeFences()
+    {
+        SkillCorpusDiagnostic diagnostic = ValidateMarkdown("~~~csharp\n[Nonexistent]\nclass Illustrative { }\n~~~")
+            .Diagnostics.ShouldHaveSingleItem();
+
+        diagnostic.Category.ShouldBe(SkillCorpusDiagnosticCategory.BrokenSnippet);
+        diagnostic.Message.ShouldContain("Nonexistent");
+    }
+
     [Fact]
     public void EmbeddedFrameworkCorpusPassesSnippetValidation()
     {
@@ -87,18 +130,21 @@ public sealed class SkillCorpusSnippetTypeReferenceTests
     private static SkillCorpusValidationResult ValidateSnippet(string snippet)
         => SkillCorpusSnippetValidator.Validate(SnapshotFor(snippet), [typeof(QueryResult<>).Assembly]);
 
+    private static SkillCorpusValidationResult ValidateMarkdown(string markdown)
+        => SkillCorpusSnippetValidator.Validate(SnapshotForMarkdown(markdown), [typeof(QueryResult<>).Assembly]);
+
     private static SkillCorpusSnapshot SnapshotFor(string snippet)
-    {
-        string markdown = $"""
+        => SnapshotForMarkdown($"""
             ```csharp
             {snippet}
             ```
-            """;
-        return new SkillCorpusSnapshot(
+            """);
+
+    private static SkillCorpusSnapshot SnapshotForMarkdown(string markdown)
+        => new(
             [new SkillCorpusResource(
                 "snippet-type-test", "Snippet type test", "1.0.0", "agent", true, true,
                 "frontcomposer://skills/snippet-type-test", 1, SourcePath, true, true,
                 null, markdown, [], [])],
             []);
-    }
 }

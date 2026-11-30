@@ -63,7 +63,10 @@ public sealed class SkillTypeOrganizationGovernanceTests {
             "Hexalith.FrontComposer.Shell.Tests.Bench",
             "Skills"));
 
-        mcpSources.Length.ShouldBe(27, "The approved MCP Skills slice must contain the exact runtime declaration files.");
+        string[] expectedMcpFiles = [.. RuntimeTypeNames.Select(static name => name + ".cs"), "MarkdownCodeFence.cs"];
+        mcpSources.Select(static source => Path.GetFileName(source.Path)).Order(StringComparer.Ordinal)
+            .ShouldBe(expectedMcpFiles.Order(StringComparer.Ordinal),
+                "The approved MCP Skills slice must contain the exact runtime declarations and the internal fence parser.");
         benchSources.Length.ShouldBe(30, "The approved Bench Skills slice must contain 29 harness declarations plus BenchmarkHarnessTests.");
         FindOrganizationViolations(mcpSources.Concat(benchSources)).ShouldBeEmpty();
     }

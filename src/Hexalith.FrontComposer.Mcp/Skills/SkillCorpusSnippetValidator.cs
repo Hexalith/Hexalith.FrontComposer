@@ -51,37 +51,58 @@ public static class SkillCorpusSnippetValidator {
 
         List<SkillCorpusDiagnostic> diagnostics = [.. snapshot.Diagnostics];
         foreach (SkillCorpusResource resource in snapshot.Resources) {
-            foreach (string snippet in ExtractCSharpFences(resource.Markdown)) {
-                ValidateSnippet(resource, snippet, vocabularySimple, vocabularyFull, frameworkNamespaces, diagnostics);
-            }
+            ValidateCSharpFences(resource, vocabularySimple, vocabularyFull, frameworkNamespaces, diagnostics);
         }
 
         return new SkillCorpusValidationResult(diagnostics);
     }
 
-    private static IEnumerable<string> ExtractCSharpFences(string markdown) {
-        string[] lines = markdown.Split('\n');
-        bool inside = false;
+    private static void ValidateCSharpFences(
+        SkillCorpusResource resource,
+        HashSet<string> vocabularySimple,
+        HashSet<string> vocabularyFull,
+        HashSet<string> frameworkNamespaces,
+        List<SkillCorpusDiagnostic> diagnostics)
+    {
+        MarkdownCodeFence? openFence = null;
+        bool isCSharp = false;
         StringBuilder current = new();
-        foreach (string raw in lines) {
-            string trimmed = raw.TrimStart();
-            if (trimmed.StartsWith("```", StringComparison.Ordinal)) {
-                if (inside) {
-                    yield return current.ToString();
-                    _ = current.Clear();
-                    inside = false;
-                }
-                else if (trimmed.StartsWith("```csharp", StringComparison.OrdinalIgnoreCase)
-                    || trimmed.StartsWith("```cs", StringComparison.OrdinalIgnoreCase)) {
-                    inside = true;
-                }
+        foreach (string line in resource.Markdown.Split('\n'))
+        {
+            if (openFence is MarkdownCodeFence fence)
+            {
+                if (fence.IsClosing(line))
+                {
+                    if (isCSharp)
+                    {
+                        ValidateSnippet(resource, current.ToString(), vocabularySimple, vocabularyFull, frameworkNamespaces, diagnostics);
+                        _ = current.Clear();
+                    }
 
-                continue;
+                    openFence = null;
+                    isCSharp = false;
+                }
+                else if (isCSharp)
+                {
+                    _ = current.AppendLine(line);
+                }
             }
+            else if (MarkdownCodeFence.TryOpen(line, out MarkdownCodeFence opening, out ReadOnlySpan<char> info))
+            {
+                openFence = opening;
+                int separator = info.IndexOfAny(' ', '\t');
+                ReadOnlySpan<char> language = separator < 0 ? info : info[..separator];
+                isCSharp = language.Equals("csharp", StringComparison.OrdinalIgnoreCase)
+                    || language.Equals("cs", StringComparison.OrdinalIgnoreCase);
+            }
+        }
 
-            if (inside) {
-                _ = current.AppendLine(raw);
-            }
+        if (isCSharp)
+        {
+            diagnostics.Add(new SkillCorpusDiagnostic(
+                SkillCorpusDiagnosticCategory.BrokenSnippet,
+                resource.SourceDoc,
+                "Skill snippet has an unterminated C# fence."));
         }
     }
 
