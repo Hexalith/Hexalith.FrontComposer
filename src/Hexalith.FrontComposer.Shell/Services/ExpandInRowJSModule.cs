@@ -112,6 +112,10 @@ public sealed class ExpandInRowJSModule : IExpandInRowJSModule, IAsyncDisposable
         try {
             module = await snapshot.ConfigureAwait(false);
         }
+        catch (InvalidOperationException) {
+            // Prerender made interop unavailable before a module could be imported.
+            return;
+        }
         catch (JSDisconnectedException) {
             return;
         }
