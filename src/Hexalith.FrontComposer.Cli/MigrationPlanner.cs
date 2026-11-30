@@ -18,7 +18,16 @@ internal static class MigrationPlanner {
         MetadataReference.CreateFromFile(typeof(Enumerable).Assembly.Location),
     ];
 
-    public static async Task<MigrationPlan> PlanAsync(string projectPath, MigrationEdge edge, CancellationToken cancellationToken) {
+    public static Task<MigrationPlan> PlanAsync(string projectPath, MigrationEdge edge, CancellationToken cancellationToken)
+        => PlanAsync(projectPath, edge, new FrontComposerMigrationCodeFixProvider(), cancellationToken);
+
+    /// <summary>Plans migration using the specified provider and validates its operations before accepting any edits.</summary>
+    internal static async Task<MigrationPlan> PlanAsync(
+        string projectPath,
+        MigrationEdge edge,
+        CodeFixProvider provider,
+        CancellationToken cancellationToken)
+    {
         string projectDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath))!;
         HashSet<string>? submoduleRoots = SubmoduleBoundaryReader.Read(projectDirectory);
         if (submoduleRoots is null)
@@ -97,7 +106,6 @@ internal static class MigrationPlanner {
             return new MigrationPlan(documentSet.ProjectDirectory, edge, [], entries);
         }
 
-        FrontComposerMigrationCodeFixProvider provider = new();
         foreach ((DocumentId documentId, ProjectDocument projectDocument) in documentsById.OrderBy(x => x.Value.RelativePath, StringComparer.Ordinal)) {
             cancellationToken.ThrowIfCancellationRequested();
             Document document = workspace.CurrentSolution.GetDocument(documentId)!;
@@ -176,8 +184,8 @@ internal static class MigrationPlanner {
 
             if (unsupportedOperation) {
                 // AC28 strict read: any rejected/non-allowlisted CodeActionOperation in this file
-                // discards every safe-fix planned for this file and emits a single ManualOnly entry
-                // tagged with the diagnostic id that actually triggered the rejection.
+                // discards every safe fix planned for this file. Keep the manual guidance already gathered.
+                entries.AddRange(fileEntries);
                 entries.Add(ManualOnly(failingDiagnosticId, projectDocument.RelativePath, edge));
                 continue;
             }
