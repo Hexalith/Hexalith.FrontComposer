@@ -32,13 +32,22 @@ internal static class ProjectDocumentLoader {
         XElement[] properties = [.. UnconditionalItems(project, "PropertyGroup")];
         bool sdkProject = !string.IsNullOrWhiteSpace((string?)project.Attribute("Sdk"))
             || project.Elements(project.Name.Namespace + "Sdk").Any();
-        if ((sdkProject || compileItems.Count == 0) && AllowsDefaultCompileItems(properties)) {
-            string excludes = DefaultCompileExcludes(project, projectDirectory, properties, sdkProject);
-            documents.AddRange(EnumerateGlob(projectDirectory, "**/*.cs", excludes, link: null));
-        }
+        try
+        {
+            if ((sdkProject || compileItems.Count == 0) && AllowsDefaultCompileItems(properties))
+            {
+                string excludes = DefaultCompileExcludes(project, projectDirectory, properties, sdkProject);
+                documents.AddRange(EnumerateGlob(projectDirectory, "**/*.cs", excludes, link: null));
+            }
 
-        foreach ((string include, string exclude, string? link) in compileItems) {
-            documents.AddRange(EnumerateGlob(projectDirectory, include, exclude, link));
+            foreach ((string include, string exclude, string? link) in compileItems)
+            {
+                documents.AddRange(EnumerateGlob(projectDirectory, include, exclude, link));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new ProjectDocumentSet(projectDirectory, [], "Project source files could not be enumerated during migration planning.");
         }
 
         return new ProjectDocumentSet(
@@ -239,7 +248,19 @@ internal static class ProjectDocumentLoader {
             return [];
         }
 
-        return Directory.Exists(searchRoot) ? EnumerateFiles(projectDirectory, searchRoot, filePattern, search, excludes) : [];
+        FileAttributes rootAttributes;
+        try
+        {
+            rootAttributes = File.GetAttributes(searchRoot);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return [];
+        }
+
+        return (rootAttributes & FileAttributes.Directory) != 0
+            ? EnumerateFiles(projectDirectory, searchRoot, filePattern, search, excludes)
+            : [];
     }
 
     private static IEnumerable<string> EnumerateFiles(string projectDirectory, string searchRoot, string pattern, SearchOption search, string[][] excludes) {
