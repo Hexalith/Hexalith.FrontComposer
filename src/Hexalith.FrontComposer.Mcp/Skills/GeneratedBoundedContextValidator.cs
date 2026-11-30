@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
@@ -56,25 +57,36 @@ public static partial class GeneratedBoundedContextValidator {
         ArgumentNullException.ThrowIfNull(files);
 
         GeneratedCodeFile[] input = [.. files];
+        string[] projectDirectories = [.. input.Select(GetProjectDirectory).OfType<string>()
+            .Distinct(StringComparer.Ordinal).OrderByDescending(static directory => directory.Length)];
+        CompilationUnitSyntax?[] sourceRoots = [.. input.Select(ParseAuthoredSource)];
+        IEnumerable<CompilationUnitSyntax> authoredSources = sourceRoots.OfType<CompilationUnitSyntax>();
+        TypeDeclarationSyntax[] declarations = [.. authoredSources
+            .SelectMany(static source => source.DescendantNodes().OfType<TypeDeclarationSyntax>())];
+        HashSet<(SyntaxTree Source, string Namespace, string Name, int Arity)> fileLocalTypes = declarations
+            .Where(static type => type.Modifiers.Any(SyntaxKind.FileKeyword))
+            .Select(type => GetFileLocalTypeIdentity(type, GetNamespaceName(type)))
+            .ToHashSet();
+        HashSet<(string Project, string Type, string? LocalFile)> partialCommands = declarations
+            .Where(static type => IsClassType(type) && type.Modifiers.Any(SyntaxKind.PartialKeyword) && HasCommandAttribute(type))
+            .Select(type => GetPartialTypeIdentity(type, projectDirectories, fileLocalTypes))
+            .ToHashSet();
         List<GeneratedCodeDiagnostic> diagnostics = [];
-        string path = string.Empty;
 
         try
         {
-            foreach (GeneratedCodeFile file in input)
+            for (int i = 0; i < input.Length; i++)
             {
-                path = file.Path;
-                ValidateFile(file, diagnostics, isMatch);
+                ValidateFile(input[i], sourceRoots[i], projectDirectories, fileLocalTypes, partialCommands, diagnostics);
             }
 
-            path = string.Empty;
-            ValidateContext(input, diagnostics, isMatch);
+            ValidateContext(input, authoredSources, diagnostics, isMatch);
         }
         catch (RegexMatchTimeoutException)
         {
             diagnostics.Add(new GeneratedCodeDiagnostic(
                 GeneratedCodeFailureCategory.Unknown,
-                path,
+                string.Empty,
                 "Generated bounded-context validation timed out."));
         }
 
@@ -83,6 +95,7 @@ public static partial class GeneratedBoundedContextValidator {
 
     private static void ValidateContext(
         GeneratedCodeFile[] input,
+        IEnumerable<CompilationUnitSyntax> authoredSources,
         List<GeneratedCodeDiagnostic> diagnostics,
         Func<Regex, string, bool> isMatch)
     {
@@ -95,27 +108,18 @@ public static partial class GeneratedBoundedContextValidator {
         bool hasRegistration = false;
         bool hasValidator = false;
         bool hasTests = false;
-        foreach (GeneratedCodeFile file in input)
+        foreach (CompilationUnitSyntax source in authoredSources)
         {
-            string path = file.Path.TrimEnd();
-            if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
-                || path.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            foreach (SyntaxNode node in CSharpSyntaxTree.ParseText(file.Content).GetRoot().DescendantNodes())
+            foreach (SyntaxNode node in source.DescendantNodes())
             {
                 switch (node)
                 {
                     case TypeDeclarationSyntax type when !type.Identifier.IsMissing
                         && !type.ContainsDiagnostics
-                        && (type is ClassDeclarationSyntax
-                            || (type is RecordDeclarationSyntax record && !record.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword))):
+                        && IsClassType(type):
                         if (type.Modifiers.Any(SyntaxKind.PartialKeyword))
                         {
-                            hasCommand = hasCommand
-                                || HasAttribute(type.AttributeLists, "type", ContractsAttributesNamespace, "Command");
+                            hasCommand = hasCommand || HasCommandAttribute(type);
                             hasProjection = hasProjection
                                 || HasAttribute(type.AttributeLists, "type", ContractsAttributesNamespace, "Projection");
                         }
@@ -188,6 +192,94 @@ public static partial class GeneratedBoundedContextValidator {
         }
     }
 
+    private static CompilationUnitSyntax? ParseAuthoredSource(GeneratedCodeFile file)
+    {
+        string path = NormalizePath(file.Path);
+        return path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+            && !path.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
+            ? CSharpSyntaxTree.ParseText(file.Content, path: path).GetCompilationUnitRoot()
+            : null;
+    }
+
+    private static bool IsClassType(TypeDeclarationSyntax type)
+        => type is ClassDeclarationSyntax
+            || (type is RecordDeclarationSyntax record && !record.ClassOrStructKeyword.IsKind(SyntaxKind.StructKeyword));
+
+    private static bool HasCommandAttribute(TypeDeclarationSyntax type)
+        => GetAttributes(type.AttributeLists, "type").Any(static attribute => IsCommandAttribute(attribute.Name));
+
+    private static bool IsCommandAttribute(NameSyntax name)
+    {
+        if (name is IdentifierNameSyntax identifier)
+        {
+            string shortName = identifier.Identifier.ValueText;
+            UsingDirectiveSyntax? alias = FindUsingAlias(identifier, shortName);
+            if (alias is null && !identifier.Identifier.Text.StartsWith('@'))
+            {
+                alias = FindUsingAlias(identifier, shortName + "Attribute");
+            }
+
+            if (alias is not null)
+            {
+                return alias.NamespaceOrType is QualifiedNameSyntax target
+                    && MatchesTypeName(target, ContractsAttributesNamespace, "CommandAttribute");
+            }
+        }
+
+        return MatchesTypeName(name, ContractsAttributesNamespace, "Command")
+            || MatchesTypeName(name, ContractsAttributesNamespace, "CommandAttribute");
+    }
+
+    private static UsingDirectiveSyntax? FindUsingAlias(SyntaxNode use, string name)
+        => use.Ancestors().SelectMany(static scope => scope switch
+        {
+            BaseNamespaceDeclarationSyntax declaration => declaration.Usings,
+            CompilationUnitSyntax unit => unit.Usings,
+            _ => default,
+        }).FirstOrDefault(directive => directive.Alias?.Name.Identifier.ValueText == name);
+
+    private static string? GetProjectDirectory(GeneratedCodeFile file)
+    {
+        string path = NormalizePath(file.Path);
+        return path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ? path[..(path.LastIndexOf('/') + 1)] : null;
+    }
+
+    private static (string Project, string Type, string? LocalFile) GetPartialTypeIdentity(
+        TypeDeclarationSyntax type,
+        string[] projectDirectories,
+        HashSet<(SyntaxTree Source, string Namespace, string Name, int Arity)> fileLocalTypes)
+    {
+        string namespaceName = GetNamespaceName(type);
+        TypeDeclarationSyntax[] types = [.. type.AncestorsAndSelf().OfType<TypeDeclarationSyntax>().Reverse()];
+        string typeName = string.Join('+', types.Select(static declaration =>
+            string.Create(CultureInfo.InvariantCulture, $"{declaration.Identifier.ValueText}`{declaration.Arity}")));
+        string path = type.SyntaxTree.FilePath;
+        string project = projectDirectories.FirstOrDefault(directory => path.StartsWith(directory, StringComparison.Ordinal)) ?? string.Empty;
+        string? localFile = fileLocalTypes.Contains(GetFileLocalTypeIdentity(types[0], namespaceName)) ? path : null;
+        return (project, namespaceName + ":" + typeName, localFile);
+    }
+
+    private static string GetNamespaceName(TypeDeclarationSyntax type)
+        => string.Join('.', type.Ancestors().OfType<BaseNamespaceDeclarationSyntax>()
+            .Reverse().Select(static scope => string.Concat(scope.Name.DescendantTokens().Select(token => token.ValueText))));
+
+    private static (SyntaxTree Source, string Namespace, string Name, int Arity) GetFileLocalTypeIdentity(
+        TypeDeclarationSyntax type,
+        string namespaceName)
+        => (type.SyntaxTree, namespaceName, type.Identifier.ValueText, type.Arity);
+
+    private static bool HasReservedIdentityMember(TypeDeclarationSyntax type)
+        => (type.ParameterList?.Parameters.Any(static parameter => IsReservedIdentityName(parameter.Identifier)) ?? false)
+            || type.Members.Any(static member => member switch
+            {
+                PropertyDeclarationSyntax property => IsReservedIdentityName(property.Identifier),
+                FieldDeclarationSyntax field => field.Declaration.Variables.Any(static variable => IsReservedIdentityName(variable.Identifier)),
+                _ => false,
+            });
+
+    private static bool IsReservedIdentityName(SyntaxToken identifier)
+        => identifier.ValueText is "TenantId" or "UserId";
+
     private static bool HasImplementation(MethodDeclarationSyntax method)
         => !method.ContainsDiagnostics && (method.Body is { Statements.Count: > 0 } || method.ExpressionBody is not null);
 
@@ -210,12 +302,14 @@ public static partial class GeneratedBoundedContextValidator {
                 && HasAttribute(method.AttributeLists, "method", TestAttributesNamespace, "Fact"));
 
     private static bool HasAttribute(SyntaxList<AttributeListSyntax> lists, string target, string namespaceName, string name)
+        => GetAttributes(lists, target).Any(attribute => MatchesTypeName(attribute.Name, namespaceName, name)
+            || MatchesTypeName(attribute.Name, namespaceName, name + "Attribute"));
+
+    private static IEnumerable<AttributeSyntax> GetAttributes(SyntaxList<AttributeListSyntax> lists, string target)
         => lists
             .Where(list => list.Target is null || list.Target.Identifier.ValueText == target)
             .SelectMany(list => list.Attributes)
-            .Any(attribute => !attribute.ContainsDiagnostics
-                && (MatchesTypeName(attribute.Name, namespaceName, name)
-                    || MatchesTypeName(attribute.Name, namespaceName, name + "Attribute")));
+            .Where(static attribute => !attribute.ContainsDiagnostics);
 
     private static bool MatchesTypeName(TypeSyntax? type, string namespaceName, string name)
     {
@@ -244,11 +338,13 @@ public static partial class GeneratedBoundedContextValidator {
 
     private static void ValidateFile(
         GeneratedCodeFile file,
-        List<GeneratedCodeDiagnostic> diagnostics,
-        Func<Regex, string, bool> isMatch)
+        CompilationUnitSyntax? source,
+        string[] projectDirectories,
+        HashSet<(SyntaxTree Source, string Namespace, string Name, int Arity)> fileLocalTypes,
+        HashSet<(string Project, string Type, string? LocalFile)> partialCommands,
+        List<GeneratedCodeDiagnostic> diagnostics)
     {
-        // P-? trim trailing whitespace/CR from path inputs.
-        string normalizedPath = file.Path.Replace('\\', '/').TrimEnd();
+        string normalizedPath = NormalizePath(file.Path);
 
         if (normalizedPath.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase) && !normalizedPath.Contains("/obj/", StringComparison.OrdinalIgnoreCase)) {
             diagnostics.Add(new GeneratedCodeDiagnostic(
@@ -257,10 +353,11 @@ public static partial class GeneratedBoundedContextValidator {
                 "Generated files must not be hand-edited."));
         }
 
-        // P-8: detect tenant-spoofing fields via word-boundary-anchored field-declaration regex
-        // rather than a substring scan, so legitimate property names like `RecipientUserId` or
-        // `LastTenantIdentifier` do not produce false positives.
-        if (isMatch(CommandClassRegex(), file.Content) && isMatch(SpoofedTenantUserFieldRegex(), file.Content)) {
+        if (source is not null && source.DescendantNodes().OfType<TypeDeclarationSyntax>().Any(type =>
+            IsClassType(type) && HasReservedIdentityMember(type)
+            && (HasCommandAttribute(type) || (type.Modifiers.Any(SyntaxKind.PartialKeyword)
+                && partialCommands.Contains(GetPartialTypeIdentity(type, projectDirectories, fileLocalTypes))))))
+        {
             diagnostics.Add(new GeneratedCodeDiagnostic(
                 GeneratedCodeFailureCategory.TenantSpoofing,
                 file.Path,
@@ -274,6 +371,8 @@ public static partial class GeneratedBoundedContextValidator {
             ValidateProjectShape(file, diagnostics);
         }
     }
+
+    private static string NormalizePath(string path) => path.Replace('\\', '/').TrimEnd();
 
     private static void ValidateProjectShape(GeneratedCodeFile file, List<GeneratedCodeDiagnostic> diagnostics)
     {
@@ -384,18 +483,6 @@ public static partial class GeneratedBoundedContextValidator {
             GeneratedCodeFailureCategory.PackageBoundary,
             file.Path,
             "Unsafe MSBuild project shape is not allowed."));
-
-    // P-9: bounded match plus timeout. NonBacktracking would compile this into a symbolic
-    // NFA that exceeds the default node limit because of the `[\s\S]*?` span; using the standard
-    // engine with a 500 ms timeout is safer and more predictable for adversarial inputs.
-    [GeneratedRegex("\\[Command\\b[\\s\\S]*?class\\s+\\w+Command", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 500)]
-    private static partial Regex CommandClassRegex();
-
-    // P-8: anchor the field detector to access-modifier + field/property declarations of the
-    // exact `TenantId` or `UserId` member name. This rejects spoof injections without flagging
-    // legitimate properties whose names happen to contain those substrings.
-    [GeneratedRegex("\\b(?:public|protected|internal|private)\\s+(?:static\\s+|virtual\\s+|override\\s+|sealed\\s+|partial\\s+|required\\s+)*(?:string|System\\.String|Guid|System\\.Guid)\\s+(?:TenantId|UserId)\\b", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 500)]
-    private static partial Regex SpoofedTenantUserFieldRegex();
 
     [GeneratedRegex("^Add(?:[A-Z]\\w*)?FrontComposer\\w*$", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 500)]
     private static partial Regex RegistrationNameRegex();

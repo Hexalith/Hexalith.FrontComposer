@@ -147,8 +147,8 @@ public sealed class GeneratedCodeValidatorTests {
     [Fact]
     public void Validator_DoesNotFlagLegitimateUserIdSubstringFields() {
         // P-8: the spoof detector should not flag fields whose names happen to contain the
-        // substring "UserId" (e.g., RecipientUserId, LastTenantIdentifier). The check anchors
-        // on a strict access-modifier + type + exact-member-name pattern.
+        // substring "UserId" (e.g., RecipientUserId, LastTenantIdentifier). The check uses
+        // each member's exact identifier.
         GeneratedCodeValidationResult result = GeneratedBoundedContextValidator.Validate([
             new GeneratedCodeFile("Sales/Sales.csproj", """
                 <Project Sdk="Microsoft.NET.Sdk">
@@ -260,16 +260,13 @@ public sealed class GeneratedCodeValidatorTests {
         result.Diagnostics.ShouldContain(d => d.Category == GeneratedCodeFailureCategory.SourceToolsManifest);
     }
 
-    /// <summary>Verifies rejection in both regex phases and preservation of existing diagnostics.</summary>
+    /// <summary>Verifies rejection when the registration matcher times out and preserves prior diagnostics.</summary>
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void Validator_RegexTimeout_RejectsWithoutExposingExceptionDetails(bool duringContext, bool existingViolation)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Validator_RegexTimeout_RejectsWithoutExposingExceptionDetails(bool existingViolation)
     {
         GeneratedCodeFile[] input = CreateValidContext();
-        GeneratedCodeFile command = input.Single(file => file.Path == "Billing/CreateInvoiceCommand.cs");
         GeneratedCodeFile generated = new("Billing/Generated.g.cs", "// Sample generated content");
         if (existingViolation)
         {
@@ -280,9 +277,7 @@ public sealed class GeneratedCodeValidatorTests {
             input,
             (pattern, content) =>
             {
-                if (duringContext
-                    ? content == "AddBillingFrontComposer"
-                    : content == command.Content && pattern.IsMatch("[Command] class CreateInvoiceCommand"))
+                if (content == "AddBillingFrontComposer")
                 {
                     throw new RegexMatchTimeoutException(content, pattern.ToString(), pattern.MatchTimeout);
                 }
@@ -293,7 +288,7 @@ public sealed class GeneratedCodeValidatorTests {
         result.IsValid.ShouldBeFalse();
         GeneratedCodeDiagnostic timeout = new(
             GeneratedCodeFailureCategory.Unknown,
-            duringContext ? string.Empty : command.Path,
+            string.Empty,
             "Generated bounded-context validation timed out.");
         if (existingViolation)
         {
