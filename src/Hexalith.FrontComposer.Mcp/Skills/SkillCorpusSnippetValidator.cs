@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Text;
 
@@ -8,11 +9,8 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Hexalith.FrontComposer.Mcp.Skills;
 
 /// <summary>
-/// P-42: Roslyn symbol-existence validator for fenced C# snippets in the skill corpus. Extracts
-/// every <c>```csharp</c> fence, parses it as a syntax tree, walks identifier and qualified-name
-/// nodes, and verifies each referenced top-level type resolves in one of the supplied
-/// framework assemblies. Lighter than full semantic compilation (which T4 marks "where feasible")
-/// but stronger than the metadata-only `publicApiReferences` check.
+/// Checks attributes and explicitly qualified framework types in fenced C# skill snippets
+/// against the public types in the supplied assemblies.
 /// </summary>
 public static class SkillCorpusSnippetValidator {
     public static SkillCorpusValidationResult Validate(
@@ -23,11 +21,9 @@ public static class SkillCorpusSnippetValidator {
 
         Assembly[] assemblies = [.. publicApiAssemblies];
 
-        // Gather the type-name vocabulary the snippets are allowed to reference. This includes
-        // simple type names (e.g., `CommandAttribute`) and full names. Snippet identifiers that
-        // do not match any vocabulary entry are flagged.
         HashSet<string> vocabularySimple = new(StringComparer.Ordinal);
         HashSet<string> vocabularyFull = new(StringComparer.Ordinal);
+        HashSet<string> frameworkNamespaces = new(StringComparer.Ordinal);
         foreach (Assembly assembly in assemblies) {
             foreach (Type type in assembly.GetExportedTypes()) {
                 _ = vocabularySimple.Add(type.Name);
@@ -36,7 +32,13 @@ public static class SkillCorpusSnippetValidator {
                 }
 
                 if (!string.IsNullOrEmpty(type.FullName)) {
-                    _ = vocabularyFull.Add(type.FullName);
+                    // Roslyn uses a dot for nested types; reflection uses a plus.
+                    _ = vocabularyFull.Add(type.FullName.Replace('+', '.'));
+                }
+
+                if (type.Namespace is { Length: > 0 } typeNamespace)
+                {
+                    _ = frameworkNamespaces.Add(typeNamespace);
                 }
             }
         }
@@ -50,7 +52,7 @@ public static class SkillCorpusSnippetValidator {
         List<SkillCorpusDiagnostic> diagnostics = [.. snapshot.Diagnostics];
         foreach (SkillCorpusResource resource in snapshot.Resources) {
             foreach (string snippet in ExtractCSharpFences(resource.Markdown)) {
-                ValidateSnippet(resource, snippet, vocabularySimple, vocabularyFull, diagnostics);
+                ValidateSnippet(resource, snippet, vocabularySimple, vocabularyFull, frameworkNamespaces, diagnostics);
             }
         }
 
@@ -88,6 +90,7 @@ public static class SkillCorpusSnippetValidator {
         string snippet,
         HashSet<string> vocabularySimple,
         HashSet<string> vocabularyFull,
+        HashSet<string> frameworkNamespaces,
         List<SkillCorpusDiagnostic> diagnostics) {
         SyntaxTree tree = CSharpSyntaxTree.ParseText(snippet);
         SyntaxNode root = tree.GetRoot();
@@ -99,8 +102,7 @@ public static class SkillCorpusSnippetValidator {
             return;
         }
 
-        // Walk attributes — these are the identifiers most likely to drift if framework code
-        // renames an attribute. Also walk QualifiedName tokens for full-name references.
+        // Preserve attribute shorthand and the existing simple-name vocabulary.
         foreach (AttributeSyntax attribute in root.DescendantNodes().OfType<AttributeSyntax>()) {
             string name = attribute.Name.ToString();
             if (vocabularyFull.Contains(name)) {
@@ -117,7 +119,211 @@ public static class SkillCorpusSnippetValidator {
                 resource.SourceDoc,
                 $"Skill snippet references attribute '{name}' that is not in the validated framework assemblies."));
         }
+
+        HashSet<string> declaredTypes = root.DescendantNodes()
+            .Where(node => node is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax)
+            .Select(GetDeclarationName)
+            .ToHashSet(StringComparer.Ordinal);
+        HashSet<string> declaredQualifiers = GetDeclaredQualifiers(root, declaredTypes);
+
+        foreach (NameSyntax name in root.DescendantNodes().OfType<NameSyntax>())
+        {
+            if (name is not (QualifiedNameSyntax or AliasQualifiedNameSyntax)
+                || !IsTypeReference(name)
+                || GetMetadataName(name, declaredQualifiers) is not string metadataName)
+            {
+                continue;
+            }
+
+            if (vocabularyFull.Contains(metadataName) || declaredTypes.Contains(metadataName)
+                || !HasFrameworkQualifier(metadataName, frameworkNamespaces, vocabularyFull, declaredTypes))
+            {
+                continue;
+            }
+
+            // A using alias can target a namespace as well as a type.
+            if (name.Parent is UsingDirectiveSyntax { Alias: not null }
+                && (frameworkNamespaces.Contains(metadataName)
+                    || frameworkNamespaces.Any(value => value.StartsWith(metadataName + ".", StringComparison.Ordinal))))
+            {
+                continue;
+            }
+
+            diagnostics.Add(new SkillCorpusDiagnostic(
+                SkillCorpusDiagnosticCategory.BrokenSnippet,
+                resource.SourceDoc,
+                $"Skill snippet references type '{name}' that is not in the validated framework assemblies."));
+        }
     }
+
+    private static bool HasFrameworkQualifier(
+        string metadataName,
+        HashSet<string> frameworkNamespaces,
+        HashSet<string> frameworkTypes,
+        HashSet<string> declaredTypes)
+    {
+        // The final segment of a type-only name is a type. In its qualifiers, only
+        // generic syntax or an exact exported type distinguishes a type from a namespace.
+        bool nextSegmentIsType = true;
+        int separator = metadataName.LastIndexOf('.');
+        while (separator >= 0)
+        {
+            string qualifier = metadataName[..separator];
+            if (declaredTypes.Contains(qualifier))
+            {
+                return false;
+            }
+
+            if (frameworkTypes.Contains(qualifier) || (nextSegmentIsType && frameworkNamespaces.Contains(qualifier)))
+            {
+                return true;
+            }
+
+            separator = qualifier.LastIndexOf('.');
+            nextSegmentIsType = qualifier.AsSpan(separator + 1).Contains('`');
+        }
+
+        return false;
+    }
+
+    private static HashSet<string> GetDeclaredQualifiers(SyntaxNode root, HashSet<string> declaredTypes)
+    {
+        HashSet<string> qualifiers = new(declaredTypes, StringComparer.Ordinal);
+        foreach (BaseNamespaceDeclarationSyntax ns in root.DescendantNodes().OfType<BaseNamespaceDeclarationSyntax>())
+        {
+            string namespaceName = GetDeclarationName(ns);
+            // A dotted namespace declaration also declares each of its parent namespaces.
+            while (qualifiers.Add(namespaceName))
+            {
+                int separator = namespaceName.LastIndexOf('.');
+                if (separator < 0)
+                {
+                    break;
+                }
+
+                namespaceName = namespaceName[..separator];
+            }
+        }
+
+        return qualifiers;
+    }
+
+    private static string GetDeclarationName(SyntaxNode declaration)
+        => string.Join('.', declaration.AncestorsAndSelf().Reverse()
+            .Select(node => node is BaseNamespaceDeclarationSyntax ns
+                ? string.Join('.', ns.Name.DescendantTokens().Where(token => token.IsKind(SyntaxKind.IdentifierToken))
+                    .Select(token => token.ValueText))
+                : GetDeclaredTypeSegment(node))
+            .Where(segment => segment.Length > 0));
+
+    private static string GetDeclaredTypeSegment(SyntaxNode declaration)
+        => declaration switch
+        {
+            TypeDeclarationSyntax type => GetMetadataSegment(type.Identifier.ValueText, type.Arity),
+            EnumDeclarationSyntax type => type.Identifier.ValueText,
+            DelegateDeclarationSyntax type => GetMetadataSegment(type.Identifier.ValueText, type.Arity),
+            _ => string.Empty,
+        };
+
+    private static bool IsTypeReference(NameSyntax name)
+        => name.Parent switch
+        {
+            NameSyntax or AttributeSyntax or BaseNamespaceDeclarationSyntax => false,
+            UsingDirectiveSyntax directive => directive.Alias is not null || directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword),
+            _ => SyntaxFacts.IsInTypeOnlyContext(name),
+        };
+
+    private static string? GetMetadataName(NameSyntax name, HashSet<string> declaredQualifiers)
+        => name switch
+        {
+            QualifiedNameSyntax qualified => Qualify(GetMetadataName(qualified.Left, declaredQualifiers), qualified.Right),
+            AliasQualifiedNameSyntax alias when alias.Alias.Identifier.Text == "global" => GetMetadataSegment(alias.Name),
+            AliasQualifiedNameSyntax alias => Qualify(ResolveQualifier(alias.Alias, declaredQualifiers), alias.Name),
+            IdentifierNameSyntax identifier => ResolveQualifier(identifier, declaredQualifiers) ?? identifier.Identifier.ValueText,
+            SimpleNameSyntax simple => GetMetadataSegment(simple),
+            _ => null,
+        };
+
+    private static string? Qualify(string? qualifier, SimpleNameSyntax name)
+        => qualifier is null ? null : qualifier + "." + GetMetadataSegment(name);
+
+    private static string GetMetadataSegment(SimpleNameSyntax name)
+        => GetMetadataSegment(name.Identifier.ValueText, name is GenericNameSyntax generic ? generic.Arity : 0);
+
+    private static string GetMetadataSegment(string name, int arity)
+        => arity == 0 ? name : string.Create(CultureInfo.InvariantCulture, $"{name}`{arity}");
+
+    private static string? ResolveQualifier(IdentifierNameSyntax identifier, HashSet<string> declaredQualifiers)
+    {
+        // A using target can see enclosing aliases but not the aliases in its own scope.
+        string name = identifier.Identifier.ValueText;
+        bool allowLocalQualifier = identifier.Parent is not AliasQualifiedNameSyntax;
+        bool skipUsingScope = false;
+        foreach (SyntaxNode scope in identifier.Ancestors())
+        {
+            SyntaxList<UsingDirectiveSyntax> directives;
+            switch (scope)
+            {
+                case UsingDirectiveSyntax:
+                    skipUsingScope = true;
+                    continue;
+                case CompilationUnitSyntax unit:
+                    directives = unit.Usings;
+                    break;
+                case BaseNamespaceDeclarationSyntax declaration:
+                    directives = declaration.Usings;
+                    break;
+                case TypeDeclarationSyntax:
+                    directives = default;
+                    break;
+                default:
+                    continue;
+            }
+
+            // An alias-qualified name explicitly requests an alias. Dot qualification can
+            // instead bind a nearer declaration, including one in a different namespace block.
+            string scopeName = GetDeclarationName(scope);
+            string qualifiedName = QualifyDeclaration(scopeName, name);
+            if (allowLocalQualifier && declaredQualifiers.Contains(qualifiedName))
+            {
+                return qualifiedName;
+            }
+
+            if (!skipUsingScope)
+            {
+                foreach (UsingDirectiveSyntax directive in directives)
+                {
+                    if (directive.Alias?.Name.Identifier.ValueText == name)
+                    {
+                        return directive.NamespaceOrType is NameSyntax target
+                            ? GetMetadataName(target, declaredQualifiers)
+                            : null;
+                    }
+                }
+            }
+
+            skipUsingScope = false;
+            if (allowLocalQualifier && scope is BaseNamespaceDeclarationSyntax ns)
+            {
+                // A prefix of a dotted namespace can supply a nearer declaration before
+                // lookup reaches using directives in the next outer syntax scope.
+                for (NameSyntax namespaceName = ns.Name; namespaceName is QualifiedNameSyntax part; namespaceName = part.Left)
+                {
+                    scopeName = scopeName[..scopeName.LastIndexOf('.')];
+                    qualifiedName = QualifyDeclaration(scopeName, name);
+                    if (declaredQualifiers.Contains(qualifiedName))
+                    {
+                        return qualifiedName;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static string QualifyDeclaration(string scopeName, string name)
+        => scopeName.Length == 0 ? name : scopeName + "." + name;
 
     private static readonly string[] BuiltinKnownIdentifiers = [
         "string", "int", "long", "bool", "void", "object", "byte", "char", "double", "float",
