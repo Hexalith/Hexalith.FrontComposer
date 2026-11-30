@@ -75,6 +75,7 @@ public sealed class SkillCorpusSnippetTypeReferenceTests
     [InlineData("```csharp\nclass Partial { }")]
     [InlineData("   ```CS\r\nclass Partial { }\r\n")]
     [InlineData("```csharp")]
+    [InlineData("```csharp{1}\nclass Partial { }")]
     [InlineData("```csharp\nclass Complete { }\n```\n\n```cs\nclass Partial { }")]
     [InlineData("```csharp\nclass Partial { }\n```xml")]
     [InlineData("````csharp\nclass Partial { }\n```")]
@@ -104,11 +105,14 @@ public sealed class SkillCorpusSnippetTypeReferenceTests
     public void ValidatesCompleteCSharpFences(string markdown)
         => ValidateMarkdown(markdown).Diagnostics.ShouldBeEmpty();
 
-    [Fact]
-    public void ChecksCSharpInsideCompleteTildeFences()
+    [Theory]
+    [InlineData("~~~csharp\n[Nonexistent]\nclass Illustrative { }\n~~~")]
+    [InlineData("```csharp{1}\n[Nonexistent]\nclass Illustrative { }\n```")]
+    [InlineData("```CS{1,3-4}\n[Nonexistent]\nclass Illustrative { }\n```")]
+    [InlineData("- Example\n\n    ```csharp\n    [Nonexistent]\n    class Illustrative { }\n    ```")]
+    public void ChecksCSharpWithSupportedFenceInfoAndIndentation(string markdown)
     {
-        SkillCorpusDiagnostic diagnostic = ValidateMarkdown("~~~csharp\n[Nonexistent]\nclass Illustrative { }\n~~~")
-            .Diagnostics.ShouldHaveSingleItem();
+        SkillCorpusDiagnostic diagnostic = ValidateMarkdown(markdown).Diagnostics.ShouldHaveSingleItem();
 
         diagnostic.Category.ShouldBe(SkillCorpusDiagnosticCategory.BrokenSnippet);
         diagnostic.Message.ShouldContain("Nonexistent");

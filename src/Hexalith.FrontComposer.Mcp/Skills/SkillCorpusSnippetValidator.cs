@@ -57,6 +57,15 @@ public static class SkillCorpusSnippetValidator {
         return new SkillCorpusValidationResult(diagnostics);
     }
 
+    /// <summary>Identifies a C# fence info string, including compact line-highlight metadata.</summary>
+    internal static bool IsCSharpInfo(ReadOnlySpan<char> info)
+    {
+        int separator = info.IndexOfAny(' ', '\t', '{');
+        ReadOnlySpan<char> language = separator < 0 ? info : info[..separator];
+        return language.Equals("csharp", StringComparison.OrdinalIgnoreCase)
+            || language.Equals("cs", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static void ValidateCSharpFences(
         SkillCorpusResource resource,
         HashSet<string> vocabularySimple,
@@ -90,10 +99,7 @@ public static class SkillCorpusSnippetValidator {
             else if (MarkdownCodeFence.TryOpen(line, out MarkdownCodeFence opening, out ReadOnlySpan<char> info))
             {
                 openFence = opening;
-                int separator = info.IndexOfAny(' ', '\t');
-                ReadOnlySpan<char> language = separator < 0 ? info : info[..separator];
-                isCSharp = language.Equals("csharp", StringComparison.OrdinalIgnoreCase)
-                    || language.Equals("cs", StringComparison.OrdinalIgnoreCase);
+                isCSharp = IsCSharpInfo(info);
             }
         }
 
