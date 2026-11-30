@@ -2511,10 +2511,15 @@ public sealed class AnalyzerPolicyGovernanceTests
             requiredNoWarn.Except(effectiveNoWarn, StringComparer.Ordinal).ShouldBeEmpty(
                 $"{project} ({targetFramework}) must retain all source documentation suppressions.");
             effectiveNoWarn.ShouldNotContain(
-                static id => id == "1591" || id.Equals("CS1591", StringComparison.OrdinalIgnoreCase),
+                static id => IsMissingDocumentationWarning(id),
                 "CS1591 must remain controlled by the approved EditorConfig scopes.");
         }
     }
+
+    private static bool IsMissingDocumentationWarning(string warningId)
+        => warningId.Equals("CS1591", StringComparison.OrdinalIgnoreCase)
+            || (int.TryParse(warningId, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int warningNumber)
+                && warningNumber == 1591);
 
     private static async Task ValidateCompileSpecimensAsync(string root)
     {
