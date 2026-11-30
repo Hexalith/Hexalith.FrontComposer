@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 using Hexalith.FrontComposer.Mcp.Skills;
 
 using Shouldly;
@@ -7,36 +9,7 @@ namespace Hexalith.FrontComposer.Mcp.Tests.Skills;
 public sealed class GeneratedCodeValidatorTests {
     [Fact]
     public void Validator_AcceptsGoodGeneratedBoundedContextShape() {
-        GeneratedCodeValidationResult result = GeneratedBoundedContextValidator.Validate([
-            new GeneratedCodeFile("Billing/Billing.csproj", """
-                <Project Sdk="Microsoft.NET.Sdk">
-                  <PropertyGroup>
-                    <TargetFramework>net10.0</TargetFramework>
-                  </PropertyGroup>
-                  <ItemGroup>
-                    <PackageReference Include="Hexalith.FrontComposer.Contracts" Version="1.0.0" />
-                  </ItemGroup>
-                </Project>
-                """),
-            new GeneratedCodeFile("Billing/CreateInvoiceCommand.cs", """
-                using Hexalith.FrontComposer.Contracts.Attributes;
-                namespace Billing;
-                [Command]
-                [BoundedContext("Billing")]
-                public partial class CreateInvoiceCommand { public string MessageId { get; set; } = ""; public string InvoiceNumber { get; set; } = ""; }
-                """),
-            new GeneratedCodeFile("Billing/InvoiceProjection.cs", """
-                using Hexalith.FrontComposer.Contracts.Attributes;
-                namespace Billing;
-                [Projection]
-                [BoundedContext("Billing")]
-                public partial class InvoiceProjection { public string InvoiceNumber { get; set; } = ""; }
-                """),
-            new GeneratedCodeFile("Billing/BillingRegistration.cs", "namespace Billing; public static class BillingRegistration { public static void AddBillingFrontComposer() {} }"),
-            new GeneratedCodeFile("Billing/CreateInvoiceCommandValidator.cs", "namespace Billing; public sealed class CreateInvoiceCommandValidator {}"),
-            new GeneratedCodeFile("Billing.Tests/CreateInvoiceCommandTests.cs", "namespace Billing.Tests; public sealed class CreateInvoiceCommandTests {}"),
-            new GeneratedCodeFile("Billing/obj/Debug/net10.0/FrontComposer.McpManifest.g.cs", "generated manifest"),
-        ]);
+        GeneratedCodeValidationResult result = GeneratedBoundedContextValidator.Validate(CreateValidContext());
 
         result.IsValid.ShouldBeTrue();
         result.Diagnostics.ShouldBeEmpty();
@@ -220,4 +193,89 @@ public sealed class GeneratedCodeValidatorTests {
 
         result.Diagnostics.ShouldContain(d => d.Category == GeneratedCodeFailureCategory.SourceToolsManifest);
     }
+
+    /// <summary>Verifies rejection in both regex phases and preservation of existing diagnostics.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Validator_RegexTimeout_RejectsWithoutExposingExceptionDetails(bool duringContext, bool existingViolation)
+    {
+        GeneratedCodeFile[] input = CreateValidContext();
+        GeneratedCodeFile command = input.Single(file => file.Path == "Billing/CreateInvoiceCommand.cs");
+        GeneratedCodeFile generated = new("Billing/Generated.g.cs", "// Sample generated content");
+        if (existingViolation)
+        {
+            input = [generated, .. input];
+        }
+
+        GeneratedCodeValidationResult result = GeneratedBoundedContextValidator.Validate(
+            input,
+            (pattern, content) =>
+            {
+                // Both command predicates match a command class. Only the aggregate predicate
+                // also matches the bare attribute.
+                if (content == command.Content
+                    && pattern.IsMatch("[Command] class CreateInvoiceCommand")
+                    && pattern.IsMatch("[Command]") == duringContext)
+                {
+                    throw new RegexMatchTimeoutException(content, pattern.ToString(), pattern.MatchTimeout);
+                }
+
+                return pattern.IsMatch(content);
+            });
+
+        result.IsValid.ShouldBeFalse();
+        GeneratedCodeDiagnostic timeout = new(
+            GeneratedCodeFailureCategory.Unknown,
+            duringContext ? string.Empty : command.Path,
+            "Generated bounded-context validation timed out.");
+        if (existingViolation)
+        {
+            result.Diagnostics.ShouldBe([
+                new GeneratedCodeDiagnostic(
+                    GeneratedCodeFailureCategory.GeneratedFileEdit,
+                    generated.Path,
+                    "Generated files must not be hand-edited."),
+                timeout,
+            ]);
+        }
+        else
+        {
+            result.Diagnostics.ShouldHaveSingleItem().ShouldBe(timeout);
+        }
+    }
+
+    private static GeneratedCodeFile[] CreateValidContext() =>
+        [
+            new GeneratedCodeFile("Billing/Billing.csproj", """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net10.0</TargetFramework>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageReference Include="Hexalith.FrontComposer.Contracts" Version="1.0.0" />
+                  </ItemGroup>
+                </Project>
+                """),
+            new GeneratedCodeFile("Billing/CreateInvoiceCommand.cs", """
+                using Hexalith.FrontComposer.Contracts.Attributes;
+                namespace Billing;
+                [Command]
+                [BoundedContext("Billing")]
+                public partial class CreateInvoiceCommand { public string MessageId { get; set; } = ""; public string InvoiceNumber { get; set; } = ""; }
+                """),
+            new GeneratedCodeFile("Billing/InvoiceProjection.cs", """
+                using Hexalith.FrontComposer.Contracts.Attributes;
+                namespace Billing;
+                [Projection]
+                [BoundedContext("Billing")]
+                public partial class InvoiceProjection { public string InvoiceNumber { get; set; } = ""; }
+                """),
+            new GeneratedCodeFile("Billing/BillingRegistration.cs", "namespace Billing; public static class BillingRegistration { public static void AddBillingFrontComposer() {} }"),
+            new GeneratedCodeFile("Billing/CreateInvoiceCommandValidator.cs", "namespace Billing; public sealed class CreateInvoiceCommandValidator {}"),
+            new GeneratedCodeFile("Billing.Tests/CreateInvoiceCommandTests.cs", "namespace Billing.Tests; public sealed class CreateInvoiceCommandTests {}"),
+            new GeneratedCodeFile("Billing/obj/Debug/net10.0/FrontComposer.McpManifest.g.cs", "generated manifest"),
+        ];
 }

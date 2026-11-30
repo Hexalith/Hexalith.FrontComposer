@@ -18,25 +18,57 @@ public static partial class GeneratedBoundedContextValidator {
         "Shouldly",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    public static GeneratedCodeValidationResult Validate(IEnumerable<GeneratedCodeFile> files) {
+    /// <summary>Validates generated bounded-context files and reports admission failures.</summary>
+    public static GeneratedCodeValidationResult Validate(IEnumerable<GeneratedCodeFile> files)
+        => Validate(files, static (pattern, content) => pattern.IsMatch(content));
+
+    /// <summary>Validates files using the specified matcher for regex predicates.</summary>
+    internal static GeneratedCodeValidationResult Validate(
+        IEnumerable<GeneratedCodeFile> files,
+        Func<Regex, string, bool> isMatch)
+    {
         ArgumentNullException.ThrowIfNull(files);
 
         GeneratedCodeFile[] input = [.. files];
         List<GeneratedCodeDiagnostic> diagnostics = [];
+        string path = string.Empty;
 
-        foreach (GeneratedCodeFile file in input) {
-            ValidateFile(file, diagnostics);
+        try
+        {
+            foreach (GeneratedCodeFile file in input)
+            {
+                path = file.Path;
+                ValidateFile(file, diagnostics, isMatch);
+            }
+
+            path = string.Empty;
+            ValidateContext(input, diagnostics, isMatch);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            diagnostics.Add(new GeneratedCodeDiagnostic(
+                GeneratedCodeFailureCategory.Unknown,
+                path,
+                "Generated bounded-context validation timed out."));
         }
 
+        return new GeneratedCodeValidationResult(diagnostics);
+    }
+
+    private static void ValidateContext(
+        GeneratedCodeFile[] input,
+        List<GeneratedCodeDiagnostic> diagnostics,
+        Func<Regex, string, bool> isMatch)
+    {
         // P-40: accumulate every category instead of short-circuiting on PackageBoundary.
         // A single run that has both a package-boundary issue AND tenant-spoofing should report
         // both so consumers can prioritize and authors can fix in one round-trip.
 
-        bool hasCommand = input.Any(f => CommandAttributeRegex().IsMatch(f.Content));
-        bool hasProjection = input.Any(f => ProjectionAttributeRegex().IsMatch(f.Content));
+        bool hasCommand = input.Any(f => isMatch(CommandAttributeRegex(), f.Content));
+        bool hasProjection = input.Any(f => isMatch(ProjectionAttributeRegex(), f.Content));
         // P-10: registration must invoke a method matching `\bAdd[A-Z]\w*FrontComposer\w*\(` —
         // the substring heuristic was too loose to be useful.
-        bool hasRegistration = input.Any(f => RegistrationCallRegex().IsMatch(f.Content));
+        bool hasRegistration = input.Any(f => isMatch(RegistrationCallRegex(), f.Content));
         bool hasValidator = input.Any(f => f.Path.Contains("Validator", StringComparison.OrdinalIgnoreCase));
         bool hasTests = input.Any(f => f.Path.Contains(".Tests", StringComparison.OrdinalIgnoreCase) || f.Path.EndsWith("Tests.cs", StringComparison.OrdinalIgnoreCase));
         // P-11: precise `/obj/` segment match so `MyObjective/file.g.cs` does not slip through.
@@ -89,11 +121,13 @@ public static partial class GeneratedBoundedContextValidator {
                 "",
                 "Generated bounded context did not compile."));
         }
-
-        return new GeneratedCodeValidationResult(diagnostics);
     }
 
-    private static void ValidateFile(GeneratedCodeFile file, List<GeneratedCodeDiagnostic> diagnostics) {
+    private static void ValidateFile(
+        GeneratedCodeFile file,
+        List<GeneratedCodeDiagnostic> diagnostics,
+        Func<Regex, string, bool> isMatch)
+    {
         // P-? trim trailing whitespace/CR from path inputs.
         string normalizedPath = file.Path.Replace('\\', '/').TrimEnd();
 
@@ -107,7 +141,7 @@ public static partial class GeneratedBoundedContextValidator {
         // P-8: detect tenant-spoofing fields via word-boundary-anchored field-declaration regex
         // rather than a substring scan, so legitimate property names like `RecipientUserId` or
         // `LastTenantIdentifier` do not produce false positives.
-        if (CommandClassRegex().IsMatch(file.Content) && SpoofedTenantUserFieldRegex().IsMatch(file.Content)) {
+        if (isMatch(CommandClassRegex(), file.Content) && isMatch(SpoofedTenantUserFieldRegex(), file.Content)) {
             diagnostics.Add(new GeneratedCodeDiagnostic(
                 GeneratedCodeFailureCategory.TenantSpoofing,
                 file.Path,
@@ -124,7 +158,7 @@ public static partial class GeneratedBoundedContextValidator {
             return;
         }
 
-        if (UnsafeProjectShapeRegex().IsMatch(file.Content)) {
+        if (isMatch(UnsafeProjectShapeRegex(), file.Content)) {
             diagnostics.Add(new GeneratedCodeDiagnostic(
                 GeneratedCodeFailureCategory.PackageBoundary,
                 file.Path,
