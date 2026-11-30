@@ -140,13 +140,12 @@ public static partial class GeneratedBoundedContextValidator {
             }
         }
 
-        // P-11: precise `/obj/` segment match so `MyObjective/file.g.cs` does not slip through.
-        // Path is normalized to forward slashes before the comparison.
-        bool hasSourceToolsManifest = input.Any(f => {
-            string normalized = f.Path.Replace('\\', '/');
-            return normalized.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
-                && normalized.Contains("/obj/", StringComparison.OrdinalIgnoreCase)
-                && f.Content.Contains("manifest", StringComparison.OrdinalIgnoreCase);
+        bool hasSourceToolsManifest = input.Any(file =>
+        {
+            string normalizedPath = NormalizePath(file.Path);
+            return normalizedPath.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
+                && IsUnderObjDirectory(normalizedPath)
+                && file.Content.Contains("manifest", StringComparison.OrdinalIgnoreCase);
         });
 
         if (!hasCommand || !hasProjection) {
@@ -346,7 +345,8 @@ public static partial class GeneratedBoundedContextValidator {
     {
         string normalizedPath = NormalizePath(file.Path);
 
-        if (normalizedPath.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase) && !normalizedPath.Contains("/obj/", StringComparison.OrdinalIgnoreCase)) {
+        if (normalizedPath.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase) && !IsUnderObjDirectory(normalizedPath))
+        {
             diagnostics.Add(new GeneratedCodeDiagnostic(
                 GeneratedCodeFailureCategory.GeneratedFileEdit,
                 file.Path,
@@ -373,6 +373,67 @@ public static partial class GeneratedBoundedContextValidator {
     }
 
     private static string NormalizePath(string path) => path.Replace('\\', '/').TrimEnd();
+
+    private static bool IsUnderObjDirectory(string normalizedPath)
+    {
+        if (normalizedPath.StartsWith("../", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!normalizedPath.Contains("/../", StringComparison.Ordinal))
+        {
+            return normalizedPath.StartsWith("obj/", StringComparison.OrdinalIgnoreCase)
+                || normalizedPath.Contains("/obj/", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // A drive or UNC share prefix anchors traversal independently of the host OS.
+        int rootDepth = 0;
+        if (normalizedPath.Length >= 3 && normalizedPath.StartsWith("//", StringComparison.Ordinal)
+            && normalizedPath[2] != '/')
+        {
+            rootDepth = 2;
+        }
+        else if (normalizedPath.Length >= 3 && char.IsAsciiLetter(normalizedPath[0])
+            && normalizedPath[1] == ':' && normalizedPath[2] == '/')
+        {
+            rootDepth = 1;
+        }
+
+        int depth = 0;
+        int objDepth = 0;
+        foreach (string segment in normalizedPath.Split('/'))
+        {
+            if (segment is "" or ".")
+            {
+                continue;
+            }
+
+            if (segment == "..")
+            {
+                if (depth <= rootDepth)
+                {
+                    return false;
+                }
+
+                if (depth == objDepth)
+                {
+                    objDepth = 0;
+                }
+
+                depth--;
+                continue;
+            }
+
+            depth++;
+            if (objDepth == 0 && segment.Equals("obj", StringComparison.OrdinalIgnoreCase))
+            {
+                objDepth = depth;
+            }
+        }
+
+        return objDepth != 0 && depth > objDepth;
+    }
 
     private static void ValidateProjectShape(GeneratedCodeFile file, List<GeneratedCodeDiagnostic> diagnostics)
     {
