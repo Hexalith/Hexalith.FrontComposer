@@ -30,7 +30,7 @@ public static class SkillBenchmarkArtifactWriter {
 
         // Treat identity and provenance metadata as evidence text too. Reject unsafe
         // values so the artifact retains the exact identity supplied by its producer.
-        string[] artifactText =
+        string?[] artifactText =
         [
             .. result.SanitizedDiagnostics,
             result.PromptId,
@@ -44,18 +44,19 @@ public static class SkillBenchmarkArtifactWriter {
             result.CorpusHash,
             result.RedactionPolicyVersion,
             result.ProviderId,
-            result.ProviderFingerprint ?? string.Empty,
+            result.ProviderFingerprint,
             result.CacheKey,
             result.SanitizedArtifactToken,
         ];
 
-        if (artifactText.Any(static value => LooksLikeLocalPathRegex.IsMatch(value)))
+        if (artifactText.Any(static value => value is not null && LooksLikeLocalPathRegex.IsMatch(value)))
         {
             return SanitizationShapeDiagnostic;
         }
 
         if (artifactText.Any(static value =>
-            !string.Equals(value, SkillBenchmarkSummarySanitizer.Sanitize(value), StringComparison.Ordinal)))
+            value is not null
+            && !string.Equals(value, SkillBenchmarkSummarySanitizer.Sanitize(value), StringComparison.Ordinal)))
         {
             return UnsafeSummaryDiagnostic;
         }

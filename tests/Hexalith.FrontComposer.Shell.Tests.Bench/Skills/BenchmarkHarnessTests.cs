@@ -492,11 +492,13 @@ public sealed class BenchmarkHarnessTests {
         SkillBenchmarkArtifactWriter.TryBuildArtifact(result).Diagnostics.ShouldContain(SkillBenchmarkArtifactWriter.UnsafeSummaryDiagnostic);
     }
 
-    [Fact]
-    public void ResultPersistenceAndGate_BlockMissingProviderMetadata() {
+    [Theory]
+    [InlineData("")]
+    [InlineData(null)]
+    public void ResultPersistenceAndGate_BlockMissingProviderMetadata(string? providerId) {
         var promptSet = SkillBenchmarkPromptSet.LoadEmbeddedV1();
         SkillBenchmarkResult[] results = [.. promptSet.Prompts.Select((prompt, index) => BenchmarkResultFor(prompt.Id, index < 16))];
-        SkillBenchmarkResult missingMetadata = results[0] with { ProviderId = string.Empty };
+        SkillBenchmarkResult missingMetadata = results[0] with { ProviderId = providerId! };
 
         SkillBenchmarkArtifactWriter.CanPersist(missingMetadata).ShouldBeFalse();
         SkillBenchmarkArtifactWriter.TryBuildArtifact(missingMetadata).Diagnostics.ShouldContain(SkillBenchmarkArtifactWriter.MissingProviderMetadataDiagnostic);
