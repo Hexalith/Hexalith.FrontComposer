@@ -36,7 +36,7 @@ public sealed class Cs1591DocumentationPolicyTests
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     [Theory]
-    [InlineData("net10.0")]
+    [InlineData("net11.0")]
     [InlineData("netstandard2.0")]
     public async Task ContractsDocumentationPolicy_EffectiveNoWarn_ExcludesCs1591(string targetFramework)
     {
