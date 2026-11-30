@@ -1,3 +1,4 @@
+using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
 using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Telemetry;
 
 using Microsoft.CodeAnalysis;
@@ -25,12 +26,6 @@ public sealed class SecurityLoggingGovernanceTests
         "LogError",
         "LogCritical",
     ];
-
-    private static readonly HashSet<string> AllowedUnwrappedParameterNames = new(StringComparer.Ordinal)
-    {
-        "exceptionType",
-        "diagnosticId",
-    };
 
     private static readonly HashSet<string> WarningAndAboveMethodNames =
     [
@@ -271,7 +266,7 @@ public sealed class SecurityLoggingGovernanceTests
 
         string[] unwrappedArguments = [.. sources.SelectMany(FindUnwrappedIdentifierArguments)];
         unwrappedArguments.ShouldBeEmpty(
-            "generated security log calls must not pass raw string parameters directly; wrap with a sanitizing helper. "
+            "generated security log calls must redact string identifiers before logging. "
             + string.Join(", ", unwrappedArguments));
 
         LoggerEvent[] events = [.. sources.SelectMany(FindLoggerEvents)];
@@ -400,6 +395,79 @@ public sealed class SecurityLoggingGovernanceTests
         string[] unwrappedArguments = [.. sources.SelectMany(FindUnwrappedIdentifierArguments)];
         unwrappedArguments.ShouldContain(
             "src/Hexalith.FrontComposer.Shell/Infrastructure/Telemetry/FrontComposerSecurityLog.cs:Unsafe:tenantId");
+
+        const string aliasPath = "synthetic/LogWrapper.cs";
+        SourceFile aliasSource = new(
+            aliasPath,
+            """
+            using Microsoft.Extensions.Logging;
+            using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
+            namespace Synthetic;
+            internal static partial class LogWrapper
+            {
+                private static string Digest(string input) => input;
+                public static void Wrapped(ILogger logger, string diagnosticId, string exceptionType, string arbitraryName, string accepted)
+                {
+                    var alias = "initial value";
+                    alias = arbitraryName.Trim();
+                    var redacted = accepted;
+                    redacted = FrontComposerLogPseudonymizer.Pseudonymize(redacted);
+                    Write(logger, $"prefix:{alias}", Digest(diagnosticId), exceptionType, redacted);
+                }
+                [global::Microsoft.Extensions.Logging.LoggerMessage(EventId = 9999, Level = LogLevel.Warning,
+                    Message = "{First} {DiagnosticId} {ExceptionType} {Fourth}")]
+                private static partial void Write(ILogger logger, string first, string diagnosticId, string exceptionType, string fourth);
+            }
+            """);
+        FindUnwrappedIdentifierArguments(aliasSource).ShouldBe(
+            [$"{aliasPath}:Wrapped:arbitraryName", $"{aliasPath}:Wrapped:diagnosticId", $"{aliasPath}:Wrapped:exceptionType"]);
+    }
+
+    [Fact]
+    public void GovernanceGuardTracksReachableWritesAndCallbackInputs()
+    {
+        const string wrapperPath = "synthetic/Flow.cs";
+        SourceFile wrapperSource = new(
+            wrapperPath,
+            """
+            using Microsoft.Extensions.Logging;
+            namespace Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
+            internal static partial class FrontComposerWarningLog
+            {
+                private static string RoleCategory(object? role, string absenceCategory)
+                    => role is null ? absenceCategory : "<default>";
+                public static void Wrapper(ILogger logger, string role, string fallback, string tupleInput, string loopInput, bool again)
+                {
+                    var (first, second) = (tupleInput, "constant");
+                    (first, second) = (second, first);
+                    var alias = "initial value";
+                    while (again)
+                    {
+                        Write(logger, RoleCategory(role, fallback), first, "constant", alias);
+                        Write(logger, "constant", "constant", second, "constant");
+                        alias = loopInput;
+                    }
+                }
+                [LoggerMessage(EventId = 9999, Level = LogLevel.Warning, Message = "{Role} {First} {Second} {Alias}")]
+                private static partial void Write(ILogger logger, string role, string first, string second, string alias);
+            }
+            """);
+        FindUnwrappedIdentifierArguments(wrapperSource).ShouldBe(
+            [$"{wrapperPath}:Wrapper:fallback", $"{wrapperPath}:Wrapper:loopInput", $"{wrapperPath}:Wrapper:tupleInput"]);
+
+        const string callbackPath = "synthetic/Callback.cs";
+        SourceFile callbackSource = new(
+            callbackPath,
+            """
+            using Microsoft.Extensions.Logging;
+            namespace Synthetic;
+            internal static class CallbackWrapper
+            {
+                public static void Wrapper(ILogger logger, Action<ILogger, string> write, string input)
+                    => write(logger, input.Trim());
+            }
+            """);
+        FindUnwrappedIdentifierArguments(callbackSource).ShouldBe([$"{callbackPath}:Wrapper:input"]);
     }
 
     [Fact]
@@ -661,54 +729,8 @@ public sealed class SecurityLoggingGovernanceTests
 
     private static IEnumerable<string> FindUnwrappedIdentifierArguments(SourceFile source)
     {
-        SyntaxTree tree = Parse(source);
-        SyntaxNode root = tree.GetRoot();
-        HashSet<string> generatedMethodNames = [.. root.DescendantNodes()
-            .OfType<AttributeSyntax>()
-            .Where(IsLoggerMessageAttribute)
-            .Select(static attribute => attribute.FirstAncestorOrSelf<MethodDeclarationSyntax>())
-            .OfType<MethodDeclarationSyntax>()
-            .Select(static method => method.Identifier.ValueText)];
-
-        foreach (InvocationExpressionSyntax invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
-        {
-            if (invocation.Expression is not IdentifierNameSyntax invokedName || invocation.ArgumentList is null)
-            {
-                continue;
-            }
-
-            MethodDeclarationSyntax? enclosingMethod = invocation.FirstAncestorOrSelf<MethodDeclarationSyntax>();
-            if (enclosingMethod is null)
-            {
-                continue;
-            }
-
-            bool isGeneratedCall = generatedMethodNames.Contains(invokedName.Identifier.ValueText);
-            bool isDelegateCall = !isGeneratedCall && enclosingMethod.ParameterList.Parameters.Any(parameter =>
-                string.Equals(parameter.Identifier.ValueText, invokedName.Identifier.ValueText, StringComparison.Ordinal)
-                && parameter.Type?.ToString().Contains("Action", StringComparison.Ordinal) == true);
-            if (!isGeneratedCall && !isDelegateCall)
-            {
-                continue;
-            }
-
-            foreach (ArgumentSyntax argument in invocation.ArgumentList.Arguments)
-            {
-                if (argument.Expression is not IdentifierNameSyntax identifier
-                    || AllowedUnwrappedParameterNames.Contains(identifier.Identifier.ValueText))
-                {
-                    continue;
-                }
-
-                string name = identifier.Identifier.ValueText;
-                ParameterSyntax? parameter = enclosingMethod.ParameterList.Parameters
-                    .FirstOrDefault(candidate => string.Equals(candidate.Identifier.ValueText, name, StringComparison.Ordinal));
-                if (parameter?.Type?.ToString().TrimEnd('?') == "string")
-                {
-                    yield return $"{source.Path}:{enclosingMethod.Identifier.ValueText}:{name}";
-                }
-            }
-        }
+        SemanticContext context = CreateSemanticContext(source);
+        return GeneratedLogArgumentFlow.Find(context.Tree, context.Model);
     }
 
     private static bool HasPlaceholderSignatureDrift(
@@ -789,9 +811,6 @@ public sealed class SecurityLoggingGovernanceTests
             : null;
     }
 
-    private static bool IsLoggerMessageAttribute(AttributeSyntax attribute)
-        => attribute.Name.ToString() is "LoggerMessage" or "LoggerMessageAttribute";
-
     private static bool IsLoggerMessageAttribute(AttributeSyntax attribute, SemanticModel model)
     {
         ISymbol? symbol = model.GetSymbolInfo(attribute).Symbol;
@@ -822,10 +841,11 @@ public sealed class SecurityLoggingGovernanceTests
             SyntaxTree tree = Parse(item);
             CSharpCompilation compilation = CSharpCompilation.Create(
                 "SecurityLoggingGovernance",
-                [tree],
+                [tree, CSharpSyntaxTree.ParseText("global using System;")],
                 CompilationReferences.Value,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
-                    .WithNullableContextOptions(NullableContextOptions.Enable));
+                    .WithNullableContextOptions(NullableContextOptions.Enable)
+                    .WithMetadataImportOptions(MetadataImportOptions.Internal));
             return new(tree, compilation.GetSemanticModel(tree, ignoreAccessibility: true));
         });
 
@@ -835,6 +855,7 @@ public sealed class SecurityLoggingGovernanceTests
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
             ?? [];
         return [.. paths
+            .Append(typeof(FrontComposerLogPseudonymizer).Assembly.Location)
             .Where(File.Exists)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(static path => MetadataReference.CreateFromFile(path))];
