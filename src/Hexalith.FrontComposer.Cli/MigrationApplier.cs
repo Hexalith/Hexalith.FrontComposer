@@ -9,21 +9,20 @@ internal static class MigrationApplier {
             return ToResult(entries);
         }
 
-        HashSet<string>? submoduleSnapshot = SubmoduleBoundaryReader.Read(plan.ProjectDirectory);
-        if (submoduleSnapshot is null)
-        {
-            entries.Add(MigrationEntry.UnreadableSubmoduleBoundaries(plan.Edge));
-            return ToResult(entries);
-        }
-
         PlannedFileEdit[] orderedEdits = plan.FileEdits.OrderBy(x => x.RelativePath, StringComparer.Ordinal).ToArray();
         for (int index = 0; index < orderedEdits.Length; index++) {
             PlannedFileEdit edit = orderedEdits[index];
             try {
                 cancellationToken.ThrowIfCancellationRequested();
-                string canonicalNow = PathUtilities.Canonical(edit.FullPath);
-                if (!string.Equals(canonicalNow, edit.CanonicalPath, PathUtilities.PathComparison)
-                    || !WriteSafetyPolicy.IsAllowed(plan.ProjectDirectory, edit.FullPath, submoduleSnapshot)) {
+                HashSet<string>? submoduleRoots = SubmoduleBoundaryReader.Read(plan.ProjectDirectory);
+                if (submoduleRoots is null)
+                {
+                    entries.Add(MigrationEntry.UnreadableSubmoduleBoundaries(plan.Edge));
+                    break;
+                }
+
+                if (!IsWriteTargetSafe(plan, edit, submoduleRoots))
+                {
                     entries.Add(Failed(edit, plan.Edge, "Resolved write target changed or became unsafe between planning and apply."));
                     continue;
                 }
@@ -48,7 +47,42 @@ internal static class MigrationApplier {
                     continue;
                 }
 
-                await SourceFile.WriteAsync(edit.FullPath, edit.UpdatedText, edit.OriginalContent.Encoding, cancellationToken).ConfigureAwait(false);
+                // The source read can yield, so refresh repository boundaries at the write boundary.
+                submoduleRoots = SubmoduleBoundaryReader.Read(plan.ProjectDirectory);
+                if (submoduleRoots is null)
+                {
+                    entries.Add(MigrationEntry.UnreadableSubmoduleBoundaries(plan.Edge));
+                    break;
+                }
+
+                if (!IsWriteTargetSafe(plan, edit, submoduleRoots))
+                {
+                    entries.Add(Failed(edit, plan.Edge, "Resolved write target changed or became unsafe between planning and apply."));
+                    continue;
+                }
+
+                bool written = await SourceFile.TryWriteAsync(
+                    edit.FullPath,
+                    edit.UpdatedText,
+                    edit.OriginalContent.Encoding,
+                    () =>
+                    {
+                        submoduleRoots = SubmoduleBoundaryReader.Read(plan.ProjectDirectory);
+                        return submoduleRoots is not null && IsWriteTargetSafe(plan, edit, submoduleRoots);
+                    },
+                    cancellationToken).ConfigureAwait(false);
+                if (submoduleRoots is null)
+                {
+                    entries.Add(MigrationEntry.UnreadableSubmoduleBoundaries(plan.Edge));
+                    break;
+                }
+
+                if (!written)
+                {
+                    entries.Add(Failed(edit, plan.Edge, "Resolved write target changed or became unsafe between planning and apply."));
+                    continue;
+                }
+
                 changed.AddRange(edit.Entries);
             }
             catch (OperationCanceledException) {
@@ -66,6 +100,10 @@ internal static class MigrationApplier {
 
         return ToResult([.. entries, .. changed]);
     }
+
+    private static bool IsWriteTargetSafe(MigrationPlan plan, PlannedFileEdit edit, HashSet<string> submoduleRoots)
+        => string.Equals(PathUtilities.Canonical(edit.FullPath), edit.CanonicalPath, PathUtilities.PathComparison)
+            && WriteSafetyPolicy.IsAllowed(plan.ProjectDirectory, edit.FullPath, submoduleRoots);
 
     private static MigrationResult ToResult(List<MigrationEntry> entries)
     {

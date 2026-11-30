@@ -56,12 +56,24 @@ internal static class SourceFile {
         }
     }
 
-    public static async Task WriteAsync(string path, string text, Encoding encoding, CancellationToken cancellationToken) {
+    /// <summary>Stages a replacement and publishes it only if its write boundary still permits it.</summary>
+    public static async Task<bool> TryWriteAsync(
+        string path,
+        string text,
+        Encoding encoding,
+        Func<bool> canReplace,
+        CancellationToken cancellationToken) {
         string directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
         string tempPath = Path.Combine(directory, "." + Path.GetFileName(path) + "." + Guid.NewGuid().ToString("N") + ".tmp");
         try {
             await File.WriteAllTextAsync(tempPath, text, encoding, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!canReplace()) {
+                return false;
+            }
+
             File.Move(tempPath, path, overwrite: true);
+            return true;
         }
         finally {
             try {

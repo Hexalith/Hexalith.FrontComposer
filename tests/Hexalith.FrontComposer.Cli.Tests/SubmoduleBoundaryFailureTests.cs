@@ -82,4 +82,86 @@ public sealed class SubmoduleBoundaryFailureTests
         File.ReadAllText(first).ShouldBe(OriginalSource);
         File.ReadAllText(second).ShouldBe(OriginalSource);
     }
+
+    /// <summary>Refreshes the manifest after a successful write and protects later edits.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ManifestChangeDuringApplyProtectsPendingWritesAsync(bool manifestUnreadable)
+    {
+        using var fixture = CliFixture.Create();
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        _ = Directory.CreateDirectory(Path.Combine(fixture.Root, ".git"));
+        string project = fixture.WriteProject("Acme.App", "net10.0");
+        string first = fixture.WriteSource("Acme.App", "A.cs", OriginalSource);
+        string submoduleSource = fixture.WriteSource("Acme.App", "B/Program.cs", OriginalSource);
+        string last = fixture.WriteSource("Acme.App", "C.cs", OriginalSource);
+        MigrationEdge edge = MigrationCatalog.Resolve("9.1.0", "9.2.0")!;
+        MigrationPlan plan = await MigrationPlanner.PlanAsync(project, edge, cancellationToken);
+        plan.FileEdits.Count.ShouldBe(3);
+
+        string manifest = Path.Combine(fixture.Root, ".gitmodules");
+        PlannedFileEdit firstEdit = plan.FileEdits.Single(edit => edit.RelativePath == "A.cs");
+        plan = plan with
+        {
+            FileEdits =
+            [
+                firstEdit with { Entries = new AfterAppliedMigrationEntries(firstEdit.Entries, ChangeManifest) },
+                .. plan.FileEdits.Where(edit => edit.RelativePath != "A.cs"),
+            ],
+        };
+
+        MigrationResult result = await MigrationApplier.ApplyAsync(plan, cancellationToken);
+
+        result.Applied.ShouldBeFalse();
+        result.Summary.Failed.ShouldBe(1);
+        result.Summary.Changed.ShouldBe(manifestUnreadable ? 1 : 2);
+        MigrationEntry failure = result.Entries.Single(entry => entry.Kind == "failed");
+        failure.DiagnosticId.ShouldBe("HFCM0004");
+        failure.Path.ShouldBe(manifestUnreadable ? ".gitmodules" : "B/Program.cs");
+        File.ReadAllText(first).ShouldBe("services.AddFrontComposerDevMode();");
+        File.ReadAllText(submoduleSource).ShouldBe(OriginalSource);
+        File.ReadAllText(last).ShouldBe(manifestUnreadable ? OriginalSource : "services.AddFrontComposerDevMode();");
+
+        void ChangeManifest()
+        {
+            if (manifestUnreadable)
+            {
+                _ = Directory.CreateDirectory(manifest);
+            }
+            else
+            {
+                File.WriteAllText(manifest, """
+                    [submodule "Module"]
+                        path = Acme.App/B
+                    """);
+            }
+        }
+    }
+
+    /// <summary>Checks the target after staging and discards the staged data on rejection.</summary>
+    [Fact]
+    public async Task MigrationDiscardsStagedSourceWhenReplacementIsRejectedAsync()
+    {
+        using var fixture = CliFixture.Create();
+        string source = fixture.WriteSource("Acme.App", "Program.cs", OriginalSource);
+        string directory = Path.GetDirectoryName(source)!;
+        const string replacement = "services.AddFrontComposerDevMode();";
+
+        bool written = await SourceFile.TryWriteAsync(
+            source,
+            replacement,
+            System.Text.Encoding.UTF8,
+            () =>
+            {
+                string staged = Directory.GetFiles(directory, "*.tmp").ShouldHaveSingleItem();
+                File.ReadAllText(staged).ShouldBe(replacement);
+                return false;
+            },
+            TestContext.Current.CancellationToken);
+
+        written.ShouldBeFalse();
+        File.ReadAllText(source).ShouldBe(OriginalSource);
+        Directory.GetFiles(directory, "*.tmp").ShouldBeEmpty();
+    }
 }
