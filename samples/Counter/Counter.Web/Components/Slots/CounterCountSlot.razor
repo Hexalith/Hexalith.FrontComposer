@@ -6,10 +6,17 @@
    being fixed (Typography.Caption FcTypoToken / FluentLabel.Typography enum mismatch
    in ProjectionRoleBodyEmitter.cs:838). Reaching the channel from inside the slot is
    safe here; we just don't bind a description on CounterProjection.Count yet. *@
-<span class="counter-count-slot" aria-labelledby="@($"{LabelId} {ValueId}")" title="@(Description ?? string.Empty)">
-    <strong id="@ValueId">@FormattedValue</strong>
-    <span id="@LabelId" class="counter-count-slot__label">@Label</span>
-</span>
+@if (Context.DensityLevel is DensityLevel.Compact && Context.RenderDefault is { } renderDefault)
+{
+    @renderDefault(Context)
+}
+else
+{
+    <span class="counter-count-slot" aria-labelledby="@($"{LabelId} {ValueId}")" title="@(Description ?? string.Empty)">
+        <strong id="@ValueId">@FormattedValue</strong>
+        <span id="@LabelId" class="counter-count-slot__label">@Label</span>
+    </span>
+}
 
 @code {
     [Parameter, EditorRequired]

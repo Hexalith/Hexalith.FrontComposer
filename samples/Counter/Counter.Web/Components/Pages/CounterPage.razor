@@ -3,10 +3,14 @@
 @implements IDisposable
 @using Counter.Domain
 @using System.Collections.Immutable
+@using Hexalith.FrontComposer.Contracts.Rendering
 @using Hexalith.FrontComposer.Shell.Components.Layout
+@using Hexalith.FrontComposer.Shell.Services
+@using Hexalith.FrontComposer.Shell.State.Density
 
 <PageTitle>Counter sample</PageTitle>
 @inject IState<Counter.Domain.CounterProjectionState> CounterState
+@inject IState<FrontComposerDensityState> DensityState
 @inject IDispatcher Dispatcher
 @inject Hexalith.FrontComposer.Shell.Infrastructure.Tenancy.IFrontComposerTenantContextAccessor TenantContext
 @inject IState<Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadedPageState> LoadedPageState
@@ -62,13 +66,15 @@
             }
             @if (CounterState.Value.IsLoading || CounterState.Value.Items?.Count > 0)
             {
-                <CounterProjectionView />
-                @if (IsStory13CoMountedEnabled)
-                {
-                    <div data-testid="fc-story-13-second-grid"><CounterProjectionView /></div>
-                    <FluentButton OnClick="@CaptureCoMountedScrollTop" data-testid="fc-story-13-scroll-probe"
-                                  data-fc-scroll-top="@_coMountedScrollTop">Read grid scroll</FluentButton>
-                }
+                <CascadingValue TValue="RenderContext" Value="@GetProjectionRenderContext()">
+                    <CounterProjectionView />
+                    @if (IsStory13CoMountedEnabled)
+                    {
+                        <div data-testid="fc-story-13-second-grid"><CounterProjectionView /></div>
+                        <FluentButton OnClick="@CaptureCoMountedScrollTop" data-testid="fc-story-13-scroll-probe"
+                                      data-fc-scroll-top="@_coMountedScrollTop">Read grid scroll</FluentButton>
+                    }
+                </CascadingValue>
             }
             else
             {
@@ -109,6 +115,22 @@
     private bool IsStory13CoMountedEnabled => Story13CoMounted
         && Services.GetService(typeof(Microsoft.AspNetCore.Hosting.IWebHostEnvironment))
             is Microsoft.AspNetCore.Hosting.IWebHostEnvironment { EnvironmentName: "Test" };
+
+    private RenderContext? GetProjectionRenderContext()
+    {
+        var scope = ProjectionStateScopeOwnership.ResolveCurrentScope(
+            TenantContext, requestedTenantId: null, operationKind: "counter-page-render");
+        if (scope is null)
+        {
+            return null;
+        }
+
+        // Show the custom slot on first visit. An explicit Settings choice uses the
+        // resolved density so viewport overrides still apply to the projection.
+        FrontComposerDensityState density = DensityState.Value;
+        DensityLevel projectionDensity = density.UserPreference.HasValue ? density.EffectiveDensity : DensityLevel.Comfortable;
+        return new RenderContext(scope.TenantId, scope.UserId, FcRenderMode.Server, projectionDensity, IsReadOnly: true);
+    }
 
     private void CaptureCoMountedScrollTop()
     {
@@ -217,6 +239,7 @@
     protected override void OnInitialized()
     {
         CounterState.StateChanged += OnStateChanged;
+        DensityState.StateChanged += OnStateChanged;
         if (CounterState.Value.Items?.Count is not > 0
             && TenantContext.TryGetContext(operationKind: "counter-page-seed").Context is { } scope)
         {
@@ -250,5 +273,6 @@
     public void Dispose()
     {
         CounterState.StateChanged -= OnStateChanged;
+        DensityState.StateChanged -= OnStateChanged;
     }
 }

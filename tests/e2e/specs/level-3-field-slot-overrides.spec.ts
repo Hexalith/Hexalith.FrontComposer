@@ -3,6 +3,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { expect, test } from '../fixtures/index.js';
 import { fillFieldByLabel } from '../helpers/fluent-fields.js';
 import { CounterPage } from '../page-objects/counter.page.js';
+import { SettingsPage } from '../page-objects/settings.page.js';
 
 const LEVEL3_BASE_URL = process.env.FC_E2E_LEVEL3_BASE_URL ?? 'http://127.0.0.1:5081';
 const SERVER_READY_TIMEOUT_MS = 120_000;
@@ -67,7 +68,8 @@ test.describe('Story 6.2: Level 3 field-slot overrides', () => {
     server = undefined;
   });
 
-  test('registered count slot replaces only the selected field while adjacent fields still render', async ({ page }) => {
+  test('registered count slot preserves adjacent fields and delegates at explicit compact density', async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await page.goto('/counter');
     await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
     await expect(new CounterPage(page).heading).toBeVisible();
@@ -94,6 +96,19 @@ test.describe('Story 6.2: Level 3 field-slot overrides', () => {
     await expect(slot).toHaveAttribute('aria-labelledby', /counter-count-slot-count-label/u);
 
     await expect(page.getByText('counter-1')).toBeVisible();
+    await expect(page.getByLabel(/Last changed for counter-1/u)).toBeVisible();
+
+    const settings = new SettingsPage(page);
+    await settings.openViaButton();
+    await settings.selectDensity('Comfortable');
+    await expect.poll(() => settings.appliedDensity()).toBe('comfortable');
+    await settings.selectDensity('Compact');
+    await expect.poll(() => settings.appliedDensity()).toBe('compact');
+    await page.getByTestId('fc-settings-done').click();
+
+    const countField = page.getByLabel('Count for counter-1', { exact: true });
+    await expect(slot).toHaveCount(0);
+    await expect(countField).toHaveText('2');
     await expect(page.getByLabel(/Last changed for counter-1/u)).toBeVisible();
   });
 });

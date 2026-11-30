@@ -24,6 +24,7 @@ using Hexalith.FrontComposer.Shell.Services.ProjectionSlots;
 using Hexalith.FrontComposer.Shell.Services.ProjectionTemplates;
 using Hexalith.FrontComposer.Shell.Services.ProjectionViewOverrides;
 using Hexalith.FrontComposer.Shell.State.DataGridNavigation;
+using Hexalith.FrontComposer.Shell.State.Density;
 using Hexalith.FrontComposer.Shell.State.ExpandedRow;
 using Hexalith.FrontComposer.Shell.State.PendingCommands;
 using Hexalith.FrontComposer.Shell.State.Navigation;
@@ -294,6 +295,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
 
     public CounterStoryVerificationTests()
         : base(typeof(CounterProjection).Assembly, typeof(StatusProjection).Assembly) {
+        _ = Services.AddSingleton<IFeature<FrontComposerDensityState>, FrontComposerDensityFeature>();
     }
 
     [Fact]
@@ -832,6 +834,41 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
 
         // GC-P9 — exactly one slot rendered (one row × one slot field).
         cut.FindAll(".counter-count-slot").Count.ShouldBe(1);
+    }
+
+    /// <summary>Verifies that the Counter page forwards an explicit density choice to the field slot.</summary>
+    [Fact]
+    public async Task CounterPageUsesGeneratedCountAtExplicitCompactDensityAsync()
+    {
+        UseFakeTime(s_fixedNow);
+        using CultureScope culture = new(CultureInfo.InvariantCulture);
+        _ = Services.AddScoped<CounterCommandProjectionCatchUpChannel>();
+        _ = Services.AddSlotOverride<CounterProjection, int, CounterCountSlot>(row => row.Count);
+        _ = Services.AddViewOverride<CounterProjection, Counter.Web.Components.Replacements.CounterFullViewReplacement>();
+        await InitializeStoreAsync();
+        Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction(
+            "compact-count", [new CounterProjection { Id = "counter-1", Count = 1234, LastUpdated = s_lastUpdated }])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+
+        var density = Services.GetRequiredService<IFeature<FrontComposerDensityState>>();
+        density.RestoreState(new FrontComposerDensityState(UserPreference: null, EffectiveDensity: DensityLevel.Compact));
+        IRenderedComponent<CounterPage> cut = Render<CounterPage>();
+        const string count = "[aria-label='Count for counter-1']";
+        cut.Find($"{count} .counter-count-slot strong").TextContent.ShouldBe("1,234");
+
+        await cut.InvokeAsync(() => density.RestoreState(new FrontComposerDensityState(DensityLevel.Compact, DensityLevel.Compact)));
+        await cut.WaitForAssertionAsync(() =>
+        {
+            CounterCountSlot slot = cut.FindComponent<CounterCountSlot>().Instance;
+            slot.Context.RenderContext.ShouldBe(new RenderContext(
+                "test-tenant", "test-user", FcRenderMode.Server, DensityLevel.Compact, IsReadOnly: true));
+            slot.Context.IsReadOnly.ShouldBeTrue();
+            cut.FindAll($"{count} .counter-count-slot").ShouldBeEmpty();
+            cut.Find(count).TextContent.Trim().ShouldBe("1,234");
+        });
+
+        await cut.InvokeAsync(() => density.RestoreState(new FrontComposerDensityState(DensityLevel.Compact, DensityLevel.Comfortable)));
+        await cut.WaitForAssertionAsync(() => cut.Find($"{count} .counter-count-slot strong").TextContent.ShouldBe("1,234"));
     }
 
     [Theory]

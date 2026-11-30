@@ -97,6 +97,8 @@ using Hexalith.FrontComposer.Contracts.Attributes;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.Extensions.DependencyInjection;
+using Hexalith.FrontComposer.Shell.Extensions;
 
 namespace Acme.Orders;
 
@@ -116,10 +118,16 @@ public sealed class UpdatedAtRelativeTimeSlot : ComponentBase
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
+        if (Context.DensityLevel is DensityLevel.Compact && Context.RenderDefault is { } renderDefault)
+        {
+            builder.AddContent(0, renderDefault(Context));
+            return;
+        }
+
         DateTimeOffset value = Context.Value;
-        builder.OpenElement(0, "time");
-        builder.AddAttribute(1, "datetime", value.ToString("O"));
-        builder.AddContent(2, FormatRelativeTime(value, DateTimeOffset.UtcNow, 14));
+        builder.OpenElement(1, "time");
+        builder.AddAttribute(2, "datetime", value.ToString("O"));
+        builder.AddContent(3, FormatRelativeTime(value, DateTimeOffset.UtcNow, 14));
         builder.CloseElement();
     }
 
@@ -142,18 +150,18 @@ public sealed class UpdatedAtRelativeTimeSlot : ComponentBase
 
 public static class OrderActivitySlots
 {
-    public static ProjectionSlotDescriptor UpdatedAtDescriptor { get; } = new(
-        typeof(OrderActivityProjection),
-        ProjectionSlotSelector.Parse<OrderActivityProjection, DateTimeOffset>(x => x.UpdatedAt).Name,
-        typeof(DateTimeOffset),
-        Role: null,
-        typeof(UpdatedAtRelativeTimeSlot),
-        ProjectionSlotContractVersion.Current);
+    public static IServiceCollection AddOrderActivitySlots(this IServiceCollection services)
+        => services.AddSlotOverride<OrderActivityProjection, DateTimeOffset, UpdatedAtRelativeTimeSlot>(
+            row => row.UpdatedAt);
 }
 #endif
 ```
 
-Use Level 3 when one field needs custom rendering. The slot context preserves field metadata, parent projection, render context, density, read-only state, dev-mode state, and the generated fallback renderer.
+Use Level 3 when one field needs custom rendering. Call `builder.Services.AddOrderActivitySlots()` during host startup to register the typed override. The example uses `Context.Value` for the relative-time display and calls `Context.RenderDefault(Context)` when the density is compact and the host supplies a fallback. The generated renderer already skips the active slot, so the call renders this field once without looking up the slot again.
+
+The Counter sample demonstrates this path in the running app. Open the **Projection** tab at desktop width, then choose **Compact** under **Settings**. If Compact is already selected as the shell default, choose **Comfortable** first, then choose **Compact** to set an explicit preference. The sample’s projection uses the effective density for an explicit choice, so a narrow viewport can still force Comfortable. Verify that the count uses generated rendering in Compact, then choose Comfortable to restore the custom label and value.
+
+Read `Context.Field` for the field’s current label and `Context.Parent` for related values in the same row. Use `Context.RenderContext.Mode` only when rendering depends on the active Blazor host mode. Honor `Context.IsReadOnly` before offering any edit affordance, and reserve `Context.IsDevMode` for developer diagnostics. Read these values on each render and keep tenant and user identifiers out of the markup.
 
 ## Level 4: full projection-body replacement
 
