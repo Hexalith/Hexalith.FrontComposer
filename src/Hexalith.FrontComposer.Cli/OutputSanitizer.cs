@@ -66,7 +66,20 @@ public static class OutputSanitizer {
     private static int MultiLineWidth(char character)
         => character is '\r' or '\n' or '\t' ? 1 : character is < ' ' or '\u007f' ? 6 : 1;
 
-    public static string Sanitize(string? value, int maxLength = 240) {
+    /// <summary>Escapes single-line output and limits the preview before any truncation marker.</summary>
+    /// <param name="value">The original text.</param>
+    /// <param name="maxLength">The maximum number of UTF-16 code units before the marker.</param>
+    /// <returns>A single-line preview of the original text.</returns>
+    public static string Sanitize(string? value, int maxLength = 240)
+        => Sanitize(value, maxLength, diffHeader: false);
+
+    /// <summary>Escapes a file label before the complete diff preview is bounded.</summary>
+    /// <param name="value">The project-relative path to display.</param>
+    /// <returns>A label with backslashes, controls, and line separators escaped.</returns>
+    internal static string SanitizeDiffHeader(string value)
+        => Sanitize(value, int.MaxValue, diffHeader: true);
+
+    private static string Sanitize(string? value, int maxLength, bool diffHeader) {
         if (string.IsNullOrEmpty(value)) {
             return string.Empty;
         }
@@ -79,7 +92,9 @@ public static class OutputSanitizer {
                 '\r' => "\\r",
                 '\n' => "\\n",
                 '\t' => "\\t",
-                < ' ' or '\u007f' => "\\u" + ((int)ch).ToString("X4", System.Globalization.CultureInfo.InvariantCulture),
+                '\\' when diffHeader => "\\\\",
+                _ when ch is < ' ' or '\u007f' || (diffHeader && IsDiffHeaderControl(ch))
+                    => "\\u" + ((int)ch).ToString("X4", CultureInfo.InvariantCulture),
                 _ => ch.ToString(),
             };
 
@@ -100,4 +115,10 @@ public static class OutputSanitizer {
 
         return builder.ToString();
     }
+
+    // Unicode line separators and Bidi_Control marks, embeddings, overrides, and isolates.
+    private static bool IsDiffHeaderControl(char character)
+        => char.IsControl(character)
+            || character is '\u2028' or '\u2029' or '\u061C' or '\u200E' or '\u200F'
+                or >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069';
 }

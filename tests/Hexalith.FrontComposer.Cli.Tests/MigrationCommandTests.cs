@@ -180,6 +180,50 @@ public sealed class MigrationCommandTests {
         entry.GetProperty("formattingApplied").GetBoolean().ShouldBeFalse();
     }
 
+    /// <summary>
+    /// Escapes the display labels in both report formats and applies the edit to the original filename.
+    /// </summary>
+    [Theory]
+    [InlineData("Program\nnext\tpart.cs", "Program\\nnext\\tpart.cs")]
+    [InlineData("Program\\nnext\\tpart.cs", "Program\\\\nnext\\\\tpart.cs")]
+    public async Task MigrateEscapesMultilineFileLabelsInTextAndJson(string path, string label)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var fixture = CliFixture.Create();
+        string project = fixture.WriteProject("Acme.App", "net11.0");
+        string source = fixture.WriteSource("Acme.App", path, "services.AddFrontComposerDebugOverlay();\n");
+        string expectedHeaders = $"--- a/{label}\n+++ b/{label}\n@@";
+        string[] args = ["migrate", "--project", project, "--from", "9.1.0", "--to", "9.2.0"];
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        using StringWriter text = new() { NewLine = "\n" };
+        using StringWriter textError = new();
+        int dryRunExit = await CliApplication.RunAsync(args, text, textError, cancellationToken);
+
+        dryRunExit.ShouldBe(0, text + textError.ToString());
+        textError.ToString().ShouldBeEmpty();
+        text.ToString().ShouldContain(expectedHeaders);
+        File.ReadAllText(source).ShouldBe("services.AddFrontComposerDebugOverlay();\n");
+
+        using StringWriter json = new();
+        using StringWriter jsonError = new();
+        int applyExit = await CliApplication.RunAsync([.. args, "--apply", "--format", "json"], json, jsonError, cancellationToken);
+
+        applyExit.ShouldBe(0, json + jsonError.ToString());
+        jsonError.ToString().ShouldBeEmpty();
+        using var report = JsonDocument.Parse(json.ToString());
+        report.RootElement.GetProperty("applied").GetBoolean().ShouldBeTrue();
+        JsonElement entry = report.RootElement.GetProperty("entries").EnumerateArray().Single();
+        entry.GetProperty("diff").GetString().ShouldNotBeNull().ShouldStartWith(expectedHeaders);
+        File.ReadAllText(source).ShouldBe("services.AddFrontComposerDevMode();\n");
+    }
+
     [Fact]
     public void MigrationText_SummaryCountsMatchJsonForSharedContractFields() {
         MigrationEntry[] entries = [

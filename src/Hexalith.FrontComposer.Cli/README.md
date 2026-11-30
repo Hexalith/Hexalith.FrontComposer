@@ -62,8 +62,9 @@ initialization failures, report the selected project file name instead.
   `docsLink`, informational `diff`, and `formattingApplied`.
 
 Unified diffs are bounded informational output, not a patch-applicability contract. Single-line
-fields escape C0 controls and DEL within a content budget; multiline diffs keep carriage returns,
-line feeds, and tabs, and C1 controls remain unchanged. Output is not semantically scrubbed of
+fields escape C0 controls and DEL within a content budget. Diff bodies retain carriage returns,
+line feeds, tabs, and C1 controls. Diff header paths escape backslashes, control characters,
+Unicode line separators, and bidirectional controls. Output is not semantically scrubbed of
 usernames, tenant values, or secrets, so review captured output before sharing it.
 
 The migration planner reads explicit `<Compile Include="...">` project items and the SDK-style

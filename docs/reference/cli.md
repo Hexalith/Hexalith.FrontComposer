@@ -82,9 +82,9 @@ filesystem exception messages may still contain private absolute paths, and unsu
 extensions read from a `.sln` file are echoed without escaping or a length budget. Handled filesystem failures print exception messages with escaped control characters; those messages can
 include absolute filesystem paths. Single-line fields escape C0 controls
 (`U+0000`–`U+001F`) and DEL (`U+007F`), normally with a 240-character content budget before
-truncation markers. Multiline migration diffs retain carriage returns, line feeds, and tabs; they
-escape other C0 controls and DEL. C1 controls
-(`U+0080`–`U+009F`) remain unchanged. Diff previews have an 8,000-character per-entry and
+truncation markers. Diff bodies retain carriage returns, line feeds, and tabs and escape other C0
+controls and DEL. C1 controls (`U+0080`–`U+009F`) remain unchanged in the body. Diff header paths
+escape backslashes, control characters, Unicode line separators, and bidirectional controls. Diff previews have an 8,000-character per-entry and
 64,000-character aggregate budget, including truncation markers. When the preview budget is
 exhausted, later entries with diffs show a fixed omission status. These protections do not
 semantically scrub arbitrary usernames, tenant values, or secrets embedded in free-form sidecar

@@ -8,9 +8,10 @@ internal static class UnifiedDiff {
     public static string Create(string relativePath, string original, string updated) {
         List<string> oldLines = SplitLines(original);
         List<string> newLines = SplitLines(updated);
+        string label = OutputSanitizer.SanitizeDiffHeader(relativePath);
         StringBuilder builder = new();
-        _ = builder.Append("--- a/").Append(relativePath).Append('\n');
-        _ = builder.Append("+++ b/").Append(relativePath).Append('\n');
+        _ = builder.Append("--- a/").Append(label).Append('\n');
+        _ = builder.Append("+++ b/").Append(label).Append('\n');
 
         // Each hunk has its own @@ -L1,N1 +L2,N2 @@ header.
         List<(int OldStart, int OldCount, int NewStart, int NewCount, List<(char Prefix, string Line)> Lines)> hunks =
