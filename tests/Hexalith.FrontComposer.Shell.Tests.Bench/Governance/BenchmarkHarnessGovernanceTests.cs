@@ -9,7 +9,7 @@ namespace Hexalith.FrontComposer.Shell.Tests.Bench.Governance;
 
 [Trait("Category", "Governance")]
 public sealed class BenchmarkHarnessGovernanceTests {
-    private static readonly string[] RequiredFactNames = [
+    private static readonly string[] RequiredTestNames = [
         "PromptSet_LoadsTwentyV1PromptsWithDeterministicIds",
         "CacheKey_ChangesWhenContractInputsChange",
         "CacheKey_ChangesWhenExpectedShapeChanges",
@@ -17,6 +17,8 @@ public sealed class BenchmarkHarnessGovernanceTests {
         "ResultPersistence_BlocksWhenRedactionFails",
         "ResultPersistence_BlocksWhenSanitizedDiagnosticsContainRawLocalPath",
         "ResultPersistence_PersistsWhenRedactionPassedAndSanitizationLooksClean",
+        nameof(BenchmarkHarnessTests.ResultPersistenceRejectsUnsafeTextInEverySerializedStringField),
+        nameof(BenchmarkHarnessTests.ResultPersistencePreservesCleanJsonWithNullProviderFingerprint),
         "OfflineScorer_PicksHighestPriorityCategoryWhenMultipleAreReported",
         "OfflineScorer_UsesStructuralValidatorCategories",
         "OneShotPassRate_ComputesAggregateAndComparesAgainstTarget",
@@ -37,12 +39,13 @@ public sealed class BenchmarkHarnessGovernanceTests {
     [Fact]
     public void BenchmarkHarness_DeclaresExactRequiredPerformanceFacts() {
         MethodInfo[] facts = typeof(BenchmarkHarnessTests).GetMethods(BindingFlags.Instance | BindingFlags.Public)
-            .Where(method => method.CustomAttributes.Any(attribute => attribute.AttributeType == typeof(FactAttribute)))
+            .Where(method => method.CustomAttributes.Any(attribute =>
+                typeof(FactAttribute).IsAssignableFrom(attribute.AttributeType)))
             .ToArray();
         SkillBenchmarkPromptSet promptSet = SkillBenchmarkPromptSet.LoadEmbeddedV1();
 
         facts.Select(method => method.Name).Order(StringComparer.Ordinal).ShouldBe(
-            RequiredFactNames.Order(StringComparer.Ordinal));
+            RequiredTestNames.Order(StringComparer.Ordinal));
         foreach (MethodInfo factMethod in facts) {
             FactAttribute fact = factMethod.GetCustomAttribute<FactAttribute>()!;
             fact.Explicit.ShouldBeFalse($"{factMethod.Name} must execute in the benchmark lane.");
