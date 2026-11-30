@@ -227,10 +227,19 @@ public static partial class SkillCorpusParser {
             narrative,
             references,
             frontMatter.GetValueOrDefault("migrationOwner"),
-            markdown.Trim(),
+            TrimReferenceMarkdown(markdown),
             publicApiReferences,
             samplePaths,
             OwningStory: frontMatter.GetValueOrDefault("owningStory"));
+    }
+
+    private static string TrimReferenceMarkdown(string markdown)
+    {
+        // Drop leading blank lines while preserving the indentation of the first content line.
+        ReadOnlySpan<char> text = markdown.AsSpan();
+        int leadingWhitespaceLength = text.Length - text.TrimStart().Length;
+        int firstLineStart = text[..leadingWhitespaceLength].LastIndexOf('\n') + 1;
+        return text[firstLineStart..].TrimEnd().ToString();
     }
 
     private static SkillCorpusResource WithFingerprint(SkillCorpusResource resource) {
@@ -303,17 +312,16 @@ public static partial class SkillCorpusParser {
         MarkdownCodeFence? openFence = null;
 
         foreach (string rawLine in body.Split('\n')) {
-            string line = rawLine.Trim();
             bool insideFence = openFence.HasValue;
 
             if (openFence is MarkdownCodeFence activeFence)
             {
-                if (activeFence.IsClosing(line))
+                if (activeFence.IsClosing(rawLine))
                 {
                     openFence = null;
                 }
             }
-            else if (MarkdownCodeFence.TryOpen(line, out MarkdownCodeFence openingFence, out _))
+            else if (MarkdownCodeFence.TryOpen(rawLine, out MarkdownCodeFence openingFence, out _))
             {
                 openFence = openingFence;
             }
@@ -328,6 +336,7 @@ public static partial class SkillCorpusParser {
                 continue;
             }
 
+            string line = rawLine.Trim();
             Match start = StartSectionRegex().Match(line);
             Match end = EndSectionRegex().Match(line);
 

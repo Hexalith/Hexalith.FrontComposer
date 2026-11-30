@@ -150,6 +150,8 @@ public sealed class SkillCorpusTests {
     [InlineData(" ~~~~", "   ~~~~~", "~~~")]
     [InlineData("~~~", "~~~", "```")]
     [InlineData("~~~", "~~~", "~~~sample")]
+    [InlineData("~~~", "~~~", "    ~~~")]
+    [InlineData("```", "```", "\t```")]
     [InlineData("````", "````", "```")]
     public void Extraction_IgnoresMarkersInsideFencedCodeBlocks(
         string openingFence,
@@ -204,6 +206,46 @@ public sealed class SkillCorpusTests {
         markdown.ShouldContain("Inside fence; not a real marker.");
         markdown.ShouldContain(closingFence);
         markdown.ShouldEndWith("The agent can copy that pattern.");
+    }
+
+    [Theory]
+    [InlineData("    ", "~~~")]
+    [InlineData("\t", "```")]
+    public void ExtractionTreatsIndentedFenceTextAsLiteral(string indentation, string fence)
+    {
+        const string Path = "docs/skills/frontcomposer/indented-example.md";
+        string source = $$"""
+            ---
+            id: indented-example
+            title: Indented example
+            version: 1.0.0
+            audience: agent
+            docfx: true
+            mcpResource: true
+            resourceUri: frontcomposer://skills/indented-example
+            order: 1
+            sourceDoc: {{Path}}
+            narrative: true
+            references: true
+            ---
+            {{indentation}}{{fence}}markdown
+
+            <!-- frontcomposer:section agent-reference -->
+
+            {{indentation}}{{fence}}csharp
+
+            Actual agent reference.
+            <!-- /frontcomposer:section -->
+            """;
+
+        SkillCorpusSnapshot snapshot = SkillCorpusParser.Parse([new SkillCorpusSource(Path, source)]);
+
+        snapshot.Diagnostics.ShouldBeEmpty();
+        string markdown = snapshot.Resources.ShouldHaveSingleItem().Markdown;
+        markdown.ShouldStartWith(indentation + fence + "csharp");
+        markdown.ShouldEndWith("Actual agent reference.");
+        SkillCorpusSnippetValidator.Validate(snapshot, [typeof(Contracts.Attributes.CommandAttribute).Assembly])
+            .Diagnostics.ShouldBeEmpty();
     }
 
     [Fact]

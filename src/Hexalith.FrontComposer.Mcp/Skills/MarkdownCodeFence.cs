@@ -11,7 +11,7 @@ internal readonly record struct MarkdownCodeFence(char Delimiter, int Length)
         out MarkdownCodeFence fence,
         out ReadOnlySpan<char> info)
     {
-        line = line.Trim();
+        line = RemoveFenceIndent(line);
         fence = default;
         info = default;
         if (line.Length < 3 || line[0] is not ('`' or '~'))
@@ -34,8 +34,20 @@ internal readonly record struct MarkdownCodeFence(char Delimiter, int Length)
     /// <summary>Checks for a closing marker with the same delimiter and sufficient length.</summary>
     internal bool IsClosing(ReadOnlySpan<char> line)
     {
-        line = line.Trim();
+        line = RemoveFenceIndent(line).TrimEnd();
         return line.Length >= Length && CountDelimiters(line, Delimiter) == line.Length;
+    }
+
+    private static ReadOnlySpan<char> RemoveFenceIndent(ReadOnlySpan<char> line)
+    {
+        // Four spaces or a tab start indented code at the top level.
+        int indent = 0;
+        while (indent < 3 && indent < line.Length && line[indent] == ' ')
+        {
+            indent++;
+        }
+
+        return line[indent..];
     }
 
     private static int CountDelimiters(ReadOnlySpan<char> line, char delimiter)
