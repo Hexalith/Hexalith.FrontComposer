@@ -38,16 +38,19 @@ internal static class SubmoduleBoundaryReader {
         foreach (string line in lines) {
             string trimmed = line.Trim();
             if (trimmed.StartsWith('[')) {
-                inSubmoduleSection = trimmed.StartsWith("[submodule ", StringComparison.Ordinal);
+                const string sectionPrefix = "[submodule";
+                inSubmoduleSection = trimmed.Length > sectionPrefix.Length
+                    && trimmed.StartsWith(sectionPrefix, StringComparison.OrdinalIgnoreCase)
+                    && trimmed[sectionPrefix.Length] is ' ' or '\t' or '.';
                 continue;
             }
 
-            if (!inSubmoduleSection || !trimmed.StartsWith("path", StringComparison.Ordinal)) {
+            if (!inSubmoduleSection) {
                 continue;
             }
 
             int equals = trimmed.IndexOf('=', StringComparison.Ordinal);
-            if (equals < 0) {
+            if (equals < 0 || !trimmed.AsSpan(0, equals).Trim().Equals("path", StringComparison.OrdinalIgnoreCase)) {
                 continue;
             }
 
