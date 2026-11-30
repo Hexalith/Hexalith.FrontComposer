@@ -221,6 +221,10 @@ public sealed class BenchmarkHarnessTests {
     /// <param name="expectedDiagnostic">The diagnostic for rejected evidence.</param>
     [Theory]
     [InlineData("/private/build/fixture.cs", SkillBenchmarkArtifactWriter.SanitizationShapeDiagnostic)]
+    [InlineData("/fixture.cs", SkillBenchmarkArtifactWriter.SanitizationShapeDiagnostic)]
+    [InlineData(@"\\server\share\fixture.cs", SkillBenchmarkArtifactWriter.SanitizationShapeDiagnostic)]
+    [InlineData("variant|/fixture.cs", SkillBenchmarkArtifactWriter.SanitizationShapeDiagnostic)]
+    [InlineData(@"variant|\\server\share\fixture.cs", SkillBenchmarkArtifactWriter.SanitizationShapeDiagnostic)]
     [InlineData("tenantId=fixture", SkillBenchmarkArtifactWriter.UnsafeSummaryDiagnostic)]
     public void ResultPersistenceRejectsUnsafeTextInEverySerializedStringField(string unsafeText, string expectedDiagnostic)
     {
@@ -244,11 +248,15 @@ public sealed class BenchmarkHarnessTests {
         }
     }
 
-    /// <summary>Preserves the JSON contract when optional provider metadata is absent.</summary>
+    /// <summary>Preserves clean metadata, including a literal table delimiter and a null fingerprint.</summary>
     [Fact]
     public void ResultPersistencePreservesCleanJsonWithNullProviderFingerprint()
     {
-        SkillBenchmarkResult result = BenchmarkResultFor("p01", passed: true) with { ProviderFingerprint = null };
+        SkillBenchmarkResult result = BenchmarkResultFor("p01", passed: true) with
+        {
+            ModelId = "provider/model|variant",
+            ProviderFingerprint = null,
+        };
         SkillBenchmarkArtifactBuildResult artifact = SkillBenchmarkArtifactWriter.TryBuildArtifact(result);
 
         SkillBenchmarkArtifactWriter.CanPersist(result).ShouldBeTrue();
@@ -490,6 +498,11 @@ public sealed class BenchmarkHarnessTests {
 
         SkillBenchmarkArtifactWriter.CanPersist(result).ShouldBeFalse();
         SkillBenchmarkArtifactWriter.TryBuildArtifact(result).Diagnostics.ShouldContain(SkillBenchmarkArtifactWriter.UnsafeSummaryDiagnostic);
+
+        SkillBenchmarkArtifactBuildResult tableDiagnostic = SkillBenchmarkArtifactWriter.TryBuildArtifact(
+            result with { SanitizedDiagnostics = ["column|column"] });
+        tableDiagnostic.CanPersist.ShouldBeFalse();
+        tableDiagnostic.Diagnostics.ShouldContain(SkillBenchmarkArtifactWriter.UnsafeSummaryDiagnostic);
     }
 
     [Theory]

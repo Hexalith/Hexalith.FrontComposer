@@ -5,14 +5,24 @@ namespace Hexalith.FrontComposer.Mcp.Skills;
 public static partial class SkillBenchmarkSummarySanitizer {
     private const int MaxFieldLength = 600;
 
-    public static string Sanitize(string? value) {
+    public static string Sanitize(string? value) => Sanitize(value, escapeTableDelimiters: true);
+
+    /// <summary>Checks artifact metadata while preserving literal table delimiters in JSON values.</summary>
+    internal static string SanitizeArtifactMetadata(string value) => Sanitize(value, escapeTableDelimiters: false);
+
+    private static string Sanitize(string? value, bool escapeTableDelimiters)
+    {
         string text = value ?? string.Empty;
         text = text.Replace("\r", " ", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal);
         text = SecretRegex().Replace(text, "[REDACTED]");
         text = LocalPathRegex().Replace(text, "[LOCAL_PATH]");
         text = TenantRegex().Replace(text, "$1=[REDACTED]");
-        text = text.Replace("|", "\\|", StringComparison.Ordinal)
-            .Replace("<script", "&lt;script", StringComparison.OrdinalIgnoreCase)
+        if (escapeTableDelimiters)
+        {
+            text = text.Replace("|", "\\|", StringComparison.Ordinal);
+        }
+
+        text = text.Replace("<script", "&lt;script", StringComparison.OrdinalIgnoreCase)
             .Replace("</script", "&lt;/script", StringComparison.OrdinalIgnoreCase);
         if (text.StartsWith("::", StringComparison.Ordinal)) {
             text = "\\" + text;

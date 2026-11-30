@@ -15,7 +15,7 @@ public static class SkillBenchmarkArtifactWriter {
     public const string MissingProviderMetadataDiagnostic = "benchmark-result-missing-provider-metadata";
 
     private static readonly Regex LooksLikeLocalPathRegex = new(
-        @"(?:[A-Za-z]:[\\/])|(?:^|\s)[/\\][A-Za-z][^\s]*[/\\]",
+        @"(?:[A-Za-z]:[\\/])|(?:^|[\s|])(?:/\S+|\\[A-Za-z]\S*[\\/]|\\\\[^\\/\s]+[\\/][^\\/\s]+)",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking | RegexOptions.Compiled,
         TimeSpan.FromMilliseconds(500));
 
@@ -30,9 +30,8 @@ public static class SkillBenchmarkArtifactWriter {
 
         // Treat identity and provenance metadata as evidence text too. Reject unsafe
         // values so the artifact retains the exact identity supplied by its producer.
-        string?[] artifactText =
+        string?[] artifactMetadata =
         [
-            .. result.SanitizedDiagnostics,
             result.PromptId,
             result.FrameworkVersion,
             result.CorpusVersion,
@@ -49,14 +48,18 @@ public static class SkillBenchmarkArtifactWriter {
             result.SanitizedArtifactToken,
         ];
 
-        if (artifactText.Any(static value => value is not null && LooksLikeLocalPathRegex.IsMatch(value)))
+        if (result.SanitizedDiagnostics.Concat(artifactMetadata)
+            .Any(static value => value is not null && LooksLikeLocalPathRegex.IsMatch(value)))
         {
             return SanitizationShapeDiagnostic;
         }
 
-        if (artifactText.Any(static value =>
-            value is not null
-            && !string.Equals(value, SkillBenchmarkSummarySanitizer.Sanitize(value), StringComparison.Ordinal)))
+        if (result.SanitizedDiagnostics.Any(static value =>
+                value is not null
+                && !string.Equals(value, SkillBenchmarkSummarySanitizer.Sanitize(value), StringComparison.Ordinal))
+            || artifactMetadata.Any(static value =>
+                value is not null
+                && !string.Equals(value, SkillBenchmarkSummarySanitizer.SanitizeArtifactMetadata(value), StringComparison.Ordinal)))
         {
             return UnsafeSummaryDiagnostic;
         }
