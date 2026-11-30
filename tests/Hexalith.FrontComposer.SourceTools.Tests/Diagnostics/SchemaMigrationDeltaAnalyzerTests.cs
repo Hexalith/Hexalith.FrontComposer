@@ -1,3 +1,5 @@
+using System.Reflection;
+
 using Hexalith.FrontComposer.Contracts.Schema;
 using Hexalith.FrontComposer.Schema.Diagnostics;
 
@@ -34,6 +36,26 @@ public sealed class SchemaMigrationDeltaAnalyzerTests {
         SchemaMigrationDeltaAnalyzer.Compare(baseline, current)
             .Decision.ShouldBe(SchemaCompatibilityDecision.Unknown);
     }
+
+    [Fact]
+    public void MetadataCategoriesArePairwiseDisjoint()
+    {
+        IEnumerable<string> rendererKeys = ReadMetadataCategory("_rendererCapabilityKeys");
+        IEnumerable<string> skillCorpusKeys = ReadMetadataCategory("_skillCorpusKeys");
+        IEnumerable<string> boundsPrefixes = ReadMetadataCategory("_boundsKeyPrefixes");
+
+        rendererKeys.Intersect(skillCorpusKeys, StringComparer.Ordinal)
+            .ShouldBeEmpty("Renderer capability and skill corpus categories must have distinct exact keys.");
+        rendererKeys.Concat(skillCorpusKeys)
+            .Where(key => boundsPrefixes.Any(prefix => key.StartsWith(prefix, StringComparison.Ordinal)))
+            .ShouldBeEmpty("An exact metadata key must not also match a bounds prefix.");
+    }
+
+    private static IEnumerable<string> ReadMetadataCategory(string fieldName)
+        => typeof(SchemaMigrationDeltaAnalyzer)
+            .GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Static)?
+            .GetValue(null) as IEnumerable<string>
+            ?? throw new InvalidOperationException($"SchemaMigrationDeltaAnalyzer.{fieldName} is unavailable.");
 
     private static SchemaBaselineSnapshot Snapshot(IReadOnlyList<SchemaFieldContract> fields) {
         var document = new SchemaContractDocument(
