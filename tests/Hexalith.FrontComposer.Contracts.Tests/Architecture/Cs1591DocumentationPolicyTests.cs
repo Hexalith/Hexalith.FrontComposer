@@ -200,8 +200,11 @@ public sealed class Cs1591DocumentationPolicyTests
         }
     }
 
-    [Fact]
-    public async Task ContractsDocumentationPolicy_SyntheticBuilds_EnforceEveryScopeOnly()
+    [Theory]
+    [InlineData("net10.0")]
+    [InlineData("net11.0")]
+    [InlineData("netstandard2.0")]
+    public async Task ContractsDocumentationPolicy_SyntheticBuilds_EnforceEveryScopeOnly(string targetFramework)
     {
         string root = FindRepoRoot();
         string temporaryRoot = Path.Combine(Path.GetTempPath(), "fc-doc-policy-" + Guid.NewGuid().ToString("N"));
@@ -214,13 +217,14 @@ public sealed class Cs1591DocumentationPolicyTests
             _ = Directory.CreateDirectory(temporaryContracts);
             File.Copy(Path.Combine(root, ".editorconfig"), Path.Combine(temporaryRoot, ".editorconfig"));
             File.Copy(Path.Combine(root, "Directory.Build.props"), Path.Combine(temporaryRoot, "Directory.Build.props"));
+            File.Copy(Path.Combine(root, "global.json"), Path.Combine(temporaryRoot, "global.json"));
             File.Copy(Path.Combine(root, "src", "Directory.Build.props"), Path.Combine(temporarySrc, "Directory.Build.props"));
             await File.WriteAllTextAsync(
                 projectPath,
-                """
+                $"""
                 <Project Sdk="Microsoft.NET.Sdk">
                   <PropertyGroup>
-                    <TargetFramework>net10.0</TargetFramework>
+                    <TargetFramework>{targetFramework}</TargetFramework>
                     <IsPackable>false</IsPackable>
                   </PropertyGroup>
                 </Project>
@@ -251,8 +255,7 @@ public sealed class Cs1591DocumentationPolicyTests
                 "-c",
                 "Release",
                 "-m:1",
-                "/nr:false",
-                "-p:NuGetAudit=false").ConfigureAwait(true);
+                "/nr:false").ConfigureAwait(true);
 
             string negativeOutput = negativeStdout + Environment.NewLine + negativeStderr;
             negativeExitCode.ShouldNotBe(0, "Undocumented public symbols in freeze scopes must fail the build.");
@@ -282,8 +285,7 @@ public sealed class Cs1591DocumentationPolicyTests
                 "--no-restore",
                 "--no-incremental",
                 "-m:1",
-                "/nr:false",
-                "-p:NuGetAudit=false").ConfigureAwait(true);
+                "/nr:false").ConfigureAwait(true);
 
             string positiveOutput = positiveStdout + Environment.NewLine + positiveStderr;
             positiveExitCode.ShouldBe(
