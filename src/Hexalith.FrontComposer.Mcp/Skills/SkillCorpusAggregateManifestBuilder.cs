@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Hexalith.FrontComposer.Mcp.Skills;
 
@@ -7,6 +8,12 @@ public static class SkillCorpusAggregateManifestBuilder {
     public const string ManifestSchemaVersion = "frontcomposer.skill-corpus.manifest.v1";
     internal const string ManifestResourceId = "skills-manifest";
     public const string ManifestResourceUri = "frontcomposer://skills/manifest";
+
+    private const string NumericIdentifier = @"(?:0|[1-9][0-9]*)";
+    private const string PrereleaseIdentifier = $"(?:{NumericIdentifier}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)";
+    private static readonly Regex SemanticVersionPattern = new(
+        $@"\A(?<core>{NumericIdentifier}\.{NumericIdentifier}\.{NumericIdentifier})(?:-(?<prerelease>{PrereleaseIdentifier}(?:\.{PrereleaseIdentifier})*))?(?:\+[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?\z",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     public static SkillCorpusAggregateManifest Build(SkillCorpusSnapshot snapshot) {
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -24,9 +31,7 @@ public static class SkillCorpusAggregateManifestBuilder {
                 r.PublicApiReferences,
                 r.SamplePaths))];
 
-        string corpusVersion = snapshot.Resources.Count == 0
-            ? "0.0.0"
-            : snapshot.Resources.Max(r => r.Version) ?? "0.0.0";
+        string corpusVersion = SelectCorpusVersion(snapshot.Resources);
 
         return new SkillCorpusAggregateManifest(ManifestSchemaVersion, corpusVersion, entries);
     }
@@ -69,5 +74,86 @@ public static class SkillCorpusAggregateManifestBuilder {
         }
 
         return sb.ToString();
+    }
+
+    private static string SelectCorpusVersion(IReadOnlyList<SkillCorpusResource> resources)
+    {
+        Match? highest = null;
+        foreach (SkillCorpusResource resource in resources)
+        {
+            if (resource.Version is not { } version)
+            {
+                continue;
+            }
+
+            Match candidate = SemanticVersionPattern.Match(version);
+            if (!candidate.Success)
+            {
+                // Older corpora may carry arbitrary labels. Order those corpora consistently
+                // without imposing a new relative priority between labels and SemVer values.
+                return resources.Select(static resource => resource.Version).Max(StringComparer.Ordinal) ?? "0.0.0";
+            }
+
+            if (highest is null || CompareSemanticVersions(candidate, highest) > 0)
+            {
+                highest = candidate;
+            }
+        }
+
+        return highest?.Value ?? "0.0.0";
+    }
+
+    private static int CompareSemanticVersions(Match left, Match right)
+    {
+        int comparison = CompareIdentifiers(left.Groups["core"].Value, right.Groups["core"].Value);
+        if (comparison != 0)
+        {
+            return comparison;
+        }
+
+        Group leftPrerelease = left.Groups["prerelease"];
+        Group rightPrerelease = right.Groups["prerelease"];
+        if (leftPrerelease.Success != rightPrerelease.Success)
+        {
+            return leftPrerelease.Success ? -1 : 1;
+        }
+
+        if (leftPrerelease.Success)
+        {
+            comparison = CompareIdentifiers(leftPrerelease.Value, rightPrerelease.Value);
+        }
+
+        // Build metadata does not affect precedence. Break ties ordinally while
+        // retaining the exact original spelling of a version in the manifest.
+        return comparison != 0 ? comparison : string.CompareOrdinal(left.Value, right.Value);
+    }
+
+    private static int CompareIdentifiers(string left, string right)
+    {
+        string[] leftParts = left.Split('.');
+        string[] rightParts = right.Split('.');
+        for (int i = 0; i < Math.Min(leftParts.Length, rightParts.Length); i++)
+        {
+            string leftPart = leftParts[i];
+            string rightPart = rightParts[i];
+            bool leftNumeric = leftPart.All(char.IsAsciiDigit);
+            bool rightNumeric = rightPart.All(char.IsAsciiDigit);
+            if (leftNumeric != rightNumeric)
+            {
+                return leftNumeric ? -1 : 1;
+            }
+
+            // Numeric identifiers have no leading zeroes, so the digit count orders
+            // values of different lengths without limiting their numeric range.
+            int comparison = leftNumeric && leftPart.Length != rightPart.Length
+                ? leftPart.Length.CompareTo(rightPart.Length)
+                : string.CompareOrdinal(leftPart, rightPart);
+            if (comparison != 0)
+            {
+                return comparison;
+            }
+        }
+
+        return leftParts.Length.CompareTo(rightParts.Length);
     }
 }
