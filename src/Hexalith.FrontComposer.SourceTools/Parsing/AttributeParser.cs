@@ -1218,22 +1218,56 @@ public static class AttributeParser {
             && enumType.TypeKind == TypeKind.Enum
             && enumType.EnumUnderlyingType?.SpecialType == SpecialType.System_Int32;
 
-    private static bool HasSuppressMessage(ISymbol symbol, string diagnosticId) {
-        foreach (AttributeData attribute in symbol.GetAttributes()) {
-            string? attributeName = attribute.AttributeClass?.ToDisplayString();
-            if (attributeName is not (SuppressMessageAttributeName or UnconditionalSuppressMessageAttributeName)
-                || attribute.ConstructorArguments.Length < 2
-                || attribute.ConstructorArguments[1].Value is not string checkId) {
-                continue;
-            }
+    private static bool HasSuppressMessage(IPropertySymbol property, string diagnosticId)
+    {
+        return property.GetAttributes().Any(attribute => IsSuppressMessage(attribute, diagnosticId))
+            || property.ContainingType.GetAttributes().Any(attribute =>
+                IsSuppressMessage(attribute, diagnosticId)
+                && !attribute.NamedArguments.Any(static argument =>
+                    (argument.Key is "Scope" or "Target") && argument.Value.Value is not null))
+            || property.ContainingAssembly.GetAttributes().Any(attribute =>
+                IsSuppressMessage(attribute, diagnosticId) && TargetsPropertyOrDeclaringType(attribute, property));
+    }
 
-            if (checkId.Equals(diagnosticId, StringComparison.OrdinalIgnoreCase)
-                || checkId.StartsWith(diagnosticId + ":", StringComparison.OrdinalIgnoreCase)) {
-                return true;
+    private static bool IsSuppressMessage(AttributeData attribute, string diagnosticId)
+    {
+        return attribute.AttributeClass?.ToDisplayString() is SuppressMessageAttributeName or UnconditionalSuppressMessageAttributeName
+            && attribute.ConstructorArguments.Length >= 2
+            && attribute.ConstructorArguments[1].Value is string checkId
+            && (checkId.Equals(diagnosticId, StringComparison.OrdinalIgnoreCase)
+                || checkId.StartsWith(diagnosticId + ":", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool TargetsPropertyOrDeclaringType(AttributeData attribute, IPropertySymbol property)
+    {
+        string? scope = null;
+        string? target = null;
+        foreach (KeyValuePair<string, TypedConstant> argument in attribute.NamedArguments)
+        {
+            switch (argument.Key)
+            {
+                case "Scope":
+                    scope = argument.Value.Value as string;
+                    break;
+                case "Target":
+                    target = argument.Value.Value as string;
+                    break;
             }
         }
 
-        return false;
+        ISymbol? targetSymbol = scope?.ToLowerInvariant() switch
+        {
+            "member" => property,
+            "type" => property.ContainingType,
+            _ => null,
+        };
+        if (targetSymbol is null || target is null)
+        {
+            return false;
+        }
+
+        string documentationId = target.StartsWith("~", StringComparison.Ordinal) ? target.Substring(1) : target;
+        return string.Equals(documentationId, targetSymbol.GetDocumentationCommentId(), StringComparison.Ordinal);
     }
 
     private static string DescribeUnsupportedType(ITypeSymbol propertyType, bool isEnumType) {

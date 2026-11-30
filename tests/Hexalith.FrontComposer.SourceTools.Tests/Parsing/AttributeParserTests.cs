@@ -210,8 +210,14 @@ public class AttributeParserTests {
             [SuppressMessage(
                 "HexalithFrontComposer",
                 "HFC1002:Unsupported field type",
-                Justification = "Type-level suppression must not silence property HFC1002.")]
+                Justification = "All unsupported fields in this fixture are intentional.")]
             public partial class TypeLevelHfc1002FixtureProjection
+            {
+                public Dictionary<string, string> Suppressed { get; set; } = new();
+            }
+
+            [Projection]
+            public partial class UnrelatedFixtureProjection
             {
                 public Dictionary<string, string> StillReported { get; set; } = new();
             }
@@ -224,6 +230,74 @@ public class AttributeParserTests {
 
         diagnostics.Length.ShouldBe(1);
         diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldContain("StillReported");
+    }
+
+    [Theory]
+    [Trait("Category", "MutationErrorRegression")]
+    [InlineData("SuppressMessage", "member", "~P:TestDomain.GlobalSuppressionProjection.Targeted", 2)]
+    [InlineData("UnconditionalSuppressMessage", "member", "P:TestDomain.GlobalSuppressionProjection.Targeted", 2)]
+    [InlineData("UnconditionalSuppressMessage", "TYPE", "~T:TestDomain.GlobalSuppressionProjection", 1)]
+    [InlineData("SuppressMessage", "member", "~P:TestDomain.GlobalSuppressionProjection.targeted", 3)]
+    [InlineData("SuppressMessage", "type", "~P:TestDomain.GlobalSuppressionProjection.Targeted", 3)]
+    [InlineData("SuppressMessage", "module", null, 3)]
+    public void AssemblySuppressionMatchesOnlyExactTargets(
+        string attribute,
+        string scope,
+        string? target,
+        int expectedCount)
+    {
+        const string projections = """
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace TestDomain;
+
+            [Projection]
+            public partial class GlobalSuppressionProjection
+            {
+                public object Targeted { get; set; } = new();
+                public object Sibling { get; set; } = new();
+            }
+
+            [Projection]
+            public partial class UnrelatedFixtureProjection
+            {
+                public object Unrelated { get; set; } = new();
+            }
+            """;
+        string targetArgument = target is null ? "null" : $"\"{target}\"";
+        SyntaxTree globalSuppressions = CSharpSyntaxTree.ParseText(
+            $$"""
+            using System.Diagnostics.CodeAnalysis;
+
+            [assembly: {{attribute}}("HexalithFrontComposer", "HFC1002:Unsupported field type",
+                Scope = "{{scope}}", Target = {{targetArgument}}, Justification = "Intentional fixture field.")]
+            """,
+            path: "GlobalSuppressions.cs",
+            cancellationToken: TestContext.Current.CancellationToken);
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(projections);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, cancellationToken);
+        GetWarnings(driver).Length.ShouldBe(3);
+
+        driver = driver.RunGenerators(compilation.AddSyntaxTrees(globalSuppressions), cancellationToken);
+        string[] warnings = GetWarnings(driver);
+        warnings.Length.ShouldBe(expectedCount);
+        warnings.ShouldContain(message => message.Contains("'Unrelated'", StringComparison.Ordinal));
+        if (expectedCount == 2)
+        {
+            warnings.ShouldContain(message => message.Contains("'Sibling'", StringComparison.Ordinal));
+        }
+
+        driver = driver.RunGenerators(compilation, cancellationToken);
+        GetWarnings(driver).Length.ShouldBe(3);
+
+        static string[] GetWarnings(GeneratorDriver driver) =>
+            driver.GetRunResult().Diagnostics
+                .Where(diagnostic => diagnostic.Id == "HFC1002")
+                .Select(diagnostic => diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture))
+                .ToArray();
     }
 
     [Fact]
