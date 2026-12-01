@@ -166,6 +166,40 @@ public sealed class ShellTypeOrganizationGovernanceTests
         FindOrganizationViolations(sources, ActionGroupExceptions, ShellRepositoryPathPrefix).ShouldBeEmpty();
     }
 
+    /// <summary>Verifies that filename suffixes do not exempt handwritten files from the Shell census.</summary>
+    [Theory]
+    [InlineData(".g.cs")]
+    [InlineData(".g.i.cs")]
+    [InlineData(".generated.cs")]
+    [InlineData(".designer.cs")]
+    [InlineData(".AssemblyInfo.cs")]
+    [InlineData(".AssemblyAttributes.cs")]
+    public void HandwrittenSourceWithGeneratedSuffixEntersCensus(string suffix)
+    {
+        DirectoryInfo shellRoot = Directory.CreateTempSubdirectory("frontcomposer-shell-organization-");
+        try
+        {
+            DirectoryInfo sourceDirectory = shellRoot.CreateSubdirectory("Services");
+            DirectoryInfo intermediateOutput = sourceDirectory.CreateSubdirectory("OBJ");
+            DirectoryInfo binaryOutput = shellRoot.CreateSubdirectory("bin");
+            const string bundledDeclarations = "namespace Example; public class Rules {} public class Extra {}";
+            string sourceName = $"Rules{suffix}";
+            File.WriteAllText(Path.Combine(sourceDirectory.FullName, sourceName), bundledDeclarations);
+            File.WriteAllText(Path.Combine(intermediateOutput.FullName, "Intermediate.cs"), bundledDeclarations);
+            File.WriteAllText(Path.Combine(binaryOutput.FullName, "BuildOutput.g.cs"), bundledDeclarations);
+
+            SourceFile[] sources = LoadShellSources(shellRoot.FullName);
+
+            sources.Select(source => source.Path).ShouldBe([$"Services/{sourceName}"]);
+            FindOrganizationViolations(sources, new Dictionary<string, string[]>(StringComparer.Ordinal))
+                .ShouldBe([$"Services/{sourceName}: found 2 direct declarations (Rules, Extra); exactly one is allowed"]);
+        }
+        finally
+        {
+            shellRoot.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void SplitDeclarations_SourceShapes_MatchExactPinnedManifest()
     {
@@ -947,32 +981,23 @@ public sealed class ShellTypeOrganizationGovernanceTests
     }
 
     private static SourceFile[] LoadShellSources()
-    {
-        string repositoryRoot = FindRepositoryRoot();
-        string shellRoot = Path.Combine(repositoryRoot, "src", ShellAssemblyName);
+        => LoadShellSources(Path.Combine(FindRepositoryRoot(), "src", ShellAssemblyName));
 
-        return
+    private static SourceFile[] LoadShellSources(string shellRoot)
+        =>
         [
             .. Directory.EnumerateFiles(shellRoot, "*.cs", SearchOption.AllDirectories)
-                .Select(path => new SourceFile(
-                    Normalize(Path.GetRelativePath(shellRoot, path)),
-                    File.ReadAllText(path)))
-                .Where(source => !IsGeneratedPath(source.Path))
+                .Select(path => (FullPath: path, RelativePath: Normalize(Path.GetRelativePath(shellRoot, path))))
+                .Where(path => !IsBuildOutputPath(path.RelativePath))
+                .Select(path => new SourceFile(path.RelativePath, File.ReadAllText(path.FullPath)))
                 .OrderBy(source => source.Path, StringComparer.Ordinal),
         ];
-    }
 
-    private static bool IsGeneratedPath(string path)
+    private static bool IsBuildOutputPath(string relativePath)
     {
-        string normalized = $"/{Normalize(path)}/";
+        string normalized = $"/{relativePath}/";
         return normalized.Contains("/bin/", StringComparison.OrdinalIgnoreCase)
-            || normalized.Contains("/obj/", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith(".g.i.cs", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith(".designer.cs", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith(".AssemblyInfo.cs", StringComparison.OrdinalIgnoreCase)
-            || path.EndsWith(".AssemblyAttributes.cs", StringComparison.OrdinalIgnoreCase);
+            || normalized.Contains("/obj/", StringComparison.OrdinalIgnoreCase);
     }
 
     private static DirectDeclaration[] ParseDirectDeclarations(SourceFile source)
