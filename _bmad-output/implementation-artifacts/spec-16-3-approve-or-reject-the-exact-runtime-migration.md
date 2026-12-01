@@ -1728,3 +1728,89 @@ Story 16.3 and Epic 16 remain in progress. The mutation finding and separately a
 Policy-only commit `2abe157dbb4ef3b44d0211901c0bb5e0b5009982` replaces the active Platform consumer projection with the accepted target and removes the consumed transition. It changes only `eng/dependency-graph-policy.json`. Standalone committed-policy validation passed with 76 edges. Hosted CI `46223593435/1` and dependency-governance job `141225154919` passed. The hosted artifact authenticates `453c0740fdca873f8dcd62e52180c4ca27edd574` → `2abe157dbb4ef3b44d0211901c0bb5e0b5009982`, reports zero changes and zero affected modules, and matches local evidence digest `50688a9fb92cf251e48bfcef8d1c7234f84754a45647509a9d3199a70d01dfad`. The downloaded ZIP matches GitHub's SHA-256 `44fa929c07a29e03958b647a9cdb58d9f816152cc2ac346cd1f685956663a25b`. GitHub main points to the retirement commit. [Policy retirement](https://github.com/Hexalith/Hexalith.FrontComposer/commit/2abe157dbb4ef3b44d0211901c0bb5e0b5009982) · [Hosted retirement CI](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46223593435/attempts/1) · [Authenticated graph and affected-module evidence](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46223593435/artifacts/15295800084)
 
 Dependency recovery is complete. G-3 remains open for the separate mutation disposition, authorized preflight, timely exact-candidate Story 16.1 evidence, three migration decisions and the final Release Owner comparison.
+
+## Local readiness check after the November 30 gitlink moves — 2026-12-01
+
+Jérôme Piquot (`jpiquot`) chose the recommended local readiness record in this conversation. The first UTC clock read after the answer was `2026-12-01T08:03:57Z`. The choice authorizes this `_bmad-output/` record only. It is not a migration, dependency recovery or mutation decision. This check made no Git mutation and no remote read. Hosted CI state was outside it.
+
+### Dependency governance regression on main
+
+Local `HEAD` and `main` resolved to `408c7c5692e85e88f9e6d2aeb3c9bb1cc129f246`. The cached `origin/main` ref fast-forwarded by a fetch at `2026-12-01T07:54:33Z` to `0903dcf878efced8213f946afdc2d99d482353e4`, one commit ahead. That commit moves both standalone EventStore presets behind an `Exists('$(Hexalith1BuildPackageProps)')` condition and updates only the Platform `consumer_configuration_sha256` in `eng/dependency-graph-policy.json`. The committed policy was otherwise unchanged since `5780cede7b2f9b944e36b2d03a5e2d6d70b61e38`. That commit retired a later Builds `4fb65c16f5129bea6024f3ac554b39520c7cfcd9` projection transition on 2026-11-29. Story 16.3 holds no owner receipt for the five policy commits after the [recorded retirement](#hosted-verification-of-the-retired-policy) (`49d7a9f7`, `e7d24913`, `72ea0c28`, `5780cede`, `0903dcf8`). This record makes no finding about their authorization.
+
+The `/pushall` commit `03402b2ff504bb6be62f0f5f90658970e1a7638e` (`2026-11-30T08:32:52Z`) moved nine gitlinks (AI.Tools, Builds, CiCd, Commons, EventStore, Memories, Platform, PolymorphicSerializations and Tenants), including the three projected below, without a projection transition. Every later first-parent commit checked fails standalone validation with `consumer source projection owner pin changed` for Platform.
+
+| Commit | Builds | EventStore | Platform | Local `validate` |
+| --- | --- | --- | --- | --- |
+| `5780cede7b2f9b944e36b2d03a5e2d6d70b61e38` | `4fb65c16f5129bea6024f3ac554b39520c7cfcd9` | `0eaa531adf6b0442644287c1268c643706d80b54` | `76e6349967f4166f1e384ec65219e601e7c3ae27` | Pass, 76 edges |
+| `03402b2ff504bb6be62f0f5f90658970e1a7638e` | `44d4b997bd890172dadebd6082c76d75434115c0` | `93e9466e80ca3b32db8d1a81e478cf827be1418b` | `3740f9494861f7b085a0f7fac511a7c463b61325` | Exit 1 |
+| `57b81579dd0d8e38d97c18284863367019c2713f` | `dd4b4864bc44cdde05e9273b1654eeaef56befde` | `37b6df55d9f140cb3594d781e4f773eb1f8fb8a8` | `3740f9494861f7b085a0f7fac511a7c463b61325` | Exit 1 |
+| `408c7c5692e85e88f9e6d2aeb3c9bb1cc129f246` | `6d560cb3726c95ce3d2a574cb2bf692d8dda6223` | `02b58fc3fa2bc3cfd6a29dc3f3625ec10f6893a2` | `e1be7961807b90743f46f5cb88c44540e200e258` | Exit 1 |
+| `0903dcf878efced8213f946afdc2d99d482353e4` | `6d560cb3726c95ce3d2a574cb2bf692d8dda6223` | `02b58fc3fa2bc3cfd6a29dc3f3625ec10f6893a2` | `e1be7961807b90743f46f5cb88c44540e200e258` | Exit 1 |
+
+The parent `b153d88e1f34cfbcf517dd3c68eb4163f240f179` passes. Ordinary push comparisons with the committed first parent as event base fail with the same Platform error for `03402b2f`, `b75bcdf5`, `408c7c56` and the EventStore selection commit `d1a6f9f7`. `b153d88e` carries the `5780cede` pins, `b75bcdf5` and `d1a6f9f7` carry the `57b81579` pins, and a push comparison whose event base already fails names that base's Platform pin, so the `408c7c56` comparison reports `3740f949`. Each row used `env PYTHONDONTWRITEBYTECODE=1 GIT_OPTIONAL_LOCKS=0 python3 eng/dependency_graph.py validate --commit COMMIT` or `diff --event push --event-base PARENT --candidate COMMIT` with full SHAs.
+
+### EventStore selection and mutation inputs
+
+`d1a6f9f79053ad552d17e27e8e58a675e79e5c16` (`2026-11-30T15:28:43Z`) selects EventStore `5.8.0` for both standalone presets and the build guard, replacing `5.7.1`. The guard accepts `5.8.0` in addition to its earlier versions. Any future standalone candidate therefore differs from the `5.7.0` cohort accepted on 2026-11-28 and from every earlier recorded tuple; since `0903dcf8`, the `5.8.0` presets apply only when `references/Hexalith.Builds/Props/Directory.Packages.props` exists, and umbrella builds use their own catalog. `8fb1a368e97087056f21bc81208a9cf18ad33b55` restores the SourceTools `AttributeParser.cs` mutation inputs after the HFC1002 suppression changes (DW-1754, DW-1755). No disposition of [mutation run `46171136100`](#final-native-mutation-outcome-for-run-46171136100--2026-11-28) is recorded. `AttributeParser.cs` at `HEAD` `0903dcf8` is byte-identical to the run head `782e40e036d742b16579c876594395d3afdedb1e`, but `git diff --stat 782e40e036d742b16579c876594395d3afdedb1e HEAD -- src/Hexalith.FrontComposer.SourceTools` reports 12 changed files, so the FrontComposer maintainer and Architect decide whether disposition needs a fresh native run.
+
+### Owner routing
+
+- **Architect and Release Owner:** dispose of the governance regression that `03402b2f` introduced and that later gitlink moves, including Platform `e1be7961` in `408c7c56`, carried to current main. Recovery closes only with a passing actual base and candidate hosted comparison and the required affected-module evidence. [Adopted recovery rule](../planning-artifacts/sprint-change-proposal-2026-11-21.md#1-admit-a-platform-revision-change)
+- **FrontComposer maintainer and Architect:** dispose of the failed native mutation gate.
+- **Release Owner with Architect involvement:** after both, own a fresh, separately authorized preflight on an exact candidate. [Adopted readiness requirements](../planning-artifacts/sprint-change-proposal-2026-11-16.md#32-proposed-readiness-gate-before-qualification)
+
+**Readiness is no-go. Story 16.3 and Epic 16 remain in progress. G-3 remains open. Story 16.2 stays closed as not invoked.** G-3 then requires timely Story 16.1 evidence on the exact candidate, separate EventStore-maintainer, FrontComposer-maintainer and Release Owner decisions, and the durable final Release Owner comparison.
+
+## Tasks & Acceptance — local readiness check (2026-12-01)
+
+- [x] `_bmad-output/implementation-artifacts/epic-16-context.md`: append one dated section summarizing the regression, the EventStore `5.8.0` selection and the owner routing, linking to [this record](#local-readiness-check-after-the-november-30-gitlink-moves--2026-12-01) as `spec-16-3-approve-or-reject-the-exact-runtime-migration.md#local-readiness-check-after-the-november-30-gitlink-moves--2026-12-01`. Match the existing section style. Append only.
+- [x] `_bmad-output/implementation-artifacts/deferred-work.md`: append one dated `## Epic 16 ...` entry continuing the existing G-3 residual, in the format of the 2026-11-28 entry (`source_spec`, `summary`, `evidence`). Append only.
+- [x] `_bmad-output/implementation-artifacts/sprint-status.yaml`: append dated comment lines naming this record, the failing commits, owners and unchanged states. Update the `last_updated` header comment and value to this run's UTC time. Change no YAML semantic state: 16.1 and 16.2 done, 16.3 and Epic 16 in-progress.
+- [x] Re-run the recorded `validate` and push `diff` commands and confirm each outcome. Run `python3 eng/validate-story-artifacts.py` in repository-wide and story-scoped modes. Check CRLF, append-only diffs, relative links and parsed sprint data. Record actual results under `### Local verification` in this round's File List. Add no schema, validator, workflow or test.
+
+**Acceptance criteria**
+
+- Given the four changed files, when diffed against `HEAD`, then only appended bytes and `last_updated` change, every file stays CRLF and Story 16.1 and 16.2 bytes are unchanged.
+- Given the recorded graph commands, when re-run on the same commits, then their exit codes and errors match this record.
+- Given `sprint-status.yaml`, when parsed, then every value other than `last_updated` equals its `HEAD` value.
+
+## File List — local readiness check (2026-12-01)
+
+- `_bmad-output/implementation-artifacts/spec-16-3-approve-or-reject-the-exact-runtime-migration.md` — append the readiness record.
+- `_bmad-output/implementation-artifacts/epic-16-context.md` — append the summary.
+- `_bmad-output/implementation-artifacts/deferred-work.md` — continue the G-3 residual.
+- `_bmad-output/implementation-artifacts/sprint-status.yaml` — append a tracking comment.
+
+### Local verification
+
+Checked by `2026-12-01T08:11:23Z`. A concurrent `git pull --no-edit` fast-forwarded local `main` from `408c7c5692e85e88f9e6d2aeb3c9bb1cc129f246` to `0903dcf878efced8213f946afdc2d99d482353e4` at `2026-12-01T08:06:44Z`, after the record above was written. That pull changed only `Directory.Packages.props` and `eng/dependency-graph-policy.json`, so the four files' `HEAD` bytes are the same at both commits. This verification made no Git mutation and no remote read. The graph tool's network paths are limited to its `acquire` subcommands.
+
+Every recorded graph command was re-run under `run-with-temp` with the same full SHAs, and each outcome matched. `validate` passed with 76 edges at `5780cede7b2f9b944e36b2d03a5e2d6d70b61e38` and `b153d88e1f34cfbcf517dd3c68eb4163f240f179`. It exited 1 with `consumer source projection owner pin changed` for Platform `3740f9494861f7b085a0f7fac511a7c463b61325` at `03402b2f` and `57b81579`, and for Platform `e1be7961807b90743f46f5cb88c44540e200e258` at `408c7c56` and `0903dcf8`. The push comparisons for `03402b2f`, `b75bcdf5`, `408c7c56` and `d1a6f9f7`, each against its committed first parent, exited 1 with the same error for Platform `3740f9494861f7b085a0f7fac511a7c463b61325`. All 90 first-parent commits after `b153d88e` through `0903dcf8` fail `validate` with that error. `git ls-tree` matches all 15 gitlinks in the table, and `03402b2f` moves nine gitlinks.
+
+`python3 eng/validate-story-artifacts.py` passed in repository-wide mode. The story-scoped run with `--story` and `--base HEAD` passed. The frontmatter-baseline form still exits 1 for unrelated main changes since `695d23149c56a6104e81d23a54116b4fb914df95`, as the earlier rounds recorded. `git diff --check` passed.
+
+Read-only byte checks compared the working tree with `git cat-file --filters` output at `HEAD`. Exactly the four File List paths changed, and nothing is staged. In the spec, context and ledger, the `HEAD` bytes are an unchanged prefix. In `sprint-status.yaml`, they are a prefix apart from the `last_updated` header comment and value, now `2026-12-01` and `12-01-2026 08:10`. Its parsed data equals `HEAD` apart from `last_updated`: 16.1 and 16.2 are done, and 16.3 and Epic 16 are in-progress. All four files are CRLF with final newlines, and the added text has no trailing whitespace. The added text contains seven relative links with six distinct targets; three of them point to this record, so they resolve to five distinct anchors, and every target and anchor resolves. Story 16.1 and 16.2 bytes equal `HEAD`. Story 16.1 SHA-256 is `f2754e0e24d56913ea757054f54ea77604eeba3000317abfe1040c73a61b651c`. The ten index gitlinks equal `HEAD`. No schema, validator, workflow or test was added.
+
+## Review Triage Log — local readiness check (2026-12-01)
+
+The review covered this round's working-tree diff against `HEAD` `0903dcf878efced8213f946afdc2d99d482353e4`. The diff from the frontmatter `baseline_commit` covers 895 files of unrelated main history. The verification-gap layer reported no gaps.
+
+| ID | Verdict; route | Evidence |
+| --- | --- | --- |
+| LR-1 | false | The `status: 'in-review'` line is the workflow's review marker. It was written after the verification checked at `08:11:23Z`, and the round closes with `in-progress`, which matches sprint tracking and the record. Reported by all three layers. |
+| LR-2 | low; patch | `0903dcf8` also edits the policy. The unreceipted list now names five commits. |
+| LR-3 | low; patch | The table omitted the pins of `b153d88e`, `b75bcdf5` and `d1a6f9f7`. A sentence now maps them to the `5780cede` and `57b81579` rows. |
+| LR-4 | low; patch | The `408c7c56` push comparison reports `3740f949`. The record now explains that a comparison whose event base already fails names that base's Platform pin. |
+| LR-5 | low; rejected | The per-commit command and the 90-commit count are recorded. A loop listing adds no evidence. |
+| LR-6 | false | The fetch at `07:54:33Z` (`fetch --all --no-write-fetch-head` in the reflog) and the pull at `08:06:44Z` came from another process. This round ran neither, and the verification records the `HEAD` move. |
+| LR-7 | low; patch | The context summary now says the push comparisons were local and that hosted CI state was not checked. |
+| LR-8 | low; patch | The nine gitlinks moved by `03402b2f` are now named. |
+| LR-9 | low; patch | The EventStore conclusion is now limited to standalone candidates and notes the `0903dcf8` condition. |
+| LR-10 | low; patch | The record now states that `AttributeParser.cs` matches the run head and that 12 SourceTools source files differ. The FrontComposer maintainer and Architect decide whether a fresh native run is needed. |
+| LR-11 | false | Every earlier Story 16.3 receipt uses this convention: an answer in this conversation plus the first UTC clock read after it. |
+| LR-12 | low; rejected | Two `### Local verification` headings exist, but nothing links to either, and this round's task named the heading. |
+| LR-13 | low; rejected | The ledger entry follows the 2026-11-28 format and links the full record. |
+| LR-14 | low; patch | Routing scoped to `03402b2f` could leave the later Platform move in `408c7c56` unowned. The spec, context and ledger now cover the later moves through current main. |
+| LR-15 | low; patch | "Seven relative links, all unique" was false. It now reads six distinct targets. |
+
+No finding was deferred. The lifecycle stays `in-progress` rather than `done`, because the frozen intent requires three migration decisions on a qualified tuple and G-3 is open.

@@ -1,5 +1,5 @@
 # generated: 07-05-2026 17:13
-# last_updated: 2026-11-29
+# last_updated: 2026-12-01
 # project: frontcomposer
 # project_key: NOKEY
 # tracking_system: file-system
@@ -48,7 +48,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: '07-05-2026 17:13'
-last_updated: 11-29-2026 13:24
+last_updated: 12-01-2026 08:10
 project: frontcomposer
 project_key: NOKEY
 tracking_system: file-system
@@ -1416,3 +1416,9 @@ approved_change_backlog:
 # Mutation run 46171136100 attempt 1 held a provenance-only Happy-path failure and a running Error-handling cohort at the check.
 # 16.3 and Epic 16 remain in-progress. G-3 remains open.
 # Source: spec-16-3-approve-or-reject-the-exact-runtime-migration.md#builds-delivery-decision-and-hosted-mutation-check--2026-11-28.
+
+# 2026-12-01 Story 16.3 local readiness check: no-go. /pushall commit 03402b2ff504bb6be62f0f5f90658970e1a7638e moved nine gitlinks without a projection transition.
+# Standalone graph validation fails for the Platform pin at 03402b2f, 57b81579, 408c7c56 and 0903dcf8; push comparisons fail at 03402b2f, b75bcdf5, 408c7c56 and EventStore 5.8.0 selection d1a6f9f7.
+# Owners: Architect and Release Owner for the governance regression; FrontComposer maintainer and Architect for the failed native mutation gate; then the Release Owner with Architect involvement for a separately authorized preflight.
+# Story 16.1 and 16.2 are done (16.2 not invoked), 16.3 and Epic 16 are in-progress, and G-3 remains open.
+# Source: spec-16-3-approve-or-reject-the-exact-runtime-migration.md#local-readiness-check-after-the-november-30-gitlink-moves--2026-12-01.
