@@ -2494,12 +2494,13 @@ def assert_override_not_enabled(root: ET.Element, context: str) -> None:
             raise GraphError(f"{context}: CentralPackageVersionOverrideEnabled must not be enabled")
 
 
-def assert_no_minver(root: ET.Element, context: str) -> None:
-    for el in root.iter("PackageReference"):
-        if _simple_match(el.get("Include"), "MinVer"):
-            raise GraphError(f"{context}: release versioning is owned by semantic-release, not MinVer")
+def assert_no_minver(root: ET.Element, context: str, *, check_configuration: bool = True) -> None:
+    namespace = root.tag.partition("}")[0] + "}" if root.tag.startswith("{") else ""
     for el in root.iter():
-        if el.tag.startswith("MinVer"):
+        name = el.tag.removeprefix(namespace)
+        if name.lower() in ("packagereference", "globalpackagereference") and _simple_match(el.get("Include"), "MinVer"):
+            raise GraphError(f"{context}: release versioning is owned by semantic-release, not MinVer")
+        if check_configuration and name.startswith("MinVer"):
             raise GraphError(f"{context}: must not retain MinVer configuration after semantic-release ownership")
 
 
@@ -2522,10 +2523,13 @@ def assert_guarded_imports(root: ET.Element, spec: dict[str, Any], context: str)
             raise GraphError(f"{context}: {prop_name} expected {expected_value!r}, found {matches[0].text!r}")
 
 
-def list_tracked_files(local_path: Path, commit: str, extensions: list[str], max_ls_tree_bytes: int) -> list[str]:
+def list_tracked_files(
+    local_path: Path, commit: str, extensions: list[str], max_ls_tree_bytes: int, *, ignore_extension_case: bool = False
+) -> list[str]:
     out = _git_ok(["ls-tree", "-r", "-z", "--full-tree", commit], local_path)
     if len(out) > max_ls_tree_bytes:
         raise GraphError(f"ls-tree output for {commit} in {local_path} exceeds the {max_ls_tree_bytes}-byte ceiling")
+    suffixes = tuple(extension.lower() for extension in extensions) if ignore_extension_case else tuple(extensions)
     files = []
     for record in out.split(b"\x00"):
         if not record:
@@ -2535,9 +2539,30 @@ def list_tracked_files(local_path: Path, commit: str, extensions: list[str], max
         if obj_type != b"blob":
             continue
         path = path_bytes.decode("utf-8")
-        if any(path.endswith(ext) for ext in extensions):
+        if (path.lower() if ignore_extension_case else path).endswith(suffixes):
             files.append(path)
     return sorted(files)
+
+
+def assert_no_minver_in_tracked_files(local_path: Path, commit: str, limits: dict[str, int], context: str) -> None:
+    build_props = "Directory.Build.props"
+    paths = list_tracked_files(
+        local_path,
+        commit,
+        [".csproj", ".props", ".targets"],
+        limits["max_ls_tree_bytes_per_owner_commit"],
+        ignore_extension_case=True,
+    )
+    if build_props not in paths:
+        raise GraphError(f"{context}: missing Directory.Build.props while no_minver is required")
+    for path in paths:
+        source = f"{context}:{path}"
+        blob = read_blob(local_path, commit, path, limits["max_catalog_blob_bytes"], source)
+        if blob is None:
+            raise GraphError(f"{source}: tracked MSBuild configuration could not be read")
+        # Preserve the root MinVer property check without treating unrelated
+        # feature properties such as MinVersion in other projects as MinVer settings.
+        assert_no_minver(parse_project_xml(blob, source), source, check_configuration=path == build_props)
 
 
 def assert_no_inline_versions(local_path: Path, commit: str, extensions: list[str], limits: dict[str, int], context: str) -> None:
@@ -2636,13 +2661,7 @@ def evaluate_semantics(root_dir: Path, policy: dict[str, Any], envelope: dict[st
                 assert_override_not_enabled(own_xml, f"{owner_identity}@{owner_commit}")
 
             if owner_checks.get("no_minver"):
-                build_props_blob = read_blob(owner_local, owner_commit, "Directory.Build.props", limits["max_catalog_blob_bytes"], f"{owner_identity}@{owner_commit}")
-                if build_props_blob is None:
-                    raise GraphError(
-                        f"{owner_identity}@{owner_commit}: missing Directory.Build.props while no_minver is required"
-                    )
-                build_props_xml = parse_project_xml(build_props_blob, f"{owner_identity}@{owner_commit} Directory.Build.props")
-                assert_no_minver(build_props_xml, f"{owner_identity}@{owner_commit} Directory.Build.props")
+                assert_no_minver_in_tracked_files(owner_local, owner_commit, limits, f"{owner_identity}@{owner_commit}")
 
             guarded = owner_checks.get("guarded_imports")
             if guarded:

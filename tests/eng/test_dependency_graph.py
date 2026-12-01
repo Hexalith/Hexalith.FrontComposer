@@ -962,6 +962,42 @@ class SemanticEvaluationTests(unittest.TestCase):
             dg.evaluate_semantics(root.root, fx.policy, envelope)
         self.assertIn("missing Directory.Build.props while no_minver is required", str(ctx.exception))
 
+    def test_no_minver_checks_nested_msbuild_files_at_selected_commit(self) -> None:
+        cases = {
+            "src/Widget.CSPROJ": '<Project><ItemGroup><packagereference Include="Other;mInVeR" /></ItemGroup></Project>',
+            "src/Widget.PROPS": (
+                '<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">'
+                '<ItemGroup><PackageReference Include="MinVer" /></ItemGroup></Project>'
+            ),
+            "src/Widget.TARGETS": '<Project><ItemGroup><GlobalPackageReference Include="MinVer" /></ItemGroup></Project>',
+        }
+        for path, project in cases.items():
+            with self.subTest(path=path), tempfile.TemporaryDirectory(dir=self.tmp_path) as directory:
+                fx = GraphFixture(pathlib.Path(directory))
+                root = fx.add_repo("Root")
+                owner, _ = self._build(fx, "Owner", self._catalog_at("1.0.0"), "no-minver-profile", {
+                    "owner_checks": {"no_minver": True},
+                    "selected_catalog_required_properties": {},
+                    "selected_catalog_required_packages": {},
+                })
+                owner.write_text("Directory.Build.props", "<Project />")
+                owner.write_text(
+                    "src/Defaults.props",
+                    '<Project><PropertyGroup><MinVersion>1</MinVersion></PropertyGroup>'
+                    '<ItemGroup><PackageReference Remove="MinVer" /></ItemGroup></Project>',
+                )
+                source = owner.write_text(path, project)
+                owner_commit = owner.commit()
+                source.write_text("<Project />", encoding="utf-8")
+                fx.link("Root", "references/Owner", "Owner", owner_commit)
+                root_commit = root.commit()
+
+                envelope = dg.collect_graph(root.root, fx.identity("Root"), root_commit, fx.policy)
+                with self.assertRaises(dg.GraphError) as ctx:
+                    dg.evaluate_semantics(root.root, fx.policy, envelope)
+                self.assertIn(f"{fx.identity('Owner')}@{owner_commit}:{path}", str(ctx.exception))
+                self.assertIn("release versioning is owned by semantic-release, not MinVer", str(ctx.exception))
+
     def test_no_inline_versions_in_tracked_files_fails(self) -> None:
         fx = GraphFixture(self.tmp_path)
         root = fx.add_repo("Root")
