@@ -35,6 +35,9 @@ class FiniteTriageTests(unittest.TestCase):
                'eng/check-mutation-triage.py', catalog_path}
         if 'currentIdentityLedger' in self.manifest:
             paths.add(check.CURRENT_LEDGER)
+            crosswalk = self.ledger['reviewedCrosswalk']['locator']
+            if Path(crosswalk).is_relative_to('tests'):
+                paths.add(crosswalk)
             paths.update(path for row in self.rows.values() for path in row.get('control', {}).get('testSources', {}))
             inherited={row['historicalIds'][0] for row in self.rows.values()
                        if row['action']=='kill-test-added' and 'control' not in row}
@@ -161,6 +164,47 @@ class FiniteTriageTests(unittest.TestCase):
                 self.assertFalse(self.result(row,'Survived',segment)['acceptedByThisFiniteCheck'])
         self.assertEqual(self.historical_rows['13541']['action'],'deferred-with-owner')
         self.assertIsNotNone(self.historical_rows['13541']['followup'])
+
+    def testNative14499TimeoutIsLimitedToErrorHandling(self):
+        row = self.rows['14499']
+        self.assertEqual(check.expression(row), {
+            'path': 'src/Hexalith.FrontComposer.SourceTools/Parsing/NestedProjectionIdentity.cs',
+            'span': [36, 16, 36, 75],
+            'mutator': 'Negate expression',
+            'original': 'compilation.GlobalNamespace.GetMembers(generatedRoot).Any()',
+            'replacement': '!(compilation.GlobalNamespace.GetMembers(generatedRoot).Any())',
+        })
+        self.assertEqual(row['allowedRemaining'], {'error-handling': ['Timeout']})
+        self.assertTrue(self.result(row, 'Timeout', 'error-handling')['acceptedByThisFiniteCheck'])
+        self.assertFalse(self.result(row, 'Timeout', 'happy-path')['acceptedByThisFiniteCheck'])
+
+    def testEightReviewedHashSurvivorsAreLimitedToSurvivedInBothCohorts(self):
+        for ident in ('14068', '14069', '15396', '15397', '15721', '15722', '16043', '16044'):
+            with self.subTest(id=ident):
+                self.assertEqual(self.rows[ident]['allowedRemaining'], {
+                    'error-handling': ['Survived'],
+                    'happy-path': ['Survived'],
+                })
+
+    def testBundledReviewedCrosswalkIsRequiredAndChecksAvailablePredecessor(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.copy_inputs(root)
+            bundled = root / self.ledger['reviewedCrosswalk']['locator']
+            data = bundled.read_bytes()
+            prior = root / json.loads(data)['priorReviewedCrosswalk']['locator']
+            self.assertFalse(prior.exists())
+            check.load_metadata(root)
+
+            bundled.unlink()
+            with self.assertRaisesRegex(check.AdmissionError, 'Missing bundled reviewed crosswalk'):
+                check.load_metadata(root)
+            bundled.write_bytes(data)
+
+            prior.parent.mkdir(parents=True)
+            prior.write_bytes(b'changed earlier crosswalk')
+            with self.assertRaisesRegex(check.AdmissionError, 'Retained evidence digest differs: .*current-identity-crosswalk.json'):
+                check.load_metadata(root)
 
     def testCurrentSourceAndLedgerDigestDriftActuallyRefuse(self):
         with tempfile.TemporaryDirectory() as temporary:

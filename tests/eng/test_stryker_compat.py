@@ -25,6 +25,28 @@ METADATA = [{"file": name, "assemblyName": name[:-4], "assemblyVersion": "5.1.0.
     for name in compat.ASSEMBLIES]
 
 
+def write_assets(directory, project_name="Stryker.CLI", project_file=compat.CLI_PROJECT):
+    assets = directory / "build-artifacts/obj" / project_name / "project.assets.json"
+    assets.parent.mkdir(parents=True)
+    project = (directory / "stryker-source" / project_file).as_posix()
+    packages = (directory / "nuget").as_posix()
+    reference = (directory / "stryker-source/src/Core/Core.csproj").as_posix()
+    compat.save_json(assets, {
+        "version": 4,
+        "packageFolders": {packages: {}},
+        "project": {"restore": {
+            "projectPath": project,
+            "projectUniqueName": project,
+            "packagesPath": packages,
+            "outputPath": assets.parent.as_posix() + "/",
+            "configFilePaths": [(directory / "cli-home/.nuget/NuGet/NuGet.Config").as_posix()],
+            "frameworks": {"net10.0": {"projectReferences": {reference: {"projectPath": reference}}}},
+        }},
+        "libraries": {"Example/1.0.0": {"sha512": "package-content-hash"}},
+    })
+    return assets
+
+
 class ContractTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -34,11 +56,13 @@ class ContractTests(unittest.TestCase):
         self.runtime.mkdir()
         for name in compat.ASSEMBLIES:
             (self.runtime / name).write_bytes(b'Synthetic contract fixture, not a compiled tool: ' + name.encode())
+        self.assets = write_assets(self.directory)
         self.inputs = {compat.DEFINITION: 'a' * 64}
-        self.receipt = {'schema': 'hexalith.stryker-private-build.v1', 'definition_sha256': 'a' * 64,
+        self.receipt = {'schema': compat.BUILD_SCHEMA, 'definition_sha256': 'a' * 64,
                         'authenticated_inputs': self.inputs, 'upstream_commit': compat.UPSTREAM,
                         'custom_version': compat.CUSTOM_VERSION, 'informational_version': compat.INFORMATIONAL_VERSION,
-                        'sdk': '11.0.100', 'runtimes': [], 'source_lockfiles': {}, 'resolved_package_assets': {},
+                        'sdk': '11.0.100', 'runtimes': [], 'source_lockfiles': {},
+                        'resolved_package_assets': compat.resolved_package_assets(self.directory),
                         'html_inputs': {}, 'assembly_metadata': METADATA,
                         'runtime_files': compat.runtime_files(self.runtime)}
         self.save()
@@ -54,6 +78,46 @@ class ContractTests(unittest.TestCase):
     def testMatchingContract(self):
         self.assertEqual(self.verify(), self.receipt)
 
+    def testAssetReceiptsMatchAcrossPrivateRoots(self):
+        other = self.directory / "another build"
+        other_assets = write_assets(other)
+        self.assertNotEqual(self.assets.read_bytes(), other_assets.read_bytes())
+        self.assertEqual(compat.resolved_package_assets(other), self.receipt["resolved_package_assets"])
+
+    def testChangedNonPathAssetsContentIsRefused(self):
+        self.assets.write_bytes(self.assets.read_bytes().replace(b"package-content-hash", b"changed-content-hash"))
+        with self.assertRaisesRegex(compat.CompatibilityError, "package assets checksum/inventory"):
+            self.verify()
+
+    def testChangedAssetsWhitespaceIsRefused(self):
+        self.assets.write_bytes(self.assets.read_bytes() + b" ")
+        with self.assertRaisesRegex(compat.CompatibilityError, "package assets checksum/inventory"):
+            self.verify()
+
+    def testMissingSecondAssetsFileIsRefused(self):
+        second_assets = write_assets(self.directory, "Stryker.Core", "src/Stryker.Core/Stryker.Core/Stryker.Core.csproj")
+        self.receipt["resolved_package_assets"] = compat.resolved_package_assets(self.directory)
+        self.assertIn("obj/Stryker.Core/project.assets.json", self.receipt["resolved_package_assets"])
+        self.save()
+        self.assertEqual(self.verify(), self.receipt)
+
+        second_assets.unlink()
+        with self.assertRaisesRegex(compat.CompatibilityError, "package assets checksum/inventory"):
+            self.verify()
+
+    def testUnexpectedPathFieldIsRefused(self):
+        assets = compat.read_json(self.assets)
+        assets["unapproved"] = (self.directory / "nuget").as_posix()
+        compat.save_json(self.assets, assets)
+        with self.assertRaisesRegex(compat.CompatibilityError, "Unexpected staging path"):
+            self.verify()
+
+    def testForeignStagingRootIsRefused(self):
+        other_assets = write_assets(self.directory / "another-build")
+        self.assets.write_bytes(other_assets.read_bytes())
+        with self.assertRaisesRegex(compat.CompatibilityError, "do not originate"):
+            self.verify()
+
     def testPreparationRetriesAfterDownloadBuildFailureAndCancellation(self):
         cache = self.directory / 'cache'
         cache.mkdir()
@@ -62,6 +126,7 @@ class ContractTests(unittest.TestCase):
         def fixture_build(_root, definition, inputs, staging):
             self.assertFalse(selected.exists())
             shutil.copytree(self.runtime, staging / 'runtime')
+            write_assets(staging)
             shutil.copyfile(self.directory / 'build-provenance.json', staging / 'build-provenance.json')
             return compat.verify_build(staging, definition, inputs)
 
@@ -90,6 +155,7 @@ class ContractTests(unittest.TestCase):
             for path in (staging, selected):
                 path.mkdir(exist_ok=True)
                 shutil.copytree(self.runtime, path / 'runtime')
+                write_assets(path)
                 shutil.copyfile(self.directory / 'build-provenance.json', path / 'build-provenance.json')
             (selected / 'runtime' / compat.ASSEMBLIES[0]).write_bytes(b'tampered winner')
 
@@ -104,6 +170,7 @@ class ContractTests(unittest.TestCase):
 
         def competing_build(_root, definition, inputs, staging):
             shutil.copytree(self.runtime, staging / 'runtime')
+            write_assets(staging)
             shutil.copyfile(self.directory / 'build-provenance.json', staging / 'build-provenance.json')
             selected.mkdir()
             return compat.verify_build(staging, definition, inputs)

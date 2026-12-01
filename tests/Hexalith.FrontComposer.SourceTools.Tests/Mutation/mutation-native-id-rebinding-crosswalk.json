@@ -1,0 +1,877 @@
+{
+  "scope": "Preserves the initial historical span and retirement review. Native IDs in nativeBySegment come from the separate 2026-12-01 rebind observation. No hosted gate acceptance is recorded.",
+  "sourceCommit": "3297cbdc559f28a3250c97b963a820e06cd1700a",
+  "historicalLedgerSha256": "0e796bd4b4ab99b08df13b685d2fcba62e198fae2f1d6873601d62644d105d2b",
+  "historicalLedgerMetadataCommit": "8935f22de016918aa864697c5cbb3237b01557dd",
+  "reviewedReportInputs": {
+    "error-handling": {
+      "locator": "artifacts/mutation/replay-3297cbdc-20261128T085616Z-prerequisites/error-handling/reports/source-tools-error-handling.json",
+      "nativeFileCount": 71,
+      "nativeInventoryCount": 3922,
+      "nativeOriginalSha256": "b2812867893ca0814f1ed1c1f32bdafeb4dc536d3dfd371e92a54c2451cfd0d4",
+      "privateBuildDigest": "d04d0bbfb90176b6c298ab00a8103d12acaeec51304d4439e31ad863f31cc915",
+      "privateConfigSha256": "2975bbfecf138a29565ca2634f2aa45989c0cf0a11bc7e1a1efdf9ee54c7f611",
+      "provenanceSha256": "ee8f55a79b4fbd95b4cb2a21248ac4422a01e607b97622b7a12ad6765ace137d",
+      "qualifiedInvalidCompilerCandidateCount": 756,
+      "sha256": "a5a655273c5b9a621cd605d1bbbf688c242fc5bebe0fd63f06f9baa803a28c07",
+      "statusCounts": {
+        "CompileError": 756,
+        "Ignored": 612,
+        "Killed": 1940,
+        "NoCoverage": 95,
+        "Survived": 517,
+        "Timeout": 2
+      }
+    },
+    "happy-path": {
+      "locator": "artifacts/mutation/replay-3297cbdc-20261128T085616Z-prerequisites/happy-path/reports/source-tools-happy-path.json",
+      "nativeFileCount": 71,
+      "nativeInventoryCount": 3922,
+      "nativeOriginalSha256": "a376d5b5285ddbb620f0af4c252132f5aff392d37eff163884ebc8f59b52eadb",
+      "privateBuildDigest": "d04d0bbfb90176b6c298ab00a8103d12acaeec51304d4439e31ad863f31cc915",
+      "privateConfigSha256": "fd29783508c8a15611cc261237e7f0f6dad0506830de90f0de76b47ce932f31c",
+      "provenanceSha256": "bbd23223c60c0f32b244acee27976543ab9237aa264ca16ddbc9ead91d9a3795",
+      "qualifiedInvalidCompilerCandidateCount": 756,
+      "sha256": "78f3b7132a34d0bb7f462172153e2a0f6702415d90f53a8f7707a0744b9d445f",
+      "statusCounts": {
+        "CompileError": 756,
+        "Ignored": 612,
+        "Killed": 2064,
+        "NoCoverage": 64,
+        "Survived": 424,
+        "Timeout": 2
+      }
+    }
+  },
+  "priorReviewedCrosswalk": {
+    "locator": "artifacts/mutation/replay-3297cbdc-20261128T085616Z-prerequisites/current-identity-crosswalk.json",
+    "sha256": "f7c44334c09afa2a75bd0ca9863e5a374bbe86f7cdb23862104e8127ca1eee71"
+  },
+  "nativeIdRebinding": {
+    "sourceCommit": "96f54f2f49a4782e01f76760e9898062663dd246",
+    "priorLedgerSha256": "013552a68620134ca34e866272dd183352e95e4f03fc23ba2ecd33ca2d6ef12d",
+    "run": 46608940650,
+    "attempt": 1,
+    "reviewedExpressionsRebound": 826,
+    "priorToCurrentNativeIds": {
+      "12384":"12692", "12387":"12695", "12389":"12697", "12392":"12700", "12394":"12702", "12406":"12714", "12422":"12730", "12441":"12749",
+      "12442":"12750", "12457":"12765", "12460":"12768", "12475":"12783", "12476":"12784", "12478":"12786", "12479":"12787", "12480":"12788",
+      "12481":"12789", "12482":"12790", "12484":"12792", "12497":"12805", "12498":"12806", "12516":"12824", "12526":"12834", "12527":"12835",
+      "12540":"12848", "12541":"12849", "12544":"12852", "12545":"12853", "12548":"12856", "12552":"12860", "12556":"12864", "12567":"12875",
+      "12570":"12878", "12572":"12880", "12584":"12892", "12597":"12905", "12615":"12923", "12616":"12924", "12617":"12925", "12621":"12929",
+      "12622":"12930", "12663":"12971", "12669":"12977", "12673":"12981", "12688":"12996", "12693":"13001", "12694":"13002", "12695":"13003",
+      "12703":"13011", "12728":"13036", "12743":"13051", "12745":"13053", "12760":"13068", "12761":"13069", "12762":"13070", "12768":"13076",
+      "12770":"13078", "12771":"13079", "12780":"13088", "12785":"13093", "12787":"13095", "12788":"13096", "12795":"13103", "12796":"13104",
+      "12797":"13105", "12798":"13106", "12801":"13109", "12802":"13110", "12803":"13111", "12816":"13124", "12824":"13132", "12825":"13133",
+      "12826":"13134", "12829":"13137", "12838":"13146", "12839":"13147", "12841":"13149", "12842":"13150", "12843":"13151", "12844":"13152",
+      "12870":"13178", "12912":"13220", "12928":"13236", "12929":"13237", "12931":"13239", "12961":"13269", "12981":"13289", "12984":"13292",
+      "12991":"13299", "12992":"13300", "12993":"13301", "12996":"13304", "12997":"13305", "13065":"13373", "13079":"13387", "13082":"13390",
+      "13106":"13414", "13313":"13621", "13317":"13625", "13329":"13637", "13340":"13648", "13349":"13657", "13362":"13670", "13376":"13684",
+      "13377":"13685", "13378":"13686", "13385":"13693", "13386":"13694", "13389":"13697", "13390":"13698", "13391":"13699", "13392":"13700",
+      "13395":"13703", "13396":"13704", "13397":"13705", "13398":"13706", "13405":"13713", "13406":"13714", "13417":"13725", "13418":"13726",
+      "13420":"13728", "13421":"13729", "13422":"13730", "13423":"13731", "13424":"13732", "13429":"13737", "13465":"13773", "13485":"13793",
+      "13501":"13809", "13503":"13811", "13505":"13813", "13506":"13814", "13511":"13819", "13513":"13821", "13515":"13823", "13517":"13825",
+      "13521":"13829", "13522":"13830", "13534":"13842", "13535":"13843", "13537":"13845", "13538":"13846", "13539":"13847", "13540":"13848",
+      "13541":"13849", "13545":"13853", "13546":"13854", "13548":"13856", "13549":"13857", "13550":"13858", "13551":"13859", "13552":"13860",
+      "13563":"13871", "13577":"13885", "13597":"13905", "13600":"13908", "13608":"13916", "13619":"13927", "13626":"13934", "13627":"13935",
+      "13628":"13936", "13640":"13948", "13660":"13968", "13661":"13969", "13670":"13978", "13671":"13979", "13672":"13980", "13677":"13985",
+      "13678":"13986", "13679":"13987", "13680":"13988", "13681":"13989", "13682":"13990", "13683":"13991", "13684":"13992", "13685":"13993",
+      "13686":"13994", "13687":"13995", "13688":"13996", "13689":"13997", "13690":"13998", "13691":"13999", "13694":"14002", "13732":"14040",
+      "13733":"14041", "13734":"14042", "13735":"14043", "13736":"14044", "13737":"14045", "13738":"14046", "13739":"14047", "13740":"14048",
+      "13741":"14049", "13742":"14050", "13743":"14051", "13744":"14052", "13745":"14053", "13746":"14054", "13747":"14055", "13748":"14056",
+      "13749":"14057", "13750":"14058", "13751":"14059", "13752":"14060", "13753":"14061", "13754":"14062", "13755":"14063", "13756":"14064",
+      "13757":"14065", "13758":"14066", "13759":"14067", "13763":"14071", "13764":"14072", "13765":"14073", "13766":"14074", "13767":"14075",
+      "13769":"14077", "13770":"14078", "13773":"14081", "13821":"14129", "13822":"14130", "13824":"14132", "13825":"14133", "13826":"14134",
+      "13827":"14135", "13828":"14136", "13829":"14137", "13830":"14138", "13831":"14139", "13832":"14140", "13833":"14141", "13834":"14142",
+      "13835":"14143", "13836":"14144", "13837":"14145", "13838":"14146", "13839":"14147", "13840":"14148", "13841":"14149", "13842":"14150",
+      "13843":"14151", "13844":"14152", "13845":"14153", "13846":"14154", "13847":"14155", "13848":"14156", "13849":"14157", "13850":"14158",
+      "13851":"14159", "13852":"14160", "13853":"14161", "13854":"14162", "13855":"14163", "13856":"14164", "13858":"14166", "13859":"14167",
+      "13860":"14168", "13865":"14173", "13868":"14176", "13870":"14178", "13879":"14187", "13880":"14188", "13881":"14189", "13882":"14190",
+      "13883":"14191", "13884":"14192", "13937":"14245", "13938":"14246", "13939":"14247", "13940":"14248", "13941":"14249", "13942":"14250",
+      "13943":"14251", "13944":"14252", "13945":"14253", "13946":"14254", "13947":"14255", "13948":"14256", "13949":"14257", "13950":"14258",
+      "13951":"14259", "13952":"14260", "13953":"14261", "13954":"14262", "13955":"14263", "13956":"14264", "13957":"14265", "13958":"14266",
+      "13959":"14267", "13960":"14268", "13961":"14269", "13962":"14270", "13963":"14271", "13964":"14272", "13965":"14273", "13966":"14274",
+      "13967":"14275", "13968":"14276", "13969":"14277", "13970":"14278", "13971":"14279", "13972":"14280", "13973":"14281", "13974":"14282",
+      "13975":"14283", "13976":"14284", "13977":"14285", "13978":"14286", "13979":"14287", "13980":"14288", "13981":"14289", "13982":"14290",
+      "13983":"14291", "13984":"14292", "13985":"14293", "13999":"14307", "14000":"14308", "14001":"14309", "14002":"14310", "14003":"14311",
+      "14004":"14312", "14009":"14317", "14012":"14320", "14014":"14322", "14015":"14323", "14016":"14324", "14023":"14331", "14024":"14332",
+      "14025":"14333", "14026":"14334", "14027":"14335", "14032":"14340", "14035":"14343", "14049":"14357", "14050":"14358", "14051":"14359",
+      "14052":"14360", "14053":"14361", "14054":"14362", "14055":"14363", "14056":"14364", "14057":"14365", "14058":"14366", "14059":"14367",
+      "14060":"14368", "14061":"14369", "14062":"14370", "14063":"14371", "14064":"14372", "14081":"14389", "14094":"14402", "14095":"14403",
+      "14098":"14406", "14102":"14410", "14103":"14411", "14112":"14420", "14113":"14421", "14116":"14424", "14117":"14425", "14120":"14428",
+      "14121":"14429", "14124":"14432", "14125":"14433", "14128":"14436", "14129":"14437", "14132":"14440", "14133":"14441", "14136":"14444",
+      "14137":"14445", "14149":"14457", "14166":"14474", "14168":"14476", "14171":"14479", "14206":"14514", "14207":"14515", "14208":"14516",
+      "14209":"14517", "14210":"14518", "14237":"14545", "14238":"14546", "14240":"14548", "14241":"14549", "14243":"14551", "14244":"14552",
+      "14246":"14554", "14247":"14555", "14249":"14557", "14250":"14558", "14252":"14560", "14253":"14561", "14255":"14563", "14256":"14564",
+      "14258":"14566", "14259":"14567", "14260":"14568", "14261":"14569", "14263":"14571", "14264":"14572", "14265":"14573", "14266":"14574",
+      "14273":"14581", "14274":"14582", "14278":"14586", "14282":"14590", "14286":"14594", "14303":"14611", "14314":"14622", "14315":"14623",
+      "14320":"14628", "14321":"14629", "14322":"14630", "14323":"14631", "14328":"14636", "14329":"14637", "14332":"14640", "14333":"14641",
+      "14334":"14642", "14335":"14643", "14339":"14647", "14340":"14648", "14341":"14649", "14342":"14650", "14343":"14651", "14344":"14652",
+      "14345":"14653", "14346":"14654", "14347":"14655", "14348":"14656", "14349":"14657", "14350":"14658", "14351":"14659", "14352":"14660",
+      "14356":"14664", "14357":"14665", "14360":"14668", "14361":"14669", "14364":"14672", "14365":"14673", "14366":"14674", "14369":"14677",
+      "14370":"14678", "14371":"14679", "14376":"14684", "14377":"14685", "14380":"14688", "14381":"14689", "14384":"14692", "14385":"14693",
+      "14388":"14696", "14389":"14697", "14395":"14703", "14398":"14706", "14400":"14708", "14444":"14752", "14449":"14757", "14450":"14758",
+      "14451":"14759", "14454":"14762", "14455":"14763", "14469":"14777", "14471":"14779", "14472":"14780", "14474":"14782", "14476":"14784",
+      "14490":"14798", "14492":"14800", "14496":"14804", "14499":"14807", "14504":"14812", "14518":"14826", "14522":"14830", "14523":"14831",
+      "14529":"14837", "14549":"14857", "14557":"14865", "14568":"14876", "14569":"14877", "14571":"14879", "14572":"14880", "14579":"14887",
+      "14580":"14888", "14586":"14894", "14597":"14905", "14601":"14909", "14607":"14915", "14613":"14921", "14625":"14933", "14665":"14973",
+      "14666":"14974", "14674":"14982", "14679":"14987", "14688":"14996", "14696":"15004", "14697":"15005", "14700":"15008", "14701":"15009",
+      "14704":"15012", "14709":"15017", "14715":"15023", "14716":"15024", "14717":"15025", "14718":"15026", "14719":"15027", "14754":"15062",
+      "14755":"15063", "14756":"15064", "14757":"15065", "14758":"15066", "14759":"15067", "14760":"15068", "14761":"15069", "14762":"15070",
+      "14763":"15071", "14764":"15072", "14765":"15073", "14766":"15074", "14767":"15075", "14768":"15076", "14769":"15077", "14770":"15078",
+      "14771":"15079", "14772":"15080", "14773":"15081", "14774":"15082", "14775":"15083", "14776":"15084", "14777":"15085", "14778":"15086",
+      "14779":"15087", "14780":"15088", "14781":"15089", "14782":"15090", "14783":"15091", "14784":"15092", "14785":"15093", "14786":"15094",
+      "14787":"15095", "14813":"15121", "14814":"15122", "14815":"15123", "14816":"15124", "14817":"15125", "14818":"15126", "14819":"15127",
+      "14820":"15128", "14821":"15129", "14822":"15130", "14823":"15131", "14824":"15132", "14825":"15133", "14826":"15134", "14827":"15135",
+      "14828":"15136", "14829":"15137", "14830":"15138", "14831":"15139", "14832":"15140", "14833":"15141", "14834":"15142", "14835":"15143",
+      "14836":"15144", "14917":"15225", "14918":"15226", "14919":"15227", "14920":"15228", "14922":"15230", "14924":"15232", "14972":"15280",
+      "14973":"15281", "14974":"15282", "14975":"15283", "14976":"15284", "14977":"15285", "14978":"15286", "14979":"15287", "14980":"15288",
+      "14981":"15289", "14982":"15290", "14983":"15291", "14984":"15292", "14985":"15293", "14986":"15294", "14987":"15295", "14988":"15296",
+      "14989":"15297", "14990":"15298", "14991":"15299", "14992":"15300", "14993":"15301", "14994":"15302", "14995":"15303", "14996":"15304",
+      "14997":"15305", "14998":"15306", "14999":"15307", "15000":"15308", "15001":"15309", "15002":"15310", "15003":"15311", "15004":"15312",
+      "15005":"15313", "15006":"15314", "15007":"15315", "15008":"15316", "15009":"15317", "15010":"15318", "15011":"15319", "15012":"15320",
+      "15013":"15321", "15014":"15322", "15015":"15323", "15016":"15324", "15017":"15325", "15018":"15326", "15019":"15327", "15020":"15328",
+      "15021":"15329", "15025":"15333", "15028":"15336", "15085":"15393", "15086":"15394", "15087":"15395", "15091":"15399", "15092":"15400",
+      "15093":"15401", "15094":"15402", "15095":"15403", "15096":"15404", "15097":"15405", "15098":"15406", "15099":"15407", "15102":"15410",
+      "15136":"15444", "15137":"15445", "15138":"15446", "15139":"15447", "15140":"15448", "15141":"15449", "15142":"15450", "15143":"15451",
+      "15144":"15452", "15145":"15453", "15146":"15454", "15147":"15455", "15148":"15456", "15149":"15457", "15150":"15458", "15151":"15459",
+      "15152":"15460", "15153":"15461", "15154":"15462", "15155":"15463", "15156":"15464", "15157":"15465", "15158":"15466", "15159":"15467",
+      "15160":"15468", "15161":"15469", "15162":"15470", "15163":"15471", "15164":"15472", "15165":"15473", "15166":"15474", "15193":"15501",
+      "15194":"15502", "15195":"15503", "15196":"15504", "15197":"15505", "15198":"15506", "15199":"15507", "15200":"15508", "15201":"15509",
+      "15202":"15510", "15203":"15511", "15204":"15512", "15205":"15513", "15206":"15514", "15207":"15515", "15208":"15516", "15209":"15517",
+      "15210":"15518", "15211":"15519", "15212":"15520", "15213":"15521", "15214":"15522", "15215":"15523", "15216":"15524", "15217":"15525",
+      "15230":"15538", "15278":"15586", "15279":"15587", "15280":"15588", "15281":"15589", "15282":"15590", "15293":"15601", "15310":"15618",
+      "15311":"15619", "15313":"15621", "15314":"15622", "15336":"15644", "15348":"15656", "15410":"15718", "15411":"15719", "15412":"15720",
+      "15416":"15724", "15417":"15725", "15418":"15726", "15419":"15727", "15420":"15728", "15421":"15729", "15422":"15730", "15423":"15731",
+      "15424":"15732", "15425":"15733", "15426":"15734", "15427":"15735", "15428":"15736", "15429":"15737", "15430":"15738", "15431":"15739",
+      "15432":"15740", "15433":"15741", "15434":"15742", "15435":"15743", "15436":"15744", "15440":"15748", "15448":"15756", "15459":"15767",
+      "15469":"15777", "15486":"15794", "15487":"15795", "15490":"15798", "15498":"15806", "15499":"15807", "15500":"15808", "15501":"15809",
+      "15502":"15810", "15506":"15814", "15509":"15817", "15516":"15824", "15522":"15830", "15524":"15832", "15525":"15833", "15529":"15837",
+      "15541":"15849", "15542":"15850", "15544":"15852", "15546":"15854", "15547":"15855", "15548":"15856", "15549":"15857", "15550":"15858",
+      "15551":"15859", "15561":"15869", "15562":"15870", "15577":"15885", "15586":"15894", "15615":"15923", "15618":"15926", "15630":"15938",
+      "15638":"15946", "15644":"15952", "15661":"15969", "15662":"15970", "15663":"15971", "15664":"15972", "15665":"15973", "15673":"15981",
+      "15686":"15994", "15687":"15995", "15688":"15996", "15689":"15997", "15691":"15999", "15693":"16001", "15694":"16002", "15695":"16003",
+      "15696":"16004", "15700":"16008", "15729":"16037", "15730":"16038", "15731":"16039", "15732":"16040", "15733":"16041", "15734":"16042",
+      "15738":"16046", "15739":"16047", "15740":"16048", "15741":"16049", "15742":"16050", "15743":"16051", "15744":"16052", "15745":"16053",
+      "15746":"16054", "15747":"16055", "15748":"16056", "15749":"16057", "15750":"16058", "15769":"16077", "15772":"16080", "15808":"16116",
+      "15809":"16117", "15810":"16118", "15811":"16119", "15812":"16120", "15813":"16121", "15814":"16122", "15815":"16123", "15816":"16124",
+      "15817":"16125", "15818":"16126", "15825":"16133", "15828":"16136", "15829":"16137", "15830":"16138", "15831":"16139", "15832":"16140",
+      "15833":"16141", "15834":"16142", "15835":"16143", "15836":"16144", "15850":"16158", "15851":"16159", "15867":"16175", "15920":"16228",
+      "15921":"16229", "15934":"16242"
+    },
+    "crosswalk": {
+      "locator": "artifacts/mutation/story-16-3-controls-20261201/report-crosswalk.json",
+      "sha256": "114fb6eb4d513cb43ed60d66092da0bf3a3409d5b1b7b0d1bcc4da1ec4264c7c"
+    },
+    "diagnosticReplay": {
+      "locator": "artifacts/mutation/story-16-3-controls-20261201/rebind-replay.json",
+      "sha256": "688b6f94d7c4368bde2b3d228322d68d9e9fb6cc326eec65eee5d67746d369b3"
+    },
+    "literalControls": {
+      "locator": "artifacts/mutation/story-16-3-controls-20261201/timeout-controls.log",
+      "sha256": "a03379a9ff1c799958041447b504b2d6f7802dad80886928d386e5bf7eb20b8e"
+    },
+    "reports": {
+      "error-handling": {
+        "artifact": 15488384150,
+        "archiveSha256": "c74152e17c433368f05c13e9162bda6702389ee1ae47094696c0934262d28c01",
+        "publishedReportSha256": "67d0bfbdd6399789874c99973613659275a82cba03e89a5cff2c695bb110aad1",
+        "privateBuildDigest": "ba7a14b2e856782ffc5fa18e9992ef1cc91a33f4d4858ccbf48577bfbfb501ac"
+      },
+      "happy-path": {
+        "artifact": 15499353403,
+        "archiveSha256": "84852d7bc8aa590c6ea1b203b2f55e9b684dfb18860c10dc2280cc6d172f4070",
+        "publishedReportSha256": "4f2de1da98eb8cf06ca14c3a435fac1499add606c14a815e50c8299407515393",
+        "privateBuildDigest": "9ab32a3a1bd6c55d24ac504c7681dba3983bb67332470f9b0ebb5b69ea143b08"
+      }
+    }
+  },
+  "interveningLegacyBindingsThatDifferFromExactContext": [
+    {
+      "historicalId": "11870",
+      "interveningLegacyBinding": {
+        "mutator": "Block removal mutation",
+        "original": "{\r\n            return EmptyParseResult;\r\n        }",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/AttributeParser.cs",
+        "replacement": "{}",
+        "span": [
+          73,
+          41,
+          75,
+          10
+        ]
+      },
+      "currentIdentity": {
+        "mutator": "Block removal mutation",
+        "original": "{\r\n            return EmptyParseResult;\r\n        }",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/AttributeParser.cs",
+        "replacement": "{}",
+        "span": [
+          109,
+          41,
+          111,
+          10
+        ]
+      },
+      "priorNativeId": "12406",
+      "nativeBySegment": {
+        "error-handling": [
+          {
+            "id": "12714",
+            "status": "NoCoverage",
+            "compilerCandidate": false
+          }
+        ],
+        "happy-path": [
+          {
+            "id": "12714",
+            "status": "NoCoverage",
+            "compilerCandidate": false
+          }
+        ]
+      }
+    },
+    {
+      "historicalId": "12012",
+      "interveningLegacyBinding": {
+        "mutator": "Statement mutation",
+        "original": "return;",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/AttributeParser.cs",
+        "replacement": ";",
+        "span": [
+          367,
+          13,
+          367,
+          20
+        ]
+      },
+      "currentIdentity": {
+        "mutator": "Statement mutation",
+        "original": "return;",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/AttributeParser.cs",
+        "replacement": ";",
+        "span": [
+          388,
+          13,
+          388,
+          20
+        ]
+      },
+      "priorNativeId": "12548",
+      "nativeBySegment": {
+        "error-handling": [
+          {
+            "id": "12856",
+            "status": "NoCoverage",
+            "compilerCandidate": false
+          }
+        ]
+      }
+    },
+    {
+      "historicalId": "12016",
+      "interveningLegacyBinding": {
+        "mutator": "Statement mutation",
+        "original": "return;",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/AttributeParser.cs",
+        "replacement": ";",
+        "span": [
+          367,
+          13,
+          367,
+          20
+        ]
+      },
+      "currentIdentity": {
+        "mutator": "Statement mutation",
+        "original": "return;",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/AttributeParser.cs",
+        "replacement": ";",
+        "span": [
+          394,
+          13,
+          394,
+          20
+        ]
+      },
+      "priorNativeId": "12552",
+      "nativeBySegment": {
+        "error-handling": [
+          {
+            "id": "12860",
+            "status": "NoCoverage",
+            "compilerCandidate": false
+          }
+        ],
+        "happy-path": [
+          {
+            "id": "12860",
+            "status": "NoCoverage",
+            "compilerCandidate": false
+          }
+        ]
+      }
+    },
+    {
+      "historicalId": "12020",
+      "interveningLegacyBinding": {
+        "mutator": "Statement mutation",
+        "original": "continue;",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/AttributeParser.cs",
+        "replacement": ";",
+        "span": [
+          376,
+          17,
+          376,
+          26
+        ]
+      },
+      "currentIdentity": {
+        "mutator": "Statement mutation",
+        "original": "continue;",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/AttributeParser.cs",
+        "replacement": ";",
+        "span": [
+          404,
+          17,
+          404,
+          26
+        ]
+      },
+      "priorNativeId": "12556",
+      "nativeBySegment": {
+        "error-handling": [
+          {
+            "id": "12864",
+            "status": "NoCoverage",
+            "compilerCandidate": false
+          }
+        ]
+      }
+    },
+    {
+      "historicalId": "12152",
+      "interveningLegacyBinding": {
+        "mutator": "Boolean mutation",
+        "original": "false",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/AttributeParser.cs",
+        "replacement": "true",
+        "span": [
+          639,
+          20,
+          639,
+          25
+        ]
+      },
+      "currentIdentity": {
+        "mutator": "Boolean mutation",
+        "original": "false",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/AttributeParser.cs",
+        "replacement": "true",
+        "span": [
+          660,
+          20,
+          660,
+          25
+        ]
+      },
+      "priorNativeId": "12688",
+      "nativeBySegment": {
+        "error-handling": [
+          {
+            "id": "12996",
+            "status": "Survived",
+            "compilerCandidate": false
+          }
+        ],
+        "happy-path": [
+          {
+            "id": "12996",
+            "status": "Survived",
+            "compilerCandidate": false
+          }
+        ]
+      }
+    },
+    {
+      "historicalId": "13268",
+      "interveningLegacyBinding": {
+        "mutator": "Arithmetic mutation",
+        "original": "hash * 31",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/DomainModel.cs",
+        "replacement": "hash / 31",
+        "span": [
+          354,
+          21,
+          354,
+          30
+        ]
+      },
+      "currentIdentity": {
+        "mutator": "Arithmetic mutation",
+        "original": "hash * 31",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/DomainModel.cs",
+        "replacement": "hash / 31",
+        "span": [
+          355,
+          21,
+          355,
+          30
+        ]
+      },
+      "priorNativeId": "13825",
+      "nativeBySegment": {
+        "error-handling": [
+          {
+            "id": "14133",
+            "status": "Survived",
+            "compilerCandidate": false
+          }
+        ],
+        "happy-path": [
+          {
+            "id": "14133",
+            "status": "Survived",
+            "compilerCandidate": false
+          }
+        ]
+      }
+    },
+    {
+      "historicalId": "13271",
+      "interveningLegacyBinding": {
+        "mutator": "Arithmetic mutation",
+        "original": "hash * 31",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/DomainModel.cs",
+        "replacement": "hash / 31",
+        "span": [
+          354,
+          21,
+          354,
+          30
+        ]
+      },
+      "currentIdentity": {
+        "mutator": "Arithmetic mutation",
+        "original": "hash * 31",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/DomainModel.cs",
+        "replacement": "hash / 31",
+        "span": [
+          356,
+          21,
+          356,
+          30
+        ]
+      },
+      "priorNativeId": "13828",
+      "nativeBySegment": {
+        "error-handling": [
+          {
+            "id": "14136",
+            "status": "Survived",
+            "compilerCandidate": false
+          }
+        ],
+        "happy-path": [
+          {
+            "id": "14136",
+            "status": "Survived",
+            "compilerCandidate": false
+          }
+        ]
+      }
+    },
+    {
+      "historicalId": "13274",
+      "interveningLegacyBinding": {
+        "mutator": "Arithmetic mutation",
+        "original": "hash * 31",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/DomainModel.cs",
+        "replacement": "hash / 31",
+        "span": [
+          354,
+          21,
+          354,
+          30
+        ]
+      },
+      "currentIdentity": {
+        "mutator": "Arithmetic mutation",
+        "original": "hash * 31",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/DomainModel.cs",
+        "replacement": "hash / 31",
+        "span": [
+          357,
+          21,
+          357,
+          30
+        ]
+      },
+      "priorNativeId": "13831",
+      "nativeBySegment": {
+        "error-handling": [
+          {
+            "id": "14139",
+            "status": "Survived",
+            "compilerCandidate": false
+          }
+        ],
+        "happy-path": [
+          {
+            "id": "14139",
+            "status": "Survived",
+            "compilerCandidate": false
+          }
+        ]
+      }
+    },
+    {
+      "historicalId": "13277",
+      "interveningLegacyBinding": {
+        "mutator": "Arithmetic mutation",
+        "original": "hash * 31",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/DomainModel.cs",
+        "replacement": "hash / 31",
+        "span": [
+          355,
+          21,
+          355,
+          30
+        ]
+      },
+      "currentIdentity": {
+        "mutator": "Arithmetic mutation",
+        "original": "hash * 31",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/DomainModel.cs",
+        "replacement": "hash / 31",
+        "span": [
+          358,
+          21,
+          358,
+          30
+        ]
+      },
+      "priorNativeId": "13834",
+      "nativeBySegment": {
+        "error-handling": [
+          {
+            "id": "14142",
+            "status": "Survived",
+            "compilerCandidate": false
+          }
+        ],
+        "happy-path": [
+          {
+            "id": "14142",
+            "status": "Survived",
+            "compilerCandidate": false
+          }
+        ]
+      }
+    },
+    {
+      "historicalId": "13280",
+      "interveningLegacyBinding": {
+        "mutator": "Arithmetic mutation",
+        "original": "hash * 31",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/DomainModel.cs",
+        "replacement": "hash / 31",
+        "span": [
+          356,
+          21,
+          356,
+          30
+        ]
+      },
+      "currentIdentity": {
+        "mutator": "Arithmetic mutation",
+        "original": "hash * 31",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/DomainModel.cs",
+        "replacement": "hash / 31",
+        "span": [
+          359,
+          21,
+          359,
+          30
+        ]
+      },
+      "priorNativeId": "13837",
+      "nativeBySegment": {
+        "error-handling": [
+          {
+            "id": "14145",
+            "status": "Survived",
+            "compilerCandidate": false
+          }
+        ],
+        "happy-path": [
+          {
+            "id": "14145",
+            "status": "Survived",
+            "compilerCandidate": false
+          }
+        ]
+      }
+    },
+    {
+      "historicalId": "13326",
+      "interveningLegacyBinding": {
+        "mutator": "Arithmetic mutation",
+        "original": "hash * 31",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/DomainModel.cs",
+        "replacement": "hash / 31",
+        "span": [
+          408,
+          21,
+          408,
+          30
+        ]
+      },
+      "currentIdentity": {
+        "mutator": "Arithmetic mutation",
+        "original": "hash * 31",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/DomainModel.cs",
+        "replacement": "hash / 31",
+        "span": [
+          409,
+          21,
+          409,
+          30
+        ]
+      },
+      "priorNativeId": "13883",
+      "nativeBySegment": {
+        "error-handling": [
+          {
+            "id": "14191",
+            "status": "NoCoverage",
+            "compilerCandidate": false
+          }
+        ],
+        "happy-path": [
+          {
+            "id": "14191",
+            "status": "NoCoverage",
+            "compilerCandidate": false
+          }
+        ]
+      }
+    },
+    {
+      "historicalId": "13470",
+      "interveningLegacyBinding": {
+        "mutator": "Arithmetic mutation",
+        "original": "hash * 31",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/DomainModel.cs",
+        "replacement": "hash / 31",
+        "span": [
+          734,
+          21,
+          734,
+          30
+        ]
+      },
+      "currentIdentity": {
+        "mutator": "Arithmetic mutation",
+        "original": "hash * 31",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/DomainModel.cs",
+        "replacement": "hash / 31",
+        "span": [
+          735,
+          21,
+          735,
+          30
+        ]
+      },
+      "priorNativeId": "14027",
+      "nativeBySegment": {
+        "error-handling": [
+          {
+            "id": "14335",
+            "status": "NoCoverage",
+            "compilerCandidate": false
+          }
+        ],
+        "happy-path": [
+          {
+            "id": "14335",
+            "status": "NoCoverage",
+            "compilerCandidate": false
+          }
+        ]
+      }
+    },
+    {
+      "historicalId": "15198",
+      "interveningLegacyBinding": {
+        "mutator": "String mutation",
+        "original": "\"\"",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Transforms/SchemaFingerprintTransform.cs",
+        "replacement": "\"Stryker was here!\"",
+        "span": [
+          132,
+          13,
+          132,
+          15
+        ]
+      },
+      "currentIdentity": {
+        "mutator": "String mutation",
+        "original": "\"\"",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Transforms/SchemaFingerprintTransform.cs",
+        "replacement": "\"Stryker was here!\"",
+        "span": [
+          133,
+          13,
+          133,
+          15
+        ]
+      },
+      "priorNativeId": "15810",
+      "nativeBySegment": {
+        "error-handling": [
+          {
+            "id": "16118",
+            "status": "Killed",
+            "compilerCandidate": false
+          }
+        ]
+      }
+    },
+    {
+      "historicalId": "15213",
+      "interveningLegacyBinding": {
+        "mutator": "String mutation",
+        "original": "\"\"",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Transforms/SchemaFingerprintTransform.cs",
+        "replacement": "\"Stryker was here!\"",
+        "span": [
+          187,
+          13,
+          187,
+          15
+        ]
+      },
+      "currentIdentity": {
+        "mutator": "String mutation",
+        "original": "\"\"",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Transforms/SchemaFingerprintTransform.cs",
+        "replacement": "\"Stryker was here!\"",
+        "span": [
+          188,
+          13,
+          188,
+          15
+        ]
+      },
+      "priorNativeId": "15829",
+      "nativeBySegment": {
+        "error-handling": [
+          {
+            "id": "16137",
+            "status": "Killed",
+            "compilerCandidate": false
+          }
+        ],
+        "happy-path": [
+          {
+            "id": "16137",
+            "status": "Killed",
+            "compilerCandidate": false
+          }
+        ]
+      }
+    },
+    {
+      "historicalId": "15234",
+      "interveningLegacyBinding": {
+        "mutator": "String mutation",
+        "original": "\"\"",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Transforms/SchemaFingerprintTransform.cs",
+        "replacement": "\"Stryker was here!\"",
+        "span": [
+          224,
+          13,
+          224,
+          15
+        ]
+      },
+      "currentIdentity": {
+        "mutator": "String mutation",
+        "original": "\"\"",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Transforms/SchemaFingerprintTransform.cs",
+        "replacement": "\"Stryker was here!\"",
+        "span": [
+          230,
+          75,
+          230,
+          77
+        ]
+      },
+      "priorNativeId": "15867",
+      "nativeBySegment": {
+        "error-handling": [
+          {
+            "id": "16175",
+            "status": "Survived",
+            "compilerCandidate": false
+          }
+        ],
+        "happy-path": [
+          {
+            "id": "16175",
+            "status": "NoCoverage",
+            "compilerCandidate": false
+          }
+        ]
+      }
+    }
+  ],
+  "retirementEvidence": {
+    "13939": {
+      "bothCurrentReportSha256": {
+        "error-handling": "a5a655273c5b9a621cd605d1bbbf688c242fc5bebe0fd63f06f9baa803a28c07",
+        "happy-path": "78f3b7132a34d0bb7f462172153e2a0f6702415d90f53a8f7707a0744b9d445f"
+      },
+      "currentSourceFileSha256": "99c6dba129ce443ad2e60c2e31ff32809ca85da93037f7c3a609285ec8559714",
+      "evidence": "Raw historical report and exact current SourceTypeNameFormatter.cs inventory comparison.",
+      "historicalObservation": {
+        "historicalId": "13939",
+        "ledgerMutator": "Statement mutation",
+        "ledgerOriginal": "return AppendNullableAnnotation(arrayType, builder.ToString(), includeNullableAnnotation);",
+        "ledgerReplacement": ";",
+        "ledgerSpan": [
+          90,
+          9,
+          90,
+          99
+        ],
+        "nativeMutator": "Block removal mutation",
+        "nativeOriginal": "{\r\n                _ = builder.Append('?');\r\n            }",
+        "nativeReplacement": "{}",
+        "nativeSpan": [
+          88,
+          29,
+          90,
+          14
+        ],
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/SourceTypeNameFormatter.cs",
+        "segment": "error-handling",
+        "status": "NoCoverage"
+      },
+      "otherCurrentIdentityTried": {
+        "mutator": "Statement mutation",
+        "original": "return AppendNullableAnnotation(arrayType, builder.ToString(), includeNullableAnnotation);",
+        "path": "src/Hexalith.FrontComposer.SourceTools/Parsing/SourceTypeNameFormatter.cs",
+        "replacement": ";",
+        "span": [
+          90,
+          9,
+          90,
+          99
+        ]
+      },
+      "reason": "The historical array-nullable block was removed in the formatter rewrite. The earlier ledger's return-statement replacement has no exact native candidate in either current report."
+    }
+  }
+}

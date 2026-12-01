@@ -23,6 +23,12 @@ all runtime bytes. Preparation subprocesses have bounded waits, disabled compile
 and MSBuild servers, and owned session cleanup/reaping. Actual mutation execution
 uses `exec` in its original process group and retains the tool's exit/cancellation.
 
+Build receipt schema v2 hashes each byte of NuGet's resolved assets files after
+substituting a fixed marker for the private staging prefix in the restore path
+fields. The verifier reparses the substituted files to confirm that the prefix
+occurs only in approved path fields, then recomputes the digests from the local
+build. The aggregate still requires exact equality with both worker receipts.
+
 `python3 eng/stryker_compat.py` accepts only `prepare`, `run <segment>` and
 `verify <segment>`. Its scratch directory is computed from authenticated inputs
 under the current job's `RUNNER_TEMP` or the local wrapper's `TMPDIR`; there is no

@@ -1958,3 +1958,224 @@ Blind Hunter (B), Edge Case Hunter (E) and Verification Gap reviewed this round'
 | E3: a later dispatch would cancel pending run `46634587800` | low | Patch, as B7. |
 | E4: the score does not reconcile without NoCoverage | low | Patch, as B3. |
 | E5: a Happy-path timeout leaves no report for the disposition | low | Patch, as B6. |
+
+## Restore and lifecycle evidence disposition — 2026-12-01
+
+The first UTC clock read after this decision was `2026-12-01T15:42:19Z`. The two decisions apply to run `46634587800`, attempt `1`, at FrontComposer commit `02f5878770b8f707f84e984452fc16d36f13ba42`. [Role authority](epic-16-context.md#named-authority-and-selected-incident-disposition--2026-11-15) · [Run attempt](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46634587800/attempts/1)
+
+| Signer and capacity | Decision |
+| --- | --- |
+| `jpiquot`, FrontComposer maintainer | Accepts the Release restore and lifecycle property evidence from this attempt and withholds mutation acceptance. |
+| `jpiquot`, Architect | Accepts use of this exact attempt's lifecycle evidence because all its jobs started after run `46608940650` completed. |
+
+GitHub recorded the dispatch at `11:15:01Z` and showed the prior run as completed by `14:52:52Z`. The dispatch was early and missed the approved condition to dispatch after that run finished. The earliest job in attempt `1` began at `15:01:55Z`. The Architect's decision covers use of the lifecycle evidence for this attempt only. [Dispatch receipt](#push-and-mutation-dispatch-receipts-and-run-state--2026-12-01) · [Prior run attempt](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46608940650/attempts/1) · [Accepted run attempt](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46634587800/attempts/1)
+
+The `lifecycle-properties` job passed Release restore, the high-count lifecycle property suite, and artifact validation. Both SourceTools mutation workers failed during container prerequisite preparation and the aggregate job failed. The workflow concluded as failed. [Lifecycle job](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46634587800/job/142731212651) · [Lifecycle artifact](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46634587800/artifacts/15500859773) · [Mutation aggregate job](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46634587800/job/142741345772)
+
+### Failed historical attempt 46608940650
+
+Run `46608940650`, attempt `1`, at FrontComposer commit `96f54f2f49a4782e01f76760e9898062663dd246`, concluded as failed. Its lifecycle job failed Release restore with `NU1109`. Both mutation workers published their reports, and the aggregate verified both worker publication digest bindings. Strict mutation report validation failed. The finite checker could not start because `python3` was unavailable in the aggregate container (exit `127`), so the attempt produced no finite verdict. [Historical run attempt](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46608940650/attempts/1) · [Historical aggregate job](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46608940650/job/142722059667)
+
+| Worker | Published artifact | GitHub archive SHA-256 |
+| --- | --- | --- |
+| Happy-path | [15499353403](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46608940650/artifacts/15499353403) | `84852d7bc8aa590c6ea1b203b2f55e9b684dfb18860c10dc2280cc6d172f4070` |
+| Error-handling | [15488384150](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46608940650/artifacts/15488384150) | `c74152e17c433368f05c13e9162bda6702389ee1ae47094696c0934262d28c01` |
+
+Story 16.3 and Epic 16 remain in progress. G-3 remains open. This authorization covers this record edit only.
+
+## Mutation recovery proposal and fresh-run criteria — 2026-12-01
+
+Both historical attempts used workflow blob `5d9a9dbb12b4616a709978495f2ea3c8488769b9`. The [CiCd owner proposal](../../references/Hexalith.CiCd/docs/proposals/frontcomposer-mutation-container-20261201/README.md) keeps the pinned SDK image and changes prerequisite setup only. Candidate workflow blob `65c47b5907bc543030b729fb53b16f25fd3b08a6` applies to the FrontComposer base `51e91eb68ecb33d44d1bdc6d37f4596f8395205b`. The pinned-container check fetched the official Ubuntu indexes over HTTPS and ran Python 3.14.4 and GNU patch 2.8. The CiCd owner must approve delivery. GitHub-hosted success is still required in all three mutation jobs. [Older aggregate](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46608940650/job/142722059667) · [Newer run](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46634587800/attempts/1)
+
+### Private-tool receipts
+
+Both worker archives from run `46608940650` matched their recorded GitHub SHA-256 digests, and their published files matched the per-file manifests. The worker build receipts differ only in the 11 raw `project.assets.json` hashes and the resulting `build_digest`. Both inventories contain the same 220 runtime file hashes. Their build digests are `9ab32a3a1bd6c55d24ac504c7681dba3983bb67332470f9b0ebb5b69ea143b08` and `ba7a14b2e856782ffc5fa18e9992ef1cc91a33f4d4858ccbf48577bfbfb501ac`. [Happy-path worker artifact](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46608940650/artifacts/15499353403) · [Error-handling worker artifact](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46608940650/artifacts/15488384150)
+
+Two successful `python3 eng/stryker_compat.py prepare` builds used the same committed inputs and SDK 11.0.100 in the pinned container, with separate temporary roots, staging paths and package caches. All 220 runtime file hashes matched within the local pair. All 11 raw assets hashes differed. Substituting only each build's temporary staging prefix with the same placeholder in diagnostic copies made all 11 files byte-identical. The unchanged script authenticated both builds and emitted distinct receipt digests `012ae4d7fe4b1afebd97329685262716fd2bfbe4a9a711cf66ede0c317236733` and `154efcac8e08f1d589ce0c9ddf68b3607a0f005c79d2b169fc194057025c3230`. The hosted receipts retain hashes only, so the byte comparison establishes the cause locally and reproduces the hosted mismatch pattern. The local pair had a different runtime inventory digest from the hosted pair and used the base image without the workflow's additional runtime setup.
+
+The FrontComposer maintainer and Architect must disposition a reproducible receipt fix before another full run. Qualify narrowly specified path canonicalization for known NuGet restore fields, or use an isolated deterministic build path. Preserve exact worker-to-aggregate receipt equality and all authenticated source, config, compiler, lockfile, resolved package, HTML and runtime bindings. A short control must prove equality across independent preparations under hosted-equivalent inputs and rejection of changed non-path asset content and runtime bytes. Keep the existing verifier in force during qualification. [Build and verification code](../../eng/stryker_compat.py)
+
+### Finite timeout disposition
+
+The manifest binds current ledger SHA-256 `013552a68620134ca34e866272dd183352e95e4f03fc23ba2ecd33ca2d6ef12d` to reviewed source `3297cbdc559f28a3250c97b963a820e06cd1700a`. The two timeout source files have identical Git blobs at the reviewed source and run `46608940650`. The comparison used each report's source text, path, UTF-16 span, mutator, original and replacement, and then checked the native ID and allowed status. [Current ledger](../../tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-current-identities.json)
+
+| Report ID | Cohorts with Timeout | Exact comparison and disposition needed |
+| --- | --- | --- |
+| `14502` | Both | `NestedProjectionIdentity.cs` 38:30–38:33 changes `"_"` to `""`. No ledger identity matches. An occupied generated root can never advance under this literal. Run the existing occupied-root test against the baseline and the isolated literal under a bounded deadline. |
+| `14905` | Both | `SourceTypeNameFormatter.cs` 197:33–199:10 removes the only `parts.Pop()`. The expression matches reviewed `14597`, the sole approved Timeout in both cohorts. Native `14905` remains inadmissible under the current ledger. Require an exact predecessor-to-successor identity binding grounded in both reports and owner disposition. |
+| `14499` | Error-handling | `NestedProjectionIdentity.cs` 36:16–36:75 negates the occupied-root predicate. On a free suffix it keeps probing further suffixes. No ledger expression matches. Current ledger ID `14499` names a different formatter null-guard mutation and allows only Survived or NoCoverage. Run focused baseline and bounded literal controls for generated-root selection. |
+
+Both historical native scores cleared their floors (Happy-path 82.07%, Error-handling 78.15%). A local diagnostic replay of `python3 eng/check-mutation-triage.py` on the published reports and exact run source exited 1, with 1,169 Happy-path and 1,242 Error-handling failed observations. This includes 826 path or span mismatches per cohort. The hosted finite step had no verdict because Python was absent. The local result shows that reconciling the timeout rows alone would leave the wider identity drift open. The FrontComposer maintainer and Architect must decide the focused test evidence and the full exact ledger crosswalk, including the remaining problem statuses, before dispatch. [Existing occupied-root test](../../tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/NestedProjectionMutationTests.cs#L174) · [Finite checker](../../eng/check-mutation-triage.py)
+
+### Required evidence on one fresh candidate
+
+1. Record the exact published FrontComposer commit and tree, workflow blob, pinned image, resolved build action and dependency inputs, and the GitHub run and attempt. Confirm the attempt ran that candidate. Require successful HTTPS APT update, install and both executable checks in the Happy-path worker, Error-handling worker and aggregate.
+2. Require both complete native workers, including successful baselines and full reports in their configured scopes. Retain native status counts and require Happy-path at least 80% and Error-handling at least 60%.
+3. Verify worker artifact archive digests and per-file publication bindings with the aggregate's publication input audit. Require exact private-tool receipts for both workers and the independent aggregate rebuild. Bind receipts to source, config, invoked DLL and the full authenticated build.
+4. Require the aggregate's strict report validator to exit 0 with compatibility provenance. Require the finite checker to exit 0 with `acceptedByThisFiniteCheck` true for both reports and the overall audit. Retain the ledger and reviewed report hashes and bind each audit to its exact report bytes.
+5. Require successful workflow restore and the Release 10,000-case lifecycle property suite with artifact validation. Retain the passing TRX and evidence JSON with the case count and replay details. The accepted lifecycle artifact from attempt `46634587800` records 10,000 cases and one passing property, on that attempt only. [Historical lifecycle artifact](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46634587800/artifacts/15500859773)
+
+CiCd delivery, FrontComposer product disposition, push and dispatch approvals are pending. Obtain separate authorization to push and to dispatch the approved exact candidate. Keep Story 16.3 and Epic 16 in progress and G-3 open pending mutation disposition and the separately authorized migration preflight.
+
+## Workflow patch approval and FrontComposer preparation — 2026-12-01
+
+The user answered “both” to the CiCd owner workflow-patch approval and the FrontComposer maintainer and Architect preparation authorization. The first UTC clock read after the reply was `2026-12-01T16:14:47Z`. The [CiCd patch](../../references/Hexalith.CiCd/docs/proposals/frontcomposer-mutation-container-20261201/mutation-container.patch) has approval for delivery. The delivery route remains to be named. FrontComposer has approval to prepare the receipt fix and finite controls. New timeout and survivor dispositions, push and dispatch remain separate decisions.
+
+### Receipt preparation
+
+`eng/stryker_compat.py` now writes build receipt schema v2. It substitutes the private staging prefix in the known NuGet restore path fields and hashes all other asset bytes exactly. The verifier reparses the substituted data, recomputes the digests from the selected build's assets and retains exact worker-to-aggregate receipt equality. It rejects unexpected substitutions and other staging roots. [Receipt implementation](../../eng/stryker_compat.py) · [Compatibility tests](../../tests/eng/test_stryker_compat.py)
+
+Three independent builds in the pinned SDK container, after the proposed APT setup and the workflow's 10.0.15 and 11.0.0 runtime installation, produced byte-identical receipts from distinct runner temp roots. Each bound 11 asset files and 220 runtime files under build digest `07c76f5a419d8457cdf850ecbc5f9f9e3ce2789c244fe820ef3673babe0710f7`. Altering a resolved package content hash and then altering the CLI DLL each triggered the expected independent refusal. The combined compatibility, finite triage and artifact publication unit suites passed all 89 tests. [Local container log](../../artifacts/mutation/story-16-3-controls-20261201/receipt-container.log)
+
+The disposable projection based on FrontComposer `51e91eb68ecb33d44d1bdc6d37f4596f8395205b` combines the CiCd patch and receipt changes in tree `9a688cee12b2bc5f34d97c3cd98fb797d8ed279d`. The workflow blob is `65c47b5907bc543030b729fb53b16f25fd3b08a6` and the wrapper blob is `324874df48a65735667adf256af79feadfb277f5`. This is a local preparation tree. FrontComposer `main` still matched that base at the readback. CiCd's published `main` was 11 commits ahead of its local proposal checkout and includes delivery changes. Recheck the approved delivery route against current CiCd inputs when delivering. [CiCd comparison](https://github.com/Hexalith/Hexalith.CiCd/compare/1a324ddd652828e6878066e93f8dae174370e51c...e8b6c994d8058862a98cf46914b0c190c2af9b76)
+
+### Finite ledger controls
+
+The diagnostic [crosswalk](../../artifacts/mutation/story-16-3-controls-20261201/report-crosswalk.json) binds the two archive and report digests from `46608940650`. It found the same one-to-one mapping for all 826 reviewed expressions in both cohorts using whole-source fingerprints, paths, exact spans, mutators, original and replacement text. Every reviewed native ID was renumbered and every matched remaining problem retained a permitted status. Ledger `14597` maps to report `14905`. Ledger `14499` maps to report `14807` and retains its own null-guard disposition. Crosswalk SHA-256 is `114fb6eb4d513cb43ed60d66092da0bf3a3409d5b1b7b0d1bcc4da1ec4264c7c`.
+
+A [dry replay](../../artifacts/mutation/story-16-3-controls-20261201/rebind-replay.json) projected only those verified native IDs in memory. The existing matcher saw all 680 expected Happy-path identities and 815 expected Error-handling identities. It refused exactly nine and ten unmatched problem observations respectively. The active ledger and matcher remain in force. Replay SHA-256 is `688b6f94d7c4368bde2b3d228322d68d9e9fb6cc326eec65eee5d67746d369b3`.
+
+The Release SourceTools test project built using SDK 11.0.100 and committed Builds `4fb65c16f5129bea6024f3ac554b39520c7cfcd9`. All four selected baseline cases passed. Each timeout control applied just the reported source literal in a disposable copy. The `14502` occupied-root case, the `14499` free-root case and the `14905` formatter case reached the 12-second bound. The `14499` occupied-root case failed the exact namespace assertion promptly. These focused results characterize the literals. The native status and score remain tied to each archived run. [Local literal control log](../../artifacts/mutation/story-16-3-controls-20261201/timeout-controls.log)
+
+The same baseline hash-collection test passed with each of the eight independent arithmetic literals: `14068`, `14069`, `15396`, `15397`, `15721`, `15722`, `16043` and `16044`. It covers equality, hash agreement for equal inputs and bounded collection probes over 32 nested identities per model family. The broader hash-distribution contract remains for owner review.
+
+The FrontComposer maintainer and Architect have three specific decisions to make before activation:
+
+1. Approve the 826 exact native ID rebindings with the existing dispositions and status allowances, including reviewed `14597` to native `14905`.
+2. Disposition the new exact `14502` Timeout in both cohorts and `14499` Timeout in Error-handling using the focused evidence. Any admission applies only to the named expressions, status and cohorts.
+3. Choose focused follow-up or a scoped deferral for the eight named hash survivors in both cohorts. A deferral would keep each exact expression as `Survived` with a named owner and collision-distribution follow-up.
+
+The prospective successor ledger must bind its reviewed evidence and keep the exact finite matcher. The original fresh-run criteria still apply to the eventual published candidate. No push or dispatch occurred. Story 16.3 and Epic 16 remain in progress and G-3 remains open pending mutation disposition and the separate migration preflight.
+
+## Mutation dispositions and workflow delivery route approval — 2026-12-01
+
+The user answered “I approve” to the four recommendations. The first UTC clock read after the reply was `2026-12-01T17:08:23Z`. The decision binds the [reviewed crosswalk](../../artifacts/mutation/story-16-3-controls-20261201/report-crosswalk.json), SHA-256 `114fb6eb4d513cb43ed60d66092da0bf3a3409d5b1b7b0d1bcc4da1ec4264c7c`, the [bounded literal controls](../../artifacts/mutation/story-16-3-controls-20261201/timeout-controls.log), and the [CiCd owner proposal](https://github.com/Hexalith/Hexalith.CiCd/blob/6bd0997180fafdca500c88825fad209ca03440ad/docs/proposals/frontcomposer-mutation-container-20261201/README.md). [Recorded role authority](epic-16-context.md#named-authority-and-selected-incident-disposition--2026-11-15)
+
+| Signer and capacity | Decision |
+| --- | --- |
+| `jpiquot`, FrontComposer maintainer and Architect, in each capacity | Approve the 826 exact native ID rebindings with their existing dispositions and status allowances, including reviewed `14597` → native `14905` and reviewed `14499` → native `14807`. |
+| `jpiquot`, FrontComposer maintainer and Architect, in each capacity | Admit the exact native `14502` `Timeout` in Happy-path and Error-handling, and the exact native `14499` `Timeout` in Error-handling only. The bounded controls show how the occupied-root and free-root loops fail. |
+| `jpiquot`, FrontComposer maintainer and Architect, in each capacity | Defer exact native `14068`, `14069`, `15396`, `15397`, `15721`, `15722`, `16043`, and `16044` as `Survived` in both cohorts. The FrontComposer maintainer owns the collision-distribution follow-up. |
+| `jpiquot`, CiCd owner | Use a CiCd-owner workflow-only pull request through the existing authorized path and normal target checks. The patch targets FrontComposer base `51e91eb68ecb33d44d1bdc6d37f4596f8395205b` and must produce workflow blob `65c47b5907bc543030b729fb53b16f25fd3b08a6`. Recheck the base and exact blob at delivery. |
+
+The hosted gate still requires the complete [fresh-run evidence](#required-evidence-on-one-fresh-candidate). Publication and dispatch of the exact candidate require separate authorizations. Story 16.3 and Epic 16 remain in progress. G-3 remains open for its separate migration preflight and receipts.
+
+### Local ledger and workflow projection
+
+The [predecessor ledger](https://github.com/Hexalith/Hexalith.FrontComposer/blob/51e91eb68ecb33d44d1bdc6d37f4596f8395205b/tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-current-identities.json) is the `013552a68620134ca34e866272dd183352e95e4f03fc23ba2ecd33ca2d6ef12d` input to the reviewed crosswalk. The November native `14194` and December native `14502` have the same occupied-root expression. Their report statuses stay attached to their own runs.
+
+The successor ledger has 836 identities. It preserves the 826 earlier dispositions and their status allowances, applies the approved native IDs and adds only the ten newly authorized identities. The bundled supplemental crosswalk records the full 826-pair mapping and binds the previous crosswalk, the Dec 1 run and artifact hashes, the scoped controls, all 15 inherited span corrections and the original retirement. The existing evidence reader requires the bundled file and verifies the earlier crosswalk digest when those bytes are available. The matcher and the 80% Happy-path and 60% Error-handling floors stay in force. [Ledger](../../tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-current-identities.json) · [Manifest](../../tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-target-manifest.json) · [Supplemental crosswalk](../../tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-native-id-rebinding-crosswalk.json)
+
+| Local input | Exact identity |
+| --- | --- |
+| Successor ledger SHA-256 | `bdcf532b82dd546e89a752375d528a346a23ca803b2be710ad59d54a97f72e47` |
+| Mutation target manifest SHA-256 | `216138d289fcb4aa5aae10068194a8d7fc480069d1cc9bedc70e679b88cb5da8` |
+| Supplemental crosswalk SHA-256 | `02cb5add65d299b14444e7fdb90836538b555d7a3de9af5e644e3201cc56509b` |
+| CiCd proposal commit in the local CiCd checkout | `6bd0997180fafdca500c88825fad209ca03440ad` |
+| Workflow-only projection tree from the approved FrontComposer base | `f13e2a9d6a1a0ddb1013d5be4b46758d1fbeaed8` |
+| Combined product projection tree from the same base | `8ee9f3997d5ee66ee07c8b02dc6dc31dd8acf90a` |
+
+The disposable workflow-only check verified the patch SHA-256, one-file scope, staged whitespace, expected output workflow blob and tree, and passed actionlint. The combined projection includes the approved workflow, prepared receipt changes, successor ledger metadata, evidence checks and focused regressions. Its nine-file scope excludes the working submodule checkouts and story records. These projections are local trees. The approved CiCd route and exact candidate publication and dispatch remain pending.
+
+The existing finite CLI accepted a synthetic local fixture built from the digest-bound archived observations. It saw 689/689 expected identities in Happy-path and 825/825 in Error-handling, admitted 460 and 561 remaining problems respectively, and refused six status or cohort alterations in negative controls. The exact Dec 1 archives are absent from this workspace, so the local CLI result covers fixture behavior. The fresh hosted result must authenticate its own native report bytes, private build receipts and all other required gates.
+
+## Tasks & Acceptance — approved mutation dispositions
+
+- [x] Record the role-specific owner decisions in the story and assign the eight-survivor collision-distribution follow-up in the deferred-work ledger.
+- [x] Apply the exact approved identities and allowances in the mutation ledger, bind the aggregate manifest, and preserve the inherited evidence in the supplemental crosswalk.
+- [x] Reproduce the workflow-only and combined product projections in disposable checkouts and verify their exact scopes.
+- [x] Verify that the existing matcher admits the approved observations and refuses unapproved status and cohort changes on a scratch fixture.
+
+## File List
+
+Approved mutation dispositions and local preparation.
+
+- `_bmad-output/implementation-artifacts/spec-16-3-approve-or-reject-the-exact-runtime-migration.md`
+- `_bmad-output/implementation-artifacts/deferred-work.md`
+- `eng/check-mutation-triage.py`
+- `eng/stryker-compat/README.md`
+- `eng/stryker_compat.py`
+- `tests/eng/test_mutation_triage.py`
+- `tests/eng/test_stryker_compat.py`
+- `tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-current-identities.json`
+- `tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-target-manifest.json`
+- `tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-native-id-rebinding-crosswalk.json`
+
+## Verification — approved mutation dispositions
+
+- `run-with-temp env PYTHONDONTWRITEBYTECODE=1 GIT_OPTIONAL_LOCKS=0 python3 -m unittest tests/eng/test_mutation_triage.py tests/eng/test_mutation_artifact_publication.py` passed all 63 tests against the successor metadata.
+- An independent field-by-field check compared the successor to HEAD and the approved crosswalk. All 826 carried rows differed only in native IDs and their derived identity hashes. All ten new rows matched the approved expressions and cohort/status pairs. It also checked the 15 span corrections, original retirement and report/control bindings, and unchanged manifest policy.
+- `run-with-temp python3 eng/validate-story-artifacts.py` and the story-scoped check over 17 story-owned paths with observed Git changes since the recorded baseline passed. `git diff --check` passed. Byte checks confirmed that Story 16.1, Story 16.2 and sprint status match HEAD, and that both edited story records preserve their earlier text.
+
+## Review Triage Log — approved mutation dispositions
+
+| Finding | Verdict and route | Evidence |
+| --- | --- | --- |
+| B1. Story status during review | Low, transient | The review marker is temporary. The story and its sprint row return to `in-progress` for the pending hosted evidence and migration preflight. |
+| B2. CiCd proposal link depends on a local checkout | Low, corrected | The new approval receipt links to the proposal at immutable CiCd commit `6bd09971`. |
+| B3. Full crosswalk depended on ignored local evidence | Medium, patched | The bundled crosswalk records all 826 predecessor-to-native pairs and retains the archived report and diagnostic hashes. |
+| B4. The bundled crosswalk could be absent | Medium, patched | The evidence reader refuses an absent bundled crosswalk. The focused test covers the missing file. The report matcher still uses exact IDs, source, span and status. |
+| B5. Archived native originals and execution lineage are unavailable locally | Medium, deferred | The archived ZIP and published report hashes are recorded. Original native, publication and provenance bytes require the archived artifacts or separately verified fresh-run evidence. The scratch fixture supplies positive and negative matcher coverage. |
+| B6. Earlier ledger link resolves to the current file | Low, corrected in current record | The new record links to the predecessor ledger by its `51e91eb6` commit and confirms its recorded digest. |
+| B7. Duplicate hash follow-up | Low, patched | The deferred-work entry continues the November follow-up and identifies all eight verified predecessor-to-successor expression pairs. |
+| B8. Restored assets inventory lacked a second-file regression | Medium, patched | The receipt test includes a second project and verifies that removing it invalidates a prepared receipt. The pinned-container preparation recorded eleven assets in the actual build. |
+| B9. Full-file asset parsing increases memory use | Low, rejected | The input is generated by the locked local restore. Qualification covered all eleven project assets. The case lacks an ordinary input that exceeds the existing build constraints. |
+| B10. Historical literal log omits some invocation details | Low, historical limit | The immutable expression, source, test outcomes and 12-second bound are recorded. Exact commands for the earlier control run are unavailable. |
+| B11. Ledger-relative tests could mask widening | Medium, patched | Independent expectations pin `14499` to Error-handling `Timeout` and keep the eight survivor allowances limited to `Survived` in both cohorts. |
+| B12. Restored dependency inputs can affect future native numbering | Medium, deferred to hosted verification | The main comparison verifies the 29 tracked source files. The approved fresh exact-candidate gate is responsible for current native ID, report and dependency evidence. |
+| E1. Equivalent sibling staging roots can normalize alike | False | The receipt scheme intentionally treats the allowed local staging prefix as volatile and binds the remaining asset bytes and runtime inventory. |
+| E2. An unreadable subtree can be skipped during inventory | Low, rejected | Removal or omission after a receipt has been written fails dictionary equality. The build fixture and pinned restore exercise readable project trees. |
+| E3. Predecessor crosswalk ceased to be authenticated when present | Medium, patched | The existing evidence reader verifies the declared prior digest when the bytes are retained. The test alters the prior copy and verifies refusal. |
+| VG1. No independent negative for Happy-path `14499` | Medium, patched | The focused test drives the matcher for Error-handling acceptance and Happy-path refusal. |
+| VG2. No regression for byte-only JSON drift | Medium, patched | The receipt test alters only whitespace and verifies rejection against the original receipt. |
+| VG3. No regression for omission of a second asset | Medium, patched | The receipt test seals the second asset and then removes it. Verification rejects the resulting inventory. |
+
+### Final local checks after review
+
+- `run-with-temp env PYTHONDONTWRITEBYTECODE=1 GIT_OPTIONAL_LOCKS=0 python3 -m unittest tests/eng/test_stryker_compat.py tests/eng/test_mutation_triage.py tests/eng/test_mutation_artifact_publication.py` passed all 94 tests.
+- The updated finite CLI fixture again admitted 689 Happy-path and 825 Error-handling identities and refused all six negative controls. The 19-path story-artifact check, repository artifact validation and whitespace check passed. The full bundled ID map matched the approved crosswalk for both cohorts.
+- The final disposable projection reproduced `8ee9f3997d5ee66ee07c8b02dc6dc31dd8acf90a`. The existing checker with the reviewed evidence-read changes has blob `a682d113199e326c3be731e89705f8d9915671c4`. Exact archived native-report replay and the hosted candidate gates remain pending. The story is `in-progress`.
+
+## Workflow-only delivery preflight — 2026-12-01
+
+The CiCd owner and FrontComposer repository owner authorized a workflow-only branch and pull request against FrontComposer `main` through the existing CiCd delivery route. Merge, product publication and mutation dispatch require separate approval.
+
+| Input or output | Exact identity |
+| --- | --- |
+| FrontComposer base, verified live at `2026-12-01T17:40:46Z` | `51e91eb68ecb33d44d1bdc6d37f4596f8395205b` |
+| CiCd proposal and live CiCd source | `6bd0997180fafdca500c88825fad209ca03440ad` |
+| Patch SHA-256 | `b21bef86b2cff6602ae22258bd4255d31674d74d3073ddbd1cb893d48d148a9f` |
+| Local branch | `fix/story-16-3-mutation-container-https` |
+| Local commit | `9ba4bfcefab435929977a8ee1734102df703510b` |
+| Workflow-only tree | `f13e2a9d6a1a0ddb1013d5be4b46758d1fbeaed8` |
+| Workflow blob | `65c47b5907bc543030b729fb53b16f25fd3b08a6` |
+
+The commit has the approved base as its sole parent and modifies only `.github/workflows/mutation-property-nightly.yml`. Patch SHA-256, staged and committed whitespace checks, and actionlint 1.7.12 passed. The pinned `@commitlint/cli@21.2.4` reported zero problems and zero warnings for the exact commit message. The commit hook checked one staged file and passed. The prepared product changes are outside the branch. [Approved patch](https://github.com/Hexalith/Hexalith.CiCd/blob/6bd0997180fafdca500c88825fad209ca03440ad/docs/proposals/frontcomposer-mutation-container-20261201/mutation-container.patch)
+
+Delivery is pending route confirmation. CiCd's published `deliver.yml` applies registered perimeters to module `main`. FrontComposer has neither a setup entry nor a delivered ref, and the published branch-and-PR flow is scoped to EventStore. The remote branch, PR URL and hosted check results are pending. Story 16.3 remains in progress and G-3 remains open. [CiCd delivery](https://github.com/Hexalith/Hexalith.CiCd/blob/6bd0997180fafdca500c88825fad209ca03440ad/.github/workflows/deliver.yml) · [EventStore proposal route](https://github.com/Hexalith/Hexalith.CiCd/blob/6bd0997180fafdca500c88825fad209ca03440ad/.github/workflows/propose-eventstore-contracts-prerequisite.yml)
+
+## Workflow-only pull request delivery — 2026-12-01
+
+The repository owner confirmed the push and PR after the route check. The command-local repository-owner GitHub profile pushed `fix/story-16-3-mutation-container-https` and opened [FrontComposer PR #125](https://github.com/Hexalith/Hexalith.FrontComposer/pull/125) against `main` at `2026-12-01T17:47:01Z`. The live base was still `51e91eb68ecb33d44d1bdc6d37f4596f8395205b` immediately before the push and before opening the PR.
+
+GitHub reports one commit, [`9ba4bfcefab435929977a8ee1734102df703510b`](https://github.com/Hexalith/Hexalith.FrontComposer/commit/9ba4bfcefab435929977a8ee1734102df703510b), with that base as its sole parent and tree `f13e2a9d6a1a0ddb1013d5be4b46758d1fbeaed8`. The PR files API reports exactly one modified path, `.github/workflows/mutation-property-nightly.yml`, with blob `65c47b5907bc543030b729fb53b16f25fd3b08a6` and 14 additions and four deletions. The exact PR title passed pinned Commitlint with zero problems and warnings. [PR files](https://github.com/Hexalith/Hexalith.FrontComposer/pull/125/files)
+
+GitHub's test merge commit `9a49a2f42aad82c60a75c35e1187c6d9479d1408` has the approved base and PR head as parents and the same tree `f13e2a9d6a1a0ddb1013d5be4b46758d1fbeaed8`. GitHub reports no required-status rules on `main`. The five normal PR workflows below ran on the exact head, each on attempt 1.
+
+| PR workflow | Result |
+| --- | --- |
+| [CI](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46707172449/attempts/1) | Failed in dependency governance. Build-and-test passed; Aspire and performance jobs were skipped. |
+| [Quality](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46707170993/attempts/1) | Failed in build-and-test at Gate 2b. Committed-file checks, debug-gated tests, accessibility, Chromium, Firefox, WebKit and Epic 9 passed. |
+| [CodeQL](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46707171661/attempts/1) | Passed. |
+| [Commitlint](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46707171950/attempts/1) | Passed. |
+| [Dependency Review](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46707171859/attempts/1) | Passed. |
+
+CI's exact-object acquisition exited 1. Quality's Gate 2b test `CentralPackageVersions_WhenCatalogIsCentralized_AreInheritedFromPinnedBuilds` failed with the same reported cause: `consumer Compile/ProjectReference configuration changed from its sealed source projection`. The approved base's push runs show the same CI acquisition failure and the same Quality test failure with the identical message. [PR CI governance](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46707172449/job/142863134562) · [Base CI governance](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46669705319/job/142743679503) · [PR Quality build-and-test](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46707170993/job/142856379246) · [Base Quality build-and-test](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46669704804/job/142721238415)
+
+At `2026-12-01T18:23:07Z`, all five PR workflows were complete on the approved base and exact head. GitHub still reported PR #125 open with the verified one-file diff. This is the workflow PR result. Fresh hosted mutation proof and G-3 remain open.
+
+## Workflow-only merge receipt — 2026-12-01
+
+GitHub records `jpiquot` merging [FrontComposer PR #125](https://github.com/Hexalith/Hexalith.FrontComposer/pull/125) at `2026-12-01T18:46:27Z`. The resulting live `main` commit is [`ba27f6dfaa9257d07c390389632d39d69f0cca4c`](https://github.com/Hexalith/Hexalith.FrontComposer/commit/ba27f6dfaa9257d07c390389632d39d69f0cca4c), with parents `51e91eb68ecb33d44d1bdc6d37f4596f8395205b` and `9ba4bfcefab435929977a8ee1734102df703510b`. The merge tree is the approved `f13e2a9d6a1a0ddb1013d5be4b46758d1fbeaed8`. GitHub's comparison against the first parent shows only `.github/workflows/mutation-property-nightly.yml` changed. The workflow at the merge commit has blob `65c47b5907bc543030b729fb53b16f25fd3b08a6`. [Merge comparison](https://github.com/Hexalith/Hexalith.FrontComposer/compare/51e91eb68ecb33d44d1bdc6d37f4596f8395205b...ba27f6dfaa9257d07c390389632d39d69f0cca4c)
+
+The exact merge triggered automatic push checks. CI was queued and Quality, Commitlint and CodeQL were in progress at readback. The PR conclusions above remain the results for the reviewed head. Fresh hosted mutation proof and G-3 remain open. [Push CI](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46718654606/attempts/1) · [Push Quality](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46718653234/attempts/1) · [Push Commitlint](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46718654123/attempts/1) · [Push CodeQL](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46718654415/attempts/1)

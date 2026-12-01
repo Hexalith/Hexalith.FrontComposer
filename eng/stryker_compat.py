@@ -33,6 +33,8 @@ LICENSE = "eng/stryker-compat/LICENSE"
 CUSTOM_VERSION = "5.1.0-hexalith.compat.1"
 INFORMATIONAL_VERSION = CUSTOM_VERSION + "+upstream.7052fa6c.patch.b631f905b07a"
 CLI_PROJECT = "src/Stryker.CLI/Stryker.CLI/Stryker.CLI.csproj"
+BUILD_SCHEMA = "hexalith.stryker-private-build.v2"
+ASSET_ROOT_MARKER = "/_/HexalithStrykerRestore"
 PROJECT = "src/Hexalith.FrontComposer.SourceTools"
 TEST_PROJECT = "tests/Hexalith.FrontComposer.SourceTools.Tests/Hexalith.FrontComposer.SourceTools.Tests.csproj"
 MANIFEST = "tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-target-manifest.json"
@@ -241,6 +243,78 @@ def runtime_files(directory: Path) -> dict[str, str]:
     return {path.relative_to(directory).as_posix(): file_hash(path) for path in paths}
 
 
+def parse_assets(data: bytes) -> dict:
+    def unique_pairs(pairs: list) -> dict:
+        result = dict(pairs)
+        require(len(result) == len(pairs), "Duplicate package assets member")
+        return result
+
+    assets = json.loads(data, object_pairs_hook=unique_pairs)
+    require(isinstance(assets, dict), "Expected a package assets object")
+    return assets
+
+
+def package_asset_digest(data: bytes, staging: Path) -> str:
+    assets = parse_assets(data)
+    require(ASSET_ROOT_MARKER not in json.dumps(assets), "Reserved package assets path marker")
+    root = staging.as_posix()
+
+    def path_value(value: str, folder: str) -> str:
+        require(isinstance(value, str), "Expected a package assets path")
+        prefix = f"{root}/{folder}"
+        if value == prefix or value.startswith(prefix + "/"):
+            require(not {".", ".."}.intersection(value[len(root):].split("/")), "Invalid staging path in package assets")
+            return ASSET_ROOT_MARKER + value[len(root):]
+        return value
+
+    try:
+        restore = assets["project"]["restore"]
+        for field in ("projectPath", "projectUniqueName"):
+            restore[field] = path_value(restore[field], "stryker-source")
+        restore["packagesPath"] = path_value(restore["packagesPath"], "nuget")
+        restore["outputPath"] = path_value(restore["outputPath"], "build-artifacts")
+        restore["configFilePaths"] = [path_value(path, "cli-home") for path in restore["configFilePaths"]]
+        assets["packageFolders"] = {path_value(path, "nuget"): value for path, value in assets["packageFolders"].items()}
+        for framework in restore["frameworks"].values():
+            references = framework.get("projectReferences")
+            if references is not None:
+                for reference in references.values():
+                    reference["projectPath"] = path_value(reference["projectPath"], "stryker-source")
+                framework["projectReferences"] = {path_value(path, "stryker-source"): value for path, value in references.items()}
+    except (AttributeError, KeyError, TypeError) as error:
+        raise CompatibilityError("Unexpected NuGet package assets shape") from error
+
+    # Hash the original file bytes with only the approved path prefix replaced.
+    # Structural readback refuses substitutions in any other value or key.
+    encoded_root = json.dumps(root, ensure_ascii=False)[1:-1].encode("utf-8")
+    normalized = data.replace(encoded_root, ASSET_ROOT_MARKER.encode())
+    require(parse_assets(normalized) == assets, "Unexpected staging path in package assets")
+    return digest(normalized)
+
+
+def resolved_package_assets(directory: Path) -> dict[str, str]:
+    artifacts = directory / "build-artifacts"
+    require(artifacts.is_dir() and not artifacts.is_symlink(), "Missing or symlinked private build assets")
+    files = sorted(artifacts.rglob("project.assets.json"))
+    require(all(path.is_file() and not path.is_symlink() and path.parent.resolve() == path.parent for path in files),
+            "Missing or symlinked package assets input")
+    cli_assets = artifacts / "obj/Stryker.CLI/project.assets.json"
+    require(cli_assets in files, "Missing CLI package assets")
+    try:
+        project_path = parse_assets(cli_assets.read_bytes())["project"]["restore"]["projectPath"]
+    except (KeyError, TypeError) as error:
+        raise CompatibilityError("Missing CLI project path in package assets") from error
+    suffix = "/stryker-source/" + CLI_PROJECT
+    require(isinstance(project_path, str) and project_path.endswith(suffix), "Unexpected CLI assets project path")
+    staging = Path(project_path.removesuffix(suffix))
+    # The published build retains the original staging paths in its raw assets.
+    require(staging == directory or
+            (staging.name == "build" and staging.parent.parent == directory.parent
+             and staging.parent.name.startswith(f".{directory.name}-")),
+            "Package assets do not originate from this private build")
+    return {path.relative_to(artifacts).as_posix(): package_asset_digest(path.read_bytes(), staging) for path in files}
+
+
 def verify_metadata(rows: list, definition: dict) -> None:
     require(isinstance(rows, list) and len(rows) == len(ASSEMBLIES) and all(isinstance(row, dict) for row in rows), "Missing compiled assembly metadata")
     require({row.get("file") for row in rows} == set(ASSEMBLIES), "Compiled assembly identity set differs")
@@ -261,12 +335,13 @@ def verify_build(directory: Path, definition: dict, inputs: dict) -> dict:
                             "informational_version", "sdk", "runtimes", "source_lockfiles", "resolved_package_assets",
                             "html_inputs", "assembly_metadata", "runtime_files", "build_digest"}, "Unexpected build receipt members")
     unsigned = {key: value for key, value in receipt.items() if key != "build_digest"}
-    require(receipt["schema"] == "hexalith.stryker-private-build.v1" and receipt["build_digest"] == json_digest(unsigned),
+    require(receipt["schema"] == BUILD_SCHEMA and receipt["build_digest"] == json_digest(unsigned),
             "Build provenance digest mismatch")
     require(receipt["authenticated_inputs"] == inputs and receipt["definition_sha256"] == inputs[DEFINITION], "Stale build inputs")
     for field in ("upstream_commit", "custom_version", "informational_version", "sdk"):
         require(receipt[field] == definition[field], "Build provenance identity differs")
     require(receipt["runtime_files"] == runtime_files(directory / "runtime"), "Private runtime file checksum/inventory differs")
+    require(receipt["resolved_package_assets"] == resolved_package_assets(directory), "Private package assets checksum/inventory differs")
     require(set(ASSEMBLIES) <= set(receipt["runtime_files"]), "Missing CLI/Core/MTP output")
     verify_metadata(receipt["assembly_metadata"], definition)
     return receipt
@@ -390,11 +465,10 @@ def _prepare_build(root: Path, definition: dict, inputs: dict, directory: Path) 
     metadata_rows = json.loads(command(["dotnet", str(inspector / "bin/Release/net11.0/Inspect.dll"),
                                       *[str(directory / "runtime" / name) for name in ASSEMBLIES]], cwd=inspector, env=env, capture=True, timeout=30))
     verify_metadata(metadata_rows, definition)
-    receipt = {"schema": "hexalith.stryker-private-build.v1", "definition_sha256": inputs[DEFINITION],
+    receipt = {"schema": BUILD_SCHEMA, "definition_sha256": inputs[DEFINITION],
                "authenticated_inputs": inputs, "upstream_commit": UPSTREAM, "custom_version": CUSTOM_VERSION,
                "informational_version": INFORMATIONAL_VERSION, "sdk": sdk, "runtimes": runtimes, "source_lockfiles": locks,
-               "resolved_package_assets": {path.relative_to(artifacts).as_posix(): file_hash(path)
-                                           for path in artifacts.rglob("project.assets.json")},
+               "resolved_package_assets": resolved_package_assets(directory),
                "html_inputs": {"metadata_sha256": digest(metadata), "asset_sha256": digest(asset),
                                "libman_manifest_sha256": file_hash(source / "src/Stryker.Core/Stryker.Core/libman.json")},
                "assembly_metadata": metadata_rows, "runtime_files": runtime_files(directory / "runtime")}

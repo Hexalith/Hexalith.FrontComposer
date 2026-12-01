@@ -304,10 +304,16 @@ def validate_current_aggregates(manifest, rows, current_digest):
 def validate_reviewed_crosswalk(owner, ledger, reports, retained):
     reference = ledger['reviewedCrosswalk']
     require(isinstance(reference, dict), 'Expected a reviewed crosswalk reference')
-    data = retained_file(owner, reference.get('locator'), reference.get('sha256'), retained)
+    locator = reference.get('locator')
+    data = retained_file(owner, locator, reference.get('sha256'), retained)
     if data is None:
+        require(not Path(locator).is_relative_to('tests'), 'Missing bundled reviewed crosswalk: ' + locator)
         return None
     crosswalk = metadata_object(data)
+    if 'priorReviewedCrosswalk' in crosswalk:
+        prior = crosswalk['priorReviewedCrosswalk']
+        require(isinstance(prior, dict), 'Expected a prior reviewed crosswalk reference')
+        retained_file(owner, prior.get('locator'), prior.get('sha256'), retained)
     require(all(crosswalk[field] == ledger[field] for field in
                 ('sourceCommit', 'historicalLedgerSha256', 'historicalLedgerMetadataCommit')),
             'Reviewed crosswalk source or historical ledger differs')
