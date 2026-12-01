@@ -48,7 +48,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: '07-05-2026 17:13'
-last_updated: 12-01-2026 10:39
+last_updated: 12-01-2026 11:05
 project: frontcomposer
 project_key: NOKEY
 tracking_system: file-system
@@ -1431,3 +1431,7 @@ approved_change_backlog:
 # 2026-12-01 Story 16.3 recovery executed through the selector move (approval 09:46:13Z, transition c6ac6241): main d1cc6fb3; hosted CI green after the accepted failing restore push 55b160fe.
 # Pending: Architect and Release Owner acceptance of push CI 46625898965, then policy-only retirement. 16.3 and Epic 16 in-progress; G-3 open.
 # Source: spec-16-3-approve-or-reject-the-exact-runtime-migration.md#recovery-approvals-and-hosted-execution-through-the-selector-move--2026-12-01.
+
+# 2026-12-01 Story 16.3 recovery accepted (10:41:57Z) and retired in e9daea49; hosted CI 46629270124 passed with zero changes. Dependency recovery complete.
+# Next: mutation run 46608940650 disposition, then a separately authorized preflight. 16.3 and Epic 16 in-progress; G-3 open.
+# Source: spec-16-3-approve-or-reject-the-exact-runtime-migration.md#recovery-acceptance-and-verified-retirement--2026-12-01.

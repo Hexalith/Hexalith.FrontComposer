@@ -1891,3 +1891,17 @@ The step 4 graph artifact `15478315922` authenticates push `b345bea0` → `d1cc6
 - **Fresh mutation run `46608940650`:** still running on `96f54f2f`. Its lifecycle job had already failed with `NU1109`.
 
 Story 16.3 and Epic 16 remain in progress. G-3 remains open pending the separately authorized preflight, timely Story 16.1 evidence on an exact candidate, three migration decisions and the final Release Owner comparison.
+
+## Recovery acceptance and verified retirement — 2026-12-01
+
+The first UTC clock read after the answers was `2026-12-01T10:41:57Z`. [Role authority](epic-16-context.md#named-authority-and-selected-incident-disposition--2026-11-15)
+
+| Signer and capacity | Decision |
+| --- | --- |
+| `jpiquot`, Architect | Accept the hosted selector-move evidence: push CI `46625898965`, graph digest `f613259867ae870d0531cc10fbbbfa29cccd2115273c0e04f322bbb3a262a009` and affected-module result digest `8a49678729460691f7612a184cde09103ed0f9072f14caf46a4d56767fdaa91e`. |
+| `jpiquot`, Release Owner | Accept the same evidence in the Release Owner capacity. |
+| `jpiquot`, repository owner | Push record commit `cc18d8ff95ae5d8080a8d20215c36852dc00f83e`, then commit and push the policy-only retirement and verify its hosted CI. |
+
+Policy-only commit `e9daea494c242d80214cb2c1074216dc6f74320f` carries policy blob `192cb1953f2ed972183a426e81f87136ad26dc5e`, the rehearsed retirement. It promotes the accepted Platform projection and removes the consumed transition. The promoted values are owner `e1be7961`, Builds `4fb65c16`, root selectors `708820cd…`, consumer configuration `ff67b488…` and inventory `01d29290…`. It keeps the `33554432` ceiling. Standalone validation passes with 76 edges. Hosted CI `46629270124` passed, including dependency-governance job `142585864486`. Its graph artifact `15481270526` authenticates `cc18d8ff` → `e9daea49` with zero changes and zero affected modules. The artifact matches the local evidence digest `98a8182f8f0841aec5cb97f2d48e4ce464bddbb1cd30c928a8b3852988e1c905`, and its ZIP matches GitHub's SHA-256 `f4da9cb93a0cf6342c5c2bc355e90846cde38e16d7aa7ef9b8d872f1ca9fbf2d`. [Retirement CI](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46629270124/attempts/1) · [Retirement graph artifact](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46629270124/artifacts/15481270526)
+
+The dependency recovery that began with `03402b2f` is complete. Builds `6d560cb3` and the forward Parties and Tenants pins remain separate later transitions. Fresh mutation run `46608940650` was still running on `96f54f2f` at `2026-12-01T11:05:47Z`. Its disposition and a fresh, separately authorized preflight come next. Story 16.3 and Epic 16 remain in progress. G-3 remains open.
