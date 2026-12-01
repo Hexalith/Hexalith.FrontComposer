@@ -404,3 +404,11 @@ The Architect and Release Owner own disposition of the governance regression tha
 ## Push and dispatch receipts recorded — 2026-12-01
 
 `jpiquot`'s “yes” is recorded (first clock read after it `11:13:51Z`), with capacities confirmed afterwards (first clock read `12:56:26Z`): repository owner for the push of `02f58787`, and FrontComposer maintainer and Architect for mutation run `46634587800`. The run was dispatched before run `46608940650` finished, outside the approved condition, and is queued behind it. That older run's Error-handling segment scored `78.15%` on `96f54f2f`. Its Happy-path segment was still running. The run outcomes and their disposition come next. G-3 stays open. [Receipts and run state](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#push-and-mutation-dispatch-receipts-and-run-state--2026-12-01)
+
+## Dependency recovery approval — 2026-12-01
+
+At the first clock read after the reply, `2026-12-01T20:28:44Z`, `jpiquot` approved recovery tree `ce5f1c6fe72818c51d879b09a2686a44b5f4806c` and accepted the expected first comparison failure as Architect and Release Owner. He approved the proposed pin restores in the FrontComposer maintainer and CiCd owner scopes. The local documentation-only activation comparison passed. Repository-owner publication authorization and hosted CI and Quality are pending. Fresh native mutation and migration qualification remain separate. Story 16.3 and Epic 16 remain in progress, and G-3 stays open. [Approval receipt](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#dependency-recovery-approval-receipt--2026-12-01)
+
+## Dependency recovery seal published — 2026-12-01
+
+The repository owner authorized the separate seal and activation pushes at the first clock read `2026-12-01T20:42:46Z`. The approved seal `b4e1a67ecd1b112bb984b40af056a964a9cad801` landed on `main`. Its local graph passed and the first comparison reproduced the accepted root selector refusal. This documentation commit activates the seal as its immediate parent. Hosted CI and Quality must qualify the activation. Story 16.3 and Epic 16 remain in progress. G-3 stays open. [Publication receipt](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#recovery-publication-authorization-and-seal-push--2026-12-01)

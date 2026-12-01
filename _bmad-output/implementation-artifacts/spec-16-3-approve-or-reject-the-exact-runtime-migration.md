@@ -2179,3 +2179,55 @@ At `2026-12-01T18:23:07Z`, all five PR workflows were complete on the approved b
 GitHub records `jpiquot` merging [FrontComposer PR #125](https://github.com/Hexalith/Hexalith.FrontComposer/pull/125) at `2026-12-01T18:46:27Z`. The resulting live `main` commit is [`ba27f6dfaa9257d07c390389632d39d69f0cca4c`](https://github.com/Hexalith/Hexalith.FrontComposer/commit/ba27f6dfaa9257d07c390389632d39d69f0cca4c), with parents `51e91eb68ecb33d44d1bdc6d37f4596f8395205b` and `9ba4bfcefab435929977a8ee1734102df703510b`. The merge tree is the approved `f13e2a9d6a1a0ddb1013d5be4b46758d1fbeaed8`. GitHub's comparison against the first parent shows only `.github/workflows/mutation-property-nightly.yml` changed. The workflow at the merge commit has blob `65c47b5907bc543030b729fb53b16f25fd3b08a6`. [Merge comparison](https://github.com/Hexalith/Hexalith.FrontComposer/compare/51e91eb68ecb33d44d1bdc6d37f4596f8395205b...ba27f6dfaa9257d07c390389632d39d69f0cca4c)
 
 The exact merge triggered automatic push checks. CI was queued and Quality, Commitlint and CodeQL were in progress at readback. The PR conclusions above remain the results for the reviewed head. Fresh hosted mutation proof and G-3 remain open. [Push CI](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46718654606/attempts/1) · [Push Quality](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46718653234/attempts/1) · [Push Commitlint](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46718654123/attempts/1) · [Push CodeQL](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46718654415/attempts/1)
+
+## Dependency preflight after the mutation product commit — 2026-12-01
+
+Local `main` and the local `origin/main` tracking ref both pointed to `49722b7969ba042ccba02fb5b6bef0bd9d5ce032` during this check. Its tree is `cfa20b5c2c33066cafd94881b33b5b7c65293ebe`. It includes the prepared receipt and ledger changes, workflow blob `65c47b5907bc543030b729fb53b16f25fd3b08a6` from PR #125, and four root dependency pin moves beyond the local product projection above.
+
+| Exact commit | Local `eng/dependency_graph.py validate --commit` result |
+| --- | --- |
+| `e9daea494c242d80214cb2c1074216dc6f74320f` | Exit 0 under the accepted retirement policy. |
+| `51e91eb68ecb33d44d1bdc6d37f4596f8395205b` and `ba27f6dfaa9257d07c390389632d39d69f0cca4c` | Exit 1, `consumer Compile/ProjectReference configuration changed from its sealed source projection`. |
+| `49722b7969ba042ccba02fb5b6bef0bd9d5ce032` | Exit 1, `consumer projection root source selectors changed`. |
+
+The only sealed MSBuild input changed since the accepted retirement is [the Contracts project](../../src/Hexalith.FrontComposer.Contracts/Hexalith.FrontComposer.Contracts.csproj). It adds a net11.0 `InternalsVisibleTo` entry for the MCP assembly. The consumer configuration digest moved from `ff67b4888a70463cfe37c85566816857331c8cfe0dbe52e88e12cbd74ebdc124` to `df951c82590e8784cff528754b86bdca758bf02168ae8fcdd33e682edfa6f9c7`. The later pin moves changed the root selector digest from `708820cd482fd01ed9e86b5d7ab0f31497728da69d9a512ab63eb98f9844da93` to `d08d59fa54f590fbd9f30450a4a820c732c5aa0b160c8b8996723d223b172fbb`. The exact local push comparison from `ba27f6dfaa9257d07c390389632d39d69f0cca4c` to `49722b7969ba042ccba02fb5b6bef0bd9d5ce032` exited 1 on the event base's consumer configuration.
+
+### Proposed recovery and disposable rehearsal
+
+The rehearsal keeps the current MCP and mutation implementation. It restores the four last-approved pins and updates only the consumer configuration digest in [the dependency policy](../../eng/dependency-graph-policy.json).
+
+| Root dependency | Commit at `49722b79` | Proposed restore |
+| --- | --- | --- |
+| Builds | `6d560cb3726c95ce3d2a574cb2bf692d8dda6223` | `4fb65c16f5129bea6024f3ac554b39520c7cfcd9` |
+| CiCd | `6bd0997180fafdca500c88825fad209ca03440ad` | `1a324ddd652828e6878066e93f8dae174370e51c` |
+| Parties | `a4c1f5a7eb5c8327385284fd0ffc28d39bd742e6` | `11f8a6cba608ef79a5c8fe96c789c3fe6ab66b05` |
+| Tenants | `a8a1c272abf973c5363db41f90f14a1d73f6ab53` | `b5cce6f814e692f41c7c91ff6adbe6626d19fb38` |
+
+Disposable tree `ce5f1c6fe72818c51d879b09a2686a44b5f4806c`, policy blob `bb4e5eedfaaa80df1648736eee47a200c58ebb2f`, passed standalone graph validation. The exact local comparison from `49722b79` to the reseal exited 1 because the base already fails its selector seal. The comparison from the reseal to a same-tree activation child exited 0 with zero changes and zero affected modules. This follows the repository's two-push activation procedure. The first failing comparison requires explicit disposition in advance. [Seal activation procedure](../../eng/dependency-governance.md#activating-and-replaying-this-seal)
+
+The 94 focused mutation-tool tests passed on `49722b79` with `run-with-temp env PYTHONDONTWRITEBYTECODE=1 GIT_OPTIONAL_LOCKS=0 python3 -m unittest tests/eng/test_stryker_compat.py tests/eng/test_mutation_triage.py tests/eng/test_mutation_artifact_publication.py`. Repository story-artifact validation and `git diff --check` passed. The rehearsal is local graph evidence. Hosted acquisition, CI, Quality and native mutation results remain pending.
+
+The Architect and Release Owner must approve this exact projection and disposition the first failed comparison. The FrontComposer maintainer and CiCd owner must agree to the proposed pin restores in their respective scopes. After recovery and hosted CI and Quality, the native mutation run still requires separate exact-candidate authorization and evidence. Story 16.3 and Epic 16 remain in progress. G-3 remains open pending its separate migration preflight, timely capture and owner decisions.
+
+## Dependency recovery approval receipt — 2026-12-01
+
+Jérôme Piquot (`jpiquot`) answered “approve” to both questions in the [recovery proposal](#proposed-recovery-and-disposable-rehearsal). The first UTC clock read after the reply was `2026-12-01T20:28:44Z`. The approval applies to FrontComposer base `49722b7969ba042ccba02fb5b6bef0bd9d5ce032`, exact recovery tree `ce5f1c6fe72818c51d879b09a2686a44b5f4806c` and policy blob `bb4e5eedfaaa80df1648736eee47a200c58ebb2f`. [Role authority](epic-16-context.md#named-authority-and-selected-incident-disposition--2026-11-15)
+
+| Capacity | Decision |
+| --- | --- |
+| Architect | Approves the exact recovery tree and accepts the expected first comparison failure under the existing root selector seal. |
+| Release Owner | Approves the exact recovery tree and accepts that same first comparison failure for this recovery. |
+| FrontComposer maintainer | Approves the four root pin restores listed in the proposal. |
+| CiCd owner | Approves the Builds and CiCd pin restores in the CiCd ownership scope. |
+
+The rationale presented for both decisions was the exact local rehearsal. The recovery tree passed validation with 76 edges. The comparison from the current base to the reseal exited 1 with `consumer projection root source selectors changed`. The comparison from the reseal to an immediate documentation-only child passed with zero dependency changes and zero affected modules. This receipt accepts that specific expected first failure. Hosted activation requires a separate documentation-only push based on the published seal and successful CI and Quality on the activation commit. [Seal activation procedure](../../eng/dependency-governance.md#activating-and-replaying-this-seal)
+
+Repository-owner authorization to publish the seal and activation remains pending. Fresh native mutation evidence requires its own approved exact candidate after hosted dependency recovery. Story 16.3 and Epic 16 remain in progress. G-3 stays open pending separate migration preflight, timely capture and the three role-specific migration decisions.
+
+## Recovery publication authorization and seal push — 2026-12-01
+
+The repository owner, Jérôme Piquot (`jpiquot`), answered “yes” to the request to commit and push the approved seal to `main`, then publish a separate documentation-only activation and verify its hosted CI and Quality. The first UTC clock read after the reply was `2026-12-01T20:42:46Z`. The [previous approval](#dependency-recovery-approval-receipt--2026-12-01) governs the exact recovery tree and the first comparison failure.
+
+The seal commit `b4e1a67ecd1b112bb984b40af056a964a9cad801` has the approved parent `49722b7969ba042ccba02fb5b6bef0bd9d5ce032` and exact tree `ce5f1c6fe72818c51d879b09a2686a44b5f4806c`. Each restored pin resolved to its exact commit on GitHub before publication. Pinned Commitlint and the pre-commit guard passed. Standalone graph validation passed with 76 edges. The local push comparison exited 1 with the approved refusal, `consumer projection root source selectors changed`. The distinct fast-forward push landed the seal, which was read back from `refs/heads/main`. [Seal commit](https://github.com/Hexalith/Hexalith.FrontComposer/commit/b4e1a67ecd1b112bb984b40af056a964a9cad801) · [Seal push CI](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46740977259/attempts/1)
+
+The commit containing this record activates the published seal as its immediate parent. The activation changes only the Story 16.3 record and Epic 16 context. Hosted CI must produce the handoff for that exact push and Quality must pass on the same commit. Story 16.3 and Epic 16 remain in progress. Fresh native mutation evidence and the G-3 migration preflight remain pending.
