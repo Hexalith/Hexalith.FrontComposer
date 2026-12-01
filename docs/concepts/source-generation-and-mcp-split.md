@@ -33,3 +33,10 @@ while `QueryRequest.Create` adds tenant, EventStore routing, ETags, and cache me
 flattened source and JSON surface remains a migration shim; JSON stays flat.
 
 Human documentation explains sequence and tradeoffs. Agent documentation needs stable reference sections, sanitized examples, and reproducible fingerprints. The single-source docs model keeps both needs in one Markdown source by validating narrative/reference markers and deriving MCP slices during docs validation.
+
+The MCP loader preserves existing skill-resource fingerprints for ordinary reference and sample
+lists. A list with an embedded pipe or a sole element that normalizes to empty selects v2 material
+for the resource. Each list digest hashes the normalized elements in ordinal order, with a
+four-byte big-endian UTF-8 byte count before each UTF-8 element. The two lowercase SHA-256 digests
+enter the same canonical JSON fingerprint algorithm. A runtime aggregate that includes an affected
+resource reflects its updated fingerprint.
