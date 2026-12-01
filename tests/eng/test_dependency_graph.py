@@ -534,7 +534,7 @@ class SemanticEvaluationTests(unittest.TestCase):
         """
         return b"\xef\xbb\xbf<Project>\r\n" + body + b"</Project>\r\n"
 
-    def _evaluate_required_property_catalog(self, catalog: bytes) -> dict:
+    def _evaluate_required_property_catalog(self, catalog: bytes, profile: dict | None = None) -> dict:
         fx = GraphFixture(self.tmp_path)
         root = fx.add_repo("Root")
         root.write_text("Directory.Packages.props", OWNER_SHIM)
@@ -543,7 +543,7 @@ class SemanticEvaluationTests(unittest.TestCase):
             "Owner",
             catalog,
             "required-property-profile",
-            REQUIRED_PROPERTY_PROFILE,
+            REQUIRED_PROPERTY_PROFILE if profile is None else profile,
         )
         fx.link("Root", "references/Owner", "Owner", owner_commit)
         root_commit = root.commit()
@@ -644,16 +644,15 @@ class SemanticEvaluationTests(unittest.TestCase):
             self._evaluate_required_property([])
         message = str(ctx.exception)
         self.assertIn("references/Builds", message)
-        self.assertIn("SomeVersion expected exactly one value '1.0.0'", message)
-        self.assertIn("found 0 values <missing>", message)
+        self.assertIn("SomeVersion must define exactly one version property, found no declarations", message)
 
     def test_required_property_duplicate_fails_with_actionable_diagnostic(self) -> None:
         with self.assertRaises(dg.GraphError) as ctx:
-            self._evaluate_required_property(["1.0.0", "2.0.0"])
+            self._evaluate_required_property(["1.0.0", "1.0.0"])
         message = str(ctx.exception)
         self.assertIn("references/Builds", message)
-        self.assertIn("SomeVersion expected exactly one value '1.0.0'", message)
-        self.assertIn("found 2 values ['1.0.0', '2.0.0']", message)
+        self.assertIn("SomeVersion must define exactly one version property", message)
+        self.assertIn("found 2 declarations with values ['1.0.0', '1.0.0']", message)
 
     def test_required_property_mismatch_fails_with_actionable_diagnostic(self) -> None:
         with self.assertRaises(dg.GraphError) as ctx:
@@ -661,6 +660,43 @@ class SemanticEvaluationTests(unittest.TestCase):
         message = str(ctx.exception)
         self.assertIn("references/Builds", message)
         self.assertIn("SomeVersion expected '1.0.0', found '2.0.0'", message)
+
+    def test_selected_catalog_accepts_legacy_msbuild_namespace_for_properties_and_packages(self) -> None:
+        catalog = (
+            b'\xef\xbb\xbf<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">\r\n'
+            b"  <PropertyGroup>\r\n"
+            b"    <SomeVersion Condition=\"'$(SomeVersion)' == ''\">1.0.0</SomeVersion>\r\n"
+            b"    <OtherVersion>2.0.0</OtherVersion>\r\n"
+            b"  </PropertyGroup>\r\n"
+            b'  <ItemGroup><PackageVersion Include="Some.Package" Version="1.0.0" /></ItemGroup>\r\n'
+            b"</Project>\r\n"
+        )
+        semantics = self._evaluate_required_property_catalog(catalog, {
+            **REQUIRED_PROPERTY_PROFILE,
+            "selected_catalog_required_property_names": ["OtherVersion"],
+            "selected_catalog_required_packages": {"Some.Package": "1.0.0"},
+        })
+        self.assertEqual(semantics["selectors_validated"], 1)
+
+    def test_namespaced_catalog_retains_choose_branch_rejection(self) -> None:
+        catalog = (
+            b'\xef\xbb\xbf<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">\r\n'
+            b'  <Choose><When Condition="true"><PropertyGroup>\r\n'
+            b"    <SomeVersion>1.0.0</SomeVersion>\r\n"
+            b"  </PropertyGroup></When></Choose>\r\n"
+            b"</Project>\r\n"
+        )
+        with self.assertRaisesRegex(dg.GraphError, "SomeVersion.*Choose branch"):
+            self._evaluate_required_property_catalog(catalog)
+
+    def test_namespaced_catalog_rejects_mixed_namespaces(self) -> None:
+        catalog = (
+            b'\xef\xbb\xbf<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">\r\n'
+            b'  <PropertyGroup><SomeVersion xmlns="">1.0.0</SomeVersion></PropertyGroup>\r\n'
+            b"</Project>\r\n"
+        )
+        with self.assertRaisesRegex(dg.GraphError, "selected catalog mixes unsupported XML namespaces"):
+            self._evaluate_required_property_catalog(catalog)
 
     # The real shared catalog declares every Hexalith version property as
     # Condition="'$(Name)' == ''". That canonical self-default form must pass; any other
@@ -3372,7 +3408,7 @@ class PolicyShapeTests(unittest.TestCase):
             mutated_catalog,
             f"{property_name} must define exactly one version property",
         )
-        self.assertIn("found 2 values", message)
+        self.assertIn("found 2 declarations", message)
 
     def test_frontcomposer_profile_empty_module_property_fails_with_owner_and_catalog_coordinates(self) -> None:
         catalog = self._ordinary_frontcomposer_property_catalog()

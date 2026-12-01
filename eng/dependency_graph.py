@@ -1513,6 +1513,24 @@ def parse_project_xml(blob: bytes, context: str) -> ET.Element:
         raise GraphError(f"{context}: malformed XML ({exc})") from exc
 
 
+def _parse_selected_catalog_xml(blob: bytes, context: str) -> ET.Element:
+    root = parse_project_xml(blob, context)
+    legacy_prefix = "{http://schemas.microsoft.com/developer/msbuild/2003}"
+    prefix = legacy_prefix if root.tag.startswith(legacy_prefix) else ""
+    if root.tag != f"{prefix}Project":
+        raise GraphError(f"{context}: selected catalog must have an MSBuild Project root")
+
+    # Normalize only the legacy MSBuild namespace on the parsed tree. The committed
+    # bytes still provide the catalog identity, and existing shape checks see every row.
+    for element in root.iter():
+        name = element.tag.removeprefix(prefix)
+        if (not element.tag.startswith(prefix) or name.startswith("{")
+                or any(attribute.startswith("{") for attribute in element.attrib)):
+            raise GraphError(f"{context}: selected catalog mixes unsupported XML namespaces")
+        element.tag = name
+    return root
+
+
 def _simple_match(item_spec: str | None, package_id: str) -> bool:
     if not item_spec:
         return False
@@ -1544,6 +1562,20 @@ def _ancestors(el: ET.Element, parents: dict[ET.Element, ET.Element]) -> list[ET
     return chain
 
 
+def _require_unique_catalog_property(
+    matches: list[ET.Element], prop_name: str, context: str,
+) -> ET.Element:
+    if not matches:
+        raise GraphError(f"{context}: {prop_name} must define exactly one version property, found no declarations")
+    if len(matches) > 1:
+        observed_values = [match.text or "" for match in matches]
+        raise GraphError(
+            f"{context}: {prop_name} must define exactly one version property, "
+            f"found {len(matches)} declarations with values {observed_values!r}"
+        )
+    return matches[0]
+
+
 def assert_selected_catalog_property(root: ET.Element, prop_name: str, expected_value: str, context: str) -> None:
     """Assert the selected shared catalog defines prop_name exactly once, with expected_value.
 
@@ -1555,15 +1587,7 @@ def assert_selected_catalog_property(root: ET.Element, prop_name: str, expected_
     validator cannot observe -- the same rule assert_authoritative_package_version
     applies to package rows.
     """
-    matches = list(root.iter(prop_name))
-    if len(matches) != 1:
-        observed_values = [match.text or "" for match in matches]
-        observed = "<missing>" if not observed_values else repr(observed_values)
-        raise GraphError(
-            f"{context}: {prop_name} expected exactly one value {expected_value!r}, "
-            f"found {len(matches)} values {observed}"
-        )
-    element = matches[0]
+    element = _require_unique_catalog_property(list(root.iter(prop_name)), prop_name, context)
     parents = _parent_map(root)
     ancestors = _ancestors(element, parents)
     if any(node.tag in ("Choose", "When", "Otherwise") for node in ancestors):
@@ -2194,15 +2218,7 @@ def assert_selected_catalog_property_shape(
         override = _timesheets_net10_qualification(root, parents, context, catalog_source).get(prop_name)
         if override is not None:
             matches.remove(override)
-    if len(matches) != 1:
-        observed_values = [match.text or "" for match in matches]
-        observed = "<missing>" if not observed_values else repr(observed_values)
-        raise GraphError(
-            f"{context}: {prop_name} must define exactly one version property, "
-            f"found {len(matches)} values {observed}"
-        )
-
-    element = matches[0]
+    element = _require_unique_catalog_property(matches, prop_name, context)
     ancestors = _ancestors(element, parents)
     if any(node.tag in ("Choose", "When", "Otherwise") for node in ancestors):
         raise GraphError(f"{context}: {prop_name} must not be selected through an MSBuild Choose branch")
@@ -2568,7 +2584,7 @@ def evaluate_semantics(root_dir: Path, policy: dict[str, Any], envelope: dict[st
             )
             if blob is None:
                 raise GraphError(f"{builds_identity}@{commit}: missing Props/Directory.Packages.props")
-            catalog_cache[commit] = (parse_project_xml(blob, f"{builds_identity}@{commit}"), blob)
+            catalog_cache[commit] = (_parse_selected_catalog_xml(blob, f"{builds_identity}@{commit}"), blob)
         return catalog_cache[commit]
 
     diagnostics: list[str] = []
