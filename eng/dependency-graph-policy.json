@@ -3546,7 +3546,7 @@
       "builds_commit": "4fb65c16f5129bea6024f3ac554b39520c7cfcd9",
       "builds_project": "src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj",
       "root_selectors_sha256": "708820cd482fd01ed9e86b5d7ab0f31497728da69d9a512ab63eb98f9844da93",
-      "consumer_configuration_sha256": "ff67b4888a70463cfe37c85566816857331c8cfe0dbe52e88e12cbd74ebdc124"
+      "consumer_configuration_sha256": "df951c82590e8784cff528754b86bdca758bf02168ae8fcdd33e682edfa6f9c7"
     }
   }
 }
