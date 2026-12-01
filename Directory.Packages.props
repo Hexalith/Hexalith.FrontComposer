@@ -4,7 +4,7 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <!-- Published Hexalith package cohort. Set before the Builds catalog import so
          the catalog's empty-default conditions keep these exact versions. -->
-    <HexalithCommonsVersion>3.0.4</HexalithCommonsVersion>
+    <HexalithCommonsVersion>3.0.5</HexalithCommonsVersion>
     <HexalithConversationsVersion>2.2.1</HexalithConversationsVersion>
     <HexalithPolymorphicSerializationsVersion>2.0.3</HexalithPolymorphicSerializationsVersion>
     <HexalithMemoriesVersion>4.1.5</HexalithMemoriesVersion>
