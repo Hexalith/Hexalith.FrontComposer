@@ -180,17 +180,22 @@ public sealed class ShellTypeOrganizationGovernanceTests
         try
         {
             DirectoryInfo sourceDirectory = shellRoot.CreateSubdirectory("Services");
-            DirectoryInfo intermediateOutput = sourceDirectory.CreateSubdirectory("OBJ");
+            DirectoryInfo intermediateOutput = shellRoot.CreateSubdirectory("OBJ");
             DirectoryInfo binaryOutput = shellRoot.CreateSubdirectory("bin");
+            DirectoryInfo nestedBinary = sourceDirectory.CreateSubdirectory("bin");
+            DirectoryInfo nestedIntermediate = sourceDirectory.CreateSubdirectory("obj");
             const string bundledDeclarations = "namespace Example; public class Rules {} public class Extra {}";
             string sourceName = $"Rules{suffix}";
             File.WriteAllText(Path.Combine(sourceDirectory.FullName, sourceName), bundledDeclarations);
             File.WriteAllText(Path.Combine(intermediateOutput.FullName, "Intermediate.cs"), bundledDeclarations);
             File.WriteAllText(Path.Combine(binaryOutput.FullName, "BuildOutput.g.cs"), bundledDeclarations);
+            File.WriteAllText(Path.Combine(nestedBinary.FullName, "NestedBinary.cs"), "namespace Example; public class NestedBinary {}");
+            File.WriteAllText(Path.Combine(nestedIntermediate.FullName, "NestedIntermediate.cs"), "namespace Example; public class NestedIntermediate {}");
 
             SourceFile[] sources = LoadShellSources(shellRoot.FullName);
 
-            sources.Select(source => source.Path).ShouldBe([$"Services/{sourceName}"]);
+            sources.Select(source => source.Path).ShouldBe(
+                [$"Services/{sourceName}", "Services/bin/NestedBinary.cs", "Services/obj/NestedIntermediate.cs"]);
             FindOrganizationViolations(sources, new Dictionary<string, string[]>(StringComparer.Ordinal))
                 .ShouldBe([$"Services/{sourceName}: found 2 direct declarations (Rules, Extra); exactly one is allowed"]);
         }
@@ -994,11 +999,9 @@ public sealed class ShellTypeOrganizationGovernanceTests
         ];
 
     private static bool IsBuildOutputPath(string relativePath)
-    {
-        string normalized = $"/{relativePath}/";
-        return normalized.Contains("/bin/", StringComparison.OrdinalIgnoreCase)
-            || normalized.Contains("/obj/", StringComparison.OrdinalIgnoreCase);
-    }
+        // The SDK excludes the project-root bin and obj directories from default Compile items.
+        => relativePath.StartsWith("bin/", StringComparison.OrdinalIgnoreCase)
+            || relativePath.StartsWith("obj/", StringComparison.OrdinalIgnoreCase);
 
     private static DirectDeclaration[] ParseDirectDeclarations(SourceFile source)
     {
