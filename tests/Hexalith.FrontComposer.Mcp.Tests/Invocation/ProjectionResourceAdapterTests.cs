@@ -3,8 +3,13 @@ using System.Security.Claims;
 using Hexalith.FrontComposer.Contracts.Communication;
 using Hexalith.FrontComposer.Contracts.Mcp;
 using Hexalith.FrontComposer.Mcp.Invocation;
+using Hexalith.FrontComposer.Mcp.Rendering;
+using Hexalith.FrontComposer.Mcp.Tests.Logging;
+using Hexalith.FrontComposer.Mcp.Tests.Rendering;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -65,6 +70,62 @@ public sealed class ProjectionResourceAdapterTests {
         query.CallCount.ShouldBe(0);
     }
 
+    /// <summary>Verifies safe resource responses and logging for failed projection formatting.</summary>
+    /// <param name="useThrowingRenderer">Whether the exception escapes a host-provided renderer.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadAsyncKeepsFormatterFailureDetailsPrivateAsync(bool useThrowingRenderer)
+    {
+        const string privateFailure = "raw tenant-a exception text";
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        var projection = new McpMarkdownProjectionRendererTests.BrokenProjection();
+        McpResourceDescriptor descriptor = Descriptor() with
+        {
+            ProjectionTypeName = projection.GetType().FullName!,
+            Fields = [new McpParameterDescriptor(nameof(projection.Explodes), "String", "string", true, false, "Explodes", null, [], false)],
+        };
+        var query = Substitute.For<IQueryService>();
+        _ = query.QueryAsync<McpMarkdownProjectionRendererTests.BrokenProjection>(Arg.Any<QueryRequest>(), cancellationToken)
+            .Returns(new QueryResult<McpMarkdownProjectionRendererTests.BrokenProjection>([projection], 1, null));
+        var logger = new CapturingLogger<FrontComposerMcpProjectionReader>();
+        await using ServiceProvider provider = BuildServices(query, services =>
+        {
+            _ = services.AddSingleton<ILogger<FrontComposerMcpProjectionReader>>(logger);
+            if (useThrowingRenderer)
+            {
+                var renderer = Substitute.For<IFrontComposerMcpProjectionRenderer>();
+                _ = renderer.Render(Arg.Any<McpProjectionRenderRequest>(), Arg.Any<FrontComposerMcpOptions>(), cancellationToken)
+                    .Returns(_ => throw new InvalidOperationException(privateFailure));
+                _ = services.AddSingleton(renderer);
+            }
+        }, descriptor);
+        var resource = new FrontComposerMcpResource(descriptor);
+
+        ReadResourceResult result = await resource.ReadAsync(Request(provider, descriptor.ProtocolUri), cancellationToken);
+
+        TextResourceContents text = result.Contents.Single().ShouldBeOfType<TextResourceContents>();
+        text.MimeType.ShouldBe("text/plain");
+        text.Text.ShouldBe($"downstream_failed{Environment.NewLine}Projection data is temporarily unavailable.");
+        var metadata = text.Meta.ShouldNotBeNull();
+        metadata["category"]?.GetValue<string>().ShouldBe("downstream_failed");
+        metadata.ToJsonString().ShouldNotContain(privateFailure);
+        if (useThrowingRenderer)
+        {
+            CapturedLogEntry entry = logger.Entries.ShouldHaveSingleItem();
+            entry.Level.ShouldBe(LogLevel.Warning);
+            entry.Message.ShouldNotContain(privateFailure);
+            entry.Exception.ShouldBeNull();
+            entry.State["Category"].ShouldBe("DownstreamFailed");
+            entry.State["ExceptionType"].ShouldBe(typeof(InvalidOperationException).FullName);
+            entry.State.Values.ShouldNotContain(value => value != null && value.ToString()!.Contains(privateFailure, StringComparison.Ordinal));
+        }
+        else
+        {
+            logger.Entries.ShouldBeEmpty();
+        }
+    }
+
     [Fact]
     public async Task ReadAsync_MissingRequestServices_ReturnsSanitizedFailure() {
         McpResourceDescriptor descriptor = Descriptor();
@@ -119,15 +180,18 @@ public sealed class ProjectionResourceAdapterTests {
 
     private static ServiceProvider BuildServices(
         IQueryService queryService,
-        Action<IServiceCollection>? configureServices = null) {
+        Action<IServiceCollection>? configureServices = null,
+        McpResourceDescriptor? descriptor = null) {
         ServiceCollection services = [];
         _ = services.AddSingleton(queryService);
-        _ = services.Configure<FrontComposerMcpOptions>(o => o.Manifests.Add(Manifest()));
+        _ = services.Configure<FrontComposerMcpOptions>(o => o.Manifests.Add(
+            new McpManifest("frontcomposer.mcp.v1", [], [descriptor ?? Descriptor()])));
         _ = services.AddSingleton<FrontComposerMcpDescriptorRegistry>();
         _ = services.AddScoped<IFrontComposerMcpAgentContextAccessor, StaticAgentContextAccessor>();
         _ = services.AddScoped<FrontComposerMcpProjectionReader>();
         _ = services.AddSingleton<IFrontComposerMcpResourceVisibilityGate, AllowAllResourceVisibilityGate>();
         configureServices?.Invoke(services);
+        services.TryAddSingleton<IFrontComposerMcpProjectionRenderer, DefaultFrontComposerMcpProjectionRenderer>();
         return services.BuildServiceProvider();
     }
 
@@ -148,9 +212,6 @@ public sealed class ProjectionResourceAdapterTests {
         };
         return context;
     }
-
-    private static McpManifest Manifest()
-        => new("frontcomposer.mcp.v1", [], [Descriptor()]);
 
     private static McpResourceDescriptor Descriptor()
         => new(
