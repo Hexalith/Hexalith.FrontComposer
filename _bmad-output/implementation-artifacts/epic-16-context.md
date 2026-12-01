@@ -204,7 +204,7 @@ Rechecking this condition after the EventStore/Builds gitlink drift in `33e71036
 
 ### Tracking updates on reopening
 
-When the per-tuple trigger applies, update both entries in [sprint-status.yaml](sprint-status.yaml) together. In `development_status`, set the Story 16.2 row to `in-progress`. In `approved_change_backlog`, set `EVT-XFER-1` from `not-required` to `open`. Record the tuple in the new dated Story 16.2 section before starting AC1–AC3.
+When the per-tuple trigger applies, update both entries in [sprint-status.yaml](sprint-status.yaml) together. In `development_status`, set the Story 16.2 row to `in-progress`. In `approved_change_backlog`, set `EVT-XFER-1` to `open` regardless of its previous status, including `not-required` or `done` from an earlier tuple. Preserve prior tuple receipts and dispositions in their dated records. Record the tuple in the new dated Story 16.2 section before starting AC1–AC3.
 
 ## M terminal disposition — 2026-11-16
 
