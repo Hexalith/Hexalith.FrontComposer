@@ -567,6 +567,94 @@ public sealed class SkillCorpusTests {
         first.Resources.Single().Fingerprint!.Value.ShouldNotBe(second.Resources.Single().Fingerprint!.Value);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FingerprintDistinguishesCollectionElementBoundaries(bool publicApiReferences)
+    {
+        string left = FingerprintWithCollection("[A|B, C]", publicApiReferences);
+        string right = FingerprintWithCollection("[A, B|C]", publicApiReferences);
+        string unambiguous = FingerprintWithCollection("[A, B, C]", publicApiReferences);
+
+        left.ShouldNotBe(right);
+        left.ShouldNotBe(unambiguous);
+        right.ShouldNotBe(unambiguous);
+        left.ShouldBe(FingerprintWithCollection("[C, A|B]", publicApiReferences));
+        right.ShouldBe(FingerprintWithCollection("[B|C, A]", publicApiReferences));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FingerprintDistinguishesAnElementThatNormalizesToEmptyFromAnEmptyCollection(bool publicApiReferences)
+    {
+        FingerprintWithCollection("[\u200B\u200C]", publicApiReferences)
+            .ShouldNotBe(FingerprintWithCollection("[]", publicApiReferences));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FingerprintSortsFramedCollectionsByCanonicalElementValue(bool publicApiReferences)
+    {
+        FingerprintWithCollection("[A|Q, B]", publicApiReferences)
+            .ShouldBe(FingerprintWithCollection("[\u200B A|Q, B]", publicApiReferences));
+    }
+
+    [Fact]
+    public void FingerprintAcceptsLargeFramedCollections()
+    {
+        string prefix = "[" + string.Concat(Enumerable.Repeat("a,", 200_000));
+
+        FingerprintWithCollection(prefix + "a|b]", true)
+            .ShouldNotBe(FingerprintWithCollection(prefix + "a|c]", true));
+    }
+
+    [Fact]
+    public void FingerprintPreservesTheHistoricalUnambiguousDigest()
+    {
+        FingerprintWithCollection("[C, A, B]", true).ShouldBe("18ae9c6ab0f173980d19c8fb1e84bf438b3d3ab2f350f6d1ecf5489d5b09e2fe");
+    }
+
+    [Fact]
+    public void FingerprintMatchesTheFramedUtf8DigestVector()
+    {
+        FingerprintWithCollection("[\u200B\u00E9|Q, B]", true)
+            .ShouldBe("30ee82a7b5c2bb8a7c23ad9c98bc131c5223dd28224d10d96ee57c373c5a1f05");
+    }
+
+    private static string FingerprintWithCollection(string values, bool publicApiReferences)
+    {
+        string collection = publicApiReferences ? "publicApiReferences" : "samplePaths";
+        string text = $$"""
+            ---
+            id: fingerprint-collection
+            title: Fingerprint collection
+            version: 1.0.0
+            audience: agent
+            docfx: true
+            mcpResource: true
+            resourceUri: frontcomposer://skills/fingerprint-collection
+            order: 1
+            sourceDoc: docs/skills/frontcomposer/fingerprint-collection.md
+            narrative: true
+            references: true
+            {{collection}}: {{values}}
+            ---
+            <!-- frontcomposer:section agent-reference -->
+            Example reference text.
+            <!-- /frontcomposer:section -->
+            """;
+
+        SkillCorpusSnapshot snapshot = SkillCorpusParser.Parse([
+            new SkillCorpusSource("docs/skills/frontcomposer/fingerprint-collection.md", text),
+        ]);
+        snapshot.Diagnostics.ShouldBeEmpty();
+        SkillCorpusResource resource = snapshot.Resources.Single();
+        resource.Fingerprint!.AlgorithmId.ShouldBe("frontcomposer.schema.sha256.canonical-json.v1");
+        return resource.Fingerprint.Value;
+    }
+
     [Fact]
     public void ReferenceValidator_FindsMissingPublicApiReferences() {
         SkillCorpusSnapshot snapshot = SkillCorpusLoader.LoadEmbedded();

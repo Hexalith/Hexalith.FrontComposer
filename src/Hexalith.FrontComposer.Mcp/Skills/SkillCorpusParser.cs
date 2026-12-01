@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Frozen;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -248,11 +249,28 @@ public static partial class SkillCorpusParser {
         // and different bodies would share a fingerprint, defeating AC8 drift detection.
         string bodyDigest = Sha256Hex(resource.Markdown);
 
+        // Keep the historical hashes for unambiguous lists. Version the framed
+        // collection digests so their metadata cannot alias legacy joined values.
+        bool frameCollections = HasAmbiguousFingerprintCollection(resource.PublicApiReferences)
+            || HasAmbiguousFingerprintCollection(resource.SamplePaths);
+        SortedDictionary<string, string> metadata = new(StringComparer.Ordinal)
+        {
+            ["bodyDigest"] = bodyDigest,
+            ["contentType"] = resource.ContentType,
+            ["docfx"] = resource.Docfx ? "true" : "false",
+            ["mcpResource"] = resource.McpResource ? "true" : "false",
+            ["order"] = resource.Order.ToString(CultureInfo.InvariantCulture),
+            ["publicApiReferences"] = EncodeFingerprintCollection(resource.PublicApiReferences, frameCollections),
+            ["samplePaths"] = EncodeFingerprintCollection(resource.SamplePaths, frameCollections),
+            ["title"] = resource.Title,
+            ["version"] = resource.Version,
+        };
+
         SchemaCanonicalPayload payload = CanonicalSchemaMaterial.CreatePayload(new SchemaContractDocument(
             "frontcomposer.schema.contract.v1",
             SchemaContractFamily.SkillCorpusResource,
             resource.Id,
-            "frontcomposer.skill-corpus.v1",
+            frameCollections ? "frontcomposer.skill-corpus.v2" : "frontcomposer.skill-corpus.v1",
             null,
             null,
             resource.ResourceUri,
@@ -261,19 +279,35 @@ public static partial class SkillCorpusParser {
                 new SchemaCollectionContract("publicApiReferences", SchemaCollectionOrder.NonStructuralSorted, "value"),
                 new SchemaCollectionContract("samplePaths", SchemaCollectionOrder.NonStructuralSorted, "value"),
             ],
-            new SortedDictionary<string, string>(StringComparer.Ordinal) {
-                ["bodyDigest"] = bodyDigest,
-                ["contentType"] = resource.ContentType,
-                ["docfx"] = resource.Docfx ? "true" : "false",
-                ["mcpResource"] = resource.McpResource ? "true" : "false",
-                ["order"] = resource.Order.ToString(CultureInfo.InvariantCulture),
-                ["publicApiReferences"] = string.Join("|", resource.PublicApiReferences.OrderBy(v => v, StringComparer.Ordinal)),
-                ["samplePaths"] = string.Join("|", resource.SamplePaths.OrderBy(v => v, StringComparer.Ordinal)),
-                ["title"] = resource.Title,
-                ["version"] = resource.Version,
-            }));
+            metadata));
 
         return resource with { Fingerprint = payload.Fingerprint };
+    }
+
+    private static bool HasAmbiguousFingerprintCollection(IReadOnlyList<string> values) =>
+        values.Any(value => value.Contains('|', StringComparison.Ordinal))
+        || (values.Count == 1 && CanonicalSchemaMaterial.NormalizeScalar(values[0]).Length == 0);
+
+    private static string EncodeFingerprintCollection(IReadOnlyList<string> values, bool frameCollections)
+    {
+        if (!frameCollections)
+        {
+            return string.Join("|", values.OrderBy(value => value, StringComparer.Ordinal));
+        }
+
+        // Hash normalized elements in ordinal order, with a big-endian 32-bit UTF-8
+        // byte count before each element. The fixed-size digest bounds the outer material.
+        using IncrementalHash digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        Span<byte> lengthPrefix = stackalloc byte[sizeof(int)];
+        foreach (string value in values.Select(CanonicalSchemaMaterial.NormalizeScalar).OrderBy(value => value, StringComparer.Ordinal))
+        {
+            byte[] element = Encoding.UTF8.GetBytes(value);
+            BinaryPrimitives.WriteInt32BigEndian(lengthPrefix, element.Length);
+            digest.AppendData(lengthPrefix);
+            digest.AppendData(element);
+        }
+
+        return Convert.ToHexStringLower(digest.GetHashAndReset());
     }
 
     private static void ValidateFrontMatterKeys(

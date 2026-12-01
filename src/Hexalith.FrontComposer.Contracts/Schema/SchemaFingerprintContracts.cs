@@ -230,7 +230,12 @@ public static class CanonicalSchemaMaterial {
         return normalized.Length == 0 ? AbsentValueSentinel : normalized;
     }
 
-    private static string NormalizeScalar(string value) {
+    /// <summary>
+    /// Normalizes scalar canonical material before comparison or serialization.
+    /// </summary>
+    /// <param name="value">The value to normalize.</param>
+    /// <returns>The canonical scalar value.</returns>
+    internal static string NormalizeScalar(string value) {
         if (string.IsNullOrEmpty(value)) {
             return string.Empty;
         }

@@ -202,6 +202,10 @@ Rechecking this condition after the EventStore/Builds gitlink drift in `33e71036
 
 **Transfer: not invoked · Migration approval: not claimed · G-3: open**
 
+### Tracking updates on reopening
+
+When the per-tuple trigger applies, update both entries in [sprint-status.yaml](sprint-status.yaml) together. In `development_status`, set the Story 16.2 row to `in-progress`. In `approved_change_backlog`, set `EVT-XFER-1` to `open` regardless of its previous status, including `not-required` or `done` from an earlier tuple. Preserve prior tuple receipts and dispositions in their dated records. Record the tuple in the new dated Story 16.2 section before starting AC1–AC3.
+
 ## M terminal disposition — 2026-11-16
 
 The [owning Story 16.3 record](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#m-terminal-disposition--2026-11-16) records jpiquot, acting as Release Owner with Architect involvement under provision 5 of the [approved amendment](../planning-artifacts/sprint-change-proposal-2026-11-15-epic-16-approval-lineage.md#planning-approval-receipt--2026-11-15), selecting “End; correct course” and “Current branch, no commit”. The receipt observation is `2026-11-16T10:10:24Z`, not an authoring time. The [M lineage procedure](epic-16-lineage-procedure-2026-11-15.md#terminal-disposition--2026-11-16) is ended, was never executed and must not be executed. Reliance on the earlier owner-attested hold has ended. This section supersedes the preceding pending-disposition state from that receipt onward; the earlier sections remain history.
