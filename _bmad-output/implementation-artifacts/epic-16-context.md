@@ -396,3 +396,7 @@ The Architect and Release Owner own disposition of the governance regression tha
 ## Recovery accepted and retirement verified — 2026-12-01
 
 `jpiquot` accepted the selector-move evidence separately as Architect and Release Owner at `2026-12-01T10:41:57Z`. Policy-only retirement `e9daea494c242d80214cb2c1074216dc6f74320f` passed hosted CI `46629270124` with zero changes and zero affected modules, matching local evidence `98a8182f…`. Dependency recovery is complete. The mutation disposition and a fresh, separately authorized preflight come next. G-3 stays open. [Acceptance and retirement](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#recovery-acceptance-and-verified-retirement--2026-12-01)
+
+## Push and dispatch receipts recorded — 2026-12-01
+
+`jpiquot`'s “yes” is recorded (first clock read after it `11:13:51Z`), with capacities confirmed afterwards (first clock read `12:56:26Z`): repository owner for the push of `02f58787`, and FrontComposer maintainer and Architect for mutation run `46634587800`. The run was dispatched before run `46608940650` finished, outside the approved condition, and is queued behind it. That older run's Error-handling segment scored `78.15%` on `96f54f2f`. Its Happy-path segment was still running. The run outcomes and their disposition come next. G-3 stays open. [Receipts and run state](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#push-and-mutation-dispatch-receipts-and-run-state--2026-12-01)

@@ -48,7 +48,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: '07-05-2026 17:13'
-last_updated: 12-01-2026 11:05
+last_updated: 12-01-2026 12:58
 project: frontcomposer
 project_key: NOKEY
 tracking_system: file-system
@@ -1435,3 +1435,7 @@ approved_change_backlog:
 # 2026-12-01 Story 16.3 recovery accepted (10:41:57Z) and retired in e9daea49; hosted CI 46629270124 passed with zero changes. Dependency recovery complete.
 # Next: mutation run 46608940650 disposition, then a separately authorized preflight. 16.3 and Epic 16 in-progress; G-3 open.
 # Source: spec-16-3-approve-or-reject-the-exact-runtime-migration.md#recovery-acceptance-and-verified-retirement--2026-12-01.
+
+# 2026-12-01 Story 16.3 receipts (first clock reads 11:13:51Z; capacities 12:56:26Z): push of 02f58787 (CI green) and early dispatch of mutation run 46634587800, queued behind run 46608940650.
+# Run 46608940650: Error-handling 78.15% on 96f54f2f; Happy-path running. Next: run outcomes and disposition. 16.3 and Epic 16 in-progress; G-3 open.
+# Source: spec-16-3-approve-or-reject-the-exact-runtime-migration.md#push-and-mutation-dispatch-receipts-and-run-state--2026-12-01.

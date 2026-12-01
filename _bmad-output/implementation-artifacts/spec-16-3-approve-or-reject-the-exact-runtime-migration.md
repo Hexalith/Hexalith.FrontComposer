@@ -1905,3 +1905,56 @@ The first UTC clock read after the answers was `2026-12-01T10:41:57Z`. [Role aut
 Policy-only commit `e9daea494c242d80214cb2c1074216dc6f74320f` carries policy blob `192cb1953f2ed972183a426e81f87136ad26dc5e`, the rehearsed retirement. It promotes the accepted Platform projection and removes the consumed transition. The promoted values are owner `e1be7961`, Builds `4fb65c16`, root selectors `708820cd…`, consumer configuration `ff67b488…` and inventory `01d29290…`. It keeps the `33554432` ceiling. Standalone validation passes with 76 edges. Hosted CI `46629270124` passed, including dependency-governance job `142585864486`. Its graph artifact `15481270526` authenticates `cc18d8ff` → `e9daea49` with zero changes and zero affected modules. The artifact matches the local evidence digest `98a8182f8f0841aec5cb97f2d48e4ce464bddbb1cd30c928a8b3852988e1c905`, and its ZIP matches GitHub's SHA-256 `f4da9cb93a0cf6342c5c2bc355e90846cde38e16d7aa7ef9b8d872f1ca9fbf2d`. [Retirement CI](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46629270124/attempts/1) · [Retirement graph artifact](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46629270124/artifacts/15481270526)
 
 The dependency recovery that began with `03402b2f` is complete. Builds `6d560cb3` and the forward Parties and Tenants pins remain separate later transitions. Fresh mutation run `46608940650` was still running on `96f54f2f` at `2026-12-01T11:05:47Z`. Its disposition and a fresh, separately authorized preflight come next. Story 16.3 and Epic 16 remain in progress. G-3 remains open.
+
+## Push and mutation dispatch receipts, and run state — 2026-12-01
+
+Jérôme Piquot (`jpiquot`) answered “yes” to “Should I push `02f58787`, and dispatch a new mutation run on `main` once run `46608940650` finishes?” The first UTC clock read after that answer was `2026-12-01T11:13:51Z`. Asked later for the capacities, he confirmed repository owner for the push, and FrontComposer maintainer and Architect for the dispatch. The first UTC clock read after that confirmation was `2026-12-01T12:56:26Z`. Both actions preceded that confirmation, which identifies the capacities of the earlier answer and adds no new authorization. [Role authority](epic-16-context.md#named-authority-and-selected-incident-disposition--2026-11-15)
+
+| Signer and capacity | Decision | Action taken |
+| --- | --- | --- |
+| `jpiquot`, repository owner | Push record commit `02f5878770b8f707f84e984452fc16d36f13ba42` to `origin/main`. | Fast-forward `e9daea49..02f58787`. CI `46634459693` passed, including dependency-governance job `142600601210`. CodeQL `46634459766`, Commitlint `46634459708` and Quality `46634459085` passed. |
+| `jpiquot`, FrontComposer maintainer and Architect | Dispatch a new Mutation and Property Nightly run on `main` once run `46608940650` finishes. | Dispatched at `2026-12-01T11:15:01Z` as run `46634587800` on `02f5878770b8f707f84e984452fc16d36f13ba42`, before run `46608940650` had finished. That did not meet the approved “once it finishes” condition, and no owner disposition of the early dispatch has been received. The workflow's concurrency group queues runs (`cancel-in-progress: false`), so the run was still pending at `2026-12-01T12:56:44Z`. It starts only after the older run ends. GitHub keeps one pending run per concurrency group, so another dispatch on `main` before then would cancel it. |
+
+### Run 46608940650 at 2026-12-01T12:56:44Z
+
+- **Lifecycle properties.** Job `142508870381` failed at `08:41:26Z` with the `NU1109` restore failure recorded above.
+- **Error-handling.** Job `142508870954` succeeded at `12:54:15Z` on source commit `96f54f2f49a4782e01f76760e9898062663dd246`. Stryker ran for 4h 08m 10s and reported a final mutation score of `78.15%`, with 1,993 killed, 471 survived, 3 timeouts, 87 without coverage and 0 errors, against its `60%` break threshold. Run `46171136100` reported the same `78.15%` for this segment at `782e40e0`. Private-tool provenance verification, publication preparation and upload passed. Artifact `15488384150` has GitHub digest `sha256:c74152e17c433368f05c13e9162bda6702389ee1ae47094696c0934262d28c01`.
+- **Happy-path.** Job `142508870933` started at `08:41:45Z` and was still in its mutation step, which began at `08:44:19Z`. Its 360-minute job limit ends at about `14:41:45Z`. A timeout would leave no Happy-path report.
+- **Aggregate.** The paired publication check, strict report validation and finite admission had not started. This record makes no assessment of them. Because the lifecycle job failed, the run will conclude as failed whatever the segments report.
+
+Run `46634587800` is the first native run on a tree with the Commons `3.0.5` preset and Builds `4fb65c16`. Its lifecycle job shows whether the `NU1109` restore failure is resolved. Next come both runs' outcomes, the FrontComposer maintainer and Architect disposition, and then a separately authorized preflight. Local `HEAD` and `origin/main` were `02f5878770b8f707f84e984452fc16d36f13ba42` when this was written. Story 16.3 and Epic 16 remain in progress. G-3 remains open. [Run 46608940650](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46608940650) · [Error-handling artifact](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46608940650/artifacts/15488384150) · [Run 46634587800](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46634587800)
+
+## Tasks & Acceptance — push and dispatch receipts (2026-12-01)
+
+- [x] Append the `11:13:51Z` receipt with the confirmed capacities, the push and dispatch outcomes, and the observed state of both mutation runs to this spec.
+- [x] Append a short pointer to `epic-16-context.md`, one entry to `deferred-work.md` and a dated comment to `sprint-status.yaml`, updating only `last_updated`. Keep 16.3 and Epic 16 `in-progress` and G-3 open.
+- [x] Leave gitlinks, submodule checkouts, policy, workflows and code unchanged. Make no push and no CI action.
+
+## File List — push and dispatch receipts (2026-12-01)
+
+- `_bmad-output/implementation-artifacts/spec-16-3-approve-or-reject-the-exact-runtime-migration.md` — append the receipts and run state.
+- `_bmad-output/implementation-artifacts/epic-16-context.md` — append the summary.
+- `_bmad-output/implementation-artifacts/deferred-work.md` — continue the G-3 residual.
+- `_bmad-output/implementation-artifacts/sprint-status.yaml` — append a tracking comment and update `last_updated`.
+
+## Review Triage Log — push and dispatch receipts (2026-12-01)
+
+Blind Hunter (B), Edge Case Hunter (E) and Verification Gap reviewed this round's diff against `HEAD`. Verification Gap reported no gaps.
+
+| Finding | Verdict | Route and evidence |
+| --- | --- | --- |
+| B1: the early dispatch is not called a deviation from the “once it finishes” condition | low | Patch. The row now says the condition was not met and no owner disposition was received. |
+| B2: both actions preceded the capacity confirmation | low | Patch. The intro now says the confirmation adds no new authorization. |
+| B3: the listed counts do not reproduce `78.15%` | low | Patch. The job log lists 87 NoCoverage mutants, and (1,993 + 3) / 2,554 = 78.15%. |
+| B4: no threshold, no note of the identical earlier score, no runtime comparison | low | Patch. Added the `60%` break threshold from `stryker-error-handling.json` and run `46171136100`'s identical score. The runtime comparison is analysis outside the record. |
+| B5: the older run will fail whatever the segments report | low | Patch. The failed lifecycle job already fixes the run conclusion. |
+| B6: the Happy-path limit's basis and the timeout effect are unclear | low | Patch. Added the job start `08:41:45Z`, the `14:41:45Z` limit and the no-report effect. |
+| B7: the queued run's purpose and the pending-cancel risk are missing | low | Patch. Added the `NU1109` check and GitHub's one-pending-run rule. The schedule cannot collide before the older run ends. |
+| B8: the ledger entry overlaps older entries and says “own the outcomes” | low | Patch for the wording, now “own the disposition”. The overlap is false: “Continue the existing G-3 residual” is the ledger's continuation convention. |
+| B9: the context and sprint wording reads `11:13:51Z` as the answer time | low | Patch. Both now say first clock read. |
+| B10: no task restores `in-progress` | false | `in-review` is a temporary workflow marker, restored before the commit. The tasks describe the committed state. |
+| E1: the early dispatch is recorded without an owner disposition | low | Patch, as B1. |
+| E2: the table reads as if capacity was confirmed when the actions ran | low | Patch, as B2. |
+| E3: a later dispatch would cancel pending run `46634587800` | low | Patch, as B7. |
+| E4: the score does not reconcile without NoCoverage | low | Patch, as B3. |
+| E5: a Happy-path timeout leaves no report for the disposition | low | Patch, as B6. |
