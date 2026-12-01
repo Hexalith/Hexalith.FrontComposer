@@ -1002,6 +1002,31 @@ class SemanticEvaluationTests(unittest.TestCase):
         with self.assertRaises(dg.GraphError):
             dg.assert_no_minver(root_xml, "test")
 
+    def test_no_minver_recognizes_percent_escaped_package_ids(self) -> None:
+        cases = (
+            ("Other;%4DinVer", True),
+            ("%4d%69%6e%56%65%72", True),
+            ("%4D*nVer", True),
+            ("Other%3BMinVer", False),
+            ("MinVe%3F", False),
+            ("MinVer%2A", False),
+            ("%2A*", False),
+            ("%5BM%5DinVer", False),
+            ("%20MinVer%20", False),
+            ("%254DinVer", False),
+            ("$(PackageId)", False),
+        )
+        for include, forbidden in cases:
+            with self.subTest(include=include):
+                root = ET.Element("Project")
+                items = ET.SubElement(root, "ItemGroup")
+                ET.SubElement(items, "PackageReference", Include=include)
+                if forbidden:
+                    with self.assertRaisesRegex(dg.GraphError, "release versioning is owned by semantic-release"):
+                        dg.assert_no_minver(root, "test")
+                else:
+                    dg.assert_no_minver(root, "test")
+
     def test_no_minver_missing_directory_build_props_fails_closed(self) -> None:
         fx = GraphFixture(self.tmp_path)
         root = fx.add_repo("Root")

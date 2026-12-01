@@ -2541,11 +2541,26 @@ def assert_override_not_enabled(root: ET.Element, context: str) -> None:
             raise GraphError(f"{context}: CentralPackageVersionOverrideEnabled must not be enabled")
 
 
+def _includes_minver(item_spec: str | None) -> bool:
+    """Match static package declarations at the XML layer, before MSBuild expression and import evaluation."""
+    for spec in (item_spec or "").split(";"):
+        encoded = spec.strip().lower()
+        # Split raw item boundaries before decoding. MSBuild treats an alternative
+        # containing an escaped wildcard as literal, so it cannot name MinVer.
+        if "%2a" in encoded or "%3f" in encoded:
+            continue
+        decoded = re.sub(r"%([0-9a-f]{2})", lambda match: chr(int(match[1], 16)), encoded)
+        # Square brackets are literal in MSBuild item globs.
+        if fnmatch.fnmatchcase("minver", decoded.lower().replace("[", "[[]")):
+            return True
+    return False
+
+
 def assert_no_minver(root: ET.Element, context: str, *, check_configuration: bool = True) -> None:
     namespace = root.tag.partition("}")[0] + "}" if root.tag.startswith("{") else ""
     for el in root.iter():
         name = el.tag.removeprefix(namespace)
-        if name.lower() in ("packagereference", "globalpackagereference") and _simple_match(el.get("Include"), "MinVer"):
+        if name.lower() in ("packagereference", "globalpackagereference") and _includes_minver(el.get("Include")):
             raise GraphError(f"{context}: release versioning is owned by semantic-release, not MinVer")
         if check_configuration and name.startswith("MinVer"):
             raise GraphError(f"{context}: must not retain MinVer configuration after semantic-release ownership")
