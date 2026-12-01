@@ -3520,38 +3520,6 @@
   },
   "consumer_source_projections": {
     "github.com/hexalith/hexalith.platform": {
-      "owner_commit": "76e6349967f4166f1e384ec65219e601e7c3ae27",
-      "gitmodules_sha256": "0e0b9eaf9e639f24cc4e9816aabbda14909358e70f3ab66d4714a99ae61897bd",
-      "inventory_sha256": "cf01cbbcf535e50314fa978f29c2a9fd2899b72b5dc06da52200264b557429fe",
-      "inventory_only_identities": [
-        "github.com/hexalith/hexalith.agents",
-        "github.com/hexalith/hexalith.chatbot",
-        "github.com/hexalith/hexalith.conversations",
-        "github.com/hexalith/hexalith.folders",
-        "github.com/hexalith/hexalith.projects",
-        "github.com/hexalith/hexalith.timesheets",
-        "github.com/hexalith/hexalith.works"
-      ],
-      "source_files": {
-        "DaprSelfHostedMtls.cs": "a378574e27ed24e1d503e4ba1fc74e91e57165980e5d86801efe39eb2d4099a7",
-        "DaprSelfHostedMtlsSubscriber.cs": "e36dee920aacc19873d5deafbca7130b0eba7dd3e3ae627e8ef3116fa4ef26c8"
-      },
-      "consumer_repository": "github.com/hexalith/hexalith.frontcomposer",
-      "consumer_project": "src/Hexalith.FrontComposer.AppHost/Hexalith.FrontComposer.AppHost.csproj",
-      "source_root_property": "HexalithPlatformRoot",
-      "compile_links": {
-        "DaprSelfHostedMtls.cs": "Platform/DaprSelfHostedMtls.cs",
-        "DaprSelfHostedMtlsSubscriber.cs": "Platform/DaprSelfHostedMtlsSubscriber.cs"
-      },
-      "builds_commit": "4fb65c16f5129bea6024f3ac554b39520c7cfcd9",
-      "builds_project": "src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj",
-      "root_selectors_sha256": "b31e82bd7a8c6da9ef0c260752f124e82d01adab220f84ccac7041d9a9036bc5",
-      "consumer_configuration_sha256": "02567eb4a4aec91af46b60b508f1ce3cf6024d4fdedc989916636da12a0c6d63"
-    }
-  },
-  "consumer_projection_transition": {
-    "owner_repository": "github.com/hexalith/hexalith.platform",
-    "to": {
       "owner_commit": "e1be7961807b90743f46f5cb88c44540e200e258",
       "gitmodules_sha256": "0e0b9eaf9e639f24cc4e9816aabbda14909358e70f3ab66d4714a99ae61897bd",
       "inventory_sha256": "01d292900be9749fbfbeadc39c03c853af7d98a12e6f160949c2a0d41a777abc",
@@ -3579,7 +3547,6 @@
       "builds_project": "src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj",
       "root_selectors_sha256": "708820cd482fd01ed9e86b5d7ab0f31497728da69d9a512ab63eb98f9844da93",
       "consumer_configuration_sha256": "ff67b4888a70463cfe37c85566816857331c8cfe0dbe52e88e12cbd74ebdc124"
-    },
-    "profiles": {}
+    }
   }
 }
