@@ -1855,3 +1855,39 @@ The rehearsal used a warm local NuGet cache. It did not run FrontComposer's own 
 - **CiCd owner:** confirm Builds stays at `4fb65c16` and CiCd moves to `1a324ddd`, with unchanged workflow refs.
 
 Readiness is no-go. Story 16.3 and Epic 16 remain in progress. G-3 remains open. Story 16.2 stays closed as not invoked.
+
+## Recovery approvals and hosted execution through the selector move — 2026-12-01
+
+### Receipts
+
+The UTC time on each row is the first clock read after the answer. [Role authority](epic-16-context.md#named-authority-and-selected-incident-disposition--2026-11-15)
+
+| Receipt | Signer and capacity | Decision |
+| --- | --- | --- |
+| `2026-12-01T09:15:03Z` | `jpiquot`, repository owner | Push record commit `96a0572d18898953c76b6f4734196d112c0e9fa2`. Done as fast-forward `96f54f2f..96a0572d`. |
+| `2026-12-01T09:22:30Z` | `jpiquot`, Architect, Release Owner and FrontComposer maintainer | Choose the recommended direction: restore the governed pins, raise the ceiling, then move to the narrower T3 target with the Commons `3.0.5` preset. |
+| `2026-12-01T09:46:13Z` | `jpiquot`, in each named capacity | Approve the exact recovery. As Architect and Release Owner: accept the failing restore push in advance, the ceiling raise to `33554432` and transition SHA-256 `c6ac624193233ad52503d2b682545336c71347028ff90e73b066c874b79dc3d4`. As FrontComposer maintainer: the ten-gitlink revert, the T3 set with Builds, Parties and Tenants at governed pins, Commons `3.0.5` and EventStore `5.8.0`. As CiCd owner: Builds returns to `4fb65c16` and CiCd ends at `1a324ddd`, with unchanged workflow refs. As repository owner: commit and push steps 1 to 4 one at a time. Acceptance of the hosted evidence before retirement stays a separate decision. |
+
+A rehearsal on base `96a0572d` produced the approved digests. Each real commit was built with `git commit`, and its tree was checked to equal the rehearsal tree before the push. The staged transition's canonical SHA-256 was recomputed from the committed policy and equals the approved value. `Directory.Packages.props` is the committed CRLF blob `fecd319b8a804403345b7de088deb0fa2dd86a4f`.
+
+The rehearsal corrected one earlier statement. The `NU1109` failure comes from the lifecycle job's bare `dotnet restore Hexalith.FrontComposer.slnx` (`.github/workflows/mutation-property-nightly.yml` line 266). That restore runs in Debug source mode, where the EventStore source projects receive Commons `3.0.5` from Builds `6d560cb3`. Builds `4fb65c16` alone removes it. At the target tree, the source-mode graph mixes EventStore source projects labelled `5.7.1` with the `5.8.0` Contracts package. The Debug build passes.
+
+### Hosted results
+
+| Step | Commit on main | Change | CI run, dependency-governance job | Result |
+| --- | --- | --- | --- | --- |
+| 1. Restore | `55b160fefc3f751b88da61fbbff888cf851394f2` | Ten gitlinks back to the `b153d88e` pins | `46620019556`, `142551456385` | Failed as accepted: `hexalith.platform@e1be7961…: consumer source projection owner pin changed`. Build-and-test passed. Local `validate` passed with 76 edges. |
+| 2. Ceiling | `05dbb893d3c91874504dfb590fac3a11b6c245f0` | Policy blob `761cb9a5e9deca569fc45e7144e4e0b22e457965` | `46621725358`, `142559879487` | Passed. Local push evidence `f90b0f24f7761bfc7b06dccb4d125b5cc7173935e8a0ed037f8e96862f8d0438`. |
+| 3. Stage | `b345bea00b0995c30a73641e559c09a6f86b1245` | Policy blob `91d35c7251617a991fa6ea2bd1a5be195688efc5` | `46624168148`, `142564999873` | Passed. Local push evidence `b0d631cc8e27f0d0160d5d6cef9615ee493d197f8be1d12d0631597fc62cb4fc`. |
+| 4. Selector move | `d1cc6fb38eecf28c2630fef264f1c1f8002ec676` | Seven gitlinks forward plus Commons `3.0.5` | `46625898965`, `142571965420` | Passed. Details below. |
+
+The step 4 graph artifact `15478315922` authenticates push `b345bea0` → `d1cc6fb3` with 51 changes and seven affected modules. Its graph evidence digest `f613259867ae870d0531cc10fbbbfa29cccd2115273c0e04f322bbb3a262a009` matches the local replay, and the downloaded ZIP matches GitHub's SHA-256 `ebb90d3f60af99692394867d9080b907d2eeab583e7974f19d5eb9d76a2bbb1d`. Commons `15c616ed`, EventStore `02b58fc3`, Memories `85b44f31` and PolymorphicSerializations `225b7ddf` each exited 0 for Release restore and build. AI.Tools, CiCd and Platform are evidence-only. The affected-module result digest is `8a49678729460691f7612a184cde09103ed0f9072f14caf46a4d56767fdaa91e`. [Selector push CI](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46625898965/attempts/1) · [Graph artifact](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46625898965/artifacts/15478315922)
+
+### Pending
+
+- **Architect and Release Owner:** accept the hosted step 4 evidence in separate capacities. Then a policy-only retirement can follow, rehearsed as policy blob `192cb1953f2ed972183a426e81f87136ad26dc5e`, together with its hosted verification.
+- **Later separate transitions:** Builds `6d560cb3` needs a reviewed checker admission of its catalog fixture block. Forward Parties and Tenants need a build-registry or materialization fix.
+- **Local submodule checkouts:** Builds, Parties and Tenants are ahead of their restored gitlinks. The checkouts were left untouched.
+- **Fresh mutation run `46608940650`:** still running on `96f54f2f`. Its lifecycle job had already failed with `NU1109`.
+
+Story 16.3 and Epic 16 remain in progress. G-3 remains open pending the separately authorized preflight, timely Story 16.1 evidence on an exact candidate, three migration decisions and the final Release Owner comparison.

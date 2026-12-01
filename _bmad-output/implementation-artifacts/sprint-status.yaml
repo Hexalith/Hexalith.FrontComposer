@@ -48,7 +48,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: '07-05-2026 17:13'
-last_updated: 12-01-2026 09:05
+last_updated: 12-01-2026 10:39
 project: frontcomposer
 project_key: NOKEY
 tracking_system: file-system
@@ -1427,3 +1427,7 @@ approved_change_backlog:
 # Main restore fails NU1109 (EventStore 5.8.0 needs Commons.UniqueIds 3.0.5; preset 3.0.4). Draft recommends restore + ceiling raise + transition a32845ae; decisions pending.
 # Story 16.1 and 16.2 are done (16.2 not invoked), 16.3 and Epic 16 are in-progress, and G-3 remains open.
 # Source: spec-16-3-approve-or-reject-the-exact-runtime-migration.md#owner-decisions-record-push-fresh-mutation-run-and-draft-recovery-proposal--2026-12-01.
+
+# 2026-12-01 Story 16.3 recovery executed through the selector move (approval 09:46:13Z, transition c6ac6241): main d1cc6fb3; hosted CI green after the accepted failing restore push 55b160fe.
+# Pending: Architect and Release Owner acceptance of push CI 46625898965, then policy-only retirement. 16.3 and Epic 16 in-progress; G-3 open.
+# Source: spec-16-3-approve-or-reject-the-exact-runtime-migration.md#recovery-approvals-and-hosted-execution-through-the-selector-move--2026-12-01.
