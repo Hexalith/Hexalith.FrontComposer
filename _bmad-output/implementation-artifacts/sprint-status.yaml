@@ -48,7 +48,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: '07-05-2026 17:13'
-last_updated: 12-01-2026 08:10
+last_updated: 12-01-2026 09:05
 project: frontcomposer
 project_key: NOKEY
 tracking_system: file-system
@@ -1422,3 +1422,8 @@ approved_change_backlog:
 # Owners: Architect and Release Owner for the governance regression; FrontComposer maintainer and Architect for the failed native mutation gate; then the Release Owner with Architect involvement for a separately authorized preflight.
 # Story 16.1 and 16.2 are done (16.2 not invoked), 16.3 and Epic 16 are in-progress, and G-3 remains open.
 # Source: spec-16-3-approve-or-reject-the-exact-runtime-migration.md#local-readiness-check-after-the-november-30-gitlink-moves--2026-12-01.
+
+# 2026-12-01 Story 16.3 owner decisions (receipt 08:38:53Z): record commit 96f54f2f pushed; fresh mutation run 46608940650 dispatched; recovery proposal drafted.
+# Main restore fails NU1109 (EventStore 5.8.0 needs Commons.UniqueIds 3.0.5; preset 3.0.4). Draft recommends restore + ceiling raise + transition a32845ae; decisions pending.
+# Story 16.1 and 16.2 are done (16.2 not invoked), 16.3 and Epic 16 are in-progress, and G-3 remains open.
+# Source: spec-16-3-approve-or-reject-the-exact-runtime-migration.md#owner-decisions-record-push-fresh-mutation-run-and-draft-recovery-proposal--2026-12-01.

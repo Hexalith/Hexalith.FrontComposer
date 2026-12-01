@@ -1814,3 +1814,44 @@ The review covered this round's working-tree diff against `HEAD` `0903dcf878efce
 | LR-15 | low; patch | "Seven relative links, all unique" was false. It now reads six distinct targets. |
 
 No finding was deferred. The lifecycle stays `in-progress` rather than `done`, because the frozen intent requires three migration decisions on a qualified tuple and G-3 is open.
+
+## Owner decisions, record push, fresh mutation run and draft recovery proposal — 2026-12-01
+
+Jérôme Piquot (`jpiquot`) answered “I approve and authorize”. Asked for the scope, he selected “All three above, each in its named role”. The first UTC clock read after that answer was `2026-12-01T08:38:53Z`. [Role authority](epic-16-context.md#named-authority-and-selected-incident-disposition--2026-11-15)
+
+| Signer and capacity | Decision | Action taken |
+| --- | --- | --- |
+| `jpiquot`, repository owner | Push the local record commit `96f54f2f49a4782e01f76760e9898062663dd246` to `origin/main`. | Fast-forward `0903dcf8..96f54f2f`. The push printed no bypassed-rule line. |
+| `jpiquot`, Architect and Release Owner | Authorize a draft dependency-recovery proposal for the current pins, with exact projection digests and a disposable local trial. It edits no policy. The projection needs separate approval. | The draft below. The real working tree, index and refs were unchanged. |
+| `jpiquot`, FrontComposer maintainer and Architect | Dispose of failed run `46171136100` by requiring a fresh native run, and authorize a Mutation and Property Nightly dispatch on current main. | Dispatched at `2026-12-01T08:39:27Z` as run `46608940650`, on head `96f54f2f49a4782e01f76760e9898062663dd246`. |
+
+### Fresh mutation run 46608940650
+
+Both SourceTools mutation segments were in progress at `2026-12-01T09:05:18Z`. The `lifecycle-properties` job had already failed in Release NuGet restore with `NU1109`. `Hexalith.Commons.UniqueIds` is downgraded from `3.0.5` to the central `3.0.4`, because EventStore `5.8.0` packages require `>= 3.0.5`. The failure affects `Hexalith.FrontComposer.UI.Tests`, `Hexalith.FrontComposer.CounterFixture` and `Hexalith.FrontComposer.AppHost`. NuGet.org lists `Hexalith.Commons.UniqueIds` `3.0.5`, and the root `HexalithCommonsVersion` preset is `3.0.4`. The scheduled runs `46252448933` (2026-11-29, `fc0bdb93`) and `46411437401` (2026-11-30, `57b81579`) also failed. They were not analyzed. [Fresh run](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46608940650) · [Lifecycle job](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/46608940650/job/142508870381)
+
+### Draft recovery proposal (local rehearsal)
+
+All results come from a disposable worktree at `96f54f2f`. Rehearsal commit SHAs and evidence digests are synthetic. Transition SHA-256 values, the canonical digest of the `consumer_projection_transition` object, depend only on content and reproduce. The current checker still passes `b153d88e1f34cfbcf517dd3c68eb4163f240f179` with 76 edges.
+
+**Why main fails.** For main to validate, four Platform projection fields must change. They are `owner_commit` (`76e63499` → `e1be7961807b90743f46f5cb88c44540e200e258`), `inventory_sha256` (→ `01d292900be9749fbfbeadc39c03c853af7d98a12e6f160949c2a0d41a777abc`, with Platform's nested CiCd and EventStore edges moved), `builds_commit` (`4fb65c16` → `6d560cb3726c95ce3d2a574cb2bf692d8dda6223`) and `root_selectors_sha256` (→ `7f803b50a5b2935bb77174f73568bdb105b33c14c8b9b3acc7dc419d234545c5`). Ten root gitlinks moved since `b153d88e`. Parties moved separately in `f9bde5e2`. Two further blockers apply:
+
+- **Builds catalog.** Every Builds pin since `/pushall` contains Builds `750e98c7`. Its `Choose`/`When` fixture block makes the `frontcomposer-catalog-v1` profile report two `HexalithEventStoreVersion` declarations. Admitting Builds `6d560cb3` without a checker change needs a weakened profile override.
+- **Size ceiling.** The policy's `max_contract_tree_blob_bytes` is `16777216`. Builds `Tools/package-version-audit.json` is 19,438,262 bytes at `4fb65c16` and 19,547,788 at `6d560cb3`. Affected-module builds that materialize a nested Builds tree are therefore refused.
+
+**Unavoidable failing push.** `diff` collects the event base under the base's own policy. Any comparison whose base is `96f54f2f` fails on the Platform owner pin. Without a checker change, which the adopted rule treats as self-authorization, recovery starts with one failing hosted push.
+
+| Path and target | Transition SHA-256 | Rehearsed outcome |
+| --- | --- | --- |
+| A: policy-only staging on main, exact current pins | `3e1b6024c1fcd5beb056f7716846be30ed1039389053bacb6ddf4bc7dfd43646`, or `4531227245893129ee6083a9bc56596935023ebe16a4fc62d3ce71b57d9832af` with the profile override | The staging push fails from `96f54f2f`. No forward comparison or affected-module evidence results. The override becomes permanent at retirement. |
+| B1 + L + T2: restore all ten governed pins, raise the ceiling to `33554432`, then move to current pins with Builds held at `4fb65c16` | `9ea6f255d650d65c886364c3d9396a9df9112a68fc76fb86a08efdf1030a3e5c` | 74 changes and nine modules. Parties `a4c1f5a7` and Tenants `a8a1c272` fail Release build on materialization gaps, which the governed pins share. |
+| **B1 + L + T3**: as T2, with Parties `11f8a6cb` and Tenants `b5cce6f8` kept at governed pins | `a32845ae23c86af4707502ecebb4eac9b0faa1f665f8ec504826c4a082b082ee` | Every comparison after B1 passes. 51 changes and seven modules. Commons, EventStore, Memories and PolymorphicSerializations pass restore and build, and the other three are evidence-only. Retirement passes with zero changes. |
+
+The rehearsal used a warm local NuGet cache. It did not run FrontComposer's own Release build, tests, `quality.yml` or networked `acquire`. The fresh run's `NU1109` shows that the current root presets do not restore. T3 keeps the EventStore `5.8.0` presets, so it also needs a Commons preset decision, for example `3.0.5`, or a different EventStore preset. Five policy commits after the recorded retirement have no Story 16.3 owner receipt: `49d7a9f7`, `e7d24913`, `72ea0c28`, `5780cede` and `0903dcf8`.
+
+**Recommendation and decisions.** The draft recommends B1, then L, then policy-only staging of T3, a separate selector move, hosted acceptance and policy-only retirement. Builds `6d560cb3` and the forward Parties and Tenants pins become later, separate transitions. Before anything lands on main, the following decisions are needed:
+
+- **Architect and Release Owner:** accept the one failing restore push in advance, choose and approve the exact transition SHA-256, and approve the ceiling raise.
+- **FrontComposer maintainer:** approve reverting the ten gitlinks, the T3 set and the Commons/EventStore package presets.
+- **CiCd owner:** confirm Builds stays at `4fb65c16` and CiCd moves to `1a324ddd`, with unchanged workflow refs.
+
+Readiness is no-go. Story 16.3 and Epic 16 remain in progress. G-3 remains open. Story 16.2 stays closed as not invoked.
