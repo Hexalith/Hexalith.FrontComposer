@@ -28,6 +28,7 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
+from xml.parsers import expat
 
 __version__ = "2.0.0"
 
@@ -1514,21 +1515,67 @@ def parse_project_xml(blob: bytes, context: str) -> ET.Element:
 
 
 def _parse_selected_catalog_xml(blob: bytes, context: str) -> ET.Element:
-    root = parse_project_xml(blob, context)
-    legacy_prefix = "{http://schemas.microsoft.com/developer/msbuild/2003}"
-    prefix = legacy_prefix if root.tag.startswith(legacy_prefix) else ""
-    if root.tag != f"{prefix}Project":
-        raise GraphError(f"{context}: selected catalog must have an MSBuild Project root")
+    separator = "}"
+    legacy_namespace = f"http://schemas.microsoft.com/developer/msbuild/2003{separator}"
+    namespace = ""
+    builder = ET.TreeBuilder()
+    elements: list[str] = []
+    extensions_depth = 0
+    found_extensions = False
 
-    # Normalize only the legacy MSBuild namespace on the parsed tree. The committed
-    # bytes still provide the catalog identity, and existing shape checks see every row.
-    for element in root.iter():
-        name = element.tag.removeprefix(prefix)
-        if (not element.tag.startswith(prefix) or name.startswith("{")
-                or any(attribute.startswith("{") for attribute in element.attrib)):
+    def declare_namespace(_prefix: str | None, _uri: str | None) -> None:
+        if elements and not extensions_depth:
             raise GraphError(f"{context}: selected catalog mixes unsupported XML namespaces")
-        element.tag = name
-    return root
+
+    def start(tag: str, attributes: dict[str, str]) -> None:
+        nonlocal namespace, extensions_depth, found_extensions
+        if extensions_depth:
+            extensions_depth += 1
+            return
+        if not elements:
+            if tag not in ("Project", f"{legacy_namespace}Project"):
+                raise GraphError(f"{context}: selected catalog must have an unprefixed MSBuild Project root")
+            namespace = tag.removesuffix("Project")
+
+        name = tag.removeprefix(namespace)
+        if (not tag.startswith(namespace) or separator in name
+                or any(separator in attribute for attribute in attributes)):
+            raise GraphError(f"{context}: selected catalog mixes unsupported XML namespaces")
+        if name == "ProjectExtensions":
+            if len(elements) != 1 or found_extensions or attributes:
+                raise GraphError(f"{context}: selected catalog permits one top-level ProjectExtensions without attributes")
+            # MSBuild ignores this metadata, including children named like property or package rows.
+            found_extensions = True
+            extensions_depth = 1
+            return
+        builder.start(name, attributes)
+        elements.append(name)
+
+    def end(_tag: str) -> None:
+        nonlocal extensions_depth
+        if extensions_depth:
+            extensions_depth -= 1
+        else:
+            builder.end(elements.pop())
+
+    def data(text: str) -> None:
+        if not extensions_depth:
+            builder.data(text)
+
+    # Keep explicit prefixes visible. ElementTree alone loses the distinction between an
+    # unprefixed element under the legacy default namespace and a prefixed MSBuild element.
+    parser = expat.ParserCreate(namespace_separator=separator)
+    parser.namespace_prefixes = True
+    parser.StartNamespaceDeclHandler = declare_namespace
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.CharacterDataHandler = data
+    parser.ExternalEntityRefHandler = lambda *_: 0
+    try:
+        parser.Parse(blob, True)
+    except expat.ExpatError as exc:
+        raise GraphError(f"{context}: malformed XML ({exc})") from exc
+    return builder.close()
 
 
 def _simple_match(item_spec: str | None, package_id: str) -> bool:

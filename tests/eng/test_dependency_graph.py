@@ -698,6 +698,62 @@ class SemanticEvaluationTests(unittest.TestCase):
         with self.assertRaisesRegex(dg.GraphError, "selected catalog mixes unsupported XML namespaces"):
             self._evaluate_required_property_catalog(catalog)
 
+    def test_selected_catalog_rejects_explicitly_prefixed_project_roots(self) -> None:
+        namespace = "http://schemas.microsoft.com/developer/msbuild/2003"
+        for default in ("", f' xmlns="{namespace}"'):
+            with self.subTest(default=default):
+                catalog = f'<b:Project xmlns:b="{namespace}"{default} />'.encode()
+                with self.assertRaisesRegex(dg.GraphError, "unprefixed MSBuild Project root"):
+                    dg._parse_selected_catalog_xml(catalog, "catalog")
+
+    def test_selected_catalog_rejects_noncanonical_semantic_namespaces(self) -> None:
+        namespace = "http://schemas.microsoft.com/developer/msbuild/2003"
+        variants = (
+            '<b:PropertyGroup><SomeVersion>1.0.0</SomeVersion></b:PropertyGroup>',
+            '<PropertyGroup><b:SomeVersion>1.0.0</b:SomeVersion></PropertyGroup>',
+            '<ItemGroup><PackageVersion b:Include="Some.Package" Version="1.0.0" /></ItemGroup>',
+            f'<PropertyGroup xmlns="{namespace}" />',
+            '<PropertyGroup xmlns="urn:foreign" />',
+        )
+        for body in variants:
+            with self.subTest(body=body):
+                catalog = f'<Project xmlns="{namespace}" xmlns:b="{namespace}">{body}</Project>'.encode()
+                with self.assertRaisesRegex(dg.GraphError, "mixes unsupported XML namespaces"):
+                    dg._parse_selected_catalog_xml(catalog, "catalog")
+
+    def test_selected_catalog_ignores_opaque_project_extensions(self) -> None:
+        for default in ("", ' xmlns="http://schemas.microsoft.com/developer/msbuild/2003"'):
+            with self.subTest(default=default):
+                catalog = (
+                    f'<Project{default}>'
+                    '<PropertyGroup><SomeVersion>1.0.0</SomeVersion></PropertyGroup>'
+                    '<ProjectExtensions>'
+                    '<metadata:Opaque xmlns:metadata="urn:metadata" metadata:format="arbitrary">'
+                    '<SomeVersion>9.9.9</SomeVersion>'
+                    '<PackageVersion Remove="Some.Package" />'
+                    '<Import xmlns="" Project="metadata.props" />'
+                    '</metadata:Opaque>'
+                    '</ProjectExtensions>'
+                    '<ItemGroup><PackageVersion Include="Some.Package" Version="1.0.0" /></ItemGroup>'
+                    '</Project>'
+                ).encode()
+                root = dg._parse_selected_catalog_xml(catalog, "catalog")
+                dg.assert_selected_catalog_property(root, "SomeVersion", "1.0.0", "catalog")
+                dg.assert_authoritative_package_version(root, "Some.Package", "1.0.0", "catalog")
+                self.assertIsNone(root.find(".//Import"))
+
+    def test_selected_catalog_rejects_invalid_project_extensions_placement_and_attributes(self) -> None:
+        variants = (
+            '<ProjectExtensions /><ProjectExtensions />',
+            '<ProjectExtensions Condition="true" />',
+            '<PropertyGroup><ProjectExtensions /></PropertyGroup>',
+        )
+        for body in variants:
+            with self.subTest(body=body):
+                catalog = f'<Project>{body}</Project>'.encode()
+                with self.assertRaisesRegex(dg.GraphError, "permits one top-level ProjectExtensions"):
+                    dg._parse_selected_catalog_xml(catalog, "catalog")
+
     # The real shared catalog declares every Hexalith version property as
     # Condition="'$(Name)' == ''". That canonical self-default form must pass; any other
     # condition, a conditional ancestor, or a Choose branch must be rejected, because the
