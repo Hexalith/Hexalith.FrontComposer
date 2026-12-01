@@ -103,6 +103,34 @@ public sealed class SchemaMigrationDeltaPathTruncationTests {
         HasUnpairedSurrogate(path).ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(3, false)]
+    public void RemovedFieldOrderingUsesBoundedPaths(int maxDeltaCount, bool isTruncated)
+    {
+        string retainedName = new('A', _maxPathLength - PathPrefix.Length - 1);
+        string exactLengthName = retainedName + "Z";
+        // The raw ASCII name sorts ahead of the surrogate pair. Once the pair is cut at
+        // the boundary, both longer paths sort first because their suffix starts with a dot.
+        SchemaFieldContract[] fields = [
+            new(exactLengthName, "String", "string", true, false),
+            new(retainedName + SurrogatePair + "Second", "String", "string", true, false),
+            new(retainedName + SurrogatePair + "First", "String", "string", true, false),
+        ];
+        SchemaBaselineSnapshot baseline = Snapshot(fields);
+        // Nonstructural fields have the same canonical fingerprint in any input order.
+        baseline = baseline with { Document = baseline.Document with { Fields = fields } };
+
+        SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, Snapshot([]), maxDeltaCount);
+
+        string boundedPath = PathPrefix + retainedName + TruncationMarker;
+        string[] expectedPaths = isTruncated ? [boundedPath] : [boundedPath, boundedPath, PathPrefix + exactLengthName];
+        result.Decision.ShouldBe(SchemaCompatibilityDecision.Breaking);
+        result.IsTruncated.ShouldBe(isTruncated);
+        result.Deltas.Select(delta => delta.Path).ShouldBe(expectedPaths);
+        result.Deltas.ShouldAllBe(delta => delta.Kind == SchemaDeltaKind.RemovedField);
+    }
+
     private static bool HasUnpairedSurrogate(string value) {
         for (int i = 0; i < value.Length; i++) {
             char c = value[i];

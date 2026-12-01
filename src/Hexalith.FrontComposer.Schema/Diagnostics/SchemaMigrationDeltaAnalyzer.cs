@@ -12,9 +12,7 @@ public static class SchemaMigrationDeltaAnalyzer {
     // SchemaMigrationDeltaPathTruncationTests covers the retained prefix, marker, and surrogate boundary.
     private const int _maxPathLength = 256;
 
-    private static readonly HashSet<string> _boundsKeyPrefixes = new(StringComparer.Ordinal) {
-        "bounds.",
-    };
+    private static readonly string[] _boundsKeyPrefixes = ["bounds."];
 
     /// <summary>
     /// Exact metadata-key allowlist. Keys whose CHANGE has a specific compatibility meaning
@@ -110,7 +108,7 @@ public static class SchemaMigrationDeltaAnalyzer {
         var oldFields = baseline.Document.Fields.ToDictionary(f => f.Name, StringComparer.Ordinal);
         var newFields = current.Document.Fields.ToDictionary(f => f.Name, StringComparer.Ordinal);
 
-        foreach (string name in oldFields.Keys.OrderBy(k => k, StringComparer.Ordinal)) {
+        foreach (string name in oldFields.Keys) {
             if (!newFields.ContainsKey(name)) {
                 deltas.Add(Delta(SchemaDeltaKind.RemovedField, SchemaCompatibilityDecision.Breaking, "$.Fields." + name, "schema.delta.field-removed"));
             }
