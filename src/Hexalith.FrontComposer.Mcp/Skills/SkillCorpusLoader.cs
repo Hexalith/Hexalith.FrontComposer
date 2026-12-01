@@ -16,25 +16,13 @@ public static class SkillCorpusLoader {
         return SkillCorpusParser.Parse(sources);
     }
 
-    // P-1: extension-aware path reconstruction. Embedded resource names use `.` both as a
-    // namespace separator AND as the literal file extension dot, so a naive `Replace('.', '/')`
-    // mangles `*.md` to `*/md` and `v1.0.md` to `v1/0/md`. Strip the final extension first,
-    // replace the remaining dots and platform path separators with `/`, then re-append the
-    // extension. Cross-platform note: MSBuild's %(RecursiveDir) emits `\` on Windows and `/` on
-    // Linux, so the embedded resource name can contain either separator before the file part;
-    // both collapse to forward slash here for stable diagnostic paths.
-    private static string ToPath(string resourceName) {
-        string relative = resourceName[SkillResourcePrefix.Length..];
-        int lastDot = relative.LastIndexOf('.');
-        if (lastDot < 0) {
-            return "docs/skills/frontcomposer/" + relative.Replace('\\', '/');
-        }
-
-        string nameWithoutExt = relative[..lastDot];
-        string extension = relative[lastDot..];
-        string normalized = nameWithoutExt.Replace('.', '/').Replace('\\', '/');
-        return "docs/skills/frontcomposer/" + normalized + extension;
-    }
+    /// <summary>Converts an embedded skill resource name to its repository-relative Markdown path.</summary>
+    /// <param name="resourceName">A name with the skill resource prefix followed by the build's relative path.</param>
+    /// <returns>The skill path with forward-slash directory separators.</returns>
+    internal static string ToPath(string resourceName)
+        // The build's LogicalName keeps the directory separators in RecursiveDir and the
+        // literal dots in both directory and file names.
+        => "docs/skills/frontcomposer/" + resourceName[SkillResourcePrefix.Length..].Replace('\\', '/');
 
     private static string ReadResource(Assembly assembly, string resourceName) {
         // The resource name was just enumerated from the same assembly; a missing stream

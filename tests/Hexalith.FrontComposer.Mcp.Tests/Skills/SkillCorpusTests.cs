@@ -24,6 +24,17 @@ public sealed class SkillCorpusTests {
         snapshot.Resources.Select(r => r.ResourceUri).ShouldContain("frontcomposer://skills/index");
     }
 
+    [Theory]
+    [InlineData("index.md", "index.md")]
+    [InlineData("guide.v1.md", "guide.v1.md")]
+    [InlineData("domain.v2/guides/guide.v1.md", "domain.v2/guides/guide.v1.md")]
+    [InlineData(@"domain.v2\guides\guide.v1.md", "domain.v2/guides/guide.v1.md")]
+    public void EmbeddedResourcePathPreservesLiteralDots(string relativeName, string expectedPath)
+    {
+        SkillCorpusLoader.ToPath("Hexalith.FrontComposer.Mcp.Skills." + relativeName)
+            .ShouldBe("docs/skills/frontcomposer/" + expectedPath);
+    }
+
     [Fact]
     public void Extraction_ExposesOnlyAgentReferenceSections() {
         const string Source = """
