@@ -154,6 +154,8 @@ AC1–AC2 are not exercised. AC3's fail-closed rule remains in force: without a 
 
 **Per-tuple reopen rule:** reopen 16.2 whenever EventStore authority is unavailable or proposed to move while the EventStore-maintainer receipt for the tuple under evaluation is still missing. This applies to the current tuple and every later tuple, including after an earlier tuple has its receipt. Add a new dated 16.2 section, set the row back to `in-progress`, then run the full transfer path (AC1–AC3). A `done` row never authorizes a substitute EventStore receipt; AC3 continues to fail closed.
 
+Follow the [Story 16.2 tracking updates](epic-16-context.md#tracking-updates-on-reopening) to reopen the sprint story and the `EVT-XFER-1` approved-change item together.
+
 **Tuple-drift recheck:** `33e71036c04f2b99955376e9c90cbb1fc3a81e64` moved the EventStore and Builds gitlinks. Rechecking the reopen condition for that drift leaves the original EventStore authority available under the cited confirmation, so 16.2 does not reopen. That tuple drift remains Story 16.3's lineage work; this record captures no new tuple and transfers no evidence or migration approval.
 
 EVT-XFER-1 is `not-required`. The `16-2` sprint row remains `in-progress` during implementation and becomes `done` when review accepts this record. Story 16.1 remains `done`; Story 16.3 and Epic 16 remain `in-progress`.
