@@ -196,7 +196,8 @@ internal static partial class FrontComposerSecurityLog
         => LogAuthorizationFailure(
             logger,
             LogLevel.Warning,
-            LogAuthorizationMissingPolicyFailed,
+            static (log, commandDigest, policyDigest, correlationDigest, type) => LogAuthorizationMissingPolicyFailed(
+                log, nameof(CommandAuthorizationReason.MissingPolicy), commandDigest, policyDigest, correlationDigest, type),
             commandType,
             policy,
             correlationId,
@@ -212,7 +213,8 @@ internal static partial class FrontComposerSecurityLog
         => LogAuthorizationFailure(
             logger,
             LogLevel.Warning,
-            LogAuthorizationHandlerFailed,
+            static (log, commandDigest, policyDigest, correlationDigest, type) => LogAuthorizationHandlerFailed(
+                log, nameof(CommandAuthorizationReason.HandlerFailed), commandDigest, policyDigest, correlationDigest, type),
             commandType,
             policy,
             correlationId,
@@ -720,18 +722,20 @@ internal static partial class FrontComposerSecurityLog
         string correlationDigest);
 
     [LoggerMessage(EventId = 5670, EventName = "AuthorizationMissingPolicyFailed", Level = LogLevel.Warning,
-        Message = "Command authorization failed closed. Reason=MissingPolicy CommandTypeDigest={CommandTypeDigest} PolicyDigest={PolicyDigest} CorrelationDigest={CorrelationDigest} ExceptionType={ExceptionType}.")]
+        Message = "Command authorization failed closed. Reason={Reason} CommandTypeDigest={CommandTypeDigest} PolicyDigest={PolicyDigest} CorrelationDigest={CorrelationDigest} ExceptionType={ExceptionType}.")]
     private static partial void LogAuthorizationMissingPolicyFailed(
         ILogger logger,
+        string reason,
         string commandTypeDigest,
         string policyDigest,
         string correlationDigest,
         string exceptionType);
 
     [LoggerMessage(EventId = 5671, EventName = "AuthorizationHandlerFailed", Level = LogLevel.Warning,
-        Message = "Command authorization failed closed. Reason=HandlerFailed CommandTypeDigest={CommandTypeDigest} PolicyDigest={PolicyDigest} CorrelationDigest={CorrelationDigest} ExceptionType={ExceptionType}.")]
+        Message = "Command authorization failed closed. Reason={Reason} CommandTypeDigest={CommandTypeDigest} PolicyDigest={PolicyDigest} CorrelationDigest={CorrelationDigest} ExceptionType={ExceptionType}.")]
     private static partial void LogAuthorizationHandlerFailed(
         ILogger logger,
+        string reason,
         string commandTypeDigest,
         string policyDigest,
         string correlationDigest,

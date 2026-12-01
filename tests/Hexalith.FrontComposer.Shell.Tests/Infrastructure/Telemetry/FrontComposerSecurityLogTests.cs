@@ -191,10 +191,22 @@ public sealed class FrontComposerSecurityLogTests
         entries[3].State["CommandTypeDigest"].ShouldBe(ComputeExpectedDigest("cmd.MissingPolicy"));
         entries[3].State["PolicyDigest"].ShouldBe(ComputeExpectedDigest("policy.MissingPolicy"));
         entries[3].State["CorrelationDigest"].ShouldBe(ComputeExpectedDigest("corr.MissingPolicy"));
+        entries[3].State["Reason"].ShouldBe("MissingPolicy");
+        entries[3].Message.ShouldBe(
+            "Command authorization failed closed. Reason=MissingPolicy "
+            + $"CommandTypeDigest={ComputeExpectedDigest("cmd.MissingPolicy")} "
+            + $"PolicyDigest={ComputeExpectedDigest("policy.MissingPolicy")} "
+            + $"CorrelationDigest={ComputeExpectedDigest("corr.MissingPolicy")} ExceptionType=System.InvalidOperationException.");
 
         entries[4].State["CommandTypeDigest"].ShouldBe(ComputeExpectedDigest("cmd.HandlerFailed"));
         entries[4].State["PolicyDigest"].ShouldBe(ComputeExpectedDigest("policy.HandlerFailed"));
         entries[4].State["CorrelationDigest"].ShouldBe(ComputeExpectedDigest("corr.HandlerFailed"));
+        entries[4].State["Reason"].ShouldBe("HandlerFailed");
+        entries[4].Message.ShouldBe(
+            "Command authorization failed closed. Reason=HandlerFailed "
+            + $"CommandTypeDigest={ComputeExpectedDigest("cmd.HandlerFailed")} "
+            + $"PolicyDigest={ComputeExpectedDigest("policy.HandlerFailed")} "
+            + $"CorrelationDigest={ComputeExpectedDigest("corr.HandlerFailed")} ExceptionType=System.InvalidOperationException.");
 
         entries[5].State["CommandTypeDigest"].ShouldBe(ComputeExpectedDigest("cmd.Blocked"));
         entries[5].State["PolicyDigest"].ShouldBe(ComputeExpectedDigest("policy.Blocked"));
