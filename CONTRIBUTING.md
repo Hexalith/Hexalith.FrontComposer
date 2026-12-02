@@ -2,6 +2,25 @@
 
 Git hooks install with a root `npm ci` (Husky `prepare`); the pre-commit hook rejects files under any `evidence/` folder and files over 1 MiB (PRD §7 evidence policy), and `bash eng/check-committed-files.sh --staged` runs the same check by hand.
 
+## Refresh the CA1707 identifier seal
+
+The Shell governance test checks the declaration inventory for tracked C# test files and the
+compatibility constants in `FcDiagnosticIds.cs`. From the repository root, recompute the four
+seal fields with the same Roslyn scanner the test uses.
+
+```bash
+dotnet run --project eng/analyzer-identifier-inventory -c Release -- .
+```
+
+The command prints JSON and does not edit the ledger. Add `--entries` after the dot to print
+the sorted declarations alongside the seal for a before-and-after comparison. It reads
+working-tree contents for paths tracked by Git, so new test paths must already be in the
+index to appear. Missing or unmerged source files in either scope must be resolved first.
+Review the intended declaration changes and then copy only the affected
+fields into `identifierInventory` in
+`_bmad-output/contracts/analyzer-policy-exception-ledger-v1.json`. Run the Shell test
+`AnalyzerPolicy_IdentifierInventory_MatchesSeal` to verify the result.
+
 ## Source Generator Debugging
 
 This section is contributor-only guidance for debugging the FrontComposer source generator. Adopter onboarding should stay focused on generated application behavior, generated files, diagnostics, and `frontcomposer inspect`.

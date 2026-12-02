@@ -7541,7 +7541,8 @@ origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recom
 location: n/a
 source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
 reason: summary: No `eng/` tooling regenerates the identifier seal; the reseal procedure exists only as prose in a story change log. evidence: `eng/` contains no script or MSBuild target emitting `testUnderscoreIdentifierTokens`/`testInventorySha256`. Any contributor adding an underscore-named test hits a red blocking Governance lane with no discoverable remedy.
-status: open
+status: done 2026-12-03
+resolution: Add a read-only contributor CLI sharing the governance census, document regeneration and review, reject incomplete inputs, and refresh the test seal after reconciling all three net declaration additions.
 
 ### DW-1761: The three compile specimens omit `--no-restore`, carry no timeouts, and use inconsistent flag sets, although Gate 2b runs them inside a `--no-build` test job.
 

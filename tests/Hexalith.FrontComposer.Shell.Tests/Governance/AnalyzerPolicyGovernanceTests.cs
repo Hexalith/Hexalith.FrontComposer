@@ -37,7 +37,6 @@ public sealed class AnalyzerPolicyGovernanceTests
     // whose `timeout-minutes: 45` in `.github/workflows/quality.yml` also covers every other
     // gate. A deadline the job cannot outlive would be replaced by an undiagnosable job kill.
     private const int SolutionBuildTimeoutMilliseconds = 420_000;
-    private const int GitTimeoutMilliseconds = 60_000;
 
     private static readonly TimeSpan DotnetTimeout = TimeSpan.FromMilliseconds(DotnetTimeoutMilliseconds);
 
@@ -508,14 +507,14 @@ public sealed class AnalyzerPolicyGovernanceTests
                 protected string Protected_Name { get; set; } = string.Empty;
             }
             """;
-        (int stableCount, string stableHash) = DeclarationIdentifierInventory(
+        (int stableCount, string stableHash) = AnalyzerIdentifierInventory.FromSources(
             [("tests/Synthetic/PublicTestSurface.cs", stableSource)]);
 
         // Anchor the absolute scope so a regression that inventories nothing cannot satisfy the
         // relative assertions below: the public type, its public method, that method's public
         // parameter, and the protected property are in scope; the private field is not.
         stableCount.ShouldBe(4);
-        (int localEditCount, string localEditHash) = DeclarationIdentifierInventory(
+        (int localEditCount, string localEditHash) = AnalyzerIdentifierInventory.FromSources(
             [("tests/Synthetic/PublicTestSurface.cs", stableSource
                 .Replace("int local_token = 0;", "// routine line-only churn\n\nint renamed_local = 0;", StringComparison.Ordinal)
                 .Replace("_ = local_token;", "_ = renamed_local;", StringComparison.Ordinal)
@@ -523,7 +522,7 @@ public sealed class AnalyzerPolicyGovernanceTests
         localEditCount.ShouldBe(stableCount);
         localEditHash.ShouldBe(stableHash);
 
-        (int publicDriftCount, string publicDriftHash) = DeclarationIdentifierInventory(
+        (int publicDriftCount, string publicDriftHash) = AnalyzerIdentifierInventory.FromSources(
             [("tests/Synthetic/PublicTestSurface.cs", stableSource.Replace(
                 "Subject_Scenario_Expectation",
                 "Subject_Scenario_Drifted",
@@ -531,7 +530,7 @@ public sealed class AnalyzerPolicyGovernanceTests
         publicDriftCount.ShouldBe(stableCount);
         publicDriftHash.ShouldNotBe(stableHash);
 
-        (int protectedDriftCount, string protectedDriftHash) = DeclarationIdentifierInventory(
+        (int protectedDriftCount, string protectedDriftHash) = AnalyzerIdentifierInventory.FromSources(
             [("tests/Synthetic/PublicTestSurface.cs", stableSource.Replace(
                 "Protected_Name",
                 "Protected_Drifted",
@@ -540,9 +539,9 @@ public sealed class AnalyzerPolicyGovernanceTests
         protectedDriftHash.ShouldNotBe(stableHash);
 
         const string dottedNamespaceSource = "namespace Synthetic_With_Underscore.Valid; public sealed class Surface { }";
-        (int dottedNamespaceCount, string dottedNamespaceHash) = DeclarationIdentifierInventory(
+        (int dottedNamespaceCount, string dottedNamespaceHash) = AnalyzerIdentifierInventory.FromSources(
             [("tests/Synthetic/DottedNamespace.cs", dottedNamespaceSource)]);
-        (int renamedNamespaceCount, string renamedNamespaceHash) = DeclarationIdentifierInventory(
+        (int renamedNamespaceCount, string renamedNamespaceHash) = AnalyzerIdentifierInventory.FromSources(
             [("tests/Synthetic/DottedNamespace.cs", dottedNamespaceSource.Replace(
                 "Synthetic_With_Underscore",
                 "SyntheticWithoutUnderscore",
@@ -551,7 +550,7 @@ public sealed class AnalyzerPolicyGovernanceTests
         renamedNamespaceCount.ShouldBe(0);
         renamedNamespaceHash.ShouldNotBe(dottedNamespaceHash);
 
-        (int locationDriftCount, string locationDriftHash) = DeclarationIdentifierInventory(
+        (int locationDriftCount, string locationDriftHash) = AnalyzerIdentifierInventory.FromSources(
             [("tests/Synthetic/MovedPublicTestSurface.cs", stableSource)]);
         locationDriftCount.ShouldBe(stableCount);
         locationDriftHash.ShouldNotBe(stableHash);
@@ -2317,14 +2316,10 @@ public sealed class AnalyzerPolicyGovernanceTests
     private static string[] ValidateIdentifierInventory(string root, JsonObject ledger)
     {
         JsonObject inventory = RequiredObject(ledger, "identifierInventory");
-        string[] testFiles = TrackedFiles(root)
-            .Where(static path => path.StartsWith("tests/", StringComparison.Ordinal) && path.EndsWith(".cs", StringComparison.Ordinal))
-            .Order(StringComparer.Ordinal)
-            .ToArray();
-        (int testCount, string testHash) = IdentifierInventory(root, testFiles);
-        (int contractsCount, string contractsHash) = IdentifierInventory(
-            root,
-            ["src/Hexalith.FrontComposer.Contracts/Diagnostics/FcDiagnosticIds.cs"]);
+        (AnalyzerIdentifierInventory tests, AnalyzerIdentifierInventory contracts) =
+            AnalyzerIdentifierInventory.ReadTrackedScopes(root, cancellationToken: TestContext.Current.CancellationToken);
+        (int testCount, string testHash) = tests;
+        (int contractsCount, string contractsHash) = contracts;
         List<string> errors = [];
         if (testCount != IntValue(inventory, "testPublicDeclarationIdentifiers")
             || !string.Equals(testHash, StringValue(inventory, "testInventorySha256"), StringComparison.Ordinal))
@@ -2338,95 +2333,12 @@ public sealed class AnalyzerPolicyGovernanceTests
             errors.Add($"FcDiagnosticIds CA1707 scope identifier inventory drift: count={contractsCount}, sha256={contractsHash}");
         }
 
+        if (errors.Count != 0)
+        {
+            errors.Add("Review the declaration changes with dotnet run --project eng/analyzer-identifier-inventory -c Release -- . --entries");
+        }
+
         return [.. errors];
-    }
-
-    private static (int Count, string Hash) IdentifierInventory(string root, IEnumerable<string> relativePaths)
-        => DeclarationIdentifierInventory(relativePaths.Select(relativePath =>
-            (Normalize(relativePath), File.ReadAllText(Path.Combine(root, relativePath)))));
-
-    private static (int Count, string Hash) DeclarationIdentifierInventory(
-        IEnumerable<(string RelativePath, string Source)> sources)
-    {
-        SyntaxTree[] trees = sources
-            .Select(static source => CSharpSyntaxTree.ParseText(source.Source, path: Normalize(source.RelativePath)))
-            .ToArray();
-        CSharpCompilation compilation = CSharpCompilation.Create("AnalyzerPolicyIdentifierInventory", trees);
-        List<string> inventory = [];
-        foreach (SyntaxTree tree in trees)
-        {
-            SemanticModel semanticModel = compilation.GetSemanticModel(tree);
-            foreach (SyntaxNode node in tree.GetRoot().DescendantNodesAndSelf().Where(IsDeclarationSyntax))
-            {
-                if (node is BaseNamespaceDeclarationSyntax namespaceDeclaration)
-                {
-                    foreach (IdentifierNameSyntax segment in namespaceDeclaration.Name
-                        .DescendantNodesAndSelf()
-                        .OfType<IdentifierNameSyntax>()
-                        .Where(static name => name.Identifier.ValueText.Contains('_', StringComparison.Ordinal)))
-                    {
-                        inventory.Add(
-                            $"{Normalize(tree.FilePath)}|{SymbolKind.Namespace}|{segment.Identifier.ValueText}");
-                    }
-
-                    continue;
-                }
-
-                ISymbol? symbol = semanticModel.GetDeclaredSymbol(node);
-                if (symbol is null
-                    || !symbol.Name.Contains('_', StringComparison.Ordinal)
-                    || !IsCa1707PublicDeclaration(symbol))
-                {
-                    continue;
-                }
-
-                inventory.Add($"{Normalize(tree.FilePath)}|{symbol.Kind}|{symbol.Name}");
-            }
-        }
-
-        string material = string.Join('\n', inventory.Order(StringComparer.Ordinal));
-        string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material))).ToLowerInvariant();
-        return (inventory.Count, hash);
-    }
-
-    private static bool IsDeclarationSyntax(SyntaxNode node)
-        => node is BaseNamespaceDeclarationSyntax
-            or BaseTypeDeclarationSyntax
-            or DelegateDeclarationSyntax
-            or MethodDeclarationSyntax
-            or PropertyDeclarationSyntax
-            or EventDeclarationSyntax
-            or VariableDeclaratorSyntax
-            or ParameterSyntax
-            or TypeParameterSyntax
-            or EnumMemberDeclarationSyntax;
-
-    private static bool IsCa1707PublicDeclaration(ISymbol symbol)
-    {
-        if (symbol.Kind is SymbolKind.Parameter or SymbolKind.TypeParameter)
-        {
-            return symbol.ContainingSymbol is not null && IsCa1707PublicDeclaration(symbol.ContainingSymbol);
-        }
-
-        if (symbol.Kind is not (
-            SymbolKind.NamedType
-            or SymbolKind.Method
-            or SymbolKind.Property
-            or SymbolKind.Event
-            or SymbolKind.Field))
-        {
-            return false;
-        }
-
-        if (symbol.DeclaredAccessibility is not (
-            Accessibility.Public
-            or Accessibility.Protected
-            or Accessibility.ProtectedOrInternal))
-        {
-            return false;
-        }
-
-        return symbol.ContainingType is null || IsCa1707PublicDeclaration(symbol.ContainingType);
     }
 
     private static async Task ValidateEffectiveBuildGraphsAsync(string root)
@@ -2766,55 +2678,7 @@ public sealed class AnalyzerPolicyGovernanceTests
     }
 
     private static string[] TrackedFiles(string root)
-    {
-        using Process process = new()
-        {
-            StartInfo = new ProcessStartInfo
-            {
-                FileName = "git",
-                WorkingDirectory = root,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            },
-        };
-        // Tracked files only. `--others` would make an untracked scratch .cs file under tests/
-        // indistinguishable from genuine sealed-inventory drift.
-        process.StartInfo.ArgumentList.Add("ls-files");
-        process.StartInfo.ArgumentList.Add("-z");
-        process.StartInfo.ArgumentList.Add("--cached");
-        process.Start().ShouldBeTrue();
-
-        // Drain both pipes concurrently and bound the wait: sequential ReadToEnd calls with both
-        // streams redirected deadlock if git fills the stderr buffer.
-        Task<string> standardOutput = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
-        Task<string> standardError = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-        if (!process.WaitForExit(GitTimeoutMilliseconds))
-        {
-            try
-            {
-                process.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException)
-            {
-                // The process exited between the timeout and the kill; nothing to terminate.
-            }
-
-            throw new InvalidOperationException(
-                $"git ls-files did not complete within {GitTimeoutMilliseconds} ms.");
-        }
-
-        // The int overload can return before the redirected streams are flushed.
-        process.WaitForExit();
-        string output = standardOutput.GetAwaiter().GetResult();
-        string error = standardError.GetAwaiter().GetResult();
-        process.ExitCode.ShouldBe(0, error);
-        return output.Split('\0', StringSplitOptions.RemoveEmptyEntries)
-            .Select(Normalize)
-            .Where(path => File.Exists(Path.Combine(root, path)))
-            .Where(static path => !path.StartsWith("references/", StringComparison.Ordinal))
-            .ToArray();
-    }
+        => AnalyzerIdentifierInventory.TrackedFiles(root, TestContext.Current.CancellationToken);
 
     private static string[] SplitDiagnosticIds(string value)
         => value.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
