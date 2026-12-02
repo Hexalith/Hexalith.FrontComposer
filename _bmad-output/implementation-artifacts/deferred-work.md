@@ -8144,7 +8144,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enf
 location: FcNewItemIndicatorLaneIntegrationTests
 source_spec: `_bmad-output/implementation-artifacts/spec-9-6-enforce-atomic-per-row-first-wins.md`
 reason: summary: Add lane- or component-level coverage that a suppressed publication produces no re-render and no second aria-live announcement. evidence: `FcNewItemIndicatorLaneIntegrationTests` and `CounterStoryVerificationTests` drive the real service through a generated grid but only ever use distinct entity keys, so the user-visible consequence of first-wins is proven only at the service and resolver level, never end to end through the rendered grid.
-status: open
+status: done 2026-12-03
+resolution: Add a generated-grid integration test proving a same-row second publication preserves the first entry without a grid render, polite live-region update, or repeated speech.
 
 ### DW-1838: Bind package-audit provenance to the catalog commit it claims to describe and distinguish incremental family refreshes from complete live snapshots.
 

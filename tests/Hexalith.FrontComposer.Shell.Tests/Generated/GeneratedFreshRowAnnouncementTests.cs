@@ -108,6 +108,44 @@ public sealed class GeneratedFreshRowAnnouncementTests : GeneratedComponentTestB
     }
 
     [Fact]
+    public async Task OccupiedRow_SecondPublication_DoesNotRenderOrAnnounceAgain()
+    {
+        await InitializeStoreAsync();
+        Seed("existing-row");
+        IRenderedComponent<CounterProjectionView> grid = Render<CounterProjectionView>();
+        IRenderedComponent<FcSurfaceStatus> status = grid.FindComponent<FcSurfaceStatus>();
+        INewItemIndicatorStateService indicators = Services.GetRequiredService<INewItemIndicatorStateService>();
+        List<string> spoken = [];
+        using var subscription = ObserveFreshSpeech(Services.GetRequiredService<ISurfaceAnnouncementCoordinator>(), spoken);
+        const string LiveRegion = "[data-testid=fc-surface-status][aria-live=polite]";
+        const string MessageRevision = LiveRegion + " [data-message-revision]";
+        const string FirstAnnouncement = "Updated row: fresh-row.";
+
+        NewItemIndicatorEntry first = Entry("fresh-row", "message-one");
+        await grid.InvokeAsync(() => indicators.Add(first));
+        grid.WaitForAssertion(() =>
+        {
+            grid.Find(Cue).TextContent.Trim().ShouldBe(FirstAnnouncement);
+            status.Find(MessageRevision).TextContent.ShouldBe(FirstAnnouncement);
+            spoken.ShouldBe([FirstAnnouncement]);
+        });
+
+        (int gridRenders, int statusRenders, string revision) = await grid.InvokeAsync(() =>
+            (grid.RenderCount, status.RenderCount,
+                status.Find(MessageRevision).GetAttribute("data-message-revision").ShouldNotBeNull()));
+        await grid.InvokeAsync(() => indicators.Add(Entry("fresh-row", "message-two")));
+        // Observe on a separate dispatcher turn so queued subscriber renders can finish.
+        await grid.InvokeAsync(() =>
+        {
+            indicators.Snapshot(ViewKey).ShouldHaveSingleItem().ShouldBe(first);
+            grid.RenderCount.ShouldBe(gridRenders);
+            status.RenderCount.ShouldBe(statusRenders);
+            status.Find(MessageRevision).GetAttribute("data-message-revision").ShouldBe(revision);
+            spoken.ShouldBe([FirstAnnouncement]);
+        });
+    }
+
+    [Fact]
     public async Task AlreadyRenderedGridAppearsWithoutUnrelatedRenderAndRetainsFirstTransitionUntilExactExpiry()
     {
         IProjectionPageLoader loader = Substitute.For<IProjectionPageLoader>();
