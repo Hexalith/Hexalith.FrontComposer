@@ -8,6 +8,7 @@ using Hexalith.FrontComposer.Contracts.Registration;
 using Hexalith.FrontComposer.Shell.Components.Layout;
 using Hexalith.FrontComposer.Shell.Resources;
 
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Localization;
@@ -21,7 +22,7 @@ namespace Hexalith.FrontComposer.Shell.Tests.Components.Layout;
 /// <summary>
 /// Story 1.3 (FC-A11Y) — the consolidated Layer-1 shell-frame accessibility ready-gate. Pins the
 /// three shell-frame invariants the FC-A11Y contract names so they cannot silently regress:
-/// (1) every skip link resolves to a real <c>tabindex="-1"</c> focus target, (2) the always-present
+/// (1) every skip link resolves to a real <c>tabindex="-1"</c> focus target on the current document, (2) the always-present
 /// header-chrome controls expose a non-empty accessible name, and (3) the scoped shell CSS suppresses
 /// no focus indicator (the documented zero-override invariant). The override-time layer
 /// (HFC1050–HFC1055) and the e2e axe layer live elsewhere by design; bUnit cannot DOM-walk FluentUI
@@ -40,39 +41,22 @@ public sealed class Story13AccessibilityPrimitivesTests : LayoutComponentTestBas
     }
 
     [Fact]
-    public void FrontComposerShell_WhenRendered_SkipLinkResolvesToMainContentFocusTarget() {
+    public async Task FrontComposerShell_WhenRendered_SkipLinkResolvesToMainContentFocusTargetAsync() {
+        NavigationManager navigation = RegisterSkipLinkDocument();
         IRenderedComponent<FrontComposerShell> cut = Render<FrontComposerShell>(p => p
             .AddChildContent("<p>Body</p>"));
 
-        cut.WaitForAssertion(() => {
-            // The skip link exists and points at the content region…
-            IElement skip = cut.Find("a.fc-skip-link[href$=\"#fc-main-content\"]");
-            skip.ShouldNotBeNull();
-
-            // …and that href resolves to a real, focusable target (id + tabindex="-1").
-            IElement target = cut.Find("#fc-main-content");
-            target.Id.ShouldBe("fc-main-content");
-            target.GetAttribute("tabindex").ShouldBe("-1");
-        });
+        await AssertSkipLinkFollowsRouteAsync(cut, navigation, "SkipToContentLabel", "#fc-main-content");
     }
 
     [Fact]
-    public void FrontComposerShell_WithNavigation_SkipToNavLinkResolvesToNavFocusTarget() {
+    public async Task FrontComposerShell_WithNavigation_SkipToNavLinkResolvesToNavFocusTargetAsync() {
         RegisterRenderableRegistry();
-
+        NavigationManager navigation = RegisterSkipLinkDocument();
         IRenderedComponent<FrontComposerShell> cut = Render<FrontComposerShell>(p => p
             .AddChildContent("<p>Body</p>"));
 
-        cut.WaitForAssertion(() => {
-            // When the registry has ≥1 renderable manifest the shell is in its has-navigation shape,
-            // so the second skip link renders and must resolve to the nav focus target.
-            IElement skip = cut.Find("a.fc-skip-link[href$=\"#fc-nav\"]");
-            skip.ShouldNotBeNull();
-
-            IElement target = cut.Find("#fc-nav");
-            target.Id.ShouldBe("fc-nav");
-            target.GetAttribute("tabindex").ShouldBe("-1");
-        });
+        await AssertSkipLinkFollowsRouteAsync(cut, navigation, "SkipToNavigationLabel", "#fc-nav");
     }
 
     // ── AC1 — Accessible-name coverage on always-present header chrome ───────────────────────────
@@ -202,6 +186,49 @@ public sealed class Story13AccessibilityPrimitivesTests : LayoutComponentTestBas
             "Skip-link focus must remain visible when Windows forced colors are active.");
         normalized.ShouldNotContain("display:none", Case.Insensitive);
         normalized.ShouldNotContain("visibility:hidden", Case.Insensitive);
+    }
+
+    private NavigationManager RegisterSkipLinkDocument()
+    {
+        NavigationManager navigation = new HandoffNavigationManager(
+            "https://shell.example:7443/workspace/",
+            "https://shell.example:7443/workspace/counter/list?sort=count%20desc&view=active#prior");
+        Services.Replace(ServiceDescriptor.Singleton(navigation));
+        return navigation;
+    }
+
+    private async Task AssertSkipLinkFollowsRouteAsync(
+        IRenderedComponent<FrontComposerShell> cut, NavigationManager navigation, string labelKey, string targetFragment)
+    {
+        await cut.WaitForAssertionAsync(() => {
+            cut.Find(".fc-shell-root").GetAttribute("data-fc-interactive").ShouldBe("true");
+            AssertSkipLinkTargetsCurrentDocument(cut, navigation, labelKey, targetFragment);
+        }).ConfigureAwait(true);
+
+        string initialUri = navigation.Uri;
+        await cut.InvokeAsync(() => navigation.NavigateTo("?view=summary#prior-overview")).ConfigureAwait(true);
+        navigation.Uri.ShouldNotBe(initialUri);
+        await cut.WaitForAssertionAsync(() => AssertSkipLinkTargetsCurrentDocument(cut, navigation, labelKey, targetFragment))
+            .ConfigureAwait(true);
+    }
+
+    private void AssertSkipLinkTargetsCurrentDocument(
+        IRenderedComponent<FrontComposerShell> cut, NavigationManager navigation, string labelKey, string targetFragment)
+    {
+        IStringLocalizer<FcShellResources> localizer = Services.GetRequiredService<IStringLocalizer<FcShellResources>>();
+        IElement link = cut.FindAll("a.fc-skip-link").Single(element =>
+            string.Equals(element.TextContent.Trim(), localizer[labelKey].Value, StringComparison.Ordinal));
+        string href = link.GetAttribute("href").ShouldNotBeNull();
+        Uri current = new(navigation.Uri);
+        // A fragment-only href resolves against <base href>, which is not the current route.
+        Uri destination = new(new Uri(navigation.BaseUri), href);
+
+        destination.Scheme.ShouldBe(current.Scheme);
+        destination.Authority.ShouldBe(current.Authority);
+        destination.AbsolutePath.ShouldBe(current.AbsolutePath);
+        destination.Query.ShouldBe(current.Query);
+        destination.Fragment.ShouldBe(targetFragment);
+        cut.FindAll(destination.Fragment).Single().GetAttribute("tabindex").ShouldBe("-1");
     }
 
     private void RegisterRenderableRegistry() {

@@ -8365,7 +8365,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add
 location: n/a
 source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
 reason: summary: Make skip-link tests prove same-document fragment targets. evidence: The current bUnit selectors accept any href ending in `#fc-main-content` or `#fc-nav`, including an off-origin or wrong-path URL. Tests claiming to prove shell skip targets should assert the target URI remains on the current document.
-status: open
+status: done 2026-12-03
+resolution: Resolve both rendered skip links against the application base and check their unique, focusable targets before and after navigation.
 
 ### DW-1866: Assert generated grids settle their loading state instead of removing it from snapshots.
 
