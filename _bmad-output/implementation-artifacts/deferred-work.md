@@ -1,5 +1,9 @@
 # Deferred Work
 
+For rows split during the retired Story 12.2 release certification, the
+[split-row handoff](story-12-2-split-row-handoff.md) maps historical IDs to
+current items and explains how to verify their closure.
+
 ### DW-667: Follow-up review still recommended for 11-2-projection-realtime-resilience after the review budget was exhausted
 
 status: done 2026-08-28
@@ -5181,7 +5185,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 12-2-mcp-ledger-closure-and-contract-snapshot-decisions (2026-05-15)"), 2026-08-27
 location: sprint-status.yaml
 reason: **W3 — 142 split rows route to target stories that are already `done`, so close triggers cannot fire:** Targets are Story 11.2, 11.4, 11.6, 11.7, 10.6 — all `done` per `sprint-status.yaml`. Receiving story files do not contain the routed DW-* IDs (grep-verified for routed ID ranges). Rephrasing 142 close triggers to standalone backlog actions or creating named follow-up artifacts is the work. Owner: Story 12.2.1 follow-up.
-status: open
+status: done 2026-12-03
+resolution: Use the [split-row handoff](story-12-2-split-row-handoff.md) to map 142 historical IDs to current ledger items and verify each closure independently.
 decision: 2026-08-28 Implement approved behavior — Implement the narrowest compatible behavior described by DW-1438 across affected contracts and consumers, then add focused regression evidence.
 decision: 2026-08-28 Implement approved behavior — Implement the narrowest compatible behavior described by DW-1438 across affected contracts and consumers, then add focused regression evidence.
 
