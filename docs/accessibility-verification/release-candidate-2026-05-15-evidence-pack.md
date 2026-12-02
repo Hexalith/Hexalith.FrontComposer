@@ -44,7 +44,33 @@ post_v1_roadmap_refs:
   - "ROADMAP-ZOOM-MATRIX"
   - "ROADMAP-FORCED-COLORS-MATRIX"
   - "ROADMAP-REDUCED-MOTION-MATRIX"
+# Compatibility projection of evidence_ref for signed entries only.
 sign_off_refs: []
+stakeholder_sign_offs:
+  STAKEHOLDER-PRODUCT:
+    role: "Product"
+    status: "pending"
+    date: null
+    scope: "Story 12.5 release readiness"
+    evidence_ref: null
+  STAKEHOLDER-QUALITY:
+    role: "Quality/Test"
+    status: "pending"
+    date: null
+    scope: "Story 12.5 release readiness"
+    evidence_ref: null
+  STAKEHOLDER-RELEASE-OWNER:
+    role: "Release Owner"
+    status: "pending"
+    date: null
+    scope: "Story 12.5 release readiness"
+    evidence_ref: null
+  STAKEHOLDER-ACCESSIBILITY:
+    role: "Accessibility/Stakeholder"
+    status: "pending"
+    date: null
+    scope: "Story 12.5 release readiness"
+    evidence_ref: null
 sanitization_status: "repository-markdown-only; no screenshots, transcripts, cookies, payloads, secrets, tenant/user values, local absolute paths, full DOM dumps, or unbounded logs added"
 ```
 
@@ -127,6 +153,8 @@ Any future accepted v1 constraint must link Product, Quality/Test, Accessibility
 | STAKEHOLDER-QUALITY | T5 | AC12, AC13, AC20, AC23, AC24, AC28, AC31, AC34 | Quality/Test | blocked | unassigned | pending | Story 12.5 release readiness | None | FB-STAKEHOLDER-SIGNOFF-MISSING (blocking) | Quality/Test sign-off required before release classification can advance |
 | STAKEHOLDER-RELEASE-OWNER | T5 | AC12, AC13, AC20, AC23, AC24, AC28, AC31, AC34 | Release Owner | blocked | unassigned | pending | Story 12.5 release readiness | None | FB-STAKEHOLDER-SIGNOFF-MISSING (blocking) | Release Owner sign-off required before release classification can advance |
 | STAKEHOLDER-ACCESSIBILITY | T5 | AC12, AC13, AC20, AC23, AC24, AC28, AC31, AC34 | Accessibility/Stakeholder | blocked | unassigned | pending | Story 12.5 release readiness | None | FB-STAKEHOLDER-SIGNOFF-MISSING (blocking) | Accessibility/Stakeholder sign-off required before release classification can advance |
+
+The machine-readable `stakeholder_sign_offs` record mirrors these four gates. The `sign_off_refs` list is for compatibility and does not establish which roles approved. All four roles are still pending, so their gates remain blocked. See the [sign-off rules](README.md#machine-readable-stakeholder-sign-offs) for candidate binding and how to reconcile conflicting records.
 
 Canonical sentinels in this table: `unassigned` indicates an approver slot that has not yet been claimed; `pending` indicates a date that is not yet set. Both are non-enum values reserved for empty-state rows and must not appear in a `completed` row.
 

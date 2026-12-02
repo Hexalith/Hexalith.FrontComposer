@@ -5705,7 +5705,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 12-5-accessibility-and-stakeholder-acceptance-evidence-pack (2026-05-19)"), 2026-08-27
 location: docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:42
 reason: **CR-12-5-Def14 — Stakeholder YAML `sign_off_refs: []` is opaque; can't distinguish partial sign-off states:** Edge Case Hunter EC-13, EC-14, EC-51 — the flat list cannot represent 3-of-4 sign-off vs 0-of-4. The schema does not require role labels, dates, or scope. Pick up alongside the first stakeholder sign-off. Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:42,108-115`.
-status: open
+status: done 2026-12-03
+resolution: Record explicit per-gate sign-off state, candidate binding, scope and evidence while preserving legacy refs and the historical blocked classification.
 decision: 2026-09-05 Implement bounded change — Implement the behavior described by DW-1515 at docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:42, update affected contracts and consumers, and add focused compatibility and regression evidence.
 decision: 2026-09-05 Implement bounded change — Implement the behavior described by DW-1515 at docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:42, update affected contracts and consumers, and add focused compatibility and regression evidence.
 decision: 2026-08-31 Implement the change — Define the chosen behavior for DW-1515, update affected implementations and consumers, and add compatibility-focused regression evidence.

@@ -65,6 +65,26 @@ Each pack must include:
 - Evidence manifest for screenshots, recordings, exported logs, external links, or retained artifacts
 - Machine-readable final classification summary
 
+### Machine-readable stakeholder sign-offs
+
+In new or updated packs, record `stakeholder_sign_offs` as a mapping with one entry per stakeholder gate. Keep the four canonical gate IDs and their role labels from the Stakeholder Acceptance table.
+
+| Gate ID | Role |
+| --- | --- |
+| `STAKEHOLDER-PRODUCT` | Product |
+| `STAKEHOLDER-QUALITY` | Quality/Test |
+| `STAKEHOLDER-RELEASE-OWNER` | Release Owner |
+| `STAKEHOLDER-ACCESSIBILITY` | Accessibility/Stakeholder |
+
+Each entry includes `role`, `status`, `date`, `scope`, and `evidence_ref`.
+
+- Use `pending` when no valid approval is recorded. Set `date` and `evidence_ref` to YAML `null` and describe the gate's intended scope.
+- Use `signed` only with a quoted date in `YYYY-MM-DD` format and an auditable reference proving approval for the named gate, role, and scope on the exact immutable `release_candidate.commit`. A branch or tag by itself does not establish that identity. If the candidate is rebound, revalidate each approval for the new commit before counting it. Without revalidation, record that gate as `pending` for the new candidate.
+
+Use `stakeholder_sign_offs` for machine-readable status by gate. Keep the corresponding Stakeholder Acceptance table row consistent, including its approver and any required delegation evidence. Keep `sign_off_refs` as a flat display list of signed `evidence_ref` values in the gate order above. Do not infer the approving role, scope, or status from this list, even in a legacy pack that lacks the structured mapping.
+
+If the structured records, the table, `sign_off_refs`, `residual_gates`, `blockers`, or the final classification disagree, hold the classification at `blocked` until the evidence and records agree. For example, when three roles are signed and the Release Owner is pending, that gate stays in `residual_gates`, the blocker identifies the missing approval, and the pack remains `blocked`.
+
 ### Per-row `post-v1 roadmap` rule
 
 Per-row `post-v1 roadmap` status is provisional. AC23 is satisfied at pack level whenever the overall `final_classification` is `blocked`. When a future pack proposes `ready` or `ready-with-accepted-constraints`, each ROADMAP-* row must obtain Product, Accessibility/Stakeholder, and Release Owner approval references before being claimed as roadmap rather than `blocked`. Approval references are recorded in the Post-v1 Roadmap Register.
