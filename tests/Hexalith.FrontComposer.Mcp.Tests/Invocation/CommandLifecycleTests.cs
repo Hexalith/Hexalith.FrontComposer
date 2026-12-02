@@ -1529,6 +1529,72 @@ public sealed class CommandLifecycleTests {
         snapshot.MessageId.ShouldBe(MessageId);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StoreRetryTreatsOmittedAndEmptyBadgeMappingsAsEqual(bool omitInitialMapping) {
+        FrontComposerMcpOptions currentOptions = new();
+        using FrontComposerMcpLifecycleStore store = new(Options.Create(currentOptions));
+        using RecordingLifecycleStateService lifecycle = new();
+        McpCommandDescriptor descriptor = Manifest(null).Commands.Single();
+        McpParameterDescriptor parameter = descriptor.Parameters[0];
+        Dictionary<string, string> empty = new(StringComparer.Ordinal);
+        McpCommandDescriptor initial = descriptor with {
+            Parameters = [parameter with { BadgeMappings = omitInitialMapping ? null : empty }],
+        };
+        McpCommandDescriptor retry = descriptor with {
+            Parameters = [parameter with { BadgeMappings = omitInitialMapping ? empty : null }],
+        };
+        CommandResult result = new(MessageId, CommandResultStatus.Accepted, CorrelationId);
+
+        McpCommandAcknowledgement original = store.TrackAcknowledged(
+            initial, OwnerContext, result, [], lifecycle, TestContext.Current.CancellationToken);
+        McpCommandAcknowledgement repeated = store.TrackAcknowledged(
+            retry, OwnerContext, result, [], lifecycle, TestContext.Current.CancellationToken);
+
+        repeated.ShouldBe(original);
+        lifecycle.TransitionCount.ShouldBe(2);
+        store.TryReadSnapshot(MessageId, OwnerContext, currentOptions, out McpCommandDescriptor retained, out McpLifecycleSnapshot snapshot).ShouldBeTrue();
+        snapshot.MessageId.ShouldBe(MessageId);
+        if (omitInitialMapping) {
+            retained.Parameters[0].BadgeMappings.ShouldBeNull();
+        }
+        else {
+            retained.Parameters[0].BadgeMappings.ShouldNotBeNull().ShouldBeEmpty();
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StoreRetryRejectsPopulatedMapAndEmptyMapAsDifferent(bool populatedInitially) {
+        FrontComposerMcpOptions currentOptions = new();
+        using FrontComposerMcpLifecycleStore store = new(Options.Create(currentOptions));
+        using RecordingLifecycleStateService lifecycle = new();
+        using RecordingLifecycleStateService retryLifecycle = new();
+        McpCommandDescriptor descriptor = Manifest(null).Commands.Single();
+        McpParameterDescriptor parameter = descriptor.Parameters[0];
+        Dictionary<string, string> empty = new(StringComparer.Ordinal);
+        Dictionary<string, string> mapped = new(StringComparer.Ordinal) { ["original"] = "Success" };
+        McpCommandDescriptor initial = descriptor with {
+            Parameters = [parameter with { BadgeMappings = populatedInitially ? mapped : empty }],
+        };
+        McpCommandDescriptor retry = descriptor with {
+            Parameters = [parameter with { BadgeMappings = populatedInitially ? empty : mapped }],
+        };
+        CommandResult result = new(MessageId, CommandResultStatus.Accepted, CorrelationId);
+
+        _ = store.TrackAcknowledged(initial, OwnerContext, result, [], lifecycle, TestContext.Current.CancellationToken);
+        Should.Throw<FrontComposerMcpException>(() => store.TrackAcknowledged(
+            retry, OwnerContext, result, [(CommandLifecycleState.Confirmed, MessageId)], retryLifecycle, TestContext.Current.CancellationToken))
+            .Category.ShouldBe(FrontComposerMcpFailureCategory.UnsupportedSchema);
+
+        retryLifecycle.SubscriptionCount.ShouldBe(0);
+        store.TryReadSnapshot(MessageId, OwnerContext, currentOptions, out McpCommandDescriptor retained, out McpLifecycleSnapshot snapshot).ShouldBeTrue();
+        snapshot.State.ShouldBe(CommandLifecycleState.Acknowledged);
+        retained.Parameters[0].BadgeMappings.ShouldNotBeNull().Count.ShouldBe(populatedInitially ? 1 : 0);
+    }
+
     [Fact]
     public void StoreRetryDetectsMutationOfCallerOwnedDescriptorCollections() {
         List<string> enumValues = ["original"];

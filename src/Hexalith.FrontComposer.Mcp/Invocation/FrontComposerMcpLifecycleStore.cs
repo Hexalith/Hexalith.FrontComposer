@@ -263,11 +263,20 @@ public sealed partial class FrontComposerMcpLifecycleStore(
     private static bool ParametersEqual(McpParameterDescriptor left, McpParameterDescriptor right)
         => left with { EnumValues = right.EnumValues, BadgeMappings = right.BadgeMappings } == right
             && left.EnumValues.SequenceEqual(right.EnumValues, StringComparer.Ordinal)
-            && ((left.BadgeMappings is null && right.BadgeMappings is null)
-                || (left.BadgeMappings is not null && right.BadgeMappings is not null
-                    && left.BadgeMappings.Count == right.BadgeMappings.Count
-                    && left.BadgeMappings.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                        .SequenceEqual(right.BadgeMappings.OrderBy(pair => pair.Key, StringComparer.Ordinal))));
+            && BadgeMappingsEqual(left.BadgeMappings, right.BadgeMappings);
+
+    private static bool BadgeMappingsEqual(
+        IReadOnlyDictionary<string, string>? left,
+        IReadOnlyDictionary<string, string>? right) {
+        // Manually created descriptors can omit the map, while generated descriptors supply an empty one.
+        if (left is null or { Count: 0 }) {
+            return right is null or { Count: 0 };
+        }
+
+        return right is not null && left.Count == right.Count
+            && left.OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                .SequenceEqual(right.OrderBy(pair => pair.Key, StringComparer.Ordinal));
+    }
 
     private void EnforceCapacityLocked() {
         Debug.Assert(Monitor.IsEntered(_capacityGate));
