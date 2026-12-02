@@ -8320,7 +8320,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add
 location: eng/release_compatibility.py
 source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
 reason: summary: Bind intentional-major-break compatibility suppressions to an actual major-version transition. evidence: `eng/release_compatibility.py` validates the `intentional-major-break` reason and target/expiry ordering but never proves the candidate crosses a major boundary, so a minor release can suppress a breaking ApiCompat diagnostic under the major-break policy.
-status: open
+status: done 2026-12-03
+resolution: Require intentional-major-break assertions to target the candidate's next major-opening line relative to the validated published baseline. Retain expiry, baseline, and ledger/XML parity requirements.
 
 ### DW-1860: Remove stale non-package files before sealing a release candidate directory.
 

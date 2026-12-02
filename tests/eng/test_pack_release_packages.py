@@ -39,6 +39,9 @@ VERSION = "4.3.0-review.compat"
 # The fixture ledger plans v4.3, so its checked-in baseline must sit on the preceding v4.2
 # line. The real repository plans a different line; its baseline is asserted separately.
 FIXTURE_BASELINE = "4.2.0"
+MAJOR_VERSION = "5.0.0-review.compat"
+MAJOR_LINE = "v5.0"
+MAJOR_EXPIRY = "v5.1"
 # Synthetic fixtures remain on the published baseline's hotfix line. Real-tree checks
 # use the explicitly planned major release so a stale currentRelease fails closed.
 CHECKED_IN_RELEASE_VERSION = "6.4.0"
@@ -213,18 +216,19 @@ class PackReleasePackagesTests(unittest.TestCase):
     def test_policy_rejects_duplicate_ledger_members_even_when_the_values_agree(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
-            row = self.suppression("v4.3", "v4.4")
+            row = self.suppression(MAJOR_LINE, MAJOR_EXPIRY)
             paths = self.write_policy_fixture(
-                root, self.ledger(suppressions=[row]), mcp_xml=self.suppression_xml(row)
+                root, self.ledger(current_release=MAJOR_LINE, suppressions=[row]),
+                mcp_xml=self.suppression_xml(row),
             )
             ledger = root / "compatibility-suppressions.json"
             valid = ledger.read_text(encoding="utf-8")
-            self.assertEqual("v4.3", validate_release_policy(root, VERSION, **paths))
-            for member in ('"currentRelease": "v4.3"', '"ownerStory": "fixture-story"'):
+            self.assertEqual(MAJOR_LINE, validate_release_policy(root, MAJOR_VERSION, **paths))
+            for member in (f'"currentRelease": "{MAJOR_LINE}"', '"ownerStory": "fixture-story"'):
                 with self.subTest(member=member):
                     ledger.write_text(valid.replace(member, f"{member}, {member}"), encoding="utf-8")
                     with self.assertRaisesRegex(ReleaseCompatibilityError, "duplicate JSON member"):
-                        validate_release_policy(root, VERSION, **paths)
+                        validate_release_policy(root, MAJOR_VERSION, **paths)
 
     def test_checked_in_policy_keeps_the_baseline_current_with_the_planned_release(self) -> None:
         # The checked-in baseline is no longer compared against a literal restated by this test.
@@ -327,12 +331,12 @@ class PackReleasePackagesTests(unittest.TestCase):
                 validate_release_policy(root, VERSION, **paths)
 
     def test_synthetic_policy_checks_suppressions_against_checked_in_current_release(self) -> None:
-        suppression = self.suppression("v4.3", "v4.4")
+        suppression = self.suppression(MAJOR_LINE, MAJOR_EXPIRY)
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
             paths = self.write_policy_fixture(
                 root,
-                self.ledger(suppressions=[suppression]),
+                self.ledger(current_release=MAJOR_LINE, suppressions=[suppression]),
                 mcp_xml=self.suppression_xml(suppression),
             )
 
@@ -342,6 +346,36 @@ class PackReleasePackagesTests(unittest.TestCase):
                 match_candidate_release=False,
                 **paths,
             ))
+
+    def test_major_break_policy_rejects_non_major_comparisons_and_stale_targets(self) -> None:
+        cases = (
+            # A minor candidate cannot activate a new exception or retain an unexpired old one.
+            ("5.1.0", "v5.1", "5.0.9", "v5.1"),
+            ("5.1.0", "v5.1", "5.0.9", "v5.0"),
+            # A hotfix on the opening line stops qualifying after the baseline advances.
+            ("5.0.1", MAJOR_LINE, "5.0.0", MAJOR_LINE),
+            # A genuine major move cannot borrow an exception approved for an earlier major.
+            ("5.0.0", MAJOR_LINE, "4.9.9", "v4.0"),
+            # The first release is not a transition from a previous major.
+            ("0.0.1", "v0.0", "0.0.0", "v0.0"),
+        )
+        for version, current, baseline, target in cases:
+            for match_candidate in (True, False):
+                with self.subTest(version=version, target=target, match_candidate=match_candidate), \
+                        tempfile.TemporaryDirectory() as directory:
+                    root = pathlib.Path(directory)
+                    row = self.suppression(target, "v5.2")
+                    paths = self.write_policy_fixture(
+                        root,
+                        self.ledger(current_release=current, suppressions=[row]),
+                        baseline=baseline,
+                        mcp_xml=self.suppression_xml(row),
+                    )
+                    with self.assertRaisesRegex(ReleaseCompatibilityError, "next major-opening release line"):
+                        validate_release_policy(
+                            root, version if match_candidate else "0.0.0-ci-test",
+                            match_candidate_release=match_candidate, **paths,
+                        )
 
     def test_policy_rejects_unsupported_schema(self) -> None:
         payload = self.ledger()
@@ -660,16 +694,18 @@ class PackReleasePackagesTests(unittest.TestCase):
                 validate_release_policy(root, VERSION, **paths)
 
     def test_policy_accepts_exact_non_empty_ledger_xml_parity(self) -> None:
-        suppression = self.suppression("v4.3", "v4.4")
+        suppression = self.suppression(MAJOR_LINE, MAJOR_EXPIRY)
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
             paths = self.write_policy_fixture(
                 root,
-                self.ledger(suppressions=[suppression]),
+                self.ledger(current_release=MAJOR_LINE, suppressions=[suppression]),
                 mcp_xml=self.suppression_xml(suppression),
             )
 
-            self.assertEqual("v4.3", validate_release_policy(root, VERSION, **paths))
+            for version in (MAJOR_VERSION, "5.0.0", "5.0.1"):
+                with self.subTest(version=version):
+                    self.assertEqual(MAJOR_LINE, validate_release_policy(root, version, **paths))
 
     def test_policy_rejects_wildcard_signature_diagnostic_and_unapproved_reason(self) -> None:
         mutations = {
@@ -696,7 +732,7 @@ class PackReleasePackagesTests(unittest.TestCase):
                 validate_release_policy(root, VERSION, **paths)
 
     def test_policy_rejects_wrong_xml_root_and_unknown_or_duplicate_fields(self) -> None:
-        exact = self.suppression("v4.3", "v4.4")
+        exact = self.suppression(MAJOR_LINE, MAJOR_EXPIRY)
         valid = self.suppression_xml(exact)
         invalid_documents = {
             "root": valid.replace("<Suppressions>", "<Policy>").replace("</Suppressions>", "</Policy>"),
@@ -711,14 +747,14 @@ class PackReleasePackagesTests(unittest.TestCase):
                 root = pathlib.Path(directory)
                 paths = self.write_policy_fixture(
                     root,
-                    self.ledger(suppressions=[exact]),
+                    self.ledger(current_release=MAJOR_LINE, suppressions=[exact]),
                     mcp_xml=document,
                 )
                 with self.assertRaises(ReleaseCompatibilityError):
-                    validate_release_policy(root, VERSION, **paths)
+                    validate_release_policy(root, MAJOR_VERSION, **paths)
 
     def test_policy_rejects_xml_assembly_that_does_not_match_package_id(self) -> None:
-        suppression = self.suppression("v4.3", "v4.4")
+        suppression = self.suppression(MAJOR_LINE, MAJOR_EXPIRY)
         document = self.suppression_xml(suppression).replace(
             "Hexalith.FrontComposer.Mcp.dll",
             "Hexalith.FrontComposer.Other.dll",
@@ -727,11 +763,11 @@ class PackReleasePackagesTests(unittest.TestCase):
             root = pathlib.Path(directory)
             paths = self.write_policy_fixture(
                 root,
-                self.ledger(suppressions=[suppression]),
+                self.ledger(current_release=MAJOR_LINE, suppressions=[suppression]),
                 mcp_xml=document,
             )
             with self.assertRaisesRegex(ReleaseCompatibilityError, "assembly must be"):
-                validate_release_policy(root, VERSION, **paths)
+                validate_release_policy(root, MAJOR_VERSION, **paths)
 
     @contextlib.contextmanager
     def runtime_pack_fixture(self) -> Iterator[tuple[pathlib.Path, pathlib.Path, list[str], str]]:
@@ -869,9 +905,9 @@ class PackReleasePackagesTests(unittest.TestCase):
                 row = {**example, field: value}
                 with self.subTest(diagnostic=example["apiCompatDiagnosticId"], field=field):
                     with self.assertRaises(ReleaseCompatibilityError):
-                        release_compatibility._validate_rows(ROOT / "fixture.json", [row], (6, 0), "v6.0")
+                        release_compatibility._validate_rows(ROOT / "fixture.json", [row], (6, 0), "v6.0", (5, 0))
             with self.assertRaisesRegex(ReleaseCompatibilityError, "has been reached"):
-                release_compatibility._validate_rows(ROOT / "fixture.json", [example], (6, 1), "v6.1")
+                release_compatibility._validate_rows(ROOT / "fixture.json", [example], (6, 1), "v6.1", (5, 0))
 
     def test_framework_xml_requires_exact_sdk_shape(self) -> None:
         examples = {

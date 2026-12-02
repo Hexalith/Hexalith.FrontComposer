@@ -441,20 +441,20 @@ def validate_release_policy(
         if match_candidate_release
         else f"currentRelease {current_value}"
     )
-    tracked_rows = _validate_rows(ledger_path, rows, policy_line, policy_label)
     if match_candidate_release and actual_line != current_line:
         raise ReleaseCompatibilityError(
             f"{ledger_path}: --version release line v{actual_line[0]}.{actual_line[1]} "
             f"does not match currentRelease {current_value}"
         )
 
-    _validate_baseline(
+    baseline_line = _validate_baseline(
         configured_baselines,
         configured_overrides,
         published_baseline,
-        actual_line if match_candidate_release else current_line,
+        policy_line,
         policy_label,
     )
+    tracked_rows = _validate_rows(ledger_path, rows, policy_line, policy_label, baseline_line)
 
     if inventory_derived_suppressions:
         _reject_unenumerated_suppression_files(root, configured_suppressions)
@@ -506,6 +506,7 @@ def _validate_rows(
     rows: list[object],
     policy_line: tuple[int, int],
     policy_label: str,
+    baseline_line: tuple[int, int],
 ) -> set[str]:
     tracked: set[str] = set()
     for index, value in enumerate(rows):
@@ -561,6 +562,14 @@ def _validate_rows(
                 f"{ledger_path}: suppression row {index} expiresAfter {expiry_value} "
                 f"has been reached by {policy_label}"
             )
+        if target_line != policy_line or target_line[1] != 0 or target_line[0] != baseline_line[0] + 1:
+            baseline_label = f"v{baseline_line[0]}.{baseline_line[1]}"
+            raise ReleaseCompatibilityError(
+                f"{ledger_path}: suppression row {index} '{APPROVED_SUPPRESSION_REASON}' "
+                "requires targetRelease to be the next major-opening release line after "
+                f"the published baseline {baseline_label}; found targetRelease {target_value} "
+                f"for {policy_label}"
+            )
         comparison_tfm = value.get("comparisonTfm")
         framework_record = diagnostic == "PKV006" or comparison_tfm is not None
         if diagnostic == "PKV006":
@@ -594,7 +603,7 @@ def _validate_baseline(
     published_baseline: str,
     line: tuple[int, int],
     policy_label: str,
-) -> None:
+) -> tuple[int, int]:
     """Check every checked-in baseline site against the release line it must trail."""
     declared: list[tuple[pathlib.Path, str]] = []
     for path in required_paths:
@@ -634,6 +643,7 @@ def _validate_baseline(
             f"{origin}: package-validation baseline '{baseline}' must equal the published baseline "
             f"'{published_baseline}' every live pack command applies"
         )
+    return baseline_line
 
 
 def _reject_unenumerated_suppression_files(
