@@ -37,7 +37,8 @@ from typing import Any
 # 4.3.0: fallback approvals retain their immutable owner-recorded digest; drift denies publication.
 # 4.3.1: validate release evidence field types and inspect only unconditional project properties.
 # 4.3.2: preserve incident evidence and distinguish budget and local retry outcomes.
-__version__ = "4.3.2"
+# 4.3.3: bound the unsupported-attestation fallback expiry relative to its approval.
+__version__ = "4.3.3"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -61,6 +62,7 @@ _CANDIDATE_BLOCKER_TEMPLATE = "candidate evidence from {context_class} cannot au
 
 PACKAGE_COLLAPSE_MARKER = "<!-- frontcomposer:package-count-collapse -->"
 MAX_FIELD = 600
+_FALLBACK_APPROVAL_WINDOW = dt.timedelta(days=365)
 SHA256_RE = re.compile(r"^[a-fA-F0-9]{64}$")
 LOWER_SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
 COMMIT_RE = re.compile(r"^[a-f0-9]{40}$")
@@ -1333,7 +1335,10 @@ def parse_expiry(value: Any) -> tuple[dt.datetime | None, str | None]:
         return None, f"expires_at must be a timezone-aware ISO-8601 datetime; actual={sanitize(value)}"
     if parsed.tzinfo is None:
         return None, "expires_at must include a timezone offset or Z suffix"
-    return parsed.astimezone(dt.timezone.utc), None
+    try:
+        return parsed.astimezone(dt.timezone.utc), None
+    except OverflowError:
+        return None, "expires_at is out of range when converted to UTC"
 
 
 def parse_release_timestamp(value: Any, field: str) -> tuple[dt.datetime | None, str | None]:
@@ -1357,7 +1362,10 @@ def parse_release_timestamp(value: Any, field: str) -> tuple[dt.datetime | None,
         return None, f"{field} must be a timezone-aware ISO-8601 datetime; actual={sanitize(value)}"
     if parsed.tzinfo is None:
         return None, f"{field} must include a timezone offset or Z suffix"
-    parsed_utc = parsed.astimezone(dt.timezone.utc)
+    try:
+        parsed_utc = parsed.astimezone(dt.timezone.utc)
+    except OverflowError:
+        return None, f"{field} is out of range when converted to UTC"
     if parsed_utc > dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5):
         return None, f"{field} must not be in the future"
     return parsed_utc, None
@@ -2419,14 +2427,17 @@ def fallback_complete(
         return False, f"approved_at ({approved_at.isoformat()}) must be before expires_at ({expiry.isoformat()})"
     # CR-12-4-P152 (round-7): full-datetime comparison so a sub-day TZ offset cannot
     # silently shift expiry by a calendar day.
-    if expiry <= dt.datetime.now(dt.timezone.utc):
+    now = dt.datetime.now(dt.timezone.utc)
+    if expiry <= now:
         return False, f"fallback expired on {expiry.isoformat()}"
-    approval_age = dt.datetime.now(dt.timezone.utc) - approved_at
+    approval_age = now - approved_at
     # CR-12-4-P259 (round-11, blind+edge): use `>=` so an approval at exactly
     # 365 days, 0 microseconds old is rejected. The prior `>` allowed the exact
     # boundary, contradicting the comment claim of strict 365-day enforcement.
-    if approval_age >= dt.timedelta(days=365):
+    if approval_age >= _FALLBACK_APPROVAL_WINDOW:
         return False, f"approved_at is 365+ days old ({approved_at.isoformat()}); re-approve the fallback"
+    if expiry - approved_at > _FALLBACK_APPROVAL_WINDOW:
+        return False, "expires_at must be no more than 365 days after approved_at"
     # CR-12-4-P109 (round-5): path-check the evidence pointer. A fallback record with
     # `evidence: "release-evidence/attestation-unavailable.md"` is meaningless if the
     # file is not present — the document is the record. Phantom evidence pointers used

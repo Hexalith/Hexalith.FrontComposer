@@ -36,6 +36,19 @@ On 2026-11-19 GitHub confirmed the variable was set to literal `false`.
 The [nonconformance register](../_bmad-output/planning-artifacts/architecture/architecture-gov-1-2026-07-19/nonconformance-register-2026-09-08.md#nc-35-stop-observation-on-2026-11-19)
 preserves that receipt and the earlier post-halt publication observations.
 
+## Legacy attestation fallback records
+
+The legacy release-evidence helper requires explicit timezone offsets (or `Z`)
+on the fallback approval and expiry. Set the expiry no more than 365 days
+after its approval instant. The record is invalid on and after the expiry
+instant. The helper also rejects approvals that are 365 days old or older
+and verifies the recorded fingerprint. The fallback fingerprint includes
+the helper version. Upgrading to 4.3.3 requires evidence prepared and sealed
+with the new helper and fresh owner approval for the new fingerprint.
+Classification never rewrites an earlier approval to match. An invalid or
+expired record does not authorize publishing. These limits do not lift the
+release halt or replace the separate rules for GOV-1.
+
 ## Trusted publishing policy
 
 An active member of the `Hexalith` NuGet organization must sign in to

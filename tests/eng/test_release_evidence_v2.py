@@ -938,12 +938,21 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         decision = json.loads(output.read_text())
         self.assertTrue(decision["publish_authorized"])
         self.assertEqual(owner_digest, decision["fallback_record"]["approved_against_fingerprints_sha256"])
-        for field in ("dependency_graph", "dependency_policy", "workflow_provenance", "approval-missing"):
+        for field in (
+            "dependency_graph", "dependency_policy", "workflow_provenance",
+            "approval-missing", "approval-overlong", "approval-expiry-utc-range",
+        ):
             with self.subTest(field=field):
                 changed = copy.deepcopy(evidence)
                 if field == "approval-missing":
                     changed["attestation"]["fallback"].pop("approved_against_fingerprints_sha256")
                     expected_diagnostic = "fallback missing required field"
+                elif field == "approval-overlong":
+                    changed["attestation"]["fallback"]["expires_at"] = (now + dt.timedelta(days=366)).isoformat()
+                    expected_diagnostic = "expires_at must be no more than 365 days after approved_at"
+                elif field == "approval-expiry-utc-range":
+                    changed["attestation"]["fallback"]["expires_at"] = "0001-01-01T00:00:00+01:00"
+                    expected_diagnostic = "expires_at is out of range when converted to UTC"
                 else:
                     key = {"dependency_graph": "graph_digest", "dependency_policy": "sha256", "workflow_provenance": "definition_digest"}[field]
                     changed["manifest"][field][key] = "9" * 64
@@ -1144,6 +1153,59 @@ class ReleaseEvidenceCliInputTests(unittest.TestCase):
                     (False, "fallback missing required field(s): reason"),
                     HELPER.fallback_complete({**fallback, "reason": value}),
                 )
+
+    def test_fallback_expiry_is_bounded_by_approval_instant_in_utc(self) -> None:
+        approved = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=1)
+        fallback = self.fallback_record()
+        fallback["approved_at"] = approved.astimezone(dt.timezone(dt.timedelta(hours=14))).isoformat()
+        limit = approved + dt.timedelta(days=365)
+        for delta, expected in (
+            (dt.timedelta(microseconds=-1), (True, None)),
+            (dt.timedelta(), (True, None)),
+            (dt.timedelta(microseconds=1), (False, "expires_at must be no more than 365 days after approved_at")),
+        ):
+            with self.subTest(delta=delta):
+                fallback["expires_at"] = (limit + delta).astimezone(dt.timezone(dt.timedelta(hours=-11))).isoformat()
+                self.assertEqual(expected, HELPER.fallback_complete(fallback))
+
+        fallback["expires_at"] = "9999-12-31T23:59:59Z"
+        self.assertEqual((False, "expires_at must be no more than 365 days after approved_at"), HELPER.fallback_complete(fallback))
+
+    def test_fallback_timestamps_outside_utc_range_return_a_validation_diagnostic(self) -> None:
+        fallback = self.fallback_record()
+        for field in ("approved_at", "expires_at"):
+            for timestamp in ("0001-01-01T00:00:00+01:00", "9999-12-31T23:59:59-01:00"):
+                with self.subTest(field=field, timestamp=timestamp):
+                    self.assertEqual(
+                        (False, f"{field} is out of range when converted to UTC"),
+                        HELPER.fallback_complete({**fallback, field: timestamp}),
+                    )
+
+    def test_fallback_expiry_preserves_order_expiration_and_stale_approval_diagnostics(self) -> None:
+        now = dt.datetime(2026, 12, 3, 12, tzinfo=dt.timezone.utc)
+        fallback = self.fallback_record()
+        earlier = now - dt.timedelta(days=1)
+        oldest = now - dt.timedelta(days=365)
+        next_instant = now + dt.timedelta(microseconds=1)
+        with unittest.mock.patch.object(HELPER.dt, "datetime", wraps=dt.datetime) as clock:
+            clock.now.return_value = now
+            for approved_at, expiry, diagnostic in (
+                (earlier, earlier, "must be before expires_at"),
+                (earlier, now, "fallback expired on"),
+                (oldest, next_instant, "approved_at is 365+ days old"),
+            ):
+                with self.subTest(approved_at=approved_at, expiry=expiry):
+                    complete, reason = HELPER.fallback_complete({
+                        **fallback, "approved_at": approved_at.isoformat(), "expires_at": expiry.isoformat(),
+                    })
+                    self.assertFalse(complete)
+                    self.assertIn(diagnostic, reason)
+
+            self.assertEqual((True, None), HELPER.fallback_complete({
+                **fallback,
+                "approved_at": (oldest + dt.timedelta(microseconds=1)).isoformat(),
+                "expires_at": next_instant.isoformat(),
+            }))
 
     @staticmethod
     def fallback_record(*, evidence: str = "approval.md") -> dict[str, str]:

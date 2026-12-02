@@ -5434,7 +5434,8 @@ archived: 2026-11-29
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 5 (2026-05-18)"), 2026-08-27
 location: eng/release_evidence.py:911-922
 reason: **CR-12-4-Def17 — `parse_expiry` has no upper bound on accepted year (9999+):** A fallback approval can be authored with effectively infinite expiry. Operationally low risk because fingerprint drift forces re-approval on real config changes regardless. Deferred: defense-in-depth; pick up if a future audit demands explicit max-expiry. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:911-922`.
-status: open
+status: done 2026-12-03
+resolution: Cap attestation fallback expiry at 365 days from approval, return typed UTC conversion diagnostics, and preserve the existing evidence and approval gates.
 decision: 2026-09-05 Implement bounded change — Implement the behavior described by DW-1475 at eng/release_evidence.py:911-922, update affected contracts and consumers, and add focused compatibility and regression evidence.
 decision: 2026-09-05 Implement bounded change — Implement the behavior described by DW-1475 at eng/release_evidence.py:911-922, update affected contracts and consumers, and add focused compatibility and regression evidence.
 decision: 2026-08-31 Implement the change — Define the chosen behavior for DW-1475, update affected implementations and consumers, and add compatibility-focused regression evidence.
