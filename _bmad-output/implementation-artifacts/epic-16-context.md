@@ -412,3 +412,15 @@ At the first clock read after the reply, `2026-12-01T20:28:44Z`, `jpiquot` appro
 ## Dependency recovery seal published — 2026-12-01
 
 The repository owner authorized the separate seal and activation pushes at the first clock read `2026-12-01T20:42:46Z`. The approved seal `b4e1a67ecd1b112bb984b40af056a964a9cad801` landed on `main`. Its local graph passed and the first comparison reproduced the accepted root selector refusal. This documentation commit activates the seal as its immediate parent. Hosted CI and Quality must qualify the activation. Story 16.3 and Epic 16 remain in progress. G-3 stays open. [Publication receipt](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#recovery-publication-authorization-and-seal-push--2026-12-01)
+
+## Hosted dependency recovery verified — 2026-12-01
+
+The seal push produced the expected selector refusal. The separate documentation-only activation `87bb575c17cadffd3ca34fcf833bb79371ee4420` passed hosted CI and all eight Quality jobs. Hosted graph evidence matches the local replay with zero dependency changes and zero affected modules. The release handoff passed live validation for the exact seal and activation. Story 16.3 and Epic 16 remain in progress, and G-3 stays open pending fresh native mutation evidence and separate migration qualification. [Hosted verification record](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#hosted-dependency-recovery-verification--2026-12-01)
+
+## Fresh native mutation dispatched — 2026-12-01
+
+`jpiquot` authorized a fresh native mutation run on the hosted-qualified activation `87bb575c17cadffd3ca34fcf833bb79371ee4420`. GitHub recorded manual attempt `46757540338/1` on that exact head. It was pending behind the earlier scheduled run on `49722b79` at readback. Story 16.3 and Epic 16 remain in progress, and G-3 stays open. [Authorization and dispatch](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#fresh-native-mutation-authorization-and-dispatch--2026-12-01)
+
+## Fresh native mutation attempt closed — 2026-12-02
+
+Attempt `46757540338/1` on `87bb575c17cadffd3ca34fcf833bb79371ee4420` closed as cancelled. Lifecycle passed 10,000 sequences and Error-handling scored `78.15%` with all 825 reviewed identities admitted. The Happy-path worker reached its six-hour limit and published no score or report. HTTPS setup, matching private-build digests and worker publication bindings were verified. The missing Happy-path report blocked strict and overall finite qualification. The FrontComposer maintainer and Architect own the runtime-limit disposition. Story 16.3 and Epic 16 are in progress and G-3 stays open. [Native mutation outcome](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#fresh-native-mutation-outcome--2026-12-02)
