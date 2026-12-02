@@ -8880,7 +8880,8 @@ origin: migrated from legacy ledger (""), 2026-09-05
 location: tests/Hexalith.FrontComposer.Shell.Tests/Governance/CiGovernanceTests.cs
 source_spec: `_bmad-output/implementation-artifacts/spec-bump-latest-submodules-and-hexalith-packages.md`
 reason: `CiGovernanceTests` asserts the catalog `HexalithEventStoreVersion` and project condition shape only; prior EventStore bumps relied on the manual `msbuild -getItem` evaluation recorded in the spec. Add a governance fact that pins the Release AppHost graph to the EventStore Aspire 3.102.0 package with zero EventStore project edges.
-status: open
+status: done 2026-12-03
+resolution: Pin the package-only Release EventStore graph to the selected catalog version and verify there are no direct or transitive EventStore project references.
 
 ### DW-1931: AppHost smoke reuses the first EventStore base that answers `/health` for later command and query calls.
 

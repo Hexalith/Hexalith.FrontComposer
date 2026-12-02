@@ -15,6 +15,8 @@ APPHOST = ROOT / "src/Hexalith.FrontComposer.AppHost/Hexalith.FrontComposer.AppH
 UI = ROOT / "src/Hexalith.FrontComposer.UI/Hexalith.FrontComposer.UI.csproj"
 TENANTS_UI = ROOT / "references/Hexalith.Tenants/src/Hexalith.Tenants.UI/Hexalith.Tenants.UI.csproj"
 PARTIES_UI = ROOT / "references/Hexalith.Parties/src/Hexalith.Parties.UI/Hexalith.Parties.UI.csproj"
+EVENTSTORE_ASPIRE = "Hexalith.EventStore.Aspire"
+EVENTSTORE_SOURCE_ROOT = ROOT / "references/Hexalith.EventStore"
 MEMORIES_IDS = {"Hexalith.Memories.Contracts", "Hexalith.Memories.Client.Rest"}
 FRONTCOMPOSER_IDS = {"Hexalith.FrontComposer.Contracts", "Hexalith.FrontComposer.Shell", "Hexalith.FrontComposer.SourceTools"}
 
@@ -33,6 +35,11 @@ def evaluate(project: Path, configuration: str | None, properties: dict[str, str
     if result.returncode:
         raise AssertionError(f"MSBuild evaluation failed: {result.stdout}\n{result.stderr}")
     return json.loads(result.stdout)
+
+
+def is_eventstore_identity(identity: str) -> bool:
+    normalized = identity.casefold()
+    return normalized == "hexalith.eventstore" or normalized.startswith("hexalith.eventstore.")
 
 
 def module_reference(evaluation: dict, project: Path = TENANTS_UI) -> dict:
@@ -114,14 +121,45 @@ class AppHostDependencyModeTests(unittest.TestCase):
              ("adopter.css", other_package_path, similar_package, "unrelated")],
         )
 
-    def assert_restored_eventstore_version(self, artifacts: str, expected: str) -> None:
-        resolved = {
-            library for assets in Path(artifacts).rglob("project.assets.json")
-            for library in json.loads(assets.read_text())["libraries"]
-            if library.casefold().startswith(("hexalith.eventstore.", "hexalith.eventstore/"))
-        }
+    def assert_restored_eventstore_version(
+        self, artifacts: str, expected: str, *, expected_type: str | None = None
+    ) -> None:
+        resolved = set()
+        for assets in Path(artifacts).rglob("project.assets.json"):
+            graph = json.loads(assets.read_text())
+            for library, item in graph["libraries"].items():
+                if is_eventstore_identity(library.rsplit("/", 1)[0]):
+                    resolved.add(library)
+                    if expected_type is not None:
+                        self.assertEqual(item.get("type"), expected_type, f"{assets}: {library}")
+                elif expected_type == "package" and item.get("type") == "project":
+                    # NuGet stores project library paths relative to the owning project, not the assets file.
+                    owner = Path(graph["project"]["restore"]["projectPath"]).parent
+                    project = (owner / (item.get("msbuildProject") or item["path"])).resolve()
+                    self.assertFalse(project.is_relative_to(EVENTSTORE_SOURCE_ROOT.resolve()),
+                                     f"{assets}: {library} resolves to EventStore source: {project}")
         self.assertTrue(resolved, "The AppHost restore must include EventStore")
         self.assertEqual({library.rsplit("/", 1)[1] for library in resolved}, {expected}, sorted(resolved))
+
+    def test_release_restore_rejects_eventstore_project_with_renamed_package_id(self) -> None:
+        selected = "1.2.3"
+        with tempfile.TemporaryDirectory(prefix="frontcomposer-renamed-eventstore-") as artifacts:
+            assets = Path(artifacts) / "project.assets.json"
+            for field in ("msbuildProject", "path"):
+                with self.subTest(field=field):
+                    assets.write_text(json.dumps({
+                        "project": {"restore": {"projectPath": str(APPHOST)}},
+                        "libraries": {
+                            f"{EVENTSTORE_ASPIRE}/{selected}": {"type": "package"},
+                            "Renamed.Projection/1.0.0": {
+                                "type": "project",
+                                field: "../../references/Hexalith.EventStore/src/Renamed.Project.csproj",
+                            },
+                        },
+                    }))
+                    self.assert_restored_eventstore_version(artifacts, selected)
+                    with self.assertRaisesRegex(AssertionError, r"Renamed\.Projection/1\.0\.0 resolves to EventStore source"):
+                        self.assert_restored_eventstore_version(artifacts, selected, expected_type="package")
 
     def test_restore_rejects_explicit_eventstore_downgrade(self) -> None:
         with tempfile.TemporaryDirectory(prefix="frontcomposer-eventstore-downgrade-") as artifacts:
@@ -205,12 +243,25 @@ class AppHostDependencyModeTests(unittest.TestCase):
 
     def test_release_restores_only_the_selected_eventstore_version(self) -> None:
         with tempfile.TemporaryDirectory(prefix="frontcomposer-eventstore-release-") as artifacts:
+            host = evaluate(APPHOST, "Release", {"ArtifactsPath": artifacts})
+            selected = host["Properties"]["HexalithEventStoreVersion"]
+            self.assertTrue(selected, "The Release AppHost must select an EventStore catalog version")
+            packages = [item["Identity"] for item in host["Items"]["PackageReference"]
+                        if is_eventstore_identity(item["Identity"])]
+            self.assertEqual([package.casefold() for package in packages], [EVENTSTORE_ASPIRE.casefold()], packages)
+            projects = [Path(item["FullPath"]) for item in host["Items"]["ProjectReference"]]
+            self.assertEqual([project for project in projects if project.is_relative_to(EVENTSTORE_SOURCE_ROOT)
+                              or is_eventstore_identity(project.stem)], [], "Release must not reference EventStore source")
+
             result = subprocess.run(
                 ["dotnet", "restore", str(APPHOST), "--artifacts-path", artifacts, "-p:Configuration=Release", "-m:1", "--nologo"],
                 cwd=ROOT, capture_output=True, text=True, timeout=240,
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assert_restored_eventstore_version(artifacts, evaluate(APPHOST, "Release")["Properties"]["HexalithEventStoreVersion"])
+            self.assert_restored_eventstore_version(artifacts, selected, expected_type="package")
+            host_assets = Path(host["Properties"]["ProjectAssetsFile"])
+            libraries = json.loads(host_assets.read_text())["libraries"]
+            self.assertIn(f"{EVENTSTORE_ASPIRE}/{selected}".casefold(), {library.casefold() for library in libraries})
 
     def test_debug_apphost_preserves_one_source_selection_on_every_external_edge(self) -> None:
         host = evaluate(APPHOST, "Debug")
