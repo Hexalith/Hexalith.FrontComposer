@@ -160,14 +160,10 @@ public sealed class FcNewItemIndicatorTests : LayoutComponentTestBase {
     }
 
     [Fact]
-    public void State_SuppressedAddWithFailingTimerDisposal_SwallowsTheFaultAndIgnoresTheLateFire() {
-        // The suppressed Add speculatively created a timer before the occupancy test; it must be
-        // disposed, the incumbent timer must be left alone, and a non-fatal disposal fault must not
-        // escape. A failed disposal leaves that timer armed, and it carries a NEWER generation than
-        // the incumbent, so OnTimerFired's generation guard is the only thing standing between a late
-        // fire and a wrongly evicted incumbent. Pin that guard from the exact production shape.
-        RecordingTimerTimeProvider time = new(false, true);
-        using NewItemIndicatorStateService sut = new(time);
+    public void State_DuplicateAddAllocatesNoTimer_AndOldScopeTimerCannotExpireTheWinner() {
+        RecordingTimerTimeProvider time = new(true, false, false);
+        MutableUserContextAccessor accessor = new("tenant-1", "user-1");
+        using NewItemIndicatorStateService sut = CreateScopedState(time, accessor);
         DateTimeOffset createdAt = time.GetUtcNow();
         int notifications = 0;
         using IDisposable subscription = sut.Subscribe("view-1", () => notifications++);
@@ -175,27 +171,85 @@ public sealed class FcNewItemIndicatorTests : LayoutComponentTestBase {
         sut.Add(new NewItemIndicatorEntry("view-1", "counter-1", "message-1", createdAt));
         notifications = 0;
 
-        Should.NotThrow(() => sut.Add(
-            new NewItemIndicatorEntry("view-1", "counter-1", "message-2", time.GetUtcNow())));
+        sut.Add(new NewItemIndicatorEntry("view-1", "counter-1", "message-2", time.GetUtcNow()));
 
-        time.Timers.Count.ShouldBe(2);
-        time.Timers[0].DisposeCount.ShouldBe(0);
-        time.Timers[1].DisposeCount.ShouldBe(1);
+        RecordingTimer oldTimer = time.Timers.ShouldHaveSingleItem();
+        oldTimer.DisposeCount.ShouldBe(0);
         notifications.ShouldBe(0);
-        sut.Snapshot("view-1").ShouldHaveSingleItem().MessageId.ShouldBe("message-1");
-
-        // The speculative timer survived its failed disposal; firing it must change nothing.
-        Should.NotThrow(time.Timers[1].Fire);
 
         NewItemIndicatorEntry incumbent = sut.Snapshot("view-1").ShouldHaveSingleItem();
         incumbent.MessageId.ShouldBe("message-1");
         incumbent.CreatedAt.ShouldBe(createdAt);
-        notifications.ShouldBe(0);
 
-        // The incumbent's own timer still expires the row exactly once.
-        time.Timers[0].Fire();
+        accessor.TenantId = "tenant-2";
+        Should.NotThrow(() => sut.Add(
+            new NewItemIndicatorEntry("view-1", "counter-1", "message-3", time.GetUtcNow())));
+        time.Timers.Count.ShouldBe(2);
+        oldTimer.DisposeCount.ShouldBe(1);
+        notifications.ShouldBe(1);
+
+        // Even a late callback from the previous scope must not remove the same row's new entry.
+        oldTimer.Fire();
+        sut.Snapshot("view-1").ShouldHaveSingleItem().MessageId.ShouldBe("message-3");
+        notifications.ShouldBe(1);
+
+        time.Timers[1].Fire();
 
         sut.Snapshot("view-1").ShouldBeEmpty();
+        notifications.ShouldBe(2);
+        sut.Add(new NewItemIndicatorEntry("view-1", "counter-1", "message-4", time.GetUtcNow()));
+        time.Timers.Count.ShouldBe(3);
+        sut.Snapshot("view-1").ShouldHaveSingleItem().MessageId.ShouldBe("message-4");
+        notifications.ShouldBe(3);
+    }
+
+    [Fact]
+    public void State_TimerCreationFailure_StillDisposesAndNotifiesTheClearedScope() {
+        RecordingTimerTimeProvider time = new(false, false);
+        MutableUserContextAccessor accessor = new("tenant-1", "user-1");
+        using NewItemIndicatorStateService sut = CreateScopedState(time, accessor);
+        int notifications = 0;
+        using IDisposable subscription = sut.Subscribe("view-1", () => notifications++);
+        sut.Add(new NewItemIndicatorEntry("view-1", "counter-1", "message-1", time.GetUtcNow()));
+        notifications = 0;
+
+        accessor.TenantId = "tenant-2";
+        var creationFailure = new InvalidOperationException("timer creation failed");
+        time.BeforeCreate = () => throw creationFailure;
+
+        Should.Throw<InvalidOperationException>(() => sut.Add(
+            new NewItemIndicatorEntry("view-1", "counter-1", "message-2", time.GetUtcNow())))
+            .ShouldBeSameAs(creationFailure);
+
+        time.Timers.ShouldHaveSingleItem().DisposeCount.ShouldBe(1);
+        notifications.ShouldBe(1);
+        sut.Snapshot("view-1").ShouldBeEmpty();
+        time.BeforeCreate = null;
+        sut.Add(new NewItemIndicatorEntry("view-1", "counter-1", "message-3", time.GetUtcNow()));
+        time.Timers.Count.ShouldBe(2);
+        sut.Snapshot("view-1").ShouldHaveSingleItem().MessageId.ShouldBe("message-3");
+        notifications.ShouldBe(2);
+    }
+
+    [Fact]
+    public void State_ReentrantTimerCreation_DoesNotPublishIntoTheNewScope() {
+        RecordingTimerTimeProvider time = new(false, false);
+        MutableUserContextAccessor accessor = new("tenant-1", "user-1");
+        using NewItemIndicatorStateService sut = CreateScopedState(time, accessor);
+        int notifications = 0;
+        using IDisposable subscription = sut.Subscribe("view-1", () => notifications++);
+
+        time.BeforeCreate = () => {
+            time.BeforeCreate = null;
+            accessor.TenantId = "tenant-2";
+            sut.Add(new NewItemIndicatorEntry("view-1", "counter-1", "message-2", time.GetUtcNow()));
+        };
+        sut.Add(new NewItemIndicatorEntry("view-1", "counter-1", "message-1", time.GetUtcNow()));
+
+        time.Timers.Count.ShouldBe(2);
+        time.Timers[0].DisposeCount.ShouldBe(0);
+        time.Timers[1].DisposeCount.ShouldBe(1);
+        sut.Snapshot("view-1").ShouldHaveSingleItem().MessageId.ShouldBe("message-2");
         notifications.ShouldBe(1);
     }
 
@@ -319,7 +373,7 @@ public sealed class FcNewItemIndicatorTests : LayoutComponentTestBase {
     public void State_ConcurrentAddsForOneRow_LeaveExactlyOneEntryAndOneNotification() {
         // The producer publishes outside its own lock, so decision order and Add arrival order can
         // invert. Two threads aligned on a Barrier race distinct message IDs at the same
-        // (ViewKey, EntityKey). The invariant — one entry, one surviving timer, one notification,
+        // (ViewKey, EntityKey). The invariant — one entry, one timer creation, one notification,
         // provenance matching whichever call won — holds on every legal interleaving, so correct
         // code never fails while a non-atomic regression fails under repeated load.
         const int iterations = 1000;
@@ -376,11 +430,8 @@ public sealed class FcNewItemIndicatorTests : LayoutComponentTestBase {
                 winner.MessageId == "message-1" ? firstInstant : secondInstant,
                 $"Iteration {iteration}: the surviving entry mixed provenance from both calls.");
             Volatile.Read(ref notifications).ShouldBe(1, $"Iteration {iteration}: notification count.");
-            time.Timers.Count.ShouldBe(2, $"Iteration {iteration}: timer creation count.");
-            time.Timers.Count(timer => timer.DisposeCount == 0)
-                .ShouldBe(1, $"Iteration {iteration}: exactly one timer must survive.");
-            time.Timers.Count(timer => timer.DisposeCount == 1)
-                .ShouldBe(1, $"Iteration {iteration}: the losing speculative timer must be disposed.");
+            time.Timers.Count.ShouldBe(1, $"Iteration {iteration}: timer creation count.");
+            time.Timers[0].DisposeCount.ShouldBe(0, $"Iteration {iteration}: the winning timer stays active.");
         }
     }
 
@@ -535,6 +586,8 @@ public sealed class FcNewItemIndicatorTests : LayoutComponentTestBase {
 
         public List<RecordingTimer> Timers { get; } = [];
 
+        public Action? BeforeCreate { get; set; }
+
         /// <summary>The controllable clock; entries stamped from this provider stay deterministic.</summary>
         public DateTimeOffset UtcNow { get; set; } = new(2026, 4, 26, 12, 0, 0, TimeSpan.Zero);
 
@@ -547,6 +600,7 @@ public sealed class FcNewItemIndicatorTests : LayoutComponentTestBase {
             TimeSpan period) {
             _ = dueTime;
             _ = period;
+            BeforeCreate?.Invoke();
             RecordingTimer timer = new(callback, state, _throwOnDispose.Dequeue());
             Timers.Add(timer);
             return timer;

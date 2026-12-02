@@ -79,74 +79,76 @@ public sealed class NewItemIndicatorStateService : INewItemIndicatorStateService
         HashSet<string> affectedViewKeys = new(StringComparer.Ordinal);
         bool scopeBoundaryChanged = false;
         bool suppressed = false;
-        lock (_gate)
+        ITimer? uninstalledTimer = null;
+        try
         {
-            if (_disposed)
+            lock (_gate)
             {
-                return;
-            }
+                if (_disposed)
+                {
+                    return;
+                }
 
-            bool scopeValid = TryReadScope(out (string Tenant, string User)? currentScope);
-            if (!scopeValid)
-            {
-                _ = ApplyScopeBoundaryLocked(
+                bool scopeValid = TryReadScope(out (string Tenant, string User)? currentScope);
+                if (!ApplyScopeBoundaryLocked(
                     currentScope,
-                    scopeValid: false,
+                    scopeValid,
                     timers,
                     affectedViewKeys,
-                    ref scopeBoundaryChanged);
-            }
-            else
-            {
-                long generation = Interlocked.Increment(ref _generationCounter);
-                ITimer timer = _time.CreateTimer(
-                    static state =>
-                    {
-                        var context = (TimerState)state!;
-                        context.Owner.OnTimerFired(
-                            context.ViewKey,
-                            context.EntityKey,
-                            context.Generation);
-                    },
-                    new TimerState(this, entry.ViewKey, entry.EntityKey, generation),
-                    DefaultLifetime,
-                    Timeout.InfiniteTimeSpan);
-
-                bool installed = false;
-                try
+                    ref scopeBoundaryChanged))
                 {
-                    _ = ApplyScopeBoundaryLocked(
-                        currentScope,
-                        scopeValid: true,
-                        timers,
-                        affectedViewKeys,
-                        ref scopeBoundaryChanged);
-
-                    (string ViewKey, string EntityKey) key = (entry.ViewKey, entry.EntityKey);
-
-                    // First-wins decision; see INewItemIndicatorStateService.Add for the contract.
-                    installed = _entries.TryAdd(key, new TrackedEntry(entry, timer, generation));
-                    suppressed = !installed;
-                    if (installed)
-                    {
-                        _ = affectedViewKeys.Add(entry.ViewKey);
-                    }
+                    return;
                 }
-                finally
+
+                (string ViewKey, string EntityKey) key = (entry.ViewKey, entry.EntityKey);
+                if (_entries.ContainsKey(key))
                 {
-                    if (!installed)
+                    suppressed = true;
+                }
+                else
+                {
+                    long generation = ++_generationCounter;
+                    uninstalledTimer = _time.CreateTimer(
+                        static state =>
+                        {
+                            var context = (TimerState)state!;
+                            context.Owner.OnTimerFired(
+                                context.ViewKey,
+                                context.EntityKey,
+                                context.Generation);
+                        },
+                        new TimerState(this, entry.ViewKey, entry.EntityKey, generation),
+                        DefaultLifetime,
+                        Timeout.InfiniteTimeSpan);
+
+                    // A custom time provider can reenter during creation. Do not revive a disposed
+                    // service, publish into a different scope, or displace a reentrant winner.
+                    if (!_disposed && _scopeSnapshot == currentScope)
                     {
-                        DisposeTimer(timer);
+                        suppressed = !_entries.TryAdd(key, new TrackedEntry(entry, uninstalledTimer, generation));
+                        if (!suppressed)
+                        {
+                            uninstalledTimer = null;
+                            _ = affectedViewKeys.Add(entry.ViewKey);
+                        }
                     }
                 }
             }
         }
+        finally
+        {
+            if (uninstalledTimer is not null)
+            {
+                timers.Add(uninstalledTimer);
+            }
 
-        CompleteMutation(
-            timers,
-            affectedViewKeys,
-            scopeBoundaryChanged,
-            scopeBoundaryChanged ? "TenantOrUserTransition" : null);
+            // A timer creation failure must not strand timers or notifications from a scope change.
+            CompleteMutation(
+                timers,
+                affectedViewKeys,
+                scopeBoundaryChanged,
+                scopeBoundaryChanged ? "TenantOrUserTransition" : null);
+        }
 
         if (suppressed)
         {
