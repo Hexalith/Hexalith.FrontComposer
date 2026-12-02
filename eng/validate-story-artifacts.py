@@ -15,6 +15,7 @@ import unicodedata
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from functools import lru_cache
+from itertools import islice
 from pathlib import Path
 
 
@@ -67,6 +68,9 @@ TASK_HEADING_SEPARATORS = (" ", "-", "–", "—", ":", "(", "[")
 EXCLUDED_TASK_SUBSECTION_HEADINGS = frozenset({"review findings"})
 COMMIT_SCOPE_DISPOSITIONS_HEADING = "commit scope dispositions"
 COMMIT_SCOPE_DISPOSITIONS_LEVEL = 2
+COMMIT_SCOPE_TEXT_ROW_LIMIT = 12
+COMMIT_SCOPE_TEXT_PATH_LIMIT = 6
+COMMIT_SCOPE_TEXT_LINE_LIMIT = 350
 MARKDOWN_HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 MARKDOWN_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 INDENTED_CODE_COLUMNS = 4
@@ -1610,7 +1614,7 @@ def validate(args: argparse.Namespace) -> tuple[dict | None, list[str], list[str
         workspace_scope: frozenset[str] = frozenset()
         if bounded_unrelated:
             workspace_scope, workspace_scope_failure = workspace_classified_scope(
-                root, commit_evidence
+                root, commit_evidence, respect_submodule_ignore=not candidate_mode,
             )
             if workspace_scope_failure:
                 failures.append(workspace_scope_failure)
@@ -1634,15 +1638,10 @@ def validate(args: argparse.Namespace) -> tuple[dict | None, list[str], list[str
             if path_is_classified_unrelated(path, usable_unrelated)
         ]
         if unrelated_changed:
-            notices.append(
-                "unrelated dirty files documented for "
-                f"{story.relative_to(root).as_posix()}:\n"
-                + "\n".join(
-                    f"  - {format_git_path(path)}: "
-                    f"{format_report_value(classified_path_reason(path, bounded_unrelated))}"
-                    for path in unrelated_changed
-                )
-            )
+            notices.append(format_unrelated_notice(
+                story.relative_to(root).as_posix(), unrelated_changed, bounded_unrelated,
+                bounded=candidate_mode and not args.json,
+            ))
 
         if commit_evidence is not None:
             if args.json:
@@ -2610,6 +2609,7 @@ def run_subprocess(
     cwd: Path | None = None,
     *,
     text: bool = True,
+    input_bytes: bytes | None = None,
 ) -> subprocess.CompletedProcess:
     """The single process boundary every git invocation goes through.
 
@@ -2628,7 +2628,7 @@ def run_subprocess(
             encoding="utf-8",
             errors="surrogateescape",
         )
-    return subprocess.run(args, cwd=cwd, check=False, capture_output=True)
+    return subprocess.run(args, cwd=cwd, check=False, capture_output=True, input=input_bytes)
 
 
 def contains_undecodable_bytes(value: str) -> bool:
@@ -2657,9 +2657,11 @@ def run_git_checked(root: Path, args: list[str], operation: str) -> subprocess.C
     return result
 
 
-def run_git_checked_bytes(root: Path, args: list[str], operation: str) -> subprocess.CompletedProcess[bytes]:
+def run_git_checked_bytes(
+    root: Path, args: list[str], operation: str, *, input_bytes: bytes | None = None,
+) -> subprocess.CompletedProcess[bytes]:
     try:
-        result = run_subprocess(args, root, text=False)
+        result = run_subprocess(args, root, text=False, input_bytes=input_bytes)
     except (FileNotFoundError, OSError) as exc:
         raise RuntimeError(f"git failure while {operation}: {exc}") from exc
     if result.returncode != 0:
@@ -2859,6 +2861,48 @@ def historical_owned_authorization_failures(
     return failures
 
 
+def collect_commit_paths(root: Path, shas: list[str]) -> dict[str, list[str]]:
+    if not shas:
+        return {}
+
+    # --cc only changes merge diffs. The status field makes record boundaries
+    # unambiguous even if a pathname itself is a full SHA. --always is essential:
+    # every requested commit must produce a header, including empty diffs.
+    result = run_git_checked_bytes(
+        root,
+        ["git", "diff-tree", "--stdin", "--root", "--cc", "--always", "--name-status",
+         "-z", "--no-renames", "--no-color", "--ignore-submodules=none", "-r", "--diff-filter=ACMRTD"],
+        "listing changed paths for the commit range",
+        input_bytes=("\n".join(shas) + "\n").encode("ascii"),
+    )
+    if not result.stdout.endswith(b"\0"):
+        raise RuntimeError("git failure while parsing commit paths: output lacks a trailing NUL")
+
+    expected = iter(sha.encode("ascii") for sha in shas)
+    pending = next(expected, None)
+    # Iterate fields without making a second copy of the complete batch output.
+    fields = (match[1] for match in re.finditer(rb"([^\0]*)\0", result.stdout))
+    paths: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    for field in fields:
+        if re.fullmatch(rb"[0-9a-f]{40}", field):
+            if field != pending:
+                raise RuntimeError("git failure while parsing commit paths: unexpected commit header")
+            current = paths[field.decode("ascii")] = []
+            pending = next(expected, None)
+            continue
+        if current is None or not re.fullmatch(rb"[ADMT]+", field):
+            raise RuntimeError("git failure while parsing commit paths: unexpected status field")
+        # Rename and copy detection are disabled, so each status has one path.
+        path = next(fields, b"")
+        if not path:
+            raise RuntimeError("git failure while parsing commit paths: missing path after status")
+        current.append(path.decode("utf-8", errors="surrogateescape"))
+    if pending is not None:
+        raise RuntimeError(f"git failure while parsing commit paths: missing commit {pending.decode('ascii')}")
+    return paths
+
+
 def collect_commit_scope_evidence(
     root: Path,
     base_ref: str,
@@ -2925,6 +2969,8 @@ def collect_commit_scope_evidence(
             if len(parts) != 3:
                 raise RuntimeError(f"git failure while parsing commit evidence: malformed log row {line!r}")
             sha, parents, subject = parts
+            if re.fullmatch(r"[0-9a-f]{40}", sha) is None:
+                raise RuntimeError("git failure while parsing commit evidence: invalid commit header")
             parent_list = [parent for parent in parents.split() if parent]
             if contains_undecodable_bytes(subject):
                 # Git subjects are bytes; a non-UTF-8 one used to surface as an
@@ -2943,6 +2989,16 @@ def collect_commit_scope_evidence(
         for sha in undecodable_subjects
     )
     range_shas = {sha for sha, _, _ in commit_rows}
+    if len(range_shas) != len(commit_rows):
+        failures.append("git failure while parsing commit evidence: duplicate commit header")
+        return None, failures
+
+    try:
+        paths_by_commit = collect_commit_paths(root, [sha for sha, _, _ in commit_rows])
+    except RuntimeError as exc:
+        failures.append(str(exc))
+        return None, failures
+
     for sha in metadata.commit_scope_dispositions:
         if sha not in range_shas:
             failures.append(
@@ -2965,32 +3021,7 @@ def collect_commit_scope_evidence(
             HISTORICAL_OWNED_MIXED_COMMIT,
         )
         is_merge = len(parents) > 1
-        try:
-            diff = run_git_checked_bytes(
-                root,
-                [
-                    "git",
-                    "diff-tree",
-                    "--cc" if is_merge else "--root",
-                    "--no-commit-id",
-                    "--name-only",
-                    "-z",
-                    "--no-renames",
-                    "-r",
-                    "--diff-filter=ACMRTD",
-                    sha,
-                    "--",
-                ],
-                f"listing paths for commit {sha}",
-            )
-        except RuntimeError as exc:
-            failures.append(str(exc))
-            continue
-        try:
-            paths = sorted(decode_nul_paths(diff.stdout))
-        except RuntimeError as exc:
-            failures.append(f"{exc} for commit {sha}")
-            continue
+        paths = sorted(paths_by_commit[sha])
         matches = matcher.search(subject) is not None
         inert_declaration = ""
         # Exclusions bound classification too. A `docs/_site` or `obj` path swept into a
@@ -3141,7 +3172,7 @@ def collect_commit_scope_evidence(
     )
 
 
-def collect_workspace_evidence(root: Path) -> WorkspaceEvidence:
+def collect_workspace_evidence(root: Path, *, respect_submodule_ignore: bool = False) -> WorkspaceEvidence:
     result = run_git_checked_bytes(
         root,
         [
@@ -3152,6 +3183,8 @@ def collect_workspace_evidence(root: Path) -> WorkspaceEvidence:
             "--porcelain=v1",
             "-z",
             "--untracked-files=all",
+            # Strict evidence must see gitlink changes even if the repository ignores them.
+            *([] if respect_submodule_ignore else ["--ignore-submodules=none"]),
         ],
         "collecting workspace evidence",
     )
@@ -3242,6 +3275,50 @@ def labelled_commit_paths(commit: CommitEvidence, file_list: dict[str, str]) -> 
         yield path, label
 
 
+def format_omission(count: int, singular: str) -> str:
+    noun = singular if count == 1 else singular + "s"
+    return f"({count} {noun} omitted)"
+
+
+def bound_detail_lines(lines: list[str]) -> int:
+    omitted = 0
+    for index, line in enumerate(lines):
+        if len(line) > COMMIT_SCOPE_TEXT_LINE_LIMIT:
+            # Drop the entire detail instead of splitting an escaped Git value.
+            commit_header = re.match(
+                r"^    - [0-9a-f]{40} \| (?:story-id=(?:match|no-match) \| disposition=[a-z-]+ \| )?", line,
+            )
+            if commit_header:
+                prefix = commit_header[0]
+            else:
+                prefix = line[:len(line) - len(line.lstrip())] + "- "
+            lines[index] = prefix + "(detail line omitted)"
+            omitted += 1
+    return omitted
+
+
+def format_unrelated_notice(
+    story_path: str, paths: list[str], unrelated: dict[str, str], *, bounded: bool,
+) -> str:
+    story_label = format_git_path(story_path) if bounded else story_path
+    lines = [f"unrelated dirty files documented for {story_label}:"]
+    visible = paths[:COMMIT_SCOPE_TEXT_ROW_LIMIT] if bounded else paths
+    lines.extend(
+        f"  - {format_git_path(path)}: {format_report_value(classified_path_reason(path, unrelated))}"
+        for path in visible
+    )
+    if bounded:
+        long_lines = bound_detail_lines(lines)
+        omitted = len(paths) - len(visible)
+        if omitted:
+            lines.append("  - " + format_omission(omitted, "path"))
+        if long_lines:
+            lines.append("  " + format_omission(long_lines, "oversized detail line"))
+        if omitted or long_lines:
+            lines.append("  Rerun with --json for complete commit scope evidence.")
+    return "\n".join(lines)
+
+
 def format_commit_row(commit: CommitEvidence, file_list: dict[str, str]) -> list[str]:
     if commit.classification == "no-resolution" and not commit.inert_declaration:
         return [f"    - {commit.sha} | {format_report_value(commit.subject)}"]
@@ -3263,8 +3340,10 @@ def format_commit_row(commit: CommitEvidence, file_list: dict[str, str]) -> list
     )
     if not commit.paths:
         lines.append("      - (no paths)")
-    for path, label in labelled_commit_paths(commit, file_list):
+    for path, label in islice(labelled_commit_paths(commit, file_list), COMMIT_SCOPE_TEXT_PATH_LIMIT):
         lines.append(f"      - {label} | {format_git_path(path)}")
+    if len(commit.paths) > COMMIT_SCOPE_TEXT_PATH_LIMIT:
+        lines.append("      - " + format_omission(len(commit.paths) - COMMIT_SCOPE_TEXT_PATH_LIMIT, "path"))
     return lines
 
 
@@ -3316,18 +3395,18 @@ def format_commit_scope_evidence(
         f"  story-id: {evidence.story_id}",
         f"  baseline: {evidence.baseline}",
         f"  candidate: {evidence.candidate}",
-        "  non-merge commits:",
     ]
-    if not evidence.commits:
-        lines.append("    - (none)")
-    for commit in evidence.commits:
-        lines.extend(format_commit_row(commit, file_list))
-
-    lines.append("  merges:")
-    if not evidence.merges:
-        lines.append("    - (none)")
-    for merge in evidence.merges:
-        lines.extend(format_commit_row(merge, file_list))
+    omitted = False
+    for label, rows in (("non-merge commit", evidence.commits), ("merge", evidence.merges)):
+        lines.append(f"  {label}s:")
+        if not rows:
+            lines.append("    - (none)")
+        for commit in rows[:COMMIT_SCOPE_TEXT_ROW_LIMIT]:
+            lines.extend(format_commit_row(commit, file_list))
+            omitted |= len(commit.paths) > COMMIT_SCOPE_TEXT_PATH_LIMIT
+        if len(rows) > COMMIT_SCOPE_TEXT_ROW_LIMIT:
+            lines.append("    - " + format_omission(len(rows) - COMMIT_SCOPE_TEXT_ROW_LIMIT, label))
+            omitted = True
 
     lines.append("  workspace:")
     for label, paths in (
@@ -3339,7 +3418,7 @@ def format_commit_scope_evidence(
         lines.append(f"    {label}:")
         if not paths:
             lines.append("      - (none)")
-        for path in paths:
+        for path in paths[:COMMIT_SCOPE_TEXT_ROW_LIMIT]:
             reason = classified_path_reason(path, unrelated)
             suffix = (
                 f" | documented-unrelated={format_report_value(reason)}"
@@ -3347,6 +3426,9 @@ def format_commit_scope_evidence(
                 else ""
             )
             lines.append(f"      - {format_git_path(path)}{suffix}")
+        if len(paths) > COMMIT_SCOPE_TEXT_ROW_LIMIT:
+            lines.append("      - " + format_omission(len(paths) - COMMIT_SCOPE_TEXT_ROW_LIMIT, "path"))
+            omitted = True
 
     lines.append("    documented-unrelated:")
     if not unrelated:
@@ -3357,7 +3439,7 @@ def format_commit_scope_evidence(
         "untracked": evidence.workspace.untracked,
         "unresolved": evidence.workspace.unresolved,
     }
-    for entry, reason in sorted(unrelated.items()):
+    for entry, reason in sorted(unrelated.items())[:COMMIT_SCOPE_TEXT_ROW_LIMIT]:
         states = [
             label
             for label, paths in workspace_states.items()
@@ -3368,6 +3450,15 @@ def format_commit_scope_evidence(
             f"      - {format_git_path(entry)} | state={state} | "
             f"reason={format_report_value(reason)}"
         )
+    if len(unrelated) > COMMIT_SCOPE_TEXT_ROW_LIMIT:
+        lines.append("      - " + format_omission(len(unrelated) - COMMIT_SCOPE_TEXT_ROW_LIMIT, "declaration"))
+        omitted = True
+
+    long_lines = bound_detail_lines(lines)
+    if long_lines:
+        lines.append("  " + format_omission(long_lines, "oversized detail line"))
+    if omitted or long_lines:
+        lines.append("  Rerun with --json for complete commit scope evidence.")
     return "\n".join(lines)
 
 
@@ -3457,7 +3548,7 @@ def declared_non_owning_paths(
 
 
 def workspace_classified_scope(
-    root: Path, evidence: "CommitScopeEvidence | None"
+    root: Path, evidence: "CommitScopeEvidence | None", *, respect_submodule_ignore: bool = True,
 ) -> tuple[frozenset[str], str]:
     """Paths whose state is uncommitted, and the reason when that cannot be known.
 
@@ -3476,7 +3567,7 @@ def workspace_classified_scope(
         workspace = evidence.workspace
     else:
         try:
-            workspace = collect_workspace_evidence(root)
+            workspace = collect_workspace_evidence(root, respect_submodule_ignore=respect_submodule_ignore)
         except RuntimeError as exc:
             return frozenset(), (
                 "classified-path coverage cannot be bounded to workspace state: "

@@ -23,8 +23,11 @@ python3 eng/validate-story-artifacts.py --story <story-file> --candidate HEAD
 ## Invocation
 
 Strict mode is the `--candidate` form above. It uses Git 2.30 or later for
-option-safe revision lookup. It requires a story artifact and a resolvable baseline, and it reports every commit in `baseline..candidate` plus the
-current workspace. After collecting the evidence, the validator resolves both refs again.
+option-safe revision lookup. It requires a story artifact and a resolvable baseline, and it checks every commit in `baseline..candidate` plus the
+current workspace. It collects the commit paths in one batched Git diff while
+keeping merge-resolution paths and pathless commits separate. Strict mode
+includes Git submodule changes even if the repository ignores them. After collecting
+the evidence, the validator resolves both refs again.
 If a ref resolves to a different commit, validation fails and reports both commits.
 A ref that can no longer be resolved also fails validation.
 
@@ -48,8 +51,8 @@ Excluded by default: `.git/**`, `**/bin/**`, `**/obj/**`, `**/node_modules/**`,
 `docs/_site/**`, and `_bmad-output/story-automator/**`. Each pattern matches the named
 directory wherever it sits, including at the repository root, and covers the directory
 entry itself as well as the tree beneath it. Exclusions bound classification and both
-halves of reconciliation. An excluded path is still printed, labelled `excluded`, and
-carries no ownership; it also cannot make a story commit `interleaved`.
+halves of reconciliation. An excluded path remains in full JSON evidence and is
+labelled `excluded` there and whenever shown in the text notice. It carries no ownership; it also cannot make a story commit `interleaved`.
 
 One carve-out: paths supplied with `--changed-file` bypass git discovery *and*
 exclusion filtering, because naming a path explicitly is a stronger signal than a
@@ -64,6 +67,14 @@ and the evidence report and notices print to stdout. The validator flushes the r
 before writing failures. Redirect stderr to stdout (`2>&1`) to preserve that order
 in a single stream. An invalid invocation prints only the invocation error and
 validates nothing.
+
+The default text **Commit scope evidence** notice shows up to 12 commits in each
+of the non-merge and merge sections, six paths per shown commit, and 12 entries
+in each workspace or documented-unrelated section. The separate strict text
+notice for documented unrelated paths also shows up to 12 entries. Both notices
+omit individual detail lines that exceed 350 characters. The notice counts omitted entries and
+points to `--json` for the complete evidence. These limits do not change
+validation, failures, JSON output, or legacy text.
 
 For automation, add `--json` to the strict command. Read `failures` and `notices`
 as arrays of strings. The `evidence` object contains the resolved `baseline` and

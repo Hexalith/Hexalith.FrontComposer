@@ -8391,7 +8391,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add
 location: baseline..candidate
 source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
 reason: summary: Bound the cost and volume of the strict commit-scope report. evidence: `collect_commit_scope_evidence` runs one `git diff-tree` subprocess per non-merge commit in `baseline..candidate` with no cap on range size, and `main` prints the entire commit-scope notice to stdout on every run including failures. A long-lived baseline yields hundreds of subprocesses and a report longer than the failure it explains; there is no `--quiet` or `--limit`.
-status: open
+status: done 2026-12-03
+resolution: Batch strict commit path collection in one Git process. Bound text previews while retaining complete JSON and fail-closed classification.
 
 ### DW-1869: Verify that each candidate package's primary DLL has the expected assembly identity.
 

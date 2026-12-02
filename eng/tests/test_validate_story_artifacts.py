@@ -1669,6 +1669,234 @@ class CommitScopeEvidenceTests(unittest.TestCase):
             command.extend(("--exclude", pattern))
         return run(command, root)
 
+    def test_commit_paths_use_one_process_for_empty_normal_and_merge_diffs(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            baseline = init_repo(root)
+            main_branch = git(root, "branch", "--show-current").stdout.strip()
+            empty_result = git(root, "commit", "--allow-empty", "-m", "docs: empty")
+            self.assertEqual(empty_result.returncode, 0, empty_result.stderr)
+            empty = git(root, "rev-parse", "HEAD").stdout.strip()
+            # A filename can be the SHA of an adjacent record, so matching
+            # hashes instead of parsing a status-then-path field is unsafe.
+            owned = commit_files(root, "fix(9.7): SHA-shaped path", {empty: "content"})
+            git(root, "checkout", "-b", "side")
+            side = commit_files(root, "docs: side", {"side.txt": "side"})
+            git(root, "checkout", main_branch)
+            merge_result = git(root, "merge", "--no-ff", "side", "-m", "Merge side")
+            self.assertEqual(merge_result.returncode, 0, merge_result.stderr)
+            merge = git(root, "rev-parse", "HEAD").stdout.strip()
+            self.write_story(root, baseline, [empty])
+            story = root / self.story_path
+            metadata = VALIDATOR_MODULE.parse_story_metadata(story)
+
+            with mock.patch.object(
+                VALIDATOR_MODULE, "run_subprocess", wraps=VALIDATOR_MODULE.run_subprocess,
+            ) as process:
+                evidence, failures = VALIDATOR_MODULE.collect_commit_scope_evidence(
+                    root, baseline, "HEAD", metadata, story,
+                )
+
+            self.assertEqual(failures, [])
+            self.assertIsNotNone(evidence)
+            self.assertEqual([(row.sha, row.paths) for row in evidence.commits],
+                             [(empty, []), (owned, [empty]), (side, ["side.txt"])])
+            self.assertEqual([(row.sha, row.paths, row.classification) for row in evidence.merges],
+                             [(merge, [], "no-resolution")])
+            [diff] = [call for call in process.call_args_list if call.args[0][:2] == ["git", "diff-tree"]]
+            self.assertEqual(diff.kwargs["input_bytes"], ("\n".join([empty, owned, side, merge]) + "\n").encode())
+            self.assertIn("--stdin", diff.args[0])
+
+    def test_commit_paths_fail_closed_on_invalid_batch_framing(self) -> None:
+        first, second = "a" * 40, "b" * 40
+        cases = (
+            (first.encode(), "lacks a trailing NUL"),
+            (first.encode() + b"\0", f"missing commit {second}"),
+            (second.encode() + b"\0", "unexpected commit header"),
+            (first.encode() + b"\0A\0", "missing path after status"),
+            (first.encode() + b"\0R100\0one\0two\0", "unexpected status field"),
+        )
+        for output, failure in cases:
+            with self.subTest(failure=failure), mock.patch.object(
+                VALIDATOR_MODULE, "run_git_checked_bytes",
+                return_value=subprocess.CompletedProcess([], 0, stdout=output, stderr=b""),
+            ):
+                with self.assertRaisesRegex(RuntimeError, failure):
+                    VALIDATOR_MODULE.collect_commit_paths(REPO_ROOT, [first, second])
+
+    def test_strict_scope_preserves_gitlinks_hidden_by_submodule_ignore(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "checkout"
+            source = Path(temp) / "source"
+            for repo in (root, source):
+                repo.mkdir()
+                init_repo(repo)
+            path = "references/fixture"
+            commands = (
+                ("-c", "protocol.file.allow=always", "submodule", "add", str(source), path),
+                ("config", "-f", ".gitmodules", f"submodule.{path}.ignore", "all"),
+                ("add", ".gitmodules"),
+                ("commit", "-m", "docs: baseline with ignored submodule"),
+            )
+            for args in commands:
+                result = git(root, *args)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            baseline = git(root, "rev-parse", "HEAD").stdout.strip()
+            checkout = root / path
+            git(checkout, "config", "user.email", "test@example.invalid")
+            git(checkout, "config", "user.name", "Story Validator Test")
+            commit_files(checkout, "docs: first gitlink advance", {"README.md": "first"})
+            for args in (("add", "-f", path), ("commit", "-m", "fix(9.7): advance gitlink")):
+                result = git(root, *args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+            commit_files(checkout, "docs: second gitlink advance", {"README.md": "second"})
+            self.write_story(root, baseline, [path])
+
+            previous = git(root, "diff-tree", "--root", "--no-commit-id", "--name-only",
+                           "-z", "--no-renames", "-r", "--diff-filter=ACMRTD", "HEAD", "--")
+            self.assertEqual(previous.returncode, 0, previous.stderr)
+            self.assertEqual(previous.stdout, "")
+            legacy = VALIDATOR_MODULE.collect_workspace_evidence(root, respect_submodule_ignore=True)
+            self.assertEqual(legacy.unstaged, [])
+
+            result = self.validate(root, json_report=True)
+
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            evidence = json.loads(result.stdout)["evidence"]
+            [row] = evidence["commits"]
+            self.assertEqual(row["paths"], [{"path": path, "label": "owned"}])
+            self.assertEqual(evidence["workspace"]["unstaged"], [path])
+
+    def test_commit_path_framing_failure_returns_null_json_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            baseline = init_repo(root)
+            commit_files(root, "fix(9.7): add delivery", {"src/owned.txt": "owned"})
+            self.write_story(root, baseline, ["src/owned.txt"])
+            original = VALIDATOR_MODULE.run_git_checked_bytes
+
+            def malformed_diff(root, args, operation, **kwargs):
+                if args[:2] == ["git", "diff-tree"]:
+                    return subprocess.CompletedProcess(args, 0, stdout=b"unterminated", stderr=b"")
+                return original(root, args, operation, **kwargs)
+
+            with (
+                mock.patch.object(VALIDATOR_MODULE, "run_git_checked_bytes", side_effect=malformed_diff),
+                mock.patch.object(sys, "argv", [str(VALIDATOR), "--project-root", str(root),
+                                                "--story", self.story_path, "--candidate", "HEAD",
+                                                "--json", "--skip-sentinel"]),
+                mock.patch("builtins.print") as output,
+            ):
+                self.assertEqual(VALIDATOR_MODULE.main(), 1)
+
+            report = json.loads(output.call_args.args[0])
+            self.assertIsNone(report["evidence"])
+            self.assertTrue(any("lacks a trailing NUL" in failure for failure in report["failures"]))
+
+    def test_unrelated_notice_is_bounded_only_in_strict_text(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            baseline = init_repo(root)
+            limit = VALIDATOR_MODULE.COMMIT_SCOPE_TEXT_ROW_LIMIT
+            paths = [f"notes/scratch-{i:02}.txt" for i in range(limit + 1)]
+            for path in paths:
+                write(root / path, "scratch")
+            long_reason = "scratch " + ("y" * VALIDATOR_MODULE.COMMIT_SCOPE_TEXT_LINE_LIMIT)
+            self.write_story(root, baseline, [], unrelated="\n".join(
+                f"- `{path}` - {long_reason if path == paths[0] else 'scratch'}." for path in paths
+            ))
+
+            text = self.validate(root)
+            raw = self.validate(root, json_report=True)
+            legacy = run([sys.executable, str(VALIDATOR), "--project-root", str(root),
+                          "--story", self.story_path, "--skip-sentinel"], root)
+
+            self.assertEqual(text.returncode, 0, text.stdout + text.stderr)
+            self.assertEqual(raw.returncode, 0, raw.stdout + raw.stderr)
+            self.assertEqual(legacy.returncode, 0, legacy.stdout + legacy.stderr)
+            notice = text.stdout.split("Commit scope evidence:", 1)[0]
+            self.assertNotIn(long_reason, notice)
+            self.assertNotIn(paths[-1], text.stdout)
+            self.assertIn("(1 path omitted)", notice)
+            self.assertIn("(1 oversized detail line omitted)", notice)
+            self.assertIn("Rerun with --json", notice)
+            report = json.loads(raw.stdout)
+            self.assertEqual(sorted(report["evidence"]["documented_unrelated"]), paths)
+            self.assertIn(long_reason, report["notices"][0])
+            self.assertIn(paths[-1], legacy.stdout)
+            self.assertIn(long_reason, legacy.stdout)
+            self.assertNotIn("omitted", legacy.stdout)
+
+    def test_text_summarizes_large_ranges_without_changing_json_or_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            baseline = init_repo(root)
+            limit = VALIDATOR_MODULE.COMMIT_SCOPE_TEXT_ROW_LIMIT
+            path_limit = VALIDATOR_MODULE.COMMIT_SCOPE_TEXT_PATH_LIMIT
+            subject = "docs: " + ("x" * VALIDATOR_MODULE.COMMIT_SCOPE_TEXT_LINE_LIMIT)
+            first_paths = {f"notes/path-{i:02}.txt": "unrelated" for i in range(path_limit + 3)}
+            first = commit_files(root, subject, first_paths)
+            for i in range(limit):
+                empty = git(root, "commit", "--allow-empty", "-m", f"docs: filler {i}")
+                self.assertEqual(empty.returncode, 0, empty.stderr)
+            last = commit_files(root, "fix(9.7): hidden interleaving", {
+                "src/listed.txt": "content",
+                "notes/unowned-final.txt": "unlisted",
+            })
+            self.write_story(root, baseline, ["src/listed.txt"])
+
+            text = self.validate(root)
+            raw = self.validate(root, json_report=True)
+
+            self.assertEqual(text.returncode, 1, text.stdout + text.stderr)
+            self.assertEqual(raw.returncode, 1, raw.stdout + raw.stderr)
+            self.assertNotIn("hidden interleaving", text.stdout)
+            self.assertIn(f"interleaved story commit {last}", text.stderr)
+            self.assertIn("notes/unowned-final.txt", text.stderr)
+            self.assertIn("(2 non-merge commits omitted)", text.stdout)
+            self.assertIn("(3 paths omitted)", text.stdout)
+            self.assertIn("(1 oversized detail line omitted)", text.stdout)
+            self.assertIn(f"{first} | story-id=no-match | disposition=unrelated | (detail line omitted)", text.stdout)
+            self.assertIn("Rerun with --json", text.stdout)
+            last_previous_path = list(first_paths)[-1]
+            self.assertNotIn(last_previous_path, text.stdout)
+
+            result = json.loads(raw.stdout)
+            self.assertTrue(any(f"interleaved story commit {last}" in line for line in result["failures"]))
+            rows = result["evidence"]["commits"]
+            self.assertEqual(len(rows), limit + 2)
+            self.assertEqual((rows[0]["sha"], rows[0]["subject"]), (first, subject))
+            self.assertEqual([item["path"] for item in rows[0]["paths"]], list(first_paths))
+            self.assertEqual(rows[-1]["sha"], last)
+
+    def test_text_bounds_workspace_and_merge_sections_without_bounding_json(self) -> None:
+        limit = VALIDATOR_MODULE.COMMIT_SCOPE_TEXT_ROW_LIMIT
+        paths = [f"notes/path-{i:02}.txt" for i in range(limit + 1)]
+        merges = [
+            VALIDATOR_MODULE.CommitEvidence(
+                sha=f"{i:040x}", subject=f"merge {i}", classification="no-resolution",
+                paths=[], story_id_matches=False, disposition_reason="",
+            )
+            for i in range(limit + 1)
+        ]
+        workspace = VALIDATOR_MODULE.WorkspaceEvidence(paths, paths, paths, paths)
+        evidence = VALIDATOR_MODULE.CommitScopeEvidence(
+            story_id="9.7", baseline="0" * 40, candidate="1" * 40, commits=[], merges=merges,
+            workspace=workspace,
+        )
+        unrelated = dict.fromkeys(paths, "unrelated")
+
+        text = VALIDATOR_MODULE.format_commit_scope_evidence(evidence, {}, unrelated)
+        full = VALIDATOR_MODULE.commit_scope_json(evidence, {}, unrelated)
+
+        self.assertIn("(1 merge omitted)", text)
+        self.assertEqual(text.count("(1 path omitted)"), 4)
+        self.assertIn("(1 declaration omitted)", text)
+        self.assertNotIn(paths[-1], text)
+        self.assertTrue(all(paths == value for value in full["workspace"].values()))
+        self.assertEqual(len(full["merges"]), limit + 1)
+        self.assertEqual(full["documented_unrelated"], unrelated)
+
     def test_combined_output_prints_evidence_before_failures(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -3220,7 +3448,7 @@ class CommitScopeEvidenceTests(unittest.TestCase):
                 stdout=f"{candidate}\x1f{baseline}\x1ffix: caf\udce9 subject\n",
                 stderr="",
             )
-            paths = subprocess.CompletedProcess([], 0, stdout=b"", stderr=b"")
+            paths = subprocess.CompletedProcess([], 0, stdout=candidate.encode() + b"\0", stderr=b"")
             workspace = VALIDATOR_MODULE.WorkspaceEvidence([], [], [], [])
 
             with (
@@ -3542,47 +3770,42 @@ class BootstrapOwnedAuthorizationTests(unittest.TestCase):
                     "--candidate",
                     STORY_9_7_DELIVERY_COMMIT,
                     "--skip-sentinel",
+                    "--json",
                 ],
                 root,
             )
 
             self.assertTrue(story.is_file())
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            bootstrap_start = result.stdout.index(
-                f"    - {self.validator.BOOTSTRAP_OWNED_COMMIT} |"
-            )
-            shared_start = result.stdout.index(
-                "    - 2dcc43fea9aa39c42d15b1028fa5ef774b5d8b06 |"
-            )
-            bootstrap_report = result.stdout[bootstrap_start:shared_start]
-            shared_end = result.stdout.index("\n    - ", shared_start + 1)
-            shared_report = result.stdout[shared_start:shared_end]
-            self.assertIn("story-id=no-match | disposition=bootstrap-owned", bootstrap_report)
+            rows = {row["sha"]: row for row in json.loads(result.stdout)["evidence"]["commits"]}
+            bootstrap = rows[self.validator.BOOTSTRAP_OWNED_COMMIT]
+            self.assertFalse(bootstrap["story_id_matches"])
+            self.assertEqual(bootstrap["classification"], "bootstrap-owned")
+            labels = {item["path"]: item["label"] for item in bootstrap["paths"]}
             for path in self.validator.BOOTSTRAP_OWNED_PATHS:
-                self.assertIn(f"      - owned | {path}", bootstrap_report)
-            self.assertIn(
-                "unowned | _bmad-output/implementation-artifacts/"
-                "spec-actions-29316660112-fix-cicd.md",
-                bootstrap_report,
+                self.assertEqual(labels[path], "owned")
+            self.assertEqual(
+                labels["_bmad-output/implementation-artifacts/spec-actions-29316660112-fix-cicd.md"],
+                "unowned",
             )
-            self.assertIn("story-id=no-match | disposition=shared", shared_report)
-            self.assertIn("listed-unowned | .github/workflows/quality.yml", shared_report)
-            self.assertIn(
-                "listed-unowned | tests/Hexalith.FrontComposer.Shell.Tests/"
-                "Governance/CiGovernanceTests.cs",
-                shared_report,
+            shared = rows["2dcc43fea9aa39c42d15b1028fa5ef774b5d8b06"]
+            self.assertFalse(shared["story_id_matches"])
+            self.assertEqual(shared["classification"], "shared")
+            labels = {item["path"]: item["label"] for item in shared["paths"]}
+            self.assertEqual(labels[".github/workflows/quality.yml"], "listed-unowned")
+            self.assertEqual(
+                labels["tests/Hexalith.FrontComposer.Shell.Tests/Governance/CiGovernanceTests.cs"],
+                "listed-unowned",
             )
-            self.assertNotIn("      - owned | .github/workflows/quality.yml", shared_report)
-            self.assertIn(
-                "c4df029050cb241f74cafd04a01f7718eae1ec0c | story-id=no-match | disposition=shared",
-                result.stdout,
-            )
-            submodule_commit = result.stdout[
-                result.stdout.index("    - 5817f191") :
-            ]
-            self.assertIn("story-id=match | disposition=owned", submodule_commit)
-            self.assertIn("owned | references/Hexalith.EventStore", submodule_commit)
-            self.assertIn("owned | references/Hexalith.Tenants", submodule_commit)
+            later_shared = rows["c4df029050cb241f74cafd04a01f7718eae1ec0c"]
+            self.assertFalse(later_shared["story_id_matches"])
+            self.assertEqual(later_shared["classification"], "shared")
+            [submodule_commit] = [row for sha, row in rows.items() if sha.startswith("5817f191")]
+            self.assertTrue(submodule_commit["story_id_matches"])
+            self.assertEqual(submodule_commit["classification"], "owned")
+            labels = {item["path"]: item["label"] for item in submodule_commit["paths"]}
+            self.assertEqual(labels["references/Hexalith.EventStore"], "owned")
+            self.assertEqual(labels["references/Hexalith.Tenants"], "owned")
 
     def assert_bootstrap_has_no_ownership(
         self,
@@ -3599,23 +3822,12 @@ class BootstrapOwnedAuthorizationTests(unittest.TestCase):
             if commit.sha == self.validator.BOOTSTRAP_OWNED_COMMIT
         )
         self.assertEqual(bootstrap.classification, "unmapped")
-        report = self.validator.format_commit_scope_evidence(
-            evidence,
-            metadata.file_list,
-            {},
-        )
-        bootstrap_start = report.index(
-            f"    - {self.validator.BOOTSTRAP_OWNED_COMMIT} |"
-        )
-        shared_start = report.index(
-            "    - 2dcc43fea9aa39c42d15b1028fa5ef774b5d8b06 |",
-            bootstrap_start,
-        )
-        bootstrap_report = report[bootstrap_start:shared_start]
-        self.assertNotIn("disposition=bootstrap-owned", bootstrap_report)
+        rows = self.validator.commit_scope_json(evidence, metadata.file_list, {})["commits"]
+        [row] = [row for row in rows if row["sha"] == self.validator.BOOTSTRAP_OWNED_COMMIT]
+        self.assertNotEqual(row["classification"], "bootstrap-owned")
+        labels = {item["path"]: item["label"] for item in row["paths"]}
         for path in self.validator.BOOTSTRAP_OWNED_PATHS:
-            self.assertIn(f"      - listed-unowned | {path}", bootstrap_report)
-            self.assertNotIn(f"      - owned | {path}", bootstrap_report)
+            self.assertEqual(labels[path], "listed-unowned")
 
     @unittest.skipUnless(
         BOOTSTRAP_HISTORY_AVAILABLE,
@@ -3706,18 +3918,10 @@ class BootstrapOwnedAuthorizationTests(unittest.TestCase):
             if commit.sha == self.validator.BOOTSTRAP_OWNED_COMMIT
         )
         self.assertEqual(bootstrap.classification, "unmapped")
-        report = self.validator.format_commit_scope_evidence(
-            evidence,
-            metadata.file_list,
-            {},
-        )
-        bootstrap_report = report[
-            report.index(f"    - {self.validator.BOOTSTRAP_OWNED_COMMIT} |") : report.index(
-                "    - 2dcc43fea9aa39c42d15b1028fa5ef774b5d8b06 |"
-            )
-        ]
-        self.assertIn(f"listed-unowned | {historically_unowned}", bootstrap_report)
-        self.assertNotIn(f"      - owned | {historically_unowned}", bootstrap_report)
+        rows = self.validator.commit_scope_json(evidence, metadata.file_list, {})["commits"]
+        [row] = [row for row in rows if row["sha"] == self.validator.BOOTSTRAP_OWNED_COMMIT]
+        labels = {item["path"]: item["label"] for item in row["paths"]}
+        self.assertEqual(labels[historically_unowned], "listed-unowned")
 
     @unittest.skipUnless(
         BOOTSTRAP_HISTORY_AVAILABLE,
@@ -3895,7 +4099,7 @@ class HistoricalOwnedAuthorizationTests(unittest.TestCase):
         # Copying it into this clone would introduce an unrelated dirty path.
         return run([
             sys.executable, str(VALIDATOR), "--project-root", str(root),
-            "--story", self.validator.HISTORICAL_OWNED_STORY_PATH, "--candidate", "HEAD",
+            "--story", self.validator.HISTORICAL_OWNED_STORY_PATH, "--candidate", "HEAD", "--json",
         ], root)
 
     @unittest.skipIf(
@@ -3908,20 +4112,18 @@ class HistoricalOwnedAuthorizationTests(unittest.TestCase):
             root = self.clone_review_candidate(temp)
             result = self.validate(root)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            rows = {row["sha"]: row for row in json.loads(result.stdout)["evidence"]["commits"]}
             for mixed in (False, True):
                 authorization = self.authorization(mixed)
-                start = result.stdout.index(f"    - {authorization['sha']} |")
-                end = result.stdout.find("\n    - ", start + 1)
-                report = result.stdout[start:end if end != -1 else None]
-                lines = report.splitlines()
-                match = "match" if mixed else "no-match"
-                self.assertIn(f"story-id={match} | disposition=historical-owned", report)
+                row = rows[authorization["sha"]]
+                self.assertEqual(row["story_id_matches"], mixed)
+                self.assertEqual(row["classification"], "historical-owned")
+                labels = {item["path"]: item["label"] for item in row["paths"]}
                 for path in authorization["paths"] & authorization["file_list"]:
-                    self.assertIn(f"      - owned | {path}", lines)
+                    self.assertEqual(labels[path], "owned")
                 if mixed:
                     for path in self.validator.HISTORICAL_OWNED_MIXED_UNOWNED_PATHS:
-                        self.assertIn(f"      - unowned | {path}", lines)
-                        self.assertNotIn(f"      - owned | {path}", lines)
+                        self.assertEqual(labels[path], "unowned")
 
     @unittest.skipUnless(HISTORICAL_HISTORY_AVAILABLE, "Story 13.7 recovery history is unavailable")
     def test_collector_refuses_copied_artifact_baseline_drift_and_ownership_expansion(self) -> None:
@@ -3968,13 +4170,16 @@ class HistoricalOwnedAuthorizationTests(unittest.TestCase):
                     self.assertEqual(len(targets), 2)
                     self.assertTrue(all(commit.classification == "historical-owned" for commit in targets))
                     self.assertTrue(all(commit.inert_declaration == kind for commit in targets))
-                    report = self.validator.format_commit_scope_evidence(evidence, metadata.file_list, {})
-                    self.assertEqual(report.count(f"ignored-declaration={kind}"), 2)
+                    rows = self.validator.commit_scope_json(evidence, metadata.file_list, {})["commits"]
+                    historical_rows = [row for row in rows if row["sha"] in declarations]
+                    self.assertEqual([row["ignored_declaration"] for row in historical_rows], [kind, kind])
                     changed = self.validator.collect_reconciled_changed_files(root, evidence, metadata.file_list, [], baseline)
                     self.assertTrue(self.validator.HISTORICAL_OWNED_DELIVERY_PATHS <= set(changed.files))
                     self.assertFalse(self.validator.HISTORICAL_OWNED_MIXED_UNOWNED_PATHS & set(changed.files))
+                    [mixed_row] = [row for row in historical_rows if row["sha"] == self.validator.HISTORICAL_OWNED_MIXED_COMMIT]
+                    labels = {item["path"]: item["label"] for item in mixed_row["paths"]}
                     for path in self.validator.HISTORICAL_OWNED_MIXED_UNOWNED_PATHS:
-                        self.assertIn(f"      - unowned | {path}\n", report)
+                        self.assertEqual(labels[path], "unowned")
 
     @unittest.skipUnless(HISTORICAL_HISTORY_AVAILABLE, "Story 13.7 recovery history is unavailable")
     def test_future_story_commits_still_fail_unmapped_and_interleaved(self) -> None:
@@ -3991,8 +4196,10 @@ class HistoricalOwnedAuthorizationTests(unittest.TestCase):
                     sha = commit_files(root, subject, files)
                     result = self.validate(root)
                     self.assertNotEqual(result.returncode, 0)
-                    self.assertRegex(result.stdout, rf"{sha} \| story-id=[^|]+ \| disposition={expected}")
-                    self.assertIn(f"{expected} story", result.stderr)
+                    output = json.loads(result.stdout)
+                    [row] = [row for row in output["evidence"]["commits"] if row["sha"] == sha]
+                    self.assertEqual(row["classification"], expected)
+                    self.assertTrue(any(f"{expected} story" in failure for failure in output["failures"]))
 
     @unittest.skipUnless(HISTORICAL_HISTORY_AVAILABLE, "Story 13.7 recovery history is unavailable")
     def test_exclusions_do_not_reshape_the_historical_authorization(self) -> None:
@@ -4006,9 +4213,10 @@ class HistoricalOwnedAuthorizationTests(unittest.TestCase):
                 root, metadata.baseline_commit, STORY_13_7_REVIEW_COMMIT, metadata, story, excludes,
             )
             self.assertEqual(failures, [])
-            report = self.validator.format_commit_scope_evidence(evidence, metadata.file_list, {})
-            self.assertIn(f"excluded | {excluded_owned}", report)
-            self.assertIn("excluded | .github/workflows/quality.yml", report)
+            rows = self.validator.commit_scope_json(evidence, metadata.file_list, {})["commits"]
+            excluded_paths = {item["path"] for row in rows for item in row["paths"] if item["label"] == "excluded"}
+            self.assertIn(excluded_owned, excluded_paths)
+            self.assertIn(".github/workflows/quality.yml", excluded_paths)
             changed = self.validator.collect_reconciled_changed_files(
                 root, evidence, metadata.file_list, excludes, metadata.baseline_commit,
             )
