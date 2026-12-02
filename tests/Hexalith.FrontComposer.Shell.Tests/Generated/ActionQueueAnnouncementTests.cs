@@ -6,13 +6,17 @@ using Counter.Domain;
 
 using Fluxor;
 
+using Hexalith.FrontComposer.Contracts.Attributes;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Components.DataGrid;
+using Hexalith.FrontComposer.Shell.Components.Rendering;
+using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Services;
 using Hexalith.FrontComposer.Shell.State.DataGridNavigation;
 using Hexalith.FrontComposer.Shell.State.ExpandedRow;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.FluentUI.AspNetCore.Components;
 
 using NSubstitute;
 
@@ -25,6 +29,49 @@ public sealed class ActionQueueAnnouncementTests : GeneratedComponentTestBase
 {
     public ActionQueueAnnouncementTests() : base(typeof(CounterProjection).Assembly)
     {
+    }
+
+    /// <summary>Exercises the generated view with omitted and explicit role markers in the same manifest.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GeneratedActionQueueSelectsTheExactTemplateUnlessAmbiguous(bool duplicateExactRole)
+    {
+        _ = Services.AddSingleton(Substitute.For<IEmptyStateCtaResolver>());
+        _ = Services.AddFluxor(options => options.ScanTypes(typeof(ActionQueueAnnouncementProjectionFeature),
+            typeof(ActionQueueAnnouncementProjectionReducers)));
+        _ = Services.AddHexalithProjectionTemplates<ActionQueueAnnouncementProjection>();
+        if (duplicateExactRole)
+        {
+            _ = Services.AddHexalithProjectionTemplates([
+                new ProjectionTemplateDescriptor(typeof(ActionQueueAnnouncementProjection), ProjectionRole.ActionQueue,
+                    typeof(ActionQueueAnyRoleTemplate), ProjectionTemplateContractVersion.Current),
+            ]);
+        }
+
+        await InitializeStoreAsync();
+        IProjectionTemplateRegistry templates = Services.GetRequiredService<IProjectionTemplateRegistry>();
+        templates.Resolve(typeof(ActionQueueAnnouncementProjection), ProjectionRole.DetailRecord)
+            .ShouldNotBeNull().TemplateType.ShouldBe(typeof(ActionQueueAnyRoleTemplate));
+        IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
+        dispatcher.Dispatch(new ActionQueueAnnouncementProjectionLoadedAction("template-role-empty",
+            [new ActionQueueAnnouncementProjection { Id = "open", Status = StatusOverviewAnnouncementState.Open }])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+        IRenderedComponent<ActionQueueAnnouncementProjectionView> cut = Render<ActionQueueAnnouncementProjectionView>();
+        await cut.WaitForAssertionAsync(() =>
+        {
+            cut.FindComponents<ActionQueueAnyRoleTemplate>().ShouldBeEmpty();
+            if (duplicateExactRole)
+            {
+                cut.FindComponents<FcProjectionTemplateHost<ActionQueueAnnouncementProjection>>().ShouldBeEmpty();
+                cut.FindComponents<FluentDataGrid<ActionQueueAnnouncementProjection>>().Count.ShouldBe(1);
+            }
+            else
+            {
+                cut.FindComponent<ActionQueueExactTemplate>().Instance.Context.Role.ShouldBe(ProjectionRole.ActionQueue);
+                cut.FindComponents<FluentDataGrid<ActionQueueAnnouncementProjection>>().ShouldBeEmpty();
+            }
+        });
     }
 
     [Fact]

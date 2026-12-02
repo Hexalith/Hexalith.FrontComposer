@@ -1,10 +1,12 @@
 using System.Collections.Immutable;
+using System.Globalization;
 
 using Hexalith.FrontComposer.SourceTools.Emitters;
 using Hexalith.FrontComposer.SourceTools.Parsing;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 using Shouldly;
 
@@ -328,6 +330,61 @@ public sealed class ProjectionTemplateMarkerTests {
         source.ShouldContain("TimelineTemplate");
         source.ShouldContain("ProjectionRole.DetailRecord");
         source.ShouldContain("ProjectionRole.Timeline");
+    }
+
+    /// <summary>Proves an exact-role collision cannot suppress the role-agnostic registration.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExplicitZeroRoleIsDistinctFromOmittedRole(bool duplicateExactRole)
+    {
+        string exactTemplate = ValidTemplate
+            .Replace("ProjectionTemplateContractVersion.Current)]", "ProjectionTemplateContractVersion.Current, Role = ProjectionRole.ActionQueue)]", StringComparison.Ordinal)
+            .Replace("CounterCardTemplate", "QueueTemplate", StringComparison.Ordinal);
+        string[] sources = duplicateExactRole
+            ? [ValidProjection, ValidTemplate, exactTemplate, exactTemplate.Replace("QueueTemplate", "DuplicateQueueTemplate", StringComparison.Ordinal)]
+            : [ValidProjection, ValidTemplate, exactTemplate];
+        GeneratorDriverRunResult result = RunWithSources(sources);
+        IEnumerable<Diagnostic> collisions = result.Diagnostics.Where(static diagnostic => diagnostic.Id == "HFC1037");
+        if (duplicateExactRole)
+        {
+            Diagnostic collision = collisions.ShouldHaveSingleItem();
+            collision.Severity.ShouldBe(DiagnosticSeverity.Error);
+            string message = collision.GetMessage(CultureInfo.InvariantCulture);
+            message.ShouldContain("target projection 'global::TestDomain.CounterProjection' with role 'ActionQueue'");
+            message.ShouldContain("global::TestDomain.DuplicateQueueTemplate");
+            message.ShouldContain("global::TestDomain.QueueTemplate");
+        }
+        else
+        {
+            collisions.ShouldBeEmpty();
+        }
+
+        Dictionary<string, ExpressionSyntax> descriptorRoles = ManifestTree(result).GetRoot(TestContext.Current.CancellationToken)
+            .DescendantNodes()
+            .OfType<ObjectCreationExpressionSyntax>()
+            .ToDictionary(
+                static node => ReadArgument(node, "TemplateType").ShouldBeOfType<TypeOfExpressionSyntax>()
+                    .Type.ShouldBeOfType<QualifiedNameSyntax>().Right.Identifier.ValueText,
+                static node => UnwrapRole(ReadArgument(node, "Role")));
+        descriptorRoles.Count.ShouldBe(duplicateExactRole ? 1 : 2);
+        descriptorRoles["CounterCardTemplate"].ShouldBeOfType<LiteralExpressionSyntax>()
+            .IsKind(SyntaxKind.NullLiteralExpression).ShouldBeTrue();
+        if (!duplicateExactRole)
+        {
+            descriptorRoles["QueueTemplate"].ShouldBeOfType<MemberAccessExpressionSyntax>().Name.Identifier.ValueText
+                .ShouldBe("ActionQueue");
+        }
+
+        static ExpressionSyntax ReadArgument(ObjectCreationExpressionSyntax node, string name)
+            => node.ArgumentList!.Arguments.Single(argument => argument.NameColon?.Name.Identifier.ValueText == name).Expression;
+
+        static ExpressionSyntax UnwrapRole(ExpressionSyntax expression) => expression switch
+        {
+            CastExpressionSyntax cast => UnwrapRole(cast.Expression),
+            ParenthesizedExpressionSyntax parentheses => UnwrapRole(parentheses.Expression),
+            _ => expression,
+        };
     }
 
     [Fact]

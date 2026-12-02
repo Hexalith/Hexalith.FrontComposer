@@ -21,10 +21,9 @@ The generator emits deterministic body precedence in this order:
 
 Evidence:
 
-- Source: `src/Hexalith.FrontComposer.SourceTools/Emitters/RazorEmitter.cs:1308` resolves the Level 4 descriptor before any Level 2 lookup.
-- Source: `src/Hexalith.FrontComposer.SourceTools/Emitters/RazorEmitter.cs:1337` resolves the Level 2 template only inside the Level 4 miss path.
-- Source: `src/Hexalith.FrontComposer.SourceTools/Emitters/RazorEmitter.cs:1362` invokes the generated default body only after both override layers miss.
-- Test: `tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs:150` proves a registered Level 2 template renders inside the generated grid envelope and uses generated field rendering.
+- Source: `src/Hexalith.FrontComposer.SourceTools/Emitters/RazorEmitter.cs` resolves Level 4 first, then Level 2 with the projection’s role, then the generated default body.
+- Test: `tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs` proves a registered Level 2 template renders inside the generated grid envelope and uses generated field rendering.
+- Test: [`GeneratedActionQueueSelectsTheExactTemplateUnlessAmbiguous`](../../tests/Hexalith.FrontComposer.Shell.Tests/Generated/ActionQueueAnnouncementTests.cs) registers real generated descriptors and verifies exact-role selection, any-role lookup for a different role, and generated default rendering for runtime ambiguity.
 
 Level 3 field slots compose within whichever body renders. Level 2 context exposes `FieldRenderer`, `RowRenderer`, and `SectionRenderer`, so templates can rearrange layout while delegating field rendering to FrontComposer-owned generated delegates. Evidence: `src/Hexalith.FrontComposer.Contracts/Rendering/ProjectionTemplateContext.cs:47`, `:50`, `:51`, and `:52`; `RazorEmitter.cs:1350` through `:1353`.
 
@@ -41,8 +40,8 @@ Evidence:
 
 - Source: `src/Hexalith.FrontComposer.Contracts/Attributes/ProjectionTemplateAttribute.cs:21` restricts usage to classes.
 - Source: `ProjectionTemplateAttribute.cs:32` defines the constructor.
-- Source: `ProjectionTemplateAttribute.cs:47` through `:55` defines the optional `Role`.
-- Source: `src/Hexalith.FrontComposer.SourceTools/Parsing/ProjectionTemplateMarkerParser.cs:78` through `:108` parses explicit role named arguments and suppresses unsafe numeric roles.
+- Source: `ProjectionTemplateAttribute.Role` defines the optional discriminator.
+- Source: `src/Hexalith.FrontComposer.SourceTools/Parsing/ProjectionTemplateMarkerParser.cs` parses explicit role named arguments and suppresses unsafe numeric roles.
 
 Template surface:
 
@@ -68,17 +67,16 @@ Evidence:
 - Source: `FrontComposerGenerator.cs:219` through `:252` emits the consolidated manifest and duplicate diagnostics.
 - Source: `src/Hexalith.FrontComposer.SourceTools/Emitters/ProjectionTemplateManifestEmitter.cs:23` and `:24` define the generated type and hint name.
 - Source: `ProjectionTemplateManifestEmitter.cs:116` through `:123` emits `ContractVersion` and `Descriptors`.
-- Source: `src/Hexalith.FrontComposer.Shell/Extensions/ServiceCollectionExtensions.cs:537` through `:550` registers by marker assembly.
-- Source: `ServiceCollectionExtensions.cs:560` through `:573` registers by descriptor list.
-- Source: `ServiceCollectionExtensions.cs:389` through `:402` registers Level 2, Level 3, and Level 4 registries as singletons.
+- Source: `src/Hexalith.FrontComposer.Shell/Extensions/ServiceCollectionExtensions.cs` defines both `AddHexalithProjectionTemplates` registration overloads and registers Level 2, Level 3, and Level 4 registries as singletons.
 - Source: `samples/Counter/Counter.Web/Program.cs:65` through `:71` exercises both registration overloads.
 - Test: `tests/Hexalith.FrontComposer.Shell.Tests/Services/ProjectionTemplates/ProjectionTemplateAssemblySourceTests.cs:20` pins manifest-absent behavior.
 
 Resolution semantics:
 
 - Exact role wins over any-role.
-- Null-role/any-role falls back when no exact-role descriptor is registered.
-- Duplicate or ambiguous slots fail closed by returning `null`.
+- Null-role/any-role falls back when no exact-role descriptor is registered. A marker with no `Role` and a marker with explicit `Role = ProjectionRole.ActionQueue` (numeric zero) target distinct slots.
+- Duplicate markers in one compilation produce build error HFC1037. The manifest excludes the colliding descriptors for that exact key but retains valid descriptors for other keys, including any-role.
+- Duplicate descriptors for the same key at runtime mark that key ambiguous. When that ambiguous exact key exists in the registry, lookup returns `null` to use the generated default body without trying any-role. Other roles can still use the unaffected any-role entry.
 - Major contract mismatch is rejected. Minor drift is retained and logged.
 
 Evidence:
@@ -87,7 +85,8 @@ Evidence:
 - Source: `ProjectionTemplateRegistry.cs:98` through `:111` retains minor drift and logs HFC1036.
 - Source: `ProjectionTemplateRegistry.cs:113` through `:130` marks duplicate runtime slots ambiguous.
 - Source: `ProjectionTemplateRegistry.cs:134` through `:148` implements exact-role then any-role fallback.
-- Test: `tests/Hexalith.FrontComposer.Shell.Tests/Services/ProjectionTemplates/ProjectionTemplateRegistryTests.cs:27`, `:39`, `:56`, and `:115` pin exact match, fallback, ambiguous fail-closed, and major mismatch.
+- Test: `ProjectionTemplateRegistryTests` pins exact match, fallback, ambiguous fail-closed, and major mismatch. [`DuplicateActionQueueSlotLeavesAnyRoleAvailableToOtherRoles`](../../tests/Hexalith.FrontComposer.Shell.Tests/Services/ProjectionTemplates/ProjectionTemplateRegistryTests.cs) pins runtime exact-slot ambiguity without suppressing any-role for other roles.
+- Test: [`ExplicitZeroRoleIsDistinctFromOmittedRole`](../../tests/Hexalith.FrontComposer.SourceTools.Tests/Integration/ProjectionTemplateMarkerTests.cs) pins HFC1037 errors for the exact key and the unaffected any-role manifest entry.
 
 Contract version:
 

@@ -4186,7 +4186,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
 location: samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor.cs:17
 reason: GC-D27 — `[ProjectionTemplate(typeof(CounterProjection), Current)]` registers without role discriminator [`samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor.cs:17`] — only one template per projection in current sample; role discriminator is Story 6-2 concern. Reconciliation: Row: DW-0559; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor.cs:17.
-status: open
+status: done 2026-12-03
+resolution: Pin omitted and explicit zero roles, duplicate-key isolation, and generated ActionQueue template behavior without changing the existing optional Role API.
 decision: 2026-09-06 Optional role discriminator — Add a backward-compatible defaulted role discriminator and collision tests across parsing, registry, and generated consumers.
 decision: 2026-09-06 Optional role discriminator — Add a backward-compatible defaulted role discriminator and collision tests across parsing, registry, and generated consumers.
 

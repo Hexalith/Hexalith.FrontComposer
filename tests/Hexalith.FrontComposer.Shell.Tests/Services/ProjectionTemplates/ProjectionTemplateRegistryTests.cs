@@ -59,6 +59,22 @@ public sealed class ProjectionTemplateRegistryTests {
         registry.Resolve(typeof(FakeProjection), null).ShouldBeNull();
     }
 
+    /// <summary>Verifies that ambiguity suppresses the exact lookup without removing the fallback.</summary>
+    [Fact]
+    public void DuplicateActionQueueSlotLeavesAnyRoleAvailableToOtherRoles()
+    {
+        ProjectionTemplateDescriptor fallback = Descriptor(typeof(FakeProjection), null, typeof(FakeTemplate));
+        ProjectionTemplateRegistry registry = NewRegistry(
+            fallback,
+            Descriptor(typeof(FakeProjection), ProjectionRole.ActionQueue, typeof(FakeTemplate)),
+            Descriptor(typeof(FakeProjection), ProjectionRole.ActionQueue, typeof(FakeTemplateTwo)));
+
+        registry.Resolve(typeof(FakeProjection), ProjectionRole.ActionQueue).ShouldBeNull();
+        registry.Resolve(typeof(FakeProjection), ProjectionRole.DetailRecord).ShouldBe(fallback);
+        registry.Resolve(typeof(FakeProjection), null).ShouldBe(fallback);
+        registry.Descriptors.ShouldBe([fallback]);
+    }
+
     [Fact]
     public void Register_IdempotentSameDescriptor_DoesNotMarkAmbiguous() {
         ProjectionTemplateDescriptor descriptor = Descriptor(typeof(FakeProjection), null, typeof(FakeTemplate));
