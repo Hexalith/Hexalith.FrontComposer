@@ -7228,7 +7228,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-
 location: eng/dependency_graph.py:574
 source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
 reason: summary: Collect semantic diagnostics instead of raising on the first offending edge. evidence: `eng/dependency_graph.py:574` raises inside the per-edge loop, discarding diagnostics already accumulated, so a Builds bump invalidating several owners' expectations requires one full validate-fix-revalidate cycle per defect. The immediately preceding review pass applied the opposite principle to the action-group identity check ("collect instead of throw") in `ShellTypeOrganizationGovernanceTests`. Reopen trigger: a catalog bump that breaks more than one required property or selector at once.
-status: open
+status: done 2026-12-03
+resolution: Aggregate bounded, single-line semantic diagnostics after provenance validation succeeds. Continue checking independent selectors after malformed input, and fail without projections or partial success evidence.
 
 ### DW-1720: Restore a lane that exercises CI's own `dotnet test` invocation path, or record the reduction in guarantee.
 

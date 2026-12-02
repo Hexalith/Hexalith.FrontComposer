@@ -26,6 +26,8 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from xml.parsers import expat
@@ -1510,7 +1512,7 @@ def run_affected_builds(root_dir: Path, evidence: dict[str, Any], output_root: P
 def parse_project_xml(blob: bytes, context: str) -> ET.Element:
     try:
         return ET.fromstring(blob)
-    except ET.ParseError as exc:
+    except (ET.ParseError, LookupError, ValueError) as exc:
         raise GraphError(f"{context}: malformed XML ({exc})") from exc
 
 
@@ -1573,7 +1575,7 @@ def _parse_selected_catalog_xml(blob: bytes, context: str) -> ET.Element:
     parser.ExternalEntityRefHandler = lambda *_: 0
     try:
         parser.Parse(blob, True)
-    except expat.ExpatError as exc:
+    except (expat.ExpatError, LookupError, ValueError) as exc:
         raise GraphError(f"{context}: malformed XML ({exc})") from exc
     return builder.close()
 
@@ -2649,8 +2651,60 @@ def assert_no_inline_versions(local_path: Path, commit: str, extensions: list[st
                         raise GraphError(f"{context}:{rel_path} must not declare inline package-version metadata")
 
 
+_MAX_SEMANTIC_DIAGNOSTICS = 16
+_MAX_SEMANTIC_DETAIL_CHARS = 480
+
+
+def _bounded_semantic_detail(detail: str) -> tuple[str, bool]:
+    """Keep retained details on one line and within the workflow annotation budget."""
+    limit = _MAX_SEMANTIC_DETAIL_CHARS
+    flattened = r"\n".join(detail[:limit].splitlines())
+    truncated = len(detail) > limit or len(flattened) > limit
+    if truncated:
+        flattened = flattened[: limit - 3] + "..."
+    return flattened, truncated
+
+
+def _validate_semantic_owner(
+    owner_local: Path, owner_commit: str, owner_checks: dict[str, Any], limits: dict[str, int], context: str,
+) -> ET.Element | None:
+    """Validate owner-side prerequisites before evaluating selectors from that owner pin."""
+    for relative_path, expected_hash in owner_checks.get("canonical_source_files", {}).items():
+        source = read_blob(owner_local, owner_commit, relative_path, limits["max_catalog_blob_bytes"], context)
+        if source is None or hashlib.sha256(source).hexdigest() != expected_hash:
+            raise GraphError(f"{context}: canonical source {relative_path!r} is missing or differs from its enrolled digest")
+
+    own_blob = read_blob(owner_local, owner_commit, "Directory.Packages.props", limits["max_catalog_blob_bytes"], context)
+    own_xml = parse_project_xml(own_blob, f"{context} Directory.Packages.props") if own_blob is not None else None
+    guarded = owner_checks.get("guarded_imports")
+    if own_xml is None and (owner_checks.get("no_package_version_rows") or owner_checks.get("well_formed_project_root") or guarded):
+        raise GraphError(f"{context}: missing Directory.Packages.props")
+
+    if own_xml is not None:
+        if owner_checks.get("no_package_version_rows") and list(own_xml.iter("PackageVersion")):
+            raise GraphError(f"{context}: root Directory.Packages.props must be an import shim owning no PackageVersion rows")
+        if owner_checks.get("well_formed_project_root") and own_xml.tag != "Project":
+            raise GraphError(f"{context}: Directory.Packages.props must have a Project root")
+        if owner_checks.get("override_not_enabled"):
+            assert_override_not_enabled(own_xml, context)
+
+    if owner_checks.get("no_minver"):
+        assert_no_minver_in_tracked_files(owner_local, owner_commit, limits, context)
+    if guarded and own_xml is not None:
+        assert_guarded_imports(own_xml, guarded, f"{context} Directory.Packages.props")
+
+    inline = owner_checks.get("no_inline_versions_in_tracked_files")
+    if inline:
+        assert_no_inline_versions(owner_local, owner_commit, inline["extensions"], limits, context)
+    return own_xml
+
+
 def evaluate_semantics(root_dir: Path, policy: dict[str, Any], envelope: dict[str, Any]) -> dict[str, Any]:
-    """Evaluate every Builds-selector edge under its owner's explicit semantic profile (AD-6)."""
+    """Evaluate every Builds-selector edge under its owner's explicit semantic profile (AD-6).
+
+    Collect independent failures without allowing a failed prerequisite to authorize
+    its dependent checks or emitting a partial success report.
+    """
     limits = policy["resource_limits"]
     profiles = policy["profiles"]
     semantic_profiles = policy["semantic_profiles"]
@@ -2661,20 +2715,38 @@ def evaluate_semantics(root_dir: Path, policy: dict[str, Any], envelope: dict[st
         if edge["repository"] == builds_identity:
             by_owner.setdefault(edge["owner_repository"], []).append(edge)
 
-    catalog_cache: dict[str, tuple[ET.Element, bytes]] = {}
+    catalog_cache: dict[str, ET.Element | tuple[str, bool]] = {}
 
-    def load_catalog(commit: str) -> tuple[ET.Element, bytes]:
+    def load_catalog(builds_local: Path, commit: str) -> ET.Element | tuple[str, bool]:
         if commit not in catalog_cache:
-            builds_local = resolve_local_path(policy, builds_identity, root_dir)
-            blob = read_blob(
-                builds_local, commit, "Props/Directory.Packages.props", limits["max_catalog_blob_bytes"], f"{builds_identity}@{commit}"
-            )
-            if blob is None:
-                raise GraphError(f"{builds_identity}@{commit}: missing Props/Directory.Packages.props")
-            catalog_cache[commit] = (_parse_selected_catalog_xml(blob, f"{builds_identity}@{commit}"), blob)
+            context = f"{builds_identity}@{commit}"
+            try:
+                blob = read_blob(builds_local, commit, "Props/Directory.Packages.props", limits["max_catalog_blob_bytes"], context)
+                if blob is None:
+                    raise GraphError(f"{context}: missing Props/Directory.Packages.props")
+                catalog_cache[commit] = _parse_selected_catalog_xml(blob, context)
+            except GraphError as exc:
+                catalog_cache[commit] = _bounded_semantic_detail(str(exc))
         return catalog_cache[commit]
 
     diagnostics: list[str] = []
+    failures: dict[str, bool] = {}
+    failure_count = 0
+
+    def record_failure(detail: str, *, already_truncated: bool = False) -> None:
+        nonlocal failure_count
+        failure_count += 1
+        if len(failures) < _MAX_SEMANTIC_DIAGNOSTICS:
+            bounded, truncated = _bounded_semantic_detail(detail)
+            failures[bounded] = failures.get(bounded, False) or truncated or already_truncated
+
+    @contextmanager
+    def capture_failure() -> Iterator[None]:
+        try:
+            yield
+        except GraphError as exc:
+            record_failure(str(exc))
+
     for owner_identity, owner_edges in sorted(by_owner.items()):
         profile_name = semantic_profiles.get(owner_identity)
         if profile_name is None:
@@ -2698,89 +2770,79 @@ def evaluate_semantics(root_dir: Path, policy: dict[str, Any], envelope: dict[st
         # inline state unchecked.
         for owner_commit in sorted({edge["owner_commit"] for edge in owner_edges}):
             commit_edges = [edge for edge in owner_edges if edge["owner_commit"] == owner_commit]
-
-            for relative_path, expected_hash in owner_checks.get("canonical_source_files", {}).items():
-                source = read_blob(owner_local, owner_commit, relative_path, limits["max_catalog_blob_bytes"], f"{owner_identity}@{owner_commit}")
-                if source is None or hashlib.sha256(source).hexdigest() != expected_hash:
-                    raise GraphError(f"{owner_identity}@{owner_commit}: canonical source {relative_path!r} is missing or differs from its enrolled digest")
-
-            own_blob = read_blob(owner_local, owner_commit, "Directory.Packages.props", limits["max_catalog_blob_bytes"], f"{owner_identity}@{owner_commit}")
-            own_xml = parse_project_xml(own_blob, f"{owner_identity}@{owner_commit} Directory.Packages.props") if own_blob is not None else None
-
-            if owner_checks.get("no_package_version_rows"):
-                if own_xml is None:
-                    raise GraphError(f"{owner_identity}@{owner_commit}: missing Directory.Packages.props")
-                if list(own_xml.iter("PackageVersion")):
-                    raise GraphError(f"{owner_identity}@{owner_commit}: root Directory.Packages.props must be an import shim owning no PackageVersion rows")
-
-            if owner_checks.get("well_formed_project_root"):
-                if own_xml is None:
-                    raise GraphError(f"{owner_identity}@{owner_commit}: missing Directory.Packages.props")
-                if own_xml.tag != "Project":
-                    raise GraphError(f"{owner_identity}@{owner_commit}: Directory.Packages.props must have a Project root")
-
-            if owner_checks.get("override_not_enabled") and own_xml is not None:
-                assert_override_not_enabled(own_xml, f"{owner_identity}@{owner_commit}")
-
-            if owner_checks.get("no_minver"):
-                assert_no_minver_in_tracked_files(owner_local, owner_commit, limits, f"{owner_identity}@{owner_commit}")
-
-            guarded = owner_checks.get("guarded_imports")
-            if guarded:
-                if own_xml is None:
-                    raise GraphError(f"{owner_identity}@{owner_commit}: missing Directory.Packages.props")
-                assert_guarded_imports(own_xml, guarded, f"{owner_identity}@{owner_commit} Directory.Packages.props")
-
-            inline = owner_checks.get("no_inline_versions_in_tracked_files")
-            if inline:
-                assert_no_inline_versions(owner_local, owner_commit, inline["extensions"], limits, f"{owner_identity}@{owner_commit}")
+            owner_context = f"{owner_identity}@{owner_commit}"
+            try:
+                own_xml = _validate_semantic_owner(owner_local, owner_commit, owner_checks, limits, owner_context)
+            except GraphError as exc:
+                record_failure(str(exc))
+                continue
 
             for edge in commit_edges:
-                catalog_xml, catalog_blob = load_catalog(edge["commit"])
-                edge_context = f"{owner_identity}@{owner_commit} -> {edge['path']} -> {builds_identity}@{edge['commit']}"
+                edge_context = f"{owner_context} -> {edge['path']} -> {builds_identity}@{edge['commit']}"
+                builds_local = resolve_local_path(policy, builds_identity, root_dir)
+                catalog_xml = load_catalog(builds_local, edge["commit"])
+                if isinstance(catalog_xml, tuple):
+                    error, truncated = catalog_xml
+                    record_failure(f"{edge_context}: {error}", already_truncated=truncated)
+                    continue
+                initial_failures = failure_count
+                catalog_source = (builds_local, edge["commit"], limits["max_catalog_blob_bytes"])
 
                 if owner_checks.get("bom_crlf_on_selected_catalog"):
-                    builds_local = resolve_local_path(policy, builds_identity, root_dir)
-                    assert_builds_checkout_format_policy(
-                        builds_local,
-                        f"{edge_context} [Builds checkout format; not blob provenance]",
-                    )
+                    with capture_failure():
+                        assert_builds_checkout_format_policy(
+                            builds_local,
+                            f"{edge_context} [Builds checkout format; not blob provenance]",
+                        )
 
-                for prop_name in required_property_names:
-                    assert_selected_catalog_property_shape(
-                        catalog_xml,
-                        prop_name,
-                        edge_context,
-                        allow_eventstore_qualification=profile_name == "frontcomposer-catalog-v1",
-                        catalog_source=(resolve_local_path(policy, builds_identity, root_dir), edge["commit"], limits["max_catalog_blob_bytes"]),
-                    )
+                for prop_name in sorted(required_property_names):
+                    with capture_failure():
+                        assert_selected_catalog_property_shape(
+                            catalog_xml,
+                            prop_name,
+                            edge_context,
+                            allow_eventstore_qualification=profile_name == "frontcomposer-catalog-v1",
+                            catalog_source=catalog_source,
+                        )
 
-                for prop_name, expected_value in required_props.items():
-                    assert_selected_catalog_property(catalog_xml, prop_name, expected_value, edge_context)
+                for prop_name, expected_value in sorted(required_props.items()):
+                    with capture_failure():
+                        assert_selected_catalog_property(catalog_xml, prop_name, expected_value, edge_context)
 
-                for package_id in required_package_names:
-                    assert_authoritative_package_presence(catalog_xml, package_id, edge_context)
+                for package_id in sorted(required_package_names):
+                    with capture_failure():
+                        assert_authoritative_package_presence(catalog_xml, package_id, edge_context)
                     if owner_checks.get("no_local_override_for_selected_catalog_packages") and own_xml is not None:
                         if find_package_version_ops(own_xml, package_id):
-                            raise GraphError(
+                            record_failure(
                                 f"{edge_context}: must inherit {package_id} from the shared catalog without local override"
                             )
 
-                for package_id, expected_version in required_packages.items():
-                    if profile_name == "frontcomposer-catalog-v1" and package_id == "System.Collections.Immutable":
-                        assert_frontcomposer_immutable_version(
-                            catalog_xml, expected_version, edge_context,
-                            (resolve_local_path(policy, builds_identity, root_dir), edge["commit"], limits["max_catalog_blob_bytes"]),
-                        )
-                    else:
-                        assert_authoritative_package_version(catalog_xml, package_id, expected_version, edge_context)
+                for package_id, expected_version in sorted(required_packages.items()):
+                    with capture_failure():
+                        if profile_name == "frontcomposer-catalog-v1" and package_id == "System.Collections.Immutable":
+                            assert_frontcomposer_immutable_version(catalog_xml, expected_version, edge_context, catalog_source)
+                        else:
+                            assert_authoritative_package_version(catalog_xml, package_id, expected_version, edge_context)
                     if owner_checks.get("no_local_override_for_selected_catalog_packages") and own_xml is not None:
                         if find_package_version_ops(own_xml, package_id):
-                            raise GraphError(
-                                f"{owner_identity}@{owner_commit}: must inherit {package_id} {expected_version} from the shared catalog without local override"
+                            record_failure(
+                                f"{edge_context}: must inherit {package_id} {expected_version} from the shared catalog without local override"
                             )
 
-                diagnostics.append(f"validated {edge_context} under profile {profile_name}")
+                if failure_count == initial_failures:
+                    diagnostics.append(f"validated {edge_context} under profile {profile_name}")
+
+    if failure_count:
+        omitted = failure_count - len(failures)
+        truncated = sum(failures.values())
+        if failure_count == 1 and not truncated:
+            raise GraphError(next(iter(failures)))
+        summary = f"{failure_count} issue{'s' if failure_count != 1 else ''}"
+        if omitted or truncated:
+            summary += f"; {omitted} omitted, {truncated} shown truncated"
+        report = " | ".join(sorted(failures))
+        raise GraphError(f"dependency graph semantic validation failed ({summary}): {report}")
 
     selectors_validated = sum(len(v) for v in by_owner.values())
     if selectors_validated == 0:

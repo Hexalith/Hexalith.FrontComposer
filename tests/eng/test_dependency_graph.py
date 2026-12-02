@@ -635,6 +635,116 @@ class SemanticEvaluationTests(unittest.TestCase):
             dg.evaluate_semantics(root.root, fx.policy, envelope)
         self.assertIn("Some.Package", str(ctx.exception))
 
+    def test_validate_reports_independent_catalog_and_owner_failures_together(self) -> None:
+        fx = GraphFixture(self.tmp_path)
+        root = fx.add_repo("Root")
+        _, properties = self._build(
+            fx,
+            "Properties",
+            self._catalog_with_properties(["2.0.0"]),
+            "properties",
+            {**REQUIRED_PROPERTY_PROFILE, "selected_catalog_required_property_names": ["OtherVersion"]},
+        )
+        _, packages = self._build(fx, "Packages", self._catalog_at("9.0.0"), "packages", REQUIRED_PACKAGE_PROFILE)
+        _, malformed = self._build(
+            fx,
+            "Malformed",
+            b'<?xml version="1.0" encoding="unknown-catalog-encoding"?><Project />',
+            "packages",
+            REQUIRED_PACKAGE_PROFILE,
+        )
+        owner, _ = self._build(fx, "Owner", self._catalog_at("8.0.0"), "owner", {
+            **REQUIRED_PACKAGE_PROFILE,
+            "owner_checks": {"no_package_version_rows": True},
+        })
+        owner.write_text("Directory.Packages.props", '<Project><ItemGroup><PackageVersion Include="Local.Package" /></ItemGroup></Project>')
+        blocked_owner = owner.commit()
+        _, valid = self._build(fx, "Valid", self._catalog_at("1.0.0"), "packages", REQUIRED_PACKAGE_PROFILE)
+        for name, commit in (
+            ("Properties", properties), ("Packages", packages), ("Malformed", malformed),
+            ("Owner", blocked_owner), ("Valid", valid),
+        ):
+            fx.link("Root", f"references/{name}", name, commit)
+        root_commit = root.commit()
+        envelope = dg.collect_graph(root.root, fx.identity("Root"), root_commit, fx.policy)
+        contexts = {
+            edge["owner_repository"]: (
+                f"{edge['owner_repository']}@{edge['owner_commit']} -> {edge['path']} -> "
+                f"{edge['repository']}@{edge['commit']}"
+            )
+            for edge in envelope["edges"] if edge["repository"] == fx.identity("Builds")
+        }
+
+        argv = ["--root", str(root.root), "validate", "--root-identity", fx.identity("Root"), "--commit", root_commit]
+        with (
+            mock.patch.object(dg, "load_policy_at_commit", return_value=(fx.policy, b"", {})),
+            mock.patch.object(dg, "evaluate_consumer_projections", wraps=dg.evaluate_consumer_projections) as projections,
+            mock.patch.object(dg, "assert_authoritative_package_version", wraps=dg.assert_authoritative_package_version) as packages_checked,
+            mock.patch("sys.stdout", new_callable=io.StringIO) as stdout,
+        ):
+            status = dg.main(argv)
+            # The collector checks provenance first. Semantics must not emit projection
+            # evidence after a failed edge, even though the last edge itself passed.
+            projections.assert_called_once_with(root.root, fx.policy, envelope)
+            self.assertEqual(
+                [contexts[fx.identity("Packages")], contexts[fx.identity("Valid")]],
+                [call.args[3] for call in packages_checked.call_args_list],
+            )
+        self.assertEqual(1, status)
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual({"ok", "error"}, payload.keys())
+        self.assertFalse(payload["ok"])
+        error = payload["error"]
+        self.assertEqual([error], error.splitlines())
+        header, _, report = error.partition(": ")
+        self.assertEqual("dependency graph semantic validation failed (5 issues)", header)
+        failures = report.split(" | ")
+        self.assertEqual(5, len(failures))
+        self.assertEqual(sorted(failures), failures)
+        self.assertIn(f"{contexts[fx.identity('Packages')]}: Some.Package expected version '1.0.0', found '9.0.0'", failures)
+        self.assertIn(f"{contexts[fx.identity('Properties')]}: SomeVersion expected '1.0.0', found '2.0.0'", failures)
+        self.assertIn(f"{contexts[fx.identity('Properties')]}: OtherVersion must define exactly one version property, found no declarations", failures)
+        self.assertIn(f"{fx.identity('Owner')}@{blocked_owner}: root Directory.Packages.props must be an import shim owning no PackageVersion rows", failures)
+        malformed_context = contexts[fx.identity("Malformed")]
+        self.assertTrue(any(failure.startswith(f"{malformed_context}:") and "malformed XML" in failure for failure in failures))
+
+        with (
+            mock.patch.object(dg, "load_policy_at_commit", return_value=(fx.policy, b"", {})),
+            mock.patch.object(dg, "evaluate_consumer_projections", side_effect=dg.GraphError("fixture provenance failed")),
+            mock.patch.object(dg, "evaluate_semantics") as semantics,
+            mock.patch("sys.stdout", new_callable=io.StringIO) as stdout,
+        ):
+            self.assertEqual(1, dg.main(argv))
+            semantics.assert_not_called()
+        self.assertEqual({"ok": False, "error": "fixture provenance failed"}, json.loads(stdout.getvalue()))
+
+    def test_semantic_diagnostics_report_the_deterministic_bounded_sample(self) -> None:
+        body = b"<PropertyGroup><BrokenVersion00>" + (b"incorrect-" * 1000) + b"</BrokenVersion00></PropertyGroup>\r\n"
+        profile = {"selected_catalog_required_properties": {
+            f"BrokenVersion{index:02}": "1.0.0" for index in reversed(range(40))
+        }}
+        with self.assertRaises(dg.GraphError) as failure:
+            self._evaluate_required_property_catalog(self._catalog_with_property_body(body), profile)
+        error = str(failure.exception)
+        summary, _, report = error.partition(": ")
+        self.assertEqual("dependency graph semantic validation failed (40 issues; 24 omitted, 1 shown truncated)", summary)
+        self.assertEqual([error], error.splitlines())
+        self.assertLess(len(error), 8192)
+        retained = report.split(" | ")
+        self.assertEqual(16, len(retained))
+        for index, detail in enumerate(retained):
+            self.assertIn(f": BrokenVersion{index:02} ", detail)
+        self.assertTrue(retained[0].endswith("..."))
+        self.assertNotIn("BrokenVersion16", report)
+
+    def test_project_and_catalog_parsers_reject_unknown_and_unsupported_encodings(self) -> None:
+        for parser in (dg.parse_project_xml, dg._parse_selected_catalog_xml):
+            for encoding in ("unknown-catalog-encoding", "Shift_JIS"):
+                with self.subTest(parser=parser.__name__, encoding=encoding):
+                    blob = f'<?xml version="1.0" encoding="{encoding}"?><Project />'.encode("ascii")
+                    with self.assertRaisesRegex(dg.GraphError, r"fixture catalog: malformed XML"):
+                        parser(blob, "fixture catalog")
+
     def test_required_property_match_passes(self) -> None:
         semantics = self._evaluate_required_property(["1.0.0"])
         self.assertEqual(semantics["selectors_validated"], 1)
