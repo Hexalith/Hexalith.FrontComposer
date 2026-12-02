@@ -8136,7 +8136,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enf
 location: docs/reference/components/datagrid.md:83-99
 source_spec: `_bmad-output/implementation-artifacts/spec-9-6-enforce-atomic-per-row-first-wins.md`
 reason: summary: Document per-row first-wins, indicator suppression, and the re-open conditions on the published DataGrid reference page. evidence: `docs/reference/components/datagrid.md:83-99` describes the indicator producer rules including "at most once per accepted `MessageId`" but says nothing about per-row first-wins, the suppression event, or when a row re-opens. The page is not incorrect, only incomplete, so it was not a Story 9.6 blocker; adopters who relied on last-wins get a silent semantic change with no documented note.
-status: open
+status: done 2026-12-03
+resolution: Document the first-wins row key, the suppression event and digests, the five entry removal triggers, and resolver-specific no-replay behavior. Extend the shared FC-NIP documentation contract fixture.
 
 ### DW-1837: Add lane- or component-level coverage that a suppressed publication produces no re-render and no second aria-live announcement.
 

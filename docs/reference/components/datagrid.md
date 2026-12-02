@@ -103,6 +103,21 @@ single pending-outcome resolver boundary; projection nudges and ambient row plac
 or materiality evidence. The resolver makes the indicator publication or non-publication decision at
 most once per accepted `MessageId`.
 
+The built-in indicator state uses **first-wins per `(ViewKey, EntityKey)`** within the current
+tenant and user scope. The first publication accepted by the state service wins, regardless of the
+commands' timestamps or resolution order. While its entry is active, a later publication for the
+same row does not replace the entry, restart its ten-second timer, notify the view, or trigger
+another screen-reader announcement. This suppresses only the indicator, not the command outcome.
+When Debug logging is enabled, `NewItemIndicatorSuppressed` (event 5784) logs digests of the
+suppressed publication's message, view, and entity identifiers, not their raw values.
+
+The row can accept a new indicator after the active entry expires, the row materializes in the
+projection results, a filter or query change clears the view's indicators, the state service is
+explicitly cleared, or a tenant/user scope change clears the old entries. A new eligible publication
+in a valid scope starts a fresh ten-second window. For generated grids, the pending-outcome resolver
+only publishes again for a different accepted `MessageId`. In that path, a suppressed publication is
+not queued or replayed when the row reopens.
+
 Target resolution emits one redacted completion event per non-cancelled attempt in the generated
 `<Command>Form` logger category: Warning 5912 (`CommandFormTargetResolutionFailed`) carries only a
 closed framework-owned failure category, while Information 5913
