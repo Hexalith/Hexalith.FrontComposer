@@ -8011,7 +8011,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge
 location: .agents/skills/bmad-module-builder/scripts/scaffold-standalone-module.py
 source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
 reason: summary: Preserve and merge an existing standalone-module marketplace instead of overwriting unrelated registrations. evidence: `.agents/skills/bmad-module-builder/scripts/scaffold-standalone-module.py` writes the marketplace artifact as a replacement, so pre-existing entries can be lost.
-status: open
+status: done 2026-12-03
+resolution: Merge the standalone module registration without rewriting unrelated entries or marketplace metadata. Validate before scaffolding, replace changed manifests atomically, and leave an unchanged manifest byte-identical.
 
 ### DW-1822: Repair or fail an incomplete existing agent sanctum instead of reporting initialization success based on directory existence alone.
 

@@ -203,6 +203,11 @@ This adds to the existing skill:
 - `./scripts/merge-help-csv.py` — Help CSV merge script
 - `../.claude-plugin/marketplace.json` — Distribution manifest
 
+When the marketplace already exists, scaffolding adds the module without replacing the
+marketplace metadata or other plugins. A rerun for the same registered skill refreshes its
+description and version from `module.yaml` when supplied, while keeping hand-maintained fields. Invalid manifests and conflicting
+registrations stop scaffolding without replacing the existing manifest.
+
 After scaffolding, read the skill's SKILL.md and integrate the registration check into its **On Activation** section. How you integrate depends on whether the skill has an existing first-run init flow:
 
 **If the skill has a first-run init** (e.g., agents with persistent memory — if the agent memory doesn't exist, the skill loads an init template for first-time onboarding): add the module registration to that existing first-run flow. The init reference should load `./assets/module-setup.md` before or as part of first-time setup, so the user gets both module registration and skill initialization in a single first-run experience. The `setup`/`configure` arg should still work independently for reconfiguration.
