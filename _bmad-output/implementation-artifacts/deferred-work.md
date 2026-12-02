@@ -7956,7 +7956,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge
 location: eng/release_prepublish.py
 source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
 reason: summary: Execute the Release prepublish `phase_tests` path in an automated regression instead of validating it only through source-text assertions. evidence: `eng/release_prepublish.py` defines the blocking test phase, while the current governance coverage inspects its command text and cannot detect runtime orchestration failures.
-status: open
+status: done 2026-12-03
+resolution: Replace a source-text assertion with executable phase tests for stale TRX cleanup, all seven MTP invocations, environment sanitization, real TRX aggregation, and fail-closed exit handling.
 
 ### DW-1815: Add executable commitlint boundary coverage proving 200-character header, body, and footer lines pass while 201-character lines fail.
 

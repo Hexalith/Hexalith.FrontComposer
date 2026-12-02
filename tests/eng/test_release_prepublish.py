@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 import shutil
 import subprocess
@@ -273,27 +274,136 @@ class ReleasePrepublishTests(unittest.TestCase):
         self.assertIn('_validate_unsigned_candidates(base, "restore")', source[descriptor_start:restore_start])
         self.assertIn("_validate_candidate_descriptor", source[restore_start:verify_start])
 
-    def test_phase_tests_uses_gate_3a_filter_and_fail_closed_run(self) -> None:
-        source = (ROOT / "eng" / "release_prepublish.py").read_text(encoding="utf-8")
-        tests_start = source.index("def phase_tests")
-        tests_end = source.index("\ndef ", tests_start + 1)
-        tests_section = source[tests_start:tests_end]
-        self.assertIn('run("tests"', tests_section)
-        for trait in ("GovernanceBuild", "Performance", "e2e-palette", "NightlyProperty", "Quarantined"):
-            self.assertIn(
-                f'"--filter-not-trait", "Category={trait}",',
-                tests_section,
-            )
-        self.assertIn('"--report-xunit-trx",', tests_section)
-        self.assertIn('"--report-xunit-trx-filename", f"{name}.trx",', tests_section)
-        self.assertNotIn('"--filter",', tests_section)
-        self.assertNotIn('"--logger",', tests_section)
-        self.assertNotIn("tolerate_failure=True", tests_section)
-        run_start = source.index("def run(")
-        run_end = source.index("\ndef ", run_start + 1)
-        run_section = source[run_start:run_end]
-        self.assertIn("raise PhaseFailure", run_section)
-        self.assertIn("not tolerate_failure", run_section)
+
+class ReleaseTestPhaseTests(unittest.TestCase):
+    projects = (
+        "Cli", "Contracts", "Contracts.UI", "Mcp", "Shell", "SourceTools", "Testing",
+    )
+    exclusions = (
+        "GovernanceBuild", "Performance", "e2e-palette", "NightlyProperty", "Quarantined",
+    )
+    stale_release_variables = (
+        "DEPENDENCY_RELEASE_SOURCE_PROOF", "DEPENDENCY_RELEASE_HANDOFF",
+        "RELEASE_EVALUATOR", "HEXALITH_BUILDS_EXECUTION_SHA",
+        "RELEASE_ATTESTATION_FALLBACK_APPROVER", "RELEASE_ATTESTATION_FALLBACK_APPROVED_AT",
+        "RELEASE_ATTESTATION_FALLBACK_EXPIRES_AT",
+    )
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = pathlib.Path(temporary.name)
+        (self.root / "eng").mkdir()
+        shutil.copyfile(ROOT / "eng/release_evidence.py", self.root / "eng/release_evidence.py")
+        self.stale_report = self.root / "TestResults" / "old-run.trx"
+        self.stale_report.parent.mkdir()
+        self.stale_report.write_text(self.trx(total=999), encoding="utf-8")
+        self.evidence = self.root / "release-evidence" / "test-results.json"
+        self.calls: list[str] = []
+
+    @staticmethod
+    def trx(total: int, failed: int = 0) -> str:
+        # The namespace and counters match the xUnit TRX writer's aggregate shape.
+        return (
+            '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">'
+            f'<ResultSummary><Counters total="{total}" executed="{total}" '
+            f'failed="{failed}" /></ResultSummary></TestRun>'
+        )
+
+    def run_phase(self, *, sdk_failure: str | None = None, failing_trx: str | None = None) -> None:
+        original_run = subprocess.run
+
+        def run_command(argv, **kwargs):
+            self.assertEqual(self.root, kwargs["cwd"])
+            if argv == ["dotnet", "tool", "restore"]:
+                self.assertFalse(self.stale_report.exists())
+                self.calls.append("restore")
+                return subprocess.CompletedProcess(argv, 17 if sdk_failure == "restore" else 0)
+
+            env = kwargs["env"]
+            self.assertEqual("true", env["DiffEngine_Disabled"])
+            self.assertEqual("approved-unsupported", env["RELEASE_ATTESTATION_STATUS"])
+            self.assertTrue(all(env[key] == "" for key in self.stale_release_variables))
+
+            if argv[:3] == ["python3", "eng/release_evidence.py", "test-results"]:
+                self.calls.append("aggregate")
+                return original_run([sys.executable, *argv[1:]], **kwargs, timeout=15)
+
+            self.assertEqual(["dotnet", "test"], argv[:2])
+            project = pathlib.Path(argv[2]).stem
+            suite = project.removeprefix("Hexalith.FrontComposer.").removesuffix(".Tests")
+            self.assertIn(suite, self.projects)
+            self.calls.append(suite)
+            directory = f"TestResults/{project}"
+            filename = f"{project}.trx"
+            self.assertEqual([
+                "dotnet", "test", f"tests/{project}/{project}.csproj",
+                "--configuration", "Release", "--no-build",
+                *(arg for category in self.exclusions
+                  for arg in ("--filter-not-trait", f"Category={category}")),
+                "--results-directory", str(pathlib.Path(directory)),
+                "--report-xunit-trx", "--report-xunit-trx-filename", filename,
+            ], argv)
+            if sdk_failure == suite:
+                return subprocess.CompletedProcess(argv, 17)
+            report = self.root / directory / filename
+            report.parent.mkdir(parents=True)
+            report.write_text(self.trx(total=2, failed=int(suite == failing_trx)), encoding="utf-8")
+            return subprocess.CompletedProcess(argv, 0)
+
+        inherited_release_environment = dict.fromkeys(self.stale_release_variables, "stale")
+        inherited_release_environment["RELEASE_ATTESTATION_STATUS"] = "attested"
+        inherited_release_environment["DiffEngine_Disabled"] = "false"
+        with (
+            mock.patch.object(prepublish, "REPO_ROOT", self.root),
+            mock.patch.dict(prepublish.os.environ, inherited_release_environment),
+            mock.patch.object(prepublish.subprocess, "run", side_effect=run_command),
+        ):
+            prepublish.phase_tests()
+
+    def test_release_test_phase_cleans_and_aggregates_all_project_trx_reports(self) -> None:
+        self.run_phase()
+
+        self.assertEqual(["restore", *self.projects, "aggregate"], self.calls)
+        report = json.loads(self.evidence.read_text(encoding="utf-8"))
+        self.assertEqual("valid", report["status"])
+        self.assertEqual(14, report["test_count"])
+        self.assertEqual(14, report["total_count"])
+        self.assertEqual([], report["diagnostics"])
+        self.assertCountEqual(
+            [
+                f"Hexalith.FrontComposer.{suite}.Tests/Hexalith.FrontComposer.{suite}.Tests.trx"
+                for suite in self.projects
+            ],
+            report["trx_files"],
+        )
+
+    def test_release_test_phase_stops_after_tool_restore_failure(self) -> None:
+        with self.assertRaisesRegex(prepublish.PhaseFailure, "dotnet exited 17") as error:
+            self.run_phase(sdk_failure="restore")
+
+        self.assertEqual("tests", error.exception.phase)
+        self.assertEqual(["restore"], self.calls)
+        self.assertFalse(self.evidence.exists())
+
+    def test_release_test_phase_stops_before_later_projects_and_summary_on_test_failure(self) -> None:
+        with self.assertRaisesRegex(prepublish.PhaseFailure, "dotnet exited 17") as error:
+            self.run_phase(sdk_failure="Contracts")
+
+        self.assertEqual("tests", error.exception.phase)
+        self.assertEqual(["restore", "Cli", "Contracts"], self.calls)
+        self.assertFalse(self.evidence.exists())
+
+    def test_release_test_phase_rejects_failed_trx_counters_even_when_sdk_exits_zero(self) -> None:
+        with self.assertRaisesRegex(prepublish.PhaseFailure, "python3 exited 1") as error:
+            self.run_phase(failing_trx="Contracts")
+
+        self.assertEqual("tests", error.exception.phase)
+        self.assertEqual(["restore", *self.projects, "aggregate"], self.calls)
+        report = json.loads(self.evidence.read_text(encoding="utf-8"))
+        self.assertEqual("invalid", report["status"])
+        self.assertEqual(1, report["failed_count"])
+        self.assertIn("Hexalith.FrontComposer.Contracts.Tests.trx", report["diagnostics"][0])
 
 
 class CandidatePackageVersionVerifierTests(unittest.TestCase):
