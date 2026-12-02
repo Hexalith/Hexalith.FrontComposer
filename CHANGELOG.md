@@ -317,6 +317,14 @@ Contracts.UI, Shell, and Testing packages instead of Contracts.
 
 # 1.0.0 (2026-07-05)
 
+### Retrospective upgrade note
+
+* **MCP schema negotiation:** FrontComposer 1.0.0 contains a [prerelease change](https://github.com/Hexalith/Hexalith.FrontComposer/commit/e468fcd9060211c56db5c4a113cfd0e539662d2f)
+  to the stale-descriptor `McpSchemaNegotiationResult.AgentCategory`. If your code consumes that
+  result directly, update category filters to match `projection_unavailable` instead of
+  `projection temporarily unavailable`. The negotiation diagnostic code
+  `HFC-MCP-STALE-DESCRIPTOR` did not change. Ordinary MCP projection resource reads report stale
+  descriptors with the separate wire category `stale_descriptor`.
 
 ### Bug Fixes
 
