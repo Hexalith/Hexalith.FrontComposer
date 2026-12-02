@@ -507,7 +507,9 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
 
         IRenderedComponent<CounterProjectionView> cut = await RenderVirtualizedAsync<CounterProjectionView, CounterProjection>();
 
+        string? settledMarkup = null;
         await cut.WaitForAssertionAsync(() => {
+            AssertGridLoadingHasSettled(cut);
             string markup = cut.Markup;
             string[] headers = FindColumnHeaderLabels(cut);
             int idHeader = Array.IndexOf(headers, "Id");
@@ -521,9 +523,10 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
             markup.ShouldContain("counter-1");
             markup.ShouldContain("1,234");
             cut.Find("td[col-index='3']").TextContent.ShouldBe("2d ago");
+            settledMarkup = markup;
         });
 
-        await Verify(NormalizeGridMarkup(cut.Markup));
+        await Verify(NormalizeGridMarkup(settledMarkup.ShouldNotBeNull()));
     }
 
     [Fact]
@@ -1356,13 +1359,17 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
 
         IRenderedComponent<StatusProjectionView> cut = await RenderVirtualizedAsync<StatusProjectionView, StatusProjection>();
 
+        string? settledMarkup = null;
         await cut.WaitForAssertionAsync(() => {
-            cut.Markup.ShouldContain("Yes");
-            cut.Markup.ShouldContain("No");
-            cut.Markup.ShouldContain("—");
+            AssertGridLoadingHasSettled(cut);
+            string markup = cut.Markup;
+            markup.ShouldContain("Yes");
+            markup.ShouldContain("No");
+            markup.ShouldContain("—");
+            settledMarkup = markup;
         });
 
-        await Verify(NormalizeGridMarkup(cut.Markup));
+        await Verify(NormalizeGridMarkup(settledMarkup.ShouldNotBeNull()));
     }
 
     private FakeTimeProvider UseFakeTime(DateTimeOffset utcNow) {
@@ -1377,6 +1384,14 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
             .Select(header => header.TextContent.Trim())
             .ToArray();
 
+    private static void AssertGridLoadingHasSettled<TComponent>(IRenderedComponent<TComponent> cut)
+        where TComponent : IComponent
+    {
+        AngleSharp.Dom.IElement grid = cut.Find("[data-fc-datagrid] table.fluent-data-grid");
+        grid.GetAttribute("loading").ShouldNotBe("true");
+        grid.ClassList.ShouldNotContain("loading");
+    }
+
     private static string NormalizeGridMarkup(string markup) {
         string normalized = Regex.Replace(markup, "\\s+id=\"[^\"]+\"", string.Empty);
         normalized = Regex.Replace(normalized, "\\s+blazor:[^=]+=\"[^\"]*\"", string.Empty);
@@ -1387,9 +1402,6 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         // emits a different `b-...` token and breaks the snapshot. Scrub the scope token so the
         // snapshot stays stable across SDK upgrades.
         normalized = Regex.Replace(normalized, @" b-[0-9a-z]{10}\b", " b-{scope}");
-        // Cataloged Fluent UI v5 builds expose transient provider-refresh state either as an
-        // attribute (rc5) or as a CSS class (rc4). The loading marker is timing state, not grid output.
-        normalized = normalized.Replace(" loading=\"true\"", string.Empty, StringComparison.Ordinal).Replace("fluent-data-grid loading ", "fluent-data-grid ", StringComparison.Ordinal);
         return normalized.Replace("\r\n", "\n").TrimEnd('\r', '\n') + "\n";
     }
 

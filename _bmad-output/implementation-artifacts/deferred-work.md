@@ -8373,7 +8373,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add
 location: CounterStoryVerificationTests
 source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
 reason: summary: Assert generated grids settle their loading state instead of removing it from snapshots. evidence: `CounterStoryVerificationTests` deletes `loading="true"` before snapshot verification, so a grid permanently stuck in loading produces the same snapshot as a settled grid. The test should wait for and assert the settled state before normalization.
-status: open
+status: done 2026-12-03
+resolution: Verify the rendered grid has settled before snapshotting the same render. Existing golden markup is unchanged.
 
 ### DW-1867: Give the `4.1.1` package-validation baseline a single source of truth.
 
