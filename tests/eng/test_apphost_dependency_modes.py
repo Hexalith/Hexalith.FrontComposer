@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,6 +50,70 @@ def forwarded_properties(reference: dict) -> dict[str, str]:
 
 
 class AppHostDependencyModeTests(unittest.TestCase):
+    def test_source_build_drops_only_published_frontcomposer_web_endpoints(self) -> None:
+        # Packaged SDK props put the request route in Include and the physical file in AssetFile.
+        route = "_content/Hexalith.FrontComposer.Shell/css/fc-density.css"
+        numbered_route = "_content/Hexalith.FrontComposer.Shell/2026/logo.svg"
+        source_path = "/checkout/hexalith.frontcomposer/src/Hexalith.FrontComposer.Shell/wwwroot/css/fc-density.css"
+        year_checkout = "/checkout/hexalith.frontcomposer.shell/2026/wwwroot/css/fc-density.css"
+        packaged_path = "/job/cache/hexalith.frontcomposer.shell/5.0.0/staticwebassets/css/fc-density.css"
+        windows_path = r"C:\Packages\HEXALITH.FRONTCOMPOSER.SHELL\5.0.0\staticwebassets\windows.js"
+        other_package_path = "/job/cache/adopter.theme/1.0.0/staticwebassets/css/adopter.css"
+        similar_package = "Hexalith.FrontComposerThemes"
+        assets = [
+            (packaged_path, "Package", "Hexalith.FrontComposer.Shell"),
+            (windows_path, "Package", "HEXALITH.FRONTCOMPOSER.SHELL"),
+            (source_path, "Project", "Hexalith.FrontComposer.Shell"),
+            (year_checkout, "Project", "Hexalith.FrontComposer.Shell"),
+            (other_package_path, "Package", similar_package),
+        ]
+        endpoints = [
+            (route, packaged_path, "", "packaged"),
+            (route, source_path, "", "source"),
+            (route, source_path, "", "source-selector-variant"),
+            ("windows.js", windows_path.replace("\\", "/"), "", "windows"),
+            ("identified.js", "/cache/asset.js", "hExAlItH.fRoNtCoMpOsEr.Shell", "identified"),
+            (numbered_route, source_path, "", "numbered-route"),
+            ("year-checkout.css", year_checkout, "", "year-checkout"),
+            ("adopter.css", other_package_path, similar_package, "unrelated"),
+        ]
+        targets = UI.with_name("DropPublishedFrontComposerAssemblies.targets")
+        project = ET.Element("Project")
+        items = ET.SubElement(project, "ItemGroup")
+        for identity, source_type, source_id in assets:
+            asset = ET.SubElement(items, "StaticWebAsset", Include=identity)
+            ET.SubElement(asset, "SourceType").text = source_type
+            ET.SubElement(asset, "SourceId").text = source_id
+        for identity, asset, package, selectors in endpoints:
+            endpoint = ET.SubElement(items, "StaticWebAssetEndpoint", Include=identity)
+            ET.SubElement(endpoint, "AssetFile").text = asset
+            if package:
+                ET.SubElement(endpoint, "NuGetPackageId").text = package
+            ET.SubElement(endpoint, "Selectors").text = selectors
+        ET.SubElement(project, "Import", Project=str(targets))
+        with tempfile.TemporaryDirectory(prefix="frontcomposer-static-assets-") as directory:
+            probe = Path(directory) / "probe.proj"
+            ET.ElementTree(project).write(probe, encoding="utf-8")
+            result = subprocess.run(
+                ["dotnet", "msbuild", str(probe), "-nologo", "-t:FrontComposerUiDropPublishedFrontComposerStaticWebAssets",
+                 "-getItem:StaticWebAsset,StaticWebAssetEndpoint"],
+                cwd=ROOT, capture_output=True, text=True, timeout=30,
+            )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        remaining = json.loads(result.stdout)["Items"]
+        self.assertEqual(
+            [item["Identity"] for item in remaining["StaticWebAsset"]],
+            [source_path, year_checkout, other_package_path],
+        )
+        self.assertEqual(
+            [(item["Identity"], item["AssetFile"], item.get("NuGetPackageId", ""), item["Selectors"]) for item in remaining["StaticWebAssetEndpoint"]],
+            [(route, source_path, "", "source"),
+             (route, source_path, "", "source-selector-variant"),
+             (numbered_route, source_path, "", "numbered-route"),
+             ("year-checkout.css", year_checkout, "", "year-checkout"),
+             ("adopter.css", other_package_path, similar_package, "unrelated")],
+        )
+
     def assert_restored_eventstore_version(self, artifacts: str, expected: str) -> None:
         resolved = {
             library for assets in Path(artifacts).rglob("project.assets.json")

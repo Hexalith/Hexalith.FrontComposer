@@ -43,15 +43,22 @@
           BeforeTargets="ResolveBuildCompressedStaticWebAssetsConfiguration;GenerateStaticWebAssetsDevelopmentManifest">
     <ItemGroup>
       <_FrontComposerPublishedStaticAsset Include="@(StaticWebAsset)"
-                                          Condition="$([System.String]::Copy('%(StaticWebAsset.NuGetPackageId)').StartsWith('Hexalith.FrontComposer', StringComparison.OrdinalIgnoreCase))" />
-      <_FrontComposerPublishedStaticAsset Include="@(StaticWebAsset)"
-                                          Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '(?i)[/\\]hexalith\.frontcomposer\.[^/\\]+[/\\][0-9]'))" />
+                                          Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(StaticWebAsset.NuGetPackageId)', '(?i)^hexalith\.frontcomposer(?:\.|$)')) or
+                                                     ('%(StaticWebAsset.SourceType)' == 'Package' and $([System.Text.RegularExpressions.Regex]::IsMatch('%(StaticWebAsset.SourceId)', '(?i)^hexalith\.frontcomposer(?:\.|$)')))" />
+      <_FrontComposerPublishedEndpointAsset Include="@(_FrontComposerPublishedStaticAsset)">
+        <AssetFile>%(_FrontComposerPublishedStaticAsset.Identity)</AssetFile>
+      </_FrontComposerPublishedEndpointAsset>
       <StaticWebAsset Remove="@(_FrontComposerPublishedStaticAsset)" />
-      <_FrontComposerPublishedStaticEndpoint Include="@(StaticWebAssetEndpoint)"
-                                             Condition="$([System.String]::Copy('%(StaticWebAssetEndpoint.NuGetPackageId)').StartsWith('Hexalith.FrontComposer', StringComparison.OrdinalIgnoreCase))" />
-      <_FrontComposerPublishedStaticEndpoint Include="@(StaticWebAssetEndpoint)"
-                                             Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '(?i)[/\\]hexalith\.frontcomposer\.[^/\\]+[/\\][0-9]'))" />
-      <StaticWebAssetEndpoint Remove="@(_FrontComposerPublishedStaticEndpoint)" />
+
+      <!-- The endpoint identity is a route shared by packaged and source assets.
+           Join on the physical AssetFile rather than removing by route. -->
+      <_FrontComposerKeptStaticEndpoint Include="@(StaticWebAssetEndpoint)"
+                                        Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('%(StaticWebAssetEndpoint.NuGetPackageId)', '(?i)^hexalith\.frontcomposer(?:\.|$)'))" />
+      <_FrontComposerKeptStaticEndpoint Remove="@(_FrontComposerPublishedEndpointAsset)"
+                                        MatchOnMetadata="AssetFile"
+                                        MatchOnMetadataOptions="PathLike" />
+      <StaticWebAssetEndpoint Remove="@(StaticWebAssetEndpoint)" />
+      <StaticWebAssetEndpoint Include="@(_FrontComposerKeptStaticEndpoint)" />
     </ItemGroup>
   </Target>
 </Project>

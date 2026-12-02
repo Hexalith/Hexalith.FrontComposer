@@ -8892,7 +8892,8 @@ origin: migrated from legacy ledger (""), 2026-09-05
 location: src/Hexalith.FrontComposer.UI/DropPublishedFrontComposerAssemblies.targets
 source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-pact-provider-reconciliation-2.md`
 reason: This unverified issue would be medium severity if confirmed. Settle it by inspecting a failing `GenerateStaticWebAssetsDevelopmentManifest` item Identity on Windows or in a nested portal and verify that route-shaped identities are matched correctly.
-status: open
+status: done 2026-12-03
+resolution: Join packaged endpoint files to published asset metadata without deleting same-route source endpoints. Verified with MSBuild regression and the Debug UI manifest.
 
 ### DW-1933: The analyzer-policy exception ledger 1.0→1.1 identifier-algorithm rewrite is mixed into the DW-671-675 since-baseline diff.
 
