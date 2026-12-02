@@ -581,12 +581,12 @@ public sealed class FluentConformanceTests {
         css.ShouldContain("--fc-spacing-unit", Case.Sensitive);
         css.ShouldContain("--colorSubtleBackgroundHover", Case.Sensitive);
 
-        // FluentDataGrid v5 renders a light-DOM <table> (<td>, <th class="column-header">, and
-        // <tr class="fluent-data-grid-row"> elements), NOT a shadow-DOM web component. The polish must
-        // therefore target real table elements; ::part() selectors silently match nothing and must not
-        // be reintroduced.
+        // FluentDataGrid renders real table elements, not shadow parts. Scope the header selector to
+        // the generated table's own header row so that it does not style headers in nested tables.
         css.ShouldContain(".fc-projection-grid td", Case.Sensitive);
+        css.ShouldContain("table.fc-projection-grid > thead > tr > th[cell-type=\"columnheader\"]", Case.Sensitive);
         css.ShouldContain("tr.fluent-data-grid-row:hover", Case.Sensitive);
+        css.ShouldNotContain("th.column-header", Case.Sensitive);
         css.ShouldNotContain("::part(", Case.Sensitive);
     }
 

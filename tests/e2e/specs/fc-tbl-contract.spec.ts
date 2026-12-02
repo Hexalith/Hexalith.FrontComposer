@@ -35,6 +35,39 @@ test.describe('FC-TBL generated table contract', () => {
     await expect(page.getByTestId('fc-generated-counter-grid').locator('.fc-expand-in-row-detail')).toHaveAttribute('role', 'region');
   });
 
+  test('generated grid headers use compact density padding', async ({ page }) => {
+    const route = getSpecimenRoute('type');
+    await gotoSpecimen(page, { ...route, path: `${route.path}?generatedGrid=true&density=compact` });
+
+    const table = page.getByTestId('fc-generated-counter-grid').locator('table.fluent-data-grid');
+    const header = table.getByRole('columnheader', { name: 'Count', exact: true });
+    await expect(header).toBeVisible();
+    await expect(header).toHaveCSS('padding-block-start', '2px');
+    await expect(header).toHaveCSS('padding-block-end', '2px');
+    await expect(header).toHaveCSS('padding-inline-start', '4px');
+    await expect(header).toHaveCSS('padding-inline-end', '4px');
+    await expect(header).toHaveCSS('overflow', 'visible');
+    await expect(header).toHaveCSS('text-overflow', 'clip');
+
+    const nestedPadding = await table.locator('tbody td').first().evaluate(cell => {
+      const nested = document.createElement('table');
+      nested.className = 'fluent-data-grid';
+      nested.style.position = 'absolute'; // Keep the generated row's measured height unchanged.
+      const nestedHeader = document.createElement('th');
+      nestedHeader.setAttribute('cell-type', 'columnheader');
+      nestedHeader.textContent = 'Nested column';
+      nested.createTHead().insertRow().append(nestedHeader);
+      cell.append(nested);
+      try {
+        const { paddingInlineStart, paddingInlineEnd } = getComputedStyle(nestedHeader);
+        return { paddingInlineStart, paddingInlineEnd };
+      } finally {
+        nested.remove();
+      }
+    });
+    expect(nestedPadding).toEqual({ paddingInlineStart: '2px', paddingInlineEnd: '2px' });
+  });
+
   test('status filter chips toggle active state without removing the frozen field contract', async ({ page }) => {
     await gotoSpecimen(page, getSpecimenRoute('type'));
 

@@ -8348,7 +8348,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add
 location: fc-projection.cs
 source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
 reason: summary: Reconcile projection-grid header styling with the Fluent UI rc.5 rendered markup. evidence: The rc.5 verified snapshot no longer emits `class="column-header"`, while `fc-projection.css` still applies header padding only through `th.column-header`; the intended projection-header padding therefore has no matching element.
-status: open
+status: done 2026-12-03
+resolution: Restore density and overflow styles on actual generated Fluent headers without styling nested headers. Verified in Chromium, Firefox, and WebKit.
 
 ### DW-1864: Refresh authoritative FrontComposer context documents to the selected Fluent UI rc.5 pin.
 
