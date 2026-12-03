@@ -47,6 +47,22 @@ EVOLVABLE = {evolvable}
 # --- End agent-specific configuration ---
 
 
+IDENTITY_FILES = (
+    "INDEX.md",
+    "PERSONA.md",
+    "CREED.md",
+    "BOND.md",
+    "MEMORY.md",
+    "CAPABILITIES.md",
+)
+
+
+def template_output_name(template_name: str) -> str:
+    """Convert a template filename to its sanctum filename."""
+    output_name = template_name.replace("-template", "").upper()
+    return output_name[:-3] + ".md"
+
+
 def parse_yaml_config(config_path: Path) -> dict:
     """Simple YAML key-value parser. Handles top-level scalar values only."""
     config = {}
@@ -207,11 +223,51 @@ def main():
     # Relative path for CAPABILITIES.md references (agent loads from within sanctum)
     sanctum_refs_path = "references"
 
-    # Check if sanctum already exists
-    if sanctum_path.exists():
+    template_outputs = {name: template_output_name(name) for name in TEMPLATE_FILES}
+    required_files = set(IDENTITY_FILES).union(template_outputs.values())
+    if sanctum_path.exists() or sanctum_path.is_symlink():
+        missing = []
+        unreadable = []
+        for name in sorted(required_files):
+            file_path = sanctum_path / name
+            try:
+                if not file_path.is_file():
+                    missing.append(name)
+                    continue
+                with file_path.open(encoding="utf-8") as stream:
+                    while stream.read(65536):
+                        pass
+            except (OSError, UnicodeError):
+                unreadable.append(name)
+
+        if missing or unreadable:
+            print(f"Error: incomplete sanctum at {sanctum_path}.", file=sys.stderr)
+            if missing:
+                print(f"Missing or not regular files: {', '.join(missing)}.",
+                      file=sys.stderr)
+            if unreadable:
+                print(f"Not readable as UTF-8: {', '.join(unreadable)}.",
+                      file=sys.stderr)
+            print("Restore the listed files before retrying. Existing memory "
+                  "has not been modified.", file=sys.stderr)
+            sys.exit(1)
         print(f"Sanctum already exists at {sanctum_path}")
         print("This agent has already been born. Skipping First Breath scaffolding.")
         sys.exit(0)
+
+    # Do not publish a partial sanctum when the bundle cannot supply its identity.
+    missing_templates = [name for name in TEMPLATE_FILES
+                         if not (assets_dir / name).is_file()]
+    missing_outputs = sorted(required_files.difference(template_outputs.values(),
+                                                       {"CAPABILITIES.md"}))
+    if missing_templates or missing_outputs:
+        if missing_templates:
+            print(f"Error: missing or invalid sanctum templates: "
+                  f"{', '.join(missing_templates)}.", file=sys.stderr)
+        if missing_outputs:
+            print(f"Error: sanctum template list cannot produce: "
+                  f"{', '.join(missing_outputs)}.", file=sys.stderr)
+        sys.exit(1)
 
     # Load config
     config = {}
@@ -229,7 +285,13 @@ def main():
     }
 
     # Create sanctum structure
-    sanctum_path.mkdir(parents=True, exist_ok=True)
+    try:
+        sanctum_path.mkdir(parents=True)
+    except FileExistsError:
+        print(f"Error: a sanctum appeared at {sanctum_path} during initialization. "
+              "Retry to validate it. Existing memory has not been modified.",
+              file=sys.stderr)
+        sys.exit(1)
     (sanctum_path / "capabilities").mkdir(exist_ok=True)
     (sanctum_path / "sessions").mkdir(exist_ok=True)
     print(f"Created sanctum at {sanctum_path}")
@@ -248,17 +310,8 @@ def main():
             print(f"    - {name}")
 
     # Copy and substitute template files
-    for template_name in TEMPLATE_FILES:
+    for template_name, output_name in template_outputs.items():
         template_path = assets_dir / template_name
-        if not template_path.exists():
-            print(f"  Warning: template {template_name} not found, skipping")
-            continue
-
-        # Remove "-template" from the output filename and uppercase it
-        output_name = template_name.replace("-template", "").upper()
-        # Fix extension casing: .MD -> .md
-        output_name = output_name[:-3] + ".md"
-
         content = template_path.read_text()
         content = substitute_vars(content, variables)
 

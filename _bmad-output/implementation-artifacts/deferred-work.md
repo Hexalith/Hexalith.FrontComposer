@@ -8036,7 +8036,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge
 location: .agents/skills/bmad-agent-builder/assets/init-sanctum-template.py
 source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
 reason: summary: Repair or fail an incomplete existing agent sanctum instead of reporting initialization success based on directory existence alone. evidence: `.agents/skills/bmad-agent-builder/assets/init-sanctum-template.py` treats an existing sanctum directory as initialized without verifying all required memory files.
-status: open
+status: done 2026-12-03
+resolution: Reject incomplete or unreadable existing sanctums without touching saved memory. Require seed assets and claim new sanctum directories exclusively.
 
 ### DW-1823: Reject eval fixture paths that resolve outside the selected skill or evaluation root.
 
@@ -11650,3 +11651,17 @@ decision: 2026-11-29 Skipped. The pinned .NET 11.0.100 watcher still reproduces 
 - source_spec: `_bmad-output/implementation-artifacts/spec-dw-1820-verify-legacy-installer-ownership.md`
   summary: Preserve unowned legacy help CSVs during the earlier merge-help migration.
   evidence: A scratch run of the existing merge-help-csv.py step removed an unregistered legacy CSV without migrating its custom row, before recursive cleanup could reject missing installer ownership. This separate merge step predates DW-1820.
+
+## Deferred from: DW-1822 review (2026-12-03)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1822-validate-existing-sanctum.md`
+  summary: Make wake consistently reject an incomplete runtime sanctum.
+  evidence: The existing wake template checks only CREED.md and MEMORY.md and can report successful waking without the full identity inventory that the initializer now checks.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1822-validate-existing-sanctum.md`
+  summary: Publish fresh sanctum scaffolding after all copies and writes succeed.
+  evidence: The initializer already populated the final directory incrementally. A later source or I/O error can leave a partial directory requiring manual repair.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1822-validate-existing-sanctum.md`
+  summary: Verify autonomous agent generation always declares its required Pulse template.
+  evidence: Pulse is carried through the generated template declaration, so the initializer cannot infer that an entire omitted declaration was required for an autonomous archetype.
