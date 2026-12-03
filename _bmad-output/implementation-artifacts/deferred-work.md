@@ -5504,7 +5504,8 @@ resolution: Required candidate-scoped evidence IDs for completed manual runs and
 origin: migrated from legacy ledger ("Deferred from: code review of 12-5-accessibility-and-stakeholder-acceptance-evidence-pack (2026-05-19)"), 2026-08-27
 location: docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:63-67
 reason: **CR-12-5-Def04 — `environment` object aggregation in manual evidence rows:** Edge Case Hunter EC-69 — OS/Browser/AT/AT-version are scattered across template fields and matrix columns; a structured `environment: { os, browser, at, at_version }` object would simplify schema validation. Pick up when first `completed` row is recorded. Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:63-67`.
-status: open
+status: done 2026-12-03
+resolution: Added a structured environment object keyed to each evidence record, with explicit AT version and no-AT real-device examples.
 
 ### DW-1506: Browser/OS/AT version format and date format constraints undefined: Edge Case Hunter EC-27, EC-28 — template fields are free-form; "NVDA 2025" vs "NVDA 2025.3.1" both pass, dates can be ISO or locale. AC32 freshness checks can't reliably compare versions/dates across rows. Pick up when first manual evidence row is recorded. Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/manual-log-template.md:7,10-12`.
 

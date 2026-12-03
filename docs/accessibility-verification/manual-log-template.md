@@ -6,7 +6,7 @@ Use this matrix to identify which fields are required for the canonical status s
 
 | Canonical status | Required fields beyond core identity |
 | --- | --- |
-| `completed` | Evidence id (`evidence_id`); Date; Tester (human only; see Tester field note); Operating system; Browser and version; Screen reader and version; Specimen route or flow; UX baseline or responsive tier; Result: Pass or Fail; Issue links (required when Result=Fail); Reviewer or sign-off owner; Approval references (one per required approver); Sanitization status; Evidence attachment paths or links |
+| `completed` | Evidence id (`evidence_id`); Date; Tester (human only; see Tester field note); Environment (see mapping below); Specimen route or flow; UX baseline or responsive tier; Result: Pass or Fail; Issue links (required when Result=Fail); Reviewer or sign-off owner; Approval references (one per required approver); Sanitization status; Evidence attachment paths or links |
 | `not performed` | Owner; Release impact; Reason; Next action (Decision needed); Reopen event or revalidation trigger |
 | `blocked` | Owner; Release impact; Blocker ref; Decision needed; Reopen event or revalidation trigger |
 | `accepted v1 constraint` | Owner; Release impact; Downstream consumer impact; Adopter communication need; Evidence reference; Expiry or revalidation trigger; Reopen event; Approval references (one per canonical role: Product, Quality/Test, Accessibility/Stakeholder, Release Owner) |
@@ -22,9 +22,7 @@ Use this matrix to identify which fields are required for the canonical status s
 - Commit or immutable artifact reference:
 - Date:
 - Tester (human only for manual AT/device `completed` rows; AI-agent identifiers such as model names are valid as `Prepared by` on a pack, never as the tester of a manual `completed` row):
-- Operating system:
-- Browser and version:
-- Screen reader and version:
+- Environment (`environment`, use the mapping below):
 - Specimen route or flow:
 - UX baseline or responsive tier:
 - Canonical status: `completed` / `not performed` / `blocked` / `accepted v1 constraint` / `post-v1 roadmap`
@@ -44,6 +42,30 @@ Use this matrix to identify which fields are required for the canonical status s
 - Approval references (list one per required approver; for `completed` the reviewer/sign-off owner; for `accepted v1 constraint` the four canonical roles Product, Quality/Test, Accessibility/Stakeholder, and Release Owner):
 - Sanitization status:
 - Evidence attachment paths or links:
+
+## Environment mapping
+
+For each `completed` row, keep `evidence_id` and the structured `environment` as sibling fields in the evidence record. The canonical gate row cites that candidate-scoped `evidence_id`. Replace the placeholders with the values from the actual test.
+
+```yaml
+evidence_id: "<evidence ID>"
+environment:
+  os: "<operating system>"
+  browser: "<browser name and version>"
+  at: "<assistive technology name>"
+  at_version: "<assistive technology version>"
+```
+
+Keep all four environment keys. When the check uses assistive technology, populate both `at` and `at_version`. A manual screen-reader check requires both values and cannot use `null`. For a real-device check that did not use assistive technology, set both `at` and `at_version` to YAML `null`, as in this example.
+
+```yaml
+evidence_id: "<evidence ID>"
+environment:
+  os: "<device operating system>"
+  browser: "<browser name and version>"
+  at: null
+  at_version: null
+```
 
 ## Delegation or Proxy Sign-off
 
