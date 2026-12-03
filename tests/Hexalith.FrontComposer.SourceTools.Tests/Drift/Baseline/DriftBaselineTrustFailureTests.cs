@@ -405,8 +405,16 @@ public sealed class DriftBaselineTrustFailureTests {
 
         IReadOnlyList<Diagnostic> diagnostics = RunWithMultipleBaselines(source, 2, baselines);
 
-        diagnostics.Count(d => d.Id == "HFC1061").ShouldBe(2,
-            "AC7 — load-phase trust diagnostics must honor HfcDriftMaxDiagnostics.");
+        string[] loadOrder = [.. diagnostics
+            .Where(d => d.Id is "HFC1061" or "HFC1068")
+            .Select(d => d.Id)];
+        loadOrder.ShouldBe(["HFC1061", "HFC1061", "HFC1068"],
+            "AC7 — only the capped trust diagnostics should precede the single summary.");
+        string?[] retainedBaselines = [.. diagnostics
+            .Where(d => d.Id == "HFC1061")
+            .Select(d => d.Properties["BaselinePath"])];
+        retainedBaselines.ShouldBe(["frontcomposer.drift-baseline-0.json", "frontcomposer.drift-baseline-1.json"],
+            "AC7 — capping must keep the first two baseline inputs in ordinal path order.");
         diagnostics.Any(d => d.Id == "HFC1068" && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("3 omitted", StringComparison.Ordinal))
             .ShouldBeTrue("AC7 — capped load-phase diagnostics must emit a deterministic HFC1068 truncation fact.");
     }

@@ -821,7 +821,8 @@ resolution: Reported both sanitized cross-file origins in HFC1064 while preservi
 origin: migrated from legacy ledger ("Deferred from: code review of 9-1-build-time-drift-detection chunk A (2026-05-07)"), 2026-08-27
 location: src/Hexalith.FrontComposer.SourceTools/Drift/DriftDetection.cs:1380-1387
 reason: **DEF-9-1A-6 — Truncation `sortKey: "~~~~|Truncation"` is misleading** [`src/Hexalith.FrontComposer.SourceTools/Drift/DriftDetection.cs:1380-1387`] — Truncation diagnostic is appended after sorting/capping; the ordering sentinel serves no purpose. Code clarity. Source: blind. Reconciliation: Row: DW-0060; Accepted constraint 2026-05-12; Evidence: `LoadPhaseDiagnostics_AreCappedAndTruncated` and existing ordering/truncation tests pin actual emitted behavior; Risk: likelihood low, impact none to users because sort key is internal; Decision owner: Story 11.4; Reopen trigger: truncation sort behavior becomes externally visible or confusing in future report output.
-status: open
+status: done 2026-12-03
+resolution: Removed the unused truncation sort override and verified summaries still follow capped diagnostics in both phases.
 
 ### DW-792: Load-phase diagnostic count is unbounded [`src/Hexalith.FrontComposer.SourceTools/Drift/DriftDetection.cs:566-682`] — `MaxDiagnostics` only caps the comparison phase; hostile/buggy baselines can flood the build with HFC1059–HFC1064. Cap load-phase separately. Source: blind. Reconciliation: Row: DW-0061; Resolved 2026-05-12; Evidence: `DriftBaselineLoader.CapLoadDiagnostics` and `DriftBaselineTrustFailureTests.LoadPhaseDiagnostics_AreCappedAndTruncated`.
 

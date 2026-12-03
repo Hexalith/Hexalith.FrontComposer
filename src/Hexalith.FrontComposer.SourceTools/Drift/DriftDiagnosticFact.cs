@@ -203,14 +203,16 @@ internal sealed class DriftDiagnosticFact(
             current.SourceColumn);
     }
 
+    /// <summary>
+    /// Creates the summary that callers append after capping diagnostics, outside the sorting step.
+    /// </summary>
     internal static DriftDiagnosticFact Truncation(int omittedCount)
         => Simple(
             DriftConstants.TruncationId,
             DiagnosticSeverity.Warning,
             "What: drift diagnostics were truncated after the configured cap. Expected: full drift output. Got: " + omittedCount.ToString(CultureInfo.InvariantCulture) + " omitted diagnostics. Fix: address earlier diagnostics or increase HfcDriftMaxDiagnostics. DocsLink: " + Docs(DriftConstants.TruncationId),
             "Truncation",
-            memberName: "<summary>",
-            sortKey: "~~~~|Truncation");
+            memberName: "<summary>");
 
     internal static DriftDiagnosticFact TrimAot()
         => Simple(
@@ -230,11 +232,8 @@ internal sealed class DriftDiagnosticFact(
         string baselinePath = "<none>",
         string declarationPath = "<none>",
         string schemaVersion = DriftConstants.SchemaVersion,
-        string algorithmVersion = DriftConstants.Algorithm,
-        string sortKey = "") {
-        string actualSortKey = string.IsNullOrEmpty(sortKey)
-            ? boundedContext + "|<diagnostic>|" + declarationName + "|" + memberName + "|" + driftKind
-            : sortKey;
+        string algorithmVersion = DriftConstants.Algorithm) {
+        string sortKey = boundedContext + "|<diagnostic>|" + declarationName + "|" + memberName + "|" + driftKind;
         return new DriftDiagnosticFact(
             id,
             severity,
@@ -250,7 +249,7 @@ internal sealed class DriftDiagnosticFact(
             Hash(ComposeHashInput(declarationName, boundedContext, memberName, driftKind, id + "|actual")),
             DriftSanitizer.Safe(schemaVersion),
             DriftSanitizer.Safe(algorithmVersion),
-            actualSortKey,
+            sortKey,
             string.Empty,
             -1,
             -1);

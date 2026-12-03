@@ -100,13 +100,13 @@ public sealed class DriftDiagnosticOrderingAndTruncationTests {
 
         IReadOnlyList<Diagnostic> diagnostics = Run(source, baseline);
 
-        // Story 9-1 review CB-21: pin to HFC1068 (TruncationId).
-        Diagnostic? truncation = diagnostics.FirstOrDefault(d => d.Id == "HFC1068");
-        _ = truncation.ShouldNotBeNull("AC16 — exactly one HFC1068 truncation summary must follow the cap.");
-        truncation!.GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldContain((totalDrifts - 50).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        Diagnostic[] comparisonOrder = [.. diagnostics.Where(d => d.Id is "HFC1065" or "HFC1068")];
+        comparisonOrder.Length.ShouldBe(51, "AC16 — the 50 capped diagnostics plus one summary.");
+        comparisonOrder.Take(50).ShouldAllBe(d => d.Id == "HFC1065");
+        Diagnostic truncation = comparisonOrder[^1];
+        truncation.Id.ShouldBe("HFC1068", "AC16 — the single truncation summary must follow the capped comparison diagnostics.");
+        truncation.GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldContain((totalDrifts - 50).ToString(System.Globalization.CultureInfo.InvariantCulture),
             customMessage: "AC16 — truncation summary must report the omitted count.");
-        diagnostics.Count(d => d.Id == "HFC1068")
-            .ShouldBe(1, "AC16 — exactly one truncation summary, no per-declaration repetition.");
     }
 
     [Fact()]
