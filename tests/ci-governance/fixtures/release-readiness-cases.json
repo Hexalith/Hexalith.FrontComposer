@@ -152,12 +152,14 @@
     {
       "expected_classification": "ready",
       "expected_context_class": "trusted-main-or-release",
+      "expected_next_owner_action_contains": "publish may proceed with approved owner action",
       "expected_publish_authorized": true,
       "name": "trusted-ready"
     },
     {
       "expected_classification": "fallback-approved",
       "expected_context_class": "trusted-main-or-release",
+      "expected_next_owner_action_contains": "release owner must consciously accept the approved fallback",
       "expected_publish_authorized": true,
       "name": "approved-fallback",
       "override": {
@@ -204,6 +206,7 @@
     {
       "expected_classification": "ready",
       "expected_context_class": "local-candidate",
+      "expected_next_owner_action_contains": "dry-run carve-out:",
       "expected_publish_authorized": false,
       "name": "dry-run-from-dispatch",
       "override": {
@@ -215,6 +218,7 @@
     {
       "expected_classification": "fallback-approved",
       "expected_context_class": "local-candidate",
+      "expected_next_owner_action_contains": "dry-run carve-out (fallback):",
       "expected_publish_authorized": false,
       "name": "dry-run-from-dispatch-fallback-approved",
       "override": {
@@ -372,6 +376,8 @@
     {
       "expected_classification": "blocked",
       "expected_context_class": "pr-same-repo",
+      "expected_next_owner_action_contains": "finish PR checks and merge through the normal review process",
+      "expected_publish_authorized": false,
       "name": "pr-same-repo",
       "override": {
         "context": {
@@ -384,6 +390,8 @@
     {
       "expected_classification": "blocked",
       "expected_context_class": "fork-pr",
+      "expected_next_owner_action_contains": "review and merge the changes into main, then request fresh validation on trusted main",
+      "expected_publish_authorized": false,
       "name": "fork-pr",
       "override": {
         "context": {
@@ -410,6 +418,7 @@
     {
       "expected_classification": "blocked",
       "expected_context_class": "local-candidate",
+      "expected_next_owner_action_contains": "fix any local validation failures before requesting owner-approved validation from a trusted ref",
       "expected_publish_authorized": false,
       "name": "local-candidate-not-dry-run",
       "override": {
@@ -417,6 +426,52 @@
           "dry_run": false,
           "event_name": "local",
           "ref": "local"
+        }
+      }
+    },
+    {
+      "expected_classification": "blocked",
+      "expected_context_class": "pr-same-repo",
+      "expected_next_owner_action_contains": "resolve blocking release gates before publishing",
+      "expected_publish_authorized": false,
+      "name": "pr-same-repo-dry-run",
+      "override": {
+        "context": {
+          "dry_run": true,
+          "event_name": "pull_request",
+          "ref": "refs/pull/4/merge",
+          "ref_protected": false
+        }
+      }
+    },
+    {
+      "expected_classification": "blocked",
+      "expected_context_class": "fork-pr",
+      "expected_next_owner_action_contains": "resolve blocking release gates before publishing",
+      "expected_publish_authorized": false,
+      "name": "fork-pr-dry-run",
+      "override": {
+        "context": {
+          "dry_run": true,
+          "event_name": "pull_request",
+          "from_fork": true,
+          "ref": "refs/pull/5/merge",
+          "ref_protected": false
+        }
+      }
+    },
+    {
+      "expected_classification": "blocked",
+      "expected_context_class": "local-candidate",
+      "expected_next_owner_action_contains": "candidate evidence is advisory; fix any local validation failures before requesting owner-approved validation from a trusted ref",
+      "expected_publish_authorized": false,
+      "name": "untrusted-hosted-candidate",
+      "override": {
+        "context": {
+          "dry_run": false,
+          "event_name": "push",
+          "ref": "refs/heads/topic/release-candidate",
+          "ref_protected": false
         }
       }
     },
@@ -818,6 +873,7 @@
     {
       "expected_classification": "blocked",
       "expected_context_class": "local-candidate",
+      "expected_next_owner_action_contains": "resolve blocking release gates before publishing",
       "expected_publish_authorized": false,
       "name": "dry-run-with-side-effect-attempt",
       "override": {

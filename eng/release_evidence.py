@@ -42,7 +42,8 @@ from typing import Any
 # 4.3.3: bound the unsupported-attestation fallback expiry relative to its approval.
 # 4.4.0: expose the required fallback-record fields in the readiness approval matrix.
 # 4.4.1: record the actual archive filenames for non-publishing versions with build metadata.
-__version__ = "4.4.1"
+# 4.4.2: distinguish the next owner action for blocked PR and local contexts.
+__version__ = "4.4.2"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -2932,6 +2933,22 @@ def classify_release_payload(
     next_action = "publish may proceed with approved owner action" if publish_authorized else "resolve blocking release gates before publishing"
     if context_class == "rerun-review":
         next_action = "rerun-review contexts are never publish-authorized; create a fresh dispatch or new tag to retry"
+    elif classification == "blocked" and not dry_run_flag:
+        if context_class == "fork-pr":
+            next_action = (
+                "fork PR evidence cannot authorize publishing; "
+                "have a maintainer review and merge the changes into main, then request fresh validation on trusted main"
+            )
+        elif context_class == "pr-same-repo":
+            next_action = (
+                "same-repository PR evidence cannot authorize publishing; "
+                "finish PR checks and merge through the normal review process before requesting owner-approved release validation"
+            )
+        elif context_class == "local-candidate":
+            next_action = (
+                "candidate evidence is advisory; "
+                "fix any local validation failures before requesting owner-approved validation from a trusted ref"
+            )
     if classification == "fallback-approved":
         next_action = "release owner must consciously accept the approved fallback before publish"
     if dry_run_ready_carve_out:

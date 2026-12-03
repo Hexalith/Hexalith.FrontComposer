@@ -5353,7 +5353,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run (2026-05-17)"), 2026-08-27
 location: eng/release_evidence.py:587-591
 reason: **CR-12-4-Def4 — `next_owner_action` specialization only covers `rerun-review` and `fallback-approved`:** `fork-pr`/`pr-same-repo`/`local-candidate` collapse into a generic "resolve blocking release gates" message even though remediation differs (fork PR needs maintainer-initiated re-run from a trusted ref). Deferred: UX polish; pick up after the broader concurrency/dry-run decisions land. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:587-591`.
-status: open
+status: done 2026-12-03
+resolution: Published distinct informational next actions for blocked PR and local/hosted candidate contexts without changing authorization.
 
 ### DW-1463: `nextRelease.version` provenance is not bound into the sealed manifest: `args.version` is echoed into manifest rows but the semantic-release commit SHA + computed version isn't recorded as a fingerprintable provenance field. AC30/D15 require binding "version inputs." Deferred: defensible because per-row `Version` drift is already inventory-rejected at `eng/release_evidence.py inventory`. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py` `prepare_manifest`.
 
