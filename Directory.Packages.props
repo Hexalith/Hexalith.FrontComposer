@@ -2,21 +2,22 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
-    <!-- Published Hexalith package cohort. Set before the Builds catalog import so
-         the catalog's empty-default conditions keep these exact versions. -->
+    <_FrontComposerStandaloneCatalog>$(MSBuildThisFileDirectory)references/Hexalith.Builds/Props/Directory.Packages.props</_FrontComposerStandaloneCatalog>
+    <Hexalith1BuildPackageProps Condition="'$(Hexalith1BuildPackageProps)' == ''">$(_FrontComposerStandaloneCatalog)</Hexalith1BuildPackageProps>
+    <Hexalith2BuildPackageProps Condition="'$(Hexalith2BuildPackageProps)' == ''">$(MSBuildThisFileDirectory)../Hexalith.Builds/Props/Directory.Packages.props</Hexalith2BuildPackageProps>
+    <Hexalith3BuildPackageProps Condition="'$(Hexalith3BuildPackageProps)' == ''">$(MSBuildThisFileDirectory)../../Hexalith.Builds/Props/Directory.Packages.props</Hexalith3BuildPackageProps>
+  </PropertyGroup>
+  <!-- Preserve the published standalone cohort only with FrontComposer's own Builds checkout.
+       An umbrella supplies its own catalog and owns all package versions evaluated from it. -->
+  <PropertyGroup Condition="'$(Hexalith1BuildPackageProps)' == '$(_FrontComposerStandaloneCatalog)' and Exists('$(_FrontComposerStandaloneCatalog)')">
     <HexalithCommonsVersion>3.0.5</HexalithCommonsVersion>
     <HexalithConversationsVersion>2.2.1</HexalithConversationsVersion>
     <HexalithPolymorphicSerializationsVersion>2.0.3</HexalithPolymorphicSerializationsVersion>
     <HexalithMemoriesVersion>4.1.5</HexalithMemoriesVersion>
     <HexalithTenantsVersion>8.1.1</HexalithTenantsVersion>
     <HexalithPartiesVersion>4.0.3</HexalithPartiesVersion>
-    <!-- Define paths of the Hexalith packages props. -->
-    <Hexalith1BuildPackageProps>$(MSBuildThisFileDirectory)references/Hexalith.Builds/Props/Directory.Packages.props</Hexalith1BuildPackageProps>
-    <Hexalith2BuildPackageProps>$(MSBuildThisFileDirectory)../Hexalith.Builds/Props/Directory.Packages.props</Hexalith2BuildPackageProps>
-    <Hexalith3BuildPackageProps>$(MSBuildThisFileDirectory)../../Hexalith.Builds/Props/Directory.Packages.props</Hexalith3BuildPackageProps>
-    <!-- Standalone pin. Umbrella owners choose their scoped Builds catalog. -->
-    <HexalithEventStoreVersion Condition="Exists('$(Hexalith1BuildPackageProps)')">5.8.0</HexalithEventStoreVersion>
-    <HexalithCatalogEventStoreVersion Condition="Exists('$(Hexalith1BuildPackageProps)')">5.8.0</HexalithCatalogEventStoreVersion>
+    <HexalithEventStoreVersion>5.8.0</HexalithEventStoreVersion>
+    <HexalithCatalogEventStoreVersion>5.8.0</HexalithCatalogEventStoreVersion>
   </PropertyGroup>
   <!-- Import the required Hexalith.Packages.props file. -->
   <Import Project="$(Hexalith1BuildPackageProps)" Condition="Exists('$(Hexalith1BuildPackageProps)') And '$(HexalithVersionsLoaded)' != 'true'" />

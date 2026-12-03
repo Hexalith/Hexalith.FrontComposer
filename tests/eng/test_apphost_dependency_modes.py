@@ -172,6 +172,51 @@ class AppHostDependencyModeTests(unittest.TestCase):
             selected = evaluate(APPHOST, "Release")["Properties"]["HexalithEventStoreVersion"]
             self.assertIn(f"FrontComposer requires EventStore {selected}. Selected version: '4.2.0'.", result.stdout + result.stderr)
 
+    def test_package_wrapper_keeps_standalone_pins_out_of_an_umbrella_catalog(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="frontcomposer-catalog-authority-") as directory:
+            workspace = Path(directory)
+            owner = workspace / "FrontComposer"
+            owner.mkdir()
+            wrapper = owner / "Directory.Packages.props"
+            wrapper.write_bytes((ROOT / wrapper.name).read_bytes())
+            standalone = owner / "references/Hexalith.Builds/Props/Directory.Packages.props"
+            umbrella = workspace / "Hexalith.Builds/Props/Directory.Packages.props"
+            versions = (
+                ("HexalithCommonsVersion", "Hexalith.Commons", "3.0.5", "3.1.0"),
+                ("HexalithConversationsVersion", "Hexalith.Conversations.Client", "2.2.1", "2.3.0"),
+                ("HexalithPolymorphicSerializationsVersion", "Hexalith.PolymorphicSerializations", "2.0.3", "2.0.5"),
+                ("HexalithMemoriesVersion", "Hexalith.Memories.Contracts", "4.1.5", "4.2.0"),
+                ("HexalithTenantsVersion", "Hexalith.Tenants.Contracts", "8.1.1", "8.1.2"),
+                ("HexalithPartiesVersion", "Hexalith.Parties.Contracts", "4.0.3", "4.1.0"),
+                ("HexalithEventStoreVersion", "Hexalith.EventStore.Contracts", "5.8.0", "5.9.0"),
+            )
+
+            for catalog in (standalone, umbrella):
+                project = ET.Element("Project")
+                properties = ET.SubElement(project, "PropertyGroup")
+                ET.SubElement(properties, "HexalithVersionsLoaded").text = "true"
+                packages = ET.SubElement(project, "ItemGroup")
+                for prop, identity, _, external in versions:
+                    ET.SubElement(properties, prop, Condition=f"'$({prop})' == ''").text = external
+                    ET.SubElement(packages, "PackageVersion", Include=identity, Version=f"$({prop})")
+                catalog.parent.mkdir(parents=True)
+                ET.ElementTree(project).write(catalog, encoding="utf-8")
+
+            def evaluate_versions(*properties: str) -> dict[str, str]:
+                result = subprocess.run(
+                    ["dotnet", "msbuild", str(wrapper), "-nologo", "-getItem:PackageVersion", *properties],
+                    cwd=ROOT, capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                return {item["Identity"]: item["Version"]
+                        for item in json.loads(result.stdout)["Items"]["PackageVersion"]}
+
+            self.assertEqual(evaluate_versions(), {identity: local for _, identity, local, _ in versions})
+            expected = {identity: external for _, identity, _, external in versions}
+            self.assertEqual(evaluate_versions(f"-p:Hexalith1BuildPackageProps={umbrella}"), expected)
+            standalone.unlink()
+            self.assertEqual(evaluate_versions(), expected)
+
     def test_eventstore_guard_checks_the_catalog_independently_of_forwarded_versions(self) -> None:
         with tempfile.TemporaryDirectory(prefix="frontcomposer-catalog-") as directory:
             workspace = Path(directory)
