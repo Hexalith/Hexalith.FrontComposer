@@ -11,9 +11,9 @@ from collections.abc import Mapping, Sequence
 
 
 COMPATIBILITY_SUPPRESSIONS_SCHEMA_VERSION = "2.0"
-# The published package-validation baseline every live pack command applies. It is no longer
-# self-referential: `validate_release_policy` checks it against the release line the candidate (or
-# the checked-in `currentRelease`) declares, so leaving it behind a published line fails closed.
+# The published package-validation baseline every live pack command applies.
+# `validate_release_policy` checks it against the checked-in `currentRelease` line and,
+# when the supplied version is a nonzero-minor patch, the specific patch candidate.
 PUBLISHED_BASELINE_VERSION = "6.3.0"
 LIFECYCLE_TOKEN = re.compile(
     r"^v(?P<major>0|[1-9][0-9]*)\.(?P<minor>0|[1-9][0-9]*)$"
@@ -22,7 +22,7 @@ SEMVER_IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
 CANDIDATE_VERSION = re.compile(
     r"^(?P<major>0|[1-9][0-9]*)\.(?P<minor>0|[1-9][0-9]*)\."
     r"(?P<patch>0|[1-9][0-9]*)"
-    rf"(?:-(?:{SEMVER_IDENTIFIER})(?:\.(?:{SEMVER_IDENTIFIER}))*)?"
+    rf"(?:-(?P<prerelease>{SEMVER_IDENTIFIER}(?:\.{SEMVER_IDENTIFIER})*))?"
     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
 )
 ASSEMBLY_PATH = re.compile(r"^lib/(?P<tfm>[^/]+)/(?P<assembly>[^/]+\.dll)$")
@@ -115,15 +115,23 @@ class ReleaseCompatibilityError(ValueError):
     """Raised when the checked-in release compatibility policy is stale or malformed."""
 
 
-def candidate_release_line(value: str, field: str = "--version") -> tuple[int, int]:
-    """Parse a strict SemVer release candidate into its major/minor line."""
+def _match_candidate_version(value: str, field: str = "--version") -> re.Match[str]:
     match = CANDIDATE_VERSION.fullmatch(value) if isinstance(value, str) else None
     if match is None:
         raise ReleaseCompatibilityError(
             f"{field} '{value}' must be strict SemVer major.minor.patch with optional "
             "prerelease and build metadata"
         )
+    return match
+
+
+def _release_line(match: re.Match[str]) -> tuple[int, int]:
     return int(match.group("major")), int(match.group("minor"))
+
+
+def candidate_release_line(value: str, field: str = "--version") -> tuple[int, int]:
+    """Parse a strict SemVer release candidate into its major/minor line."""
+    return _release_line(_match_candidate_version(value, field))
 
 
 def package_filename_version(version: str) -> str:
@@ -384,7 +392,8 @@ def validate_release_policy(
 ) -> str | None:
     """Validate the release line, suppression lifecycle, baseline, and XML parity."""
     root = root.resolve()
-    actual_line = candidate_release_line(version)
+    candidate = _match_candidate_version(version)
+    actual_line = _release_line(candidate)
     ledger_path = _resolve(
         root,
         suppressions_path or pathlib.Path("docs/diagnostics/compatibility-suppressions.json"),
@@ -458,6 +467,7 @@ def validate_release_policy(
         published_baseline,
         policy_line,
         policy_label,
+        candidate=candidate,
     )
     tracked_rows = _validate_rows(ledger_path, rows, policy_line, policy_label, baseline_line)
 
@@ -608,8 +618,10 @@ def _validate_baseline(
     published_baseline: str,
     line: tuple[int, int],
     policy_label: str,
+    *,
+    candidate: re.Match[str],
 ) -> tuple[int, int]:
-    """Check every checked-in baseline site against the release line it must trail."""
+    """Check baseline agreement and compatibility with the candidate or planned line."""
     declared: list[tuple[pathlib.Path, str]] = []
     for path in required_paths:
         values = xml_values(path, BASELINE_PROPERTY_NAME)
@@ -628,12 +640,26 @@ def _validate_baseline(
         )
 
     origin, baseline = declared[0]
-    baseline_line = candidate_release_line(baseline, f"{origin}: {BASELINE_PROPERTY_NAME}")
-    # One tolerance for both the pack-time and the static repository check: the baseline may sit on
-    # the release line under validation or on the one immediately before it, never further back.
-    # Packing 4.4.1 against published 4.4.0 is the hotfix case; packing 4.5.0 requires 4.4.x.
-    # The expected label is computed only on failure -- a v0.0 line has no preceding line at all,
-    # and the same-line case must still be accepted there.
+    baseline_match = _match_candidate_version(baseline, f"{origin}: {BASELINE_PROPERTY_NAME}")
+    baseline_line = _release_line(baseline_match)
+    # Check the supplied patch even when the flag did not require a match to the ledger line.
+    # M.0.x still permits major-opening comparisons and synthetic CI supplies a patch-zero version.
+    candidate_line = _release_line(candidate)
+    patch = candidate.group("patch")
+    if candidate_line[1] > 0 and patch != "0":
+        baseline_patch = baseline_match.group("patch")
+        # Strict SemVer tokens have no leading zeros. Length, then lexicographic order, compares
+        # numeric precedence without Python's limit on converting unbounded strings to integers.
+        if (
+            baseline_line != candidate_line
+            or baseline_match.group("prerelease") is not None
+            or (len(baseline_patch), baseline_patch) >= (len(patch), patch)
+        ):
+            raise ReleaseCompatibilityError(
+                f"{origin}: package-validation baseline must be a stable "
+                f"v{candidate_line[0]}.{candidate_line[1]} "
+                f"release before patch {patch} for --version '{candidate.string}'; found '{baseline}'"
+            )
     if not is_within_one_release_line(baseline_line, line):
         preceding = preceding_release_line(line)
         current = f"v{line[0]}.{line[1]}"

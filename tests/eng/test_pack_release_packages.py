@@ -190,6 +190,41 @@ class PackReleasePackagesTests(unittest.TestCase):
             self.assertIn(BASELINE_PROPERTY, command)
             self.assertIn(SKIP_BASELINE_PROPERTY, command)
 
+    def test_flagless_pack_plan_rejects_a_minor_patch_with_a_previous_line_baseline(self) -> None:
+        minor = int(_BASELINE_MINOR) + 1
+        line = f"{_BASELINE_MAJOR}.{minor}"
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            self.write_repository_fixture(
+                root,
+                current_release=f"v{line}",
+                baseline=PUBLISHED_BASELINE_VERSION,
+            )
+            for relative in ("scripts/pack-release-packages.py", "eng/release_compatibility.py"):
+                fixture_file = root / relative
+                fixture_file.parent.mkdir(parents=True, exist_ok=True)
+                fixture_file.write_bytes((ROOT / relative).read_bytes())
+            output = root / "nupkgs"
+            command = [sys.executable, str(root / "scripts/pack-release-packages.py"), str(output)]
+            candidate = f"{line}.1"
+            result = subprocess.run(
+                [*command, candidate, "--plan"], cwd=root, check=False, capture_output=True, text=True,
+            )
+            self.assertNotEqual(0, result.returncode)
+            self.assertIn(
+                f"must be a stable v{line} release before patch 1 for --version '{candidate}'; "
+                f"found '{PUBLISHED_BASELINE_VERSION}'",
+                result.stderr,
+            )
+            self.assertEqual("", result.stdout)
+            self.assertFalse(output.exists())
+
+            synthetic = subprocess.run(
+                [*command, "0.0.0-ci-test", "--plan"], cwd=root, check=False, capture_output=True, text=True,
+            )
+            self.assertEqual(0, synthetic.returncode, synthetic.stderr)
+            self.assertFalse(json.loads(synthetic.stdout)["releasePolicy"])
+
     def test_candidate_semver_accepts_prerelease_and_optional_build_metadata(self) -> None:
         for version in ("4.3.0", "4.3.0-rc.1", "4.3.0-rc.1+build.7"):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as directory:
@@ -401,17 +436,45 @@ class PackReleasePackagesTests(unittest.TestCase):
                     validate_release_policy(root, VERSION, **paths)
 
     def test_policy_accepts_the_candidate_line_or_the_one_before_it(self) -> None:
-        # `4.2.x` is the preceding-line case (a minor bump) and `4.3.x` is the same-line hotfix
-        # case: `4.3.1` is diffed against published `4.3.0`. Both are at most one line behind.
+        # A patch-zero candidate still uses the line-based policy.
         for baseline in ("4.2.0", "4.2.7", "4.3.0", "4.3.9"):
             with self.subTest(baseline=baseline), tempfile.TemporaryDirectory() as directory:
                 root = pathlib.Path(directory)
                 paths = self.write_policy_fixture(root, self.ledger(), baseline=baseline)
                 self.assertEqual("v4.3", validate_release_policy(root, VERSION, **paths))
 
-    def test_policy_accepts_a_hotfix_candidate_against_the_checked_in_tree(self) -> None:
-        # Regression guard: the strict preceding-line rule made every candidate unpackable, so
-        # the next patch candidate against the published baseline must validate here.
+    def test_minor_line_patch_rejects_a_previous_line_or_nonpreceding_stable_baseline(self) -> None:
+        for baseline, candidate in (
+            ("4.2.7", "4.3.1"),
+            ("4.2.7", "4.3.1-rc.1"),
+            ("4.3.0-rc.1", "4.3.1"),
+            ("4.3.1", "4.3.1"),
+            ("4.3.2", "4.3.1"),
+        ):
+            with self.subTest(baseline=baseline, candidate=candidate), tempfile.TemporaryDirectory() as directory:
+                root = pathlib.Path(directory)
+                paths = self.write_policy_fixture(root, self.ledger(), baseline=baseline)
+                with self.assertRaisesRegex(
+                    ReleaseCompatibilityError,
+                    rf"must be a stable v4\.3 release before patch 1 for --version '{re.escape(candidate)}'; "
+                    rf"found '{re.escape(baseline)}'",
+                ):
+                    validate_release_policy(root, candidate, **paths)
+
+    def test_minor_line_patch_accepts_an_earlier_stable_baseline(self) -> None:
+        for baseline, candidate in (
+            ("4.3.0", "4.3.1"),
+            ("4.3.2", "4.3.10"),
+            ("4.3.0", "4.3.1-rc.1+build.7"),
+            ("4.3.2", f"4.3.{'1' * 4301}"),
+        ):
+            with self.subTest(baseline=baseline, candidate=candidate), tempfile.TemporaryDirectory() as directory:
+                root = pathlib.Path(directory)
+                paths = self.write_policy_fixture(root, self.ledger(), baseline=baseline)
+                self.assertEqual("v4.3", validate_release_policy(root, candidate, **paths))
+
+    def test_policy_accepts_the_opening_candidate_against_the_checked_in_tree(self) -> None:
+        # The checked-in baseline remains valid for the planned opening release.
         self.assertEqual("v6.4", validate_release_policy(ROOT, "6.4.0"))
 
     def test_major_bump_accepts_any_minor_of_the_previous_major(self) -> None:
@@ -480,7 +543,6 @@ class PackReleasePackagesTests(unittest.TestCase):
                 )
 
     def test_static_policy_accepts_the_planned_or_preceding_release_line(self) -> None:
-        # Same one-line tolerance as the pack-time check, measured against `currentRelease`.
         for baseline in ("4.2.0", "4.3.9"):
             with self.subTest(baseline=baseline), tempfile.TemporaryDirectory() as directory:
                 root = pathlib.Path(directory)
@@ -491,6 +553,17 @@ class PackReleasePackagesTests(unittest.TestCase):
                     match_candidate_release=False,
                     **paths,
                 ))
+
+    def test_unmatched_patch_enforces_candidate_and_planned_baseline_rules(self) -> None:
+        for planned, accepted in (("v4.4", True), ("v4.5", False)):
+            with self.subTest(planned=planned), tempfile.TemporaryDirectory() as directory:
+                root = pathlib.Path(directory)
+                paths = self.write_policy_fixture(root, self.ledger(current_release=planned), baseline="4.3.0")
+                if accepted:
+                    self.assertIsNone(validate_release_policy(root, "4.3.1", match_candidate_release=False, **paths))
+                else:
+                    with self.assertRaisesRegex(ReleaseCompatibilityError, "currentRelease v4.5"):
+                        validate_release_policy(root, "4.3.1", match_candidate_release=False, **paths)
 
     def test_policy_rejects_baseline_sites_that_disagree(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
