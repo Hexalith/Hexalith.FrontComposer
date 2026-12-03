@@ -175,14 +175,14 @@ test.describe('Story 6.4: override accessibility safety diagnostics', () => {
     await expect(cardContent).toHaveCSS('display', 'flex');
     await expect(cardContent).toHaveCSS('flex-direction', 'column');
     await expect(cardContent).toHaveCSS('row-gap', '6px');
-    await expect(grid.locator('.counter-count-slot strong')).toHaveText('2');
+    await expect(grid.locator('.counter-count-slot__value')).toHaveText('2');
 
     await page.getByRole('tab', { name: 'Overview', exact: true }).click();
     await fillFieldByLabel(form, 'Amount', '2');
     await fillFieldByLabel(form, 'Note', 'Counter command after the render fault');
     await submit.click();
     await page.getByRole('tab', { name: 'Projection', exact: true }).click();
-    await expect(grid.locator('.counter-count-slot strong')).toHaveText('4');
+    await expect(grid.locator('.counter-count-slot__value')).toHaveText('4');
   });
 
   test('startup rejects an invalid replacement and keeps the Counter view usable', async ({ page }) => {
@@ -215,7 +215,7 @@ test.describe('Story 6.4: override accessibility safety diagnostics', () => {
     await page.getByRole('tab', { name: 'Projection', exact: true }).click();
     const grid = page.locator('[data-fc-datagrid]');
     await expect(grid.locator('.counter-cards')).toBeVisible();
-    await expect(grid.locator('.counter-count-slot strong')).toHaveText('2');
+    await expect(grid.locator('.counter-count-slot__value')).toHaveText('2');
     await expect(grid.getByText('INVALID-VIEW-RENDERED')).toHaveCount(0);
     expect(rejectionCount).toBe(1);
   });

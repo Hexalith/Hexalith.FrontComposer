@@ -97,7 +97,7 @@ test.describe('Story 6.3: Level 4 full-view overrides', () => {
     const countSlot = replacement.locator('.counter-count-slot');
     await expect(countSlot).toHaveCount(1);
     await expect(countSlot.getByText('Count')).toBeVisible();
-    await expect(countSlot.locator('strong')).toHaveText('2');
+    await expect(countSlot.locator('.counter-count-slot__value')).toHaveText('2');
 
     await expect(replacement.getByLabel(/Last changed for counter-1/u)).toBeVisible();
     await expect(page.locator('.fc-selected-template')).toHaveCount(0);

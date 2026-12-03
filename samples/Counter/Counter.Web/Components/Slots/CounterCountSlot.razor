@@ -1,24 +1,25 @@
 @using Counter.Domain
 @using Hexalith.FrontComposer.Contracts.Rendering
 
-@* GC-P7 (deferred) — `Context.Field.Description` is reachable but rendering it as
-   visible/`title` content depends on the Story 4-6 description-emission emitter bug
-   being fixed (Typography.Caption FcTypoToken / FluentLabel.Typography enum mismatch
-   in ProjectionRoleBodyEmitter.cs:838). Reaching the channel from inside the slot is
-   safe here; we just don't bind a description on CounterProjection.Count yet. *@
 @if (Context.DensityLevel is DensityLevel.Compact && Context.RenderDefault is { } renderDefault)
 {
     @renderDefault(Context)
 }
 else
 {
-    <span class="counter-count-slot" aria-labelledby="@($"{LabelId} {ValueId}")" title="@(Description ?? string.Empty)">
-        <strong id="@ValueId">@FormattedValue</strong>
+    <span class="counter-count-slot" role="group" aria-labelledby="@($"{LabelId} {ValueId}")" title="@(Description ?? string.Empty)">
+        <FluentBadge Id="@ValueId"
+                     Class="counter-count-slot__value"
+                     Appearance="BadgeAppearance.Tint"
+                     Color="BadgeColor.Subtle"
+                     Content="@FormattedValue" />
         <span id="@LabelId" class="counter-count-slot__label">@Label</span>
     </span>
 }
 
 @code {
+    private readonly string _slotId = $"counter-count-slot-{Guid.NewGuid():N}";
+
     [Parameter, EditorRequired]
     public FieldSlotContext<CounterProjection, int> Context { get; set; } = default!;
 
@@ -28,18 +29,6 @@ else
 
     private string? Description => Context.Field.Description;
 
-    private string LabelId => $"counter-count-slot-{Identifier(Context.Field.Name)}-label";
-
-    private string ValueId => $"counter-count-slot-{Identifier(Context.Field.Name)}-value";
-
-    private static string Identifier(string value) {
-        if (string.IsNullOrWhiteSpace(value)) {
-            return "field";
-        }
-
-        string result = new string([.. value
-            .Select(static c => char.IsLetterOrDigit(c) ? char.ToLowerInvariant(c) : '-')
-            .Where(static c => char.IsLetterOrDigit(c) || c == '-')]).Trim('-');
-        return string.IsNullOrEmpty(result) ? "field" : result;
-    }
+    private string LabelId => $"{_slotId}-label";
+    private string ValueId => $"{_slotId}-value";
 }

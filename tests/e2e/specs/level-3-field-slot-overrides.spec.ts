@@ -92,8 +92,10 @@ test.describe('Story 6.2: Level 3 field-slot overrides', () => {
     const slot = page.locator('.counter-count-slot');
     await expect(slot).toHaveCount(1);
     await expect(slot.getByText('Count')).toBeVisible();
-    await expect(slot.locator('strong')).toHaveText('2');
-    await expect(slot).toHaveAttribute('aria-labelledby', /counter-count-slot-count-label/u);
+    const badge = slot.locator('.counter-count-slot__value');
+    await expect(badge).toBeVisible();
+    await expect(badge).toHaveText('2');
+    await expect(slot).toHaveAccessibleName('Count 2');
 
     await expect(page.getByText('counter-1')).toBeVisible();
     await expect(page.getByLabel(/Last changed for counter-1/u)).toBeVisible();

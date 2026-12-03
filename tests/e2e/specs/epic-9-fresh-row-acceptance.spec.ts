@@ -184,7 +184,7 @@ test.describe('Epic 9 composed and live acceptance', () => {
     const catchUpPublished = Number(await catchUp.getAttribute('data-published'));
     const catchUpReceived = Number(await catchUp.getAttribute('data-received'));
     const createdRow = grid.getByRole('row').or(grid.getByRole('group')).filter({ hasText: exactKey });
-    const createdCount = createdRow.locator('[data-fc-field="Count"], .counter-count-slot strong');
+    const createdCount = createdRow.locator('[data-fc-field="Count"], .counter-count-slot__value');
     await expect(createdCount).toHaveCount(1);
     await expect(createdRow).toBeVisible();
     await expect(createdCount).toHaveText('41');

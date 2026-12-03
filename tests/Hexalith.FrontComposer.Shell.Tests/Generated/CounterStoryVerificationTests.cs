@@ -816,7 +816,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
 
             // Slot replaces Count cell content.
             markup.ShouldContain("counter-count-slot");
-            markup.ShouldContain("aria-labelledby=\"counter-count-slot-count-label counter-count-slot-count-value\"");
+            AssertCountSlotLabelledByVisibleContent(cut);
 
             // GC-P3 — DataGrid envelope and adjacent generated rendering preserved.
             markup.ShouldContain("data-fc-datagrid");
@@ -869,7 +869,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         density.RestoreState(new FrontComposerDensityState(UserPreference: null, EffectiveDensity: DensityLevel.Compact));
         IRenderedComponent<CounterPage> cut = Render<CounterPage>();
         const string count = "[aria-label='Count for counter-1']";
-        cut.Find($"{count} .counter-count-slot strong").TextContent.ShouldBe("1,234");
+        cut.Find($"{count} .counter-count-slot__value").TextContent.ShouldBe("1,234");
 
         await cut.InvokeAsync(() => density.RestoreState(new FrontComposerDensityState(DensityLevel.Compact, DensityLevel.Compact)));
         await cut.WaitForAssertionAsync(() =>
@@ -883,7 +883,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         });
 
         await cut.InvokeAsync(() => density.RestoreState(new FrontComposerDensityState(DensityLevel.Compact, DensityLevel.Comfortable)));
-        await cut.WaitForAssertionAsync(() => cut.Find($"{count} .counter-count-slot strong").TextContent.ShouldBe("1,234"));
+        await cut.WaitForAssertionAsync(() => cut.Find($"{count} .counter-count-slot__value").TextContent.ShouldBe("1,234"));
     }
 
     [Theory]
@@ -1075,7 +1075,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
             // Level 3 slot per spec line 281 ("the helper checks a Level 3 slot descriptor for
             // (projection, role, field) and falls back to ... generated default field renderer").
             markup.ShouldContain("counter-count-slot");
-            markup.ShouldContain("aria-labelledby=\"counter-count-slot-count-label counter-count-slot-count-value\"");
+            AssertCountSlotLabelledByVisibleContent(cut);
         });
     }
 
@@ -1245,7 +1245,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
             // Lower-level rendering appears only through explicit safe delegates used by the
             // replacement. Count flows through the Level 3 slot; LastUpdated uses generated field rendering.
             markup.ShouldContain("counter-count-slot");
-            markup.ShouldContain("aria-labelledby=\"counter-count-slot-count-label counter-count-slot-count-value\"");
+            AssertCountSlotLabelledByVisibleContent(cut);
             cut.Find("section[aria-labelledby='counter-full-view-heading']")
                 .QuerySelectorAll("[aria-label='Last changed for counter-1']")
                 .ShouldHaveSingleItem().TextContent.Trim().ShouldBe(s_lastUpdated.ToString("d", CultureInfo.InvariantCulture));
@@ -1390,6 +1390,16 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         FakeTimeProvider fake = new(utcNow);
         Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(fake));
         return fake;
+    }
+
+    private static void AssertCountSlotLabelledByVisibleContent(IRenderedComponent<CounterProjectionView> cut)
+    {
+        AngleSharp.Dom.IElement slot = cut.Find(".counter-count-slot");
+        string? labelId = slot.QuerySelector(".counter-count-slot__label").ShouldNotBeNull().Id;
+        string? valueId = slot.QuerySelector(".counter-count-slot__value").ShouldNotBeNull().Id;
+        labelId.ShouldNotBeNullOrWhiteSpace();
+        valueId.ShouldNotBeNullOrWhiteSpace();
+        slot.GetAttribute("aria-labelledby").ShouldBe($"{labelId} {valueId}");
     }
 
     private static string[] FindColumnHeaderLabels(IRenderedComponent<CounterProjectionView> cut)

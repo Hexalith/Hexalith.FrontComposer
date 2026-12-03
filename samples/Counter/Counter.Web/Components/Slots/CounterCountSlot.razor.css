@@ -4,11 +4,7 @@
     gap: 0.375rem;
 }
 
-.counter-count-slot strong {
-    font-variant-numeric: tabular-nums;
-}
-
 .counter-count-slot__label {
     color: var(--colorNeutralForeground2);
-    font-size: 0.875rem;
+    font-size: var(--fontSizeBase300);
 }

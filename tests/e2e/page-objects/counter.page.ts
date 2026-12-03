@@ -12,7 +12,7 @@ export class CounterPage {
     this.heading = page.getByRole('main').getByRole('heading', { name: 'Counter', exact: true, level: 1 });
     // The generated grid exposes the Count field; the sample's custom full view renders the same
     // value in a counter-count-slot. Either rendering satisfies the pipeline smoke.
-    this.currentValue = page.locator("[data-fc-field='Count'], .counter-count-slot strong").first();
+    this.currentValue = page.locator("[data-fc-field='Count'], .counter-count-slot__value").first();
     this.incrementButton = page.locator('#fc-trigger-Counter-Domain-IncrementCommand');
     this.configureLink = page.getByRole('link', { name: 'Configure Counter' });
   }
