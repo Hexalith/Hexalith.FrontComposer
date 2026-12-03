@@ -12,13 +12,25 @@ Run with: uv run --with pytest -m pytest test_trigger_detection.py
 import json
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS_DIR))
 
-from run_triggers import detect_load, validate_load_signal  # noqa: E402
+from run_triggers import SyntheticSkill, detect_load, validate_load_signal  # noqa: E402
 
 NAME = "my-skill-trig-abc12345"
+
+
+def detect(transcript, signal):
+    with TemporaryDirectory() as temporary:
+        cwd = Path(temporary).resolve()
+        root = cwd / ".claude" / "skills" / NAME
+        root.mkdir(parents=True)
+        manifest = root / "SKILL.md"
+        manifest.touch()
+        skill = SyntheticSkill(cwd, cwd.lstat(), root, root.lstat(), manifest.lstat())
+        return detect_load(transcript, signal, skill)
 
 
 def line(obj) -> str:
@@ -42,13 +54,13 @@ def test_init_event_alone_is_not_a_load():
         assistant([{"type": "text", "text": "I can't help with that."}]),
         line({"type": "result", "usage": {}}),
     ])
-    assert detect_load(transcript, {}, NAME) is False
+    assert detect(transcript, {}) is False
 
 
 def test_text_mention_is_not_a_load():
     transcript = assistant(
         [{"type": "text", "text": f"There is a skill called {NAME} available."}])
-    assert detect_load(transcript, {}, NAME) is False
+    assert detect(transcript, {}) is False
 
 
 def test_skill_tool_call_is_a_load():
@@ -57,7 +69,7 @@ def test_skill_tool_call_is_a_load():
         assistant([{"type": "tool_use", "name": "Skill",
                     "input": {"skill": NAME}}]),
     ])
-    assert detect_load(transcript, {}, NAME) is True
+    assert detect(transcript, {}) is True
 
 
 def test_read_of_synthetic_skill_md_is_a_load():
@@ -65,22 +77,22 @@ def test_read_of_synthetic_skill_md_is_a_load():
         init_event(),
         assistant([{"type": "tool_use", "name": "Read",
                     "input": {"file_path":
-                              f"/tmp/stage/.claude/skills/{NAME}/SKILL.md"}}]),
+                              f".claude/skills/{NAME}/SKILL.md"}}]),
     ])
-    assert detect_load(transcript, {}, NAME) is True
+    assert detect(transcript, {}) is True
 
 
 def test_unrelated_tool_calls_are_not_a_load():
     transcript = "\n".join([
         init_event(),
         assistant([{"type": "tool_use", "name": "Read",
-                    "input": {"file_path": "/tmp/stage/notes.md"}}]),
+                    "input": {"file_path": "notes.md"}}]),
         assistant([{"type": "tool_use", "name": "Skill",
                     "input": {"skill": "other-skill"}}]),
         assistant([{"type": "tool_use", "name": "Bash",
                     "input": {"command": f"echo {NAME}"}}]),
     ])
-    assert detect_load(transcript, {}, NAME) is False
+    assert detect(transcript, {}) is False
 
 
 def test_custom_tool_names_from_load_signal():
@@ -89,19 +101,19 @@ def test_custom_tool_names_from_load_signal():
                       "input": {"name": NAME}}])
     miss = assistant([{"type": "tool_use", "name": "Skill",
                        "input": {"skill": NAME}}])
-    assert detect_load(hit, sig, NAME) is True
-    assert detect_load(miss, sig, NAME) is False, \
+    assert detect(hit, sig) is True
+    assert detect(miss, sig) is False, \
         "default tool name must not fire when the adapter renames it"
 
 
 def test_garbage_lines_do_not_crash():
     transcript = "not json\n\n{\"type\": 42}\n[1,2,3]\n"
-    assert detect_load(transcript, {}, NAME) is False
+    assert detect(transcript, {}) is False
 
 
 def test_string_load_signal_rejected():
     for fn, args in ((validate_load_signal, ({"type": "string"},)),
-                     (detect_load, ("", {"type": "string"}, NAME))):
+                     (detect, ("", {"type": "string"}))):
         try:
             fn(*args)
         except ValueError:

@@ -11700,6 +11700,10 @@ resolution: Reject duplicate decoded case id and top-level wrapper cases members
 
 ## Deferred from: DW-1828 review (2026-12-03)
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1828-require-complete-trigger-evidence.md`
-  summary: Require Read-based trigger evidence to identify a file in the exact synthetic skill directory.
-  evidence: The existing trigger detector checks whether the generated name occurs anywhere in a Read path. A separate detection-precision fix should resolve adapter-relative paths against the current query workspace.
+### DW-1994: Require Read-based trigger evidence to identify a file in the exact synthetic skill directory.
+
+origin: migrated from legacy ledger (Deferred from: DW-1828 review (2026-12-03))
+source_spec: `_bmad-output/implementation-artifacts/spec-dw-1828-require-complete-trigger-evidence.md`
+reason: The existing trigger detector checks whether the generated name occurs anywhere in a Read path. A separate detection-precision fix should resolve adapter-relative paths against the current query workspace.
+status: done 2026-12-03
+resolution: Score Read evidence only for the staged manifest in the original query workspace, while preserving explicit skill-tool evidence.

@@ -24,8 +24,8 @@ trigger-specific keys to the core ones:
   load_signal: which tool_use events count as a load:
                  {"skill_tool": "Skill", "read_tool": "Read"}  (defaults)
                A load is a tool_use of skill_tool whose input names the
-               synthetic skill, or a read_tool whose file_path falls inside
-               the synthetic skill's directory. Whole-transcript substring
+               synthetic skill, or a read_tool whose file_path identifies
+               the exact synthetic manifest. Whole-transcript substring
                matching is NOT supported: the runtime's init event lists
                every discovered skill, so a substring match reports 100%
                trigger rate regardless of the description.
@@ -65,6 +65,7 @@ import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path, PureWindowsPath
@@ -268,9 +269,18 @@ def owns_synthetic_skill(root: Path, directory: os.stat_result,
         return False
 
 
+@dataclass(frozen=True)
+class SyntheticSkill:
+    cwd: Path
+    cwd_identity: os.stat_result
+    root: Path
+    directory_identity: os.stat_result
+    manifest_identity: os.stat_result
+
+
 @contextmanager
 def staged_synthetic_skill(stage_dir: Path, skill_subdir: str, skill_name: str,
-                           description: str) -> Iterator[str]:
+                           description: str) -> Iterator[SyntheticSkill]:
     """Stage a unique manifest, then clean only the synthetic payload we own."""
     relative = portable_relative_path(skill_subdir, "adapter skill_dir")
     validate_skill_name(skill_name)
@@ -279,6 +289,7 @@ def staged_synthetic_skill(stage_dir: Path, skill_subdir: str, skill_name: str,
     if skills_dir.resolve() != skills_dir:
         raise ValueError("adapter skill_dir or its workspace must not redirect through a symlink")
     skills_dir.mkdir(parents=True, exist_ok=True)
+    cwd_identity = stage_root.lstat()
     clean_name = f"{skill_name}-trig-{uuid.uuid4().hex[:8]}"
     root = skills_dir / clean_name
     root.mkdir()
@@ -306,7 +317,7 @@ def staged_synthetic_skill(stage_dir: Path, skill_subdir: str, skill_name: str,
         manifest.write(expected)
         manifest.flush()
         published = True
-        yield clean_name
+        yield SyntheticSkill(stage_root, cwd_identity, root, owned_directory, owned_manifest)
     finally:
         still_owned = owns_synthetic_skill(root, owned_directory, owned_manifest)
         if manifest is not None:
@@ -356,14 +367,33 @@ def skill_identifier(tool_input: dict) -> str | None:
     return nonempty_string(tool_input.get("skill", tool_input.get("name")))
 
 
-def detect_load(transcript_text: str, load_signal: dict | None, clean_name: str) -> bool:
-    """Did the synthetic skill load? Only tool_use events count.
+def is_synthetic_read(file_path: str, skill: SyntheticSkill) -> bool:
+    """Count only the owned manifest at its staged path, not aliases."""
+    path = Path(file_path)
+    if (".." in path.parts or (path.anchor and not path.is_absolute())
+            or any(file_path.endswith((sep, sep + "."))
+                   for sep in (os.sep, os.altsep) if sep)):
+        return False
+
+    candidate = skill.cwd / path
+    if candidate != skill.root / "SKILL.md":
+        return False
+    try:
+        # Keep the lexical check above even when two paths resolve to the same
+        # place. A symlink or hard link is not the path staged for this query.
+        return (os.path.samestat(skill.cwd.lstat(), skill.cwd_identity)
+                and candidate.resolve(strict=True) == candidate
+                and os.path.samestat(skill.root.lstat(), skill.directory_identity)
+                and os.path.samestat(candidate.lstat(), skill.manifest_identity))
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def detect_load(transcript_text: str, load_signal: dict | None, skill: SyntheticSkill) -> bool:
+    """Count an exact skill-tool name or Read of the query's synthetic manifest.
 
     The init event of a stream-json transcript lists every discovered skill
-    by name, so the name appearing somewhere in the transcript proves
-    nothing. A load is a skill-invocation tool call naming the synthetic
-    skill, or a read of a file inside the synthetic skill's directory (its
-    SKILL.md) — the two ways a runtime actually pulls a skill into context.
+    by name, so the name appearing somewhere in the transcript proves nothing.
     """
     validate_load_signal(load_signal)
     sig = load_signal or {}
@@ -389,10 +419,10 @@ def detect_load(transcript_text: str, load_signal: dict | None, clean_name: str)
             inp = item.get("input", {})
             if not isinstance(inp, dict):
                 inp = {}
-            if name == skill_tool and skill_identifier(inp) == clean_name:
+            if name == skill_tool and skill_identifier(inp) == skill.root.name:
                 return True
             path = nonempty_string(inp.get("file_path"))
-            if name == read_tool and path is not None and clean_name in path:
+            if name == read_tool and path is not None and is_synthetic_read(path, skill):
                 return True
     return False
 
@@ -482,7 +512,7 @@ def query_transcript_path(stage_dir: Path, relative: Path) -> Path:
 def run_query_once(query: str, skill_name: str, description: str,
                    adapter: dict, stage_dir: Path, timeout: int) -> bool:
     skill_subdir = adapter.get("skill_dir", ".claude/skills")
-    with staged_synthetic_skill(stage_dir, skill_subdir, skill_name, description) as clean_name:
+    with staged_synthetic_skill(stage_dir, skill_subdir, skill_name, description) as staged_skill:
         home_dir = stage_dir / ".home"
         (home_dir / ".claude").mkdir(parents=True, exist_ok=True)
         env = build_case_env(adapter, home_dir, dict(os.environ))
@@ -521,7 +551,7 @@ def run_query_once(query: str, skill_name: str, description: str,
         text = raw.decode("utf-8")
         load_signal = adapter.get("load_signal")
         validate_transcript(text, load_signal)
-        return detect_load(text, load_signal, clean_name)
+        return detect_load(text, load_signal, staged_skill)
 
 
 # --- main -------------------------------------------------------------------

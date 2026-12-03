@@ -94,6 +94,103 @@ else:
     assert [row["pass"] for row in report["results"]] == [True, True, False]
 
 
+@pytest.mark.parametrize(("path_kind", "triggered"), [
+    ("absolute", True),
+    ("relative", True),
+    ("relative-dot", True),
+    ("sibling", False),
+    ("different-parent", False),
+    ("filename", False),
+    ("other-file", False),
+    ("directory", False),
+    ("trailing-slash", False),
+    ("trailing-dot", False),
+    ("parent-traversal", False),
+    ("symlink-alias", False),
+    ("hard-link-alias", False),
+    ("replaced-manifest", False),
+    ("redirected-manifest", False),
+    ("replaced-cwd", False),
+    ("replaced-cwd-absolute", False),
+    ("skill-tool-after-cwd-replaced", True),
+])
+def test_read_trigger_is_bound_to_the_actual_query_manifest(
+        tmp_path, monkeypatch, path_kind, triggered):
+    stage = tmp_path.resolve() / "query-cwd"
+    stage.mkdir()
+    skills = Path("nested/skills")
+
+    def adapter(*args, cwd, **kwargs):
+        assert Path(cwd) == stage
+        manifest, = (stage / skills).glob("*/SKILL.md")
+        name = manifest.parent.name
+        relative = manifest.relative_to(stage)
+        if path_kind == "symlink-alias":
+            try:
+                (stage / name).symlink_to(manifest.parent, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                pytest.skip("directory symlinks are unavailable")
+        elif path_kind == "hard-link-alias":
+            try:
+                os.link(manifest, stage / (name + ".md"))
+            except (OSError, NotImplementedError):
+                pytest.skip("file hard links are unavailable")
+        elif path_kind in {"replaced-cwd", "replaced-cwd-absolute", "skill-tool-after-cwd-replaced"}:
+            displaced = stage.with_name("displaced-cwd")
+            try:
+                stage.rename(displaced)
+                manifest.parent.parent.mkdir(parents=True)
+                (displaced / relative).parent.rename(manifest.parent)
+            except PermissionError:
+                pytest.skip("platform prohibits moving a directory with an open manifest")
+        elif path_kind == "replaced-manifest":
+            manifest.unlink()
+            manifest.write_text("replacement", encoding="utf-8")
+        elif path_kind == "redirected-manifest":
+            original = stage / "original.md"
+            manifest.rename(original)
+            try:
+                manifest.symlink_to(original)
+            except (OSError, NotImplementedError):
+                pytest.skip("file symlinks are unavailable")
+        elif path_kind == "other-file":
+            (manifest.parent / "notes.md").touch()
+
+        path = {
+            "absolute": str(manifest),
+            "relative": str(relative),
+            "relative-dot": "./" + relative.as_posix(),
+            "sibling": str(skills / (name + "-other") / "SKILL.md"),
+            "different-parent": str(Path("elsewhere") / name / "SKILL.md"),
+            "filename": str(skills / (name + ".md")),
+            "other-file": str(relative.with_name("notes.md")),
+            "directory": str(relative.parent),
+            "trailing-slash": relative.as_posix() + "/",
+            "trailing-dot": relative.as_posix() + "/.",
+            "parent-traversal": str(relative.parent / ".." / name / "SKILL.md"),
+            "symlink-alias": str(Path(name) / "SKILL.md"),
+            "hard-link-alias": name + ".md",
+            "replaced-manifest": str(manifest),
+            "redirected-manifest": str(manifest),
+            "replaced-cwd": str(relative),
+            "replaced-cwd-absolute": str(manifest),
+            "skill-tool-after-cwd-replaced": str(relative),
+        }[path_kind]
+        content = [{"type": "tool_use", "name": "OpenFile", "input": {"file_path": path}}]
+        if path_kind == "skill-tool-after-cwd-replaced":
+            content.append({"type": "tool_use", "name": "Skill", "input": {"skill": name}})
+        event = {"type": "assistant", "message": {"content": content}}
+        return subprocess.CompletedProcess([], 0, stdout=json.dumps(event).encode() + b"\n" + RESULT)
+
+    monkeypatch.setattr(run_triggers.subprocess, "run", adapter)
+    assert run_triggers.run_query_once(
+        "query", "sample", "description",
+        {"skill_dir": skills.as_posix(), "invocation": ["stub", "{query}"],
+         "load_signal": {"read_tool": "OpenFile"}},
+        stage, 1,
+    ) is triggered
+
+
 @pytest.mark.parametrize(("code", "stdout", "reason"), [
     (7, SUCCESS, "adapter exited with code 7"),
     (0, b"", "missing a terminal result"),
