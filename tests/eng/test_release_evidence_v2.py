@@ -1108,6 +1108,63 @@ class ReleaseEvidenceCliInputTests(unittest.TestCase):
                         for reason in decision["grouped_reasons"]["blocking"]),
                 )
 
+    def test_dry_run_carve_out_keeps_real_blockers(self) -> None:
+        fixtures = REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json"
+        base = json.loads(fixtures.read_text(encoding="utf-8"))["base_evidence"]
+        local_blocker = "candidate evidence from local-candidate cannot authorize publishing"
+
+        # Prove the fixture can actually take the carve-out before isolating
+        # each reason to reject it. Incomplete evidence would block every case.
+        healthy = HELPER.classify_release_payload(
+            HELPER.deep_merge(base, {"context": {"dry_run": True}}),
+            self.root,
+            verify_drift=False,
+        )
+        self.assertEqual("local-candidate", healthy["context_class"])
+        self.assertEqual("ready", healthy["classification"])
+        self.assertIs(healthy["publish_authorized"], False)
+        self.assertEqual([], healthy["grouped_reasons"]["blocking"])
+        self.assertEqual([local_blocker], healthy["carve_out_advisory"])
+
+        cases = (
+            (
+                "non-dry local first attempt",
+                {"context": {"dry_run": False, "event_name": "local", "ref": "local",
+                             "ref_protected": False}},
+                "local-candidate",
+                [local_blocker],
+            ),
+            (
+                "hosted dry-run retry",
+                {"context": {"dry_run": True, "run_attempt": 2}},
+                "rerun-review",
+                ["candidate evidence from rerun-review cannot authorize publishing"],
+            ),
+            (
+                "non-dry local retry",
+                {"context": {"dry_run": False, "event_name": "local", "ref": "local",
+                             "ref_protected": False, "run_attempt": 2}},
+                "local-candidate",
+                ["context: run_attempt greater than 1 requires a hosted release event", local_blocker],
+            ),
+            (
+                "dry-run with zero executed tests",
+                {"context": {"dry_run": True}, "checks": {"test_count": 0}},
+                "local-candidate",
+                [local_blocker, "release tests must record at least one executed test"],
+            ),
+        )
+        for name, override, context_class, blockers in cases:
+            with self.subTest(case=name):
+                decision = HELPER.classify_release_payload(
+                    HELPER.deep_merge(base, override), self.root, verify_drift=False,
+                )
+                self.assertEqual(context_class, decision["context_class"])
+                self.assertEqual("blocked", decision["classification"])
+                self.assertIs(decision["publish_authorized"], False)
+                self.assertEqual([], decision["carve_out_advisory"])
+                self.assertCountEqual(blockers, decision["grouped_reasons"]["blocking"])
+
     def test_classify_release_blocks_malformed_test_result_status(self) -> None:
         results = self.root / "test-results.json"
         command = (

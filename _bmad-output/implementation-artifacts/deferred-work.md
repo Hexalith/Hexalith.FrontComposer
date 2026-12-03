@@ -5968,7 +5968,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-20, round 11)"), 2026-08-27
 location: tests/ci-governance/fixtures/release-readiness-cases.json
 reason: **CR-12-4-Def96 — Carve-out coverage gap: no negative fixtures for `rerun-review + dry_run=true`, `local-candidate + dry_run=false + run_attempt=2`, `dry_run=true + extra blocker beyond candidate_blocker`:** Edge Case Hunter EH-R10-12 — defense-in-depth for the `len(blocking) == 1` and `context_class == "local-candidate"` guards. P253 covers `local-candidate + dry_run=false`; the others remain. Pick up alongside P253 fixture expansion. Owner: governance-tests maintainer. Evidence: `tests/ci-governance/fixtures/release-readiness-cases.json`.
-status: open
+status: done 2026-12-03
+resolution: Exercise isolated retry and extra-blocker cases against a complete dry-run control without allowing publication.
 
 ### DW-1556: P246's immutable-spread refactor still mutates `decision["grouped_reasons"]["blocking"]` in place after `classify_release_payload` returns: Blind Hunter MEDIUM-3 — internal-only mutation; not externally observable today. Inconsistent with P246's "treat evidence as read-only" goal. Pick up alongside the next typed-contract refactor. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:2502-2512`.
 
