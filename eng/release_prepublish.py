@@ -58,6 +58,7 @@ import sys
 import tempfile
 
 import release_contract
+from llm_benchmark import PROMPT_COUNT
 from release_compatibility import (
     PUBLISHED_BASELINE_VERSION,
     ReleaseCompatibilityError,
@@ -339,29 +340,115 @@ def phase_sbom_and_symbols(version: str) -> None:
         raise PhaseFailure("sbom", f"required symbol packages missing: {missing_symbols}")
 
 
+def _read_benchmark_report(path: pathlib.Path) -> dict:
+    try:
+        report = read_json(path)
+    except FileNotFoundError as exc:
+        raise PhaseFailure("benchmark", f"{path.name} was not produced") from exc
+    except (OSError, ValueError) as exc:
+        raise PhaseFailure("benchmark", f"{path.name} is not readable JSON") from exc
+    if not isinstance(report, dict):
+        raise PhaseFailure("benchmark", f"{path.name} must be a JSON object")
+    return report
+
+
+def _validate_benchmark_summary(
+    path: pathlib.Path, prompts: dict, *, returncode: int, budget_returncode: int,
+) -> None:
+    expected = {
+        (0, 0): ("valid", "pass"),
+        (2, 2): ("invalid", "budget-blocked"),
+    }.get((returncode, budget_returncode))
+    if expected is None:
+        raise PhaseFailure("benchmark", f"unexpected run-benchmark exit {returncode} (budget exit {budget_returncode})")
+    summary = _read_benchmark_report(path)
+    if (summary.get("status"), summary.get("classification")) != expected:
+        raise PhaseFailure("benchmark", "benchmark-summary.json status does not match the benchmark exit")
+    prompt_ids = summary.get("prompt_ids")
+    results = summary.get("results")
+    if (
+        summary.get("baseline_write_decision") != "candidate-evidence-only"
+        or summary.get("prompt_count") != PROMPT_COUNT
+        or not isinstance(prompt_ids, list)
+        or len(prompt_ids) != PROMPT_COUNT
+        or any(not isinstance(value, str) or not value for value in prompt_ids)
+        or prompt_ids != sorted(set(prompt_ids))
+        or not isinstance(results, list)
+        or len(results) != PROMPT_COUNT
+        or any(
+            not isinstance(row, dict)
+            or row.get("prompt_id") != prompt_id
+            or not isinstance(row.get("status"), str)
+            or not isinstance(row.get("passed"), bool)
+            or not isinstance(row.get("failure_category"), str)
+            or type(row.get("expected_shape_count")) is not int
+            or row["expected_shape_count"] <= 0
+            for prompt_id, row in zip(prompt_ids, results)
+        )
+    ):
+        raise PhaseFailure("benchmark", "benchmark-summary.json does not cover the complete prompt run")
+    if any(summary.get(field) != prompts.get(field) for field in ("corpus_hash", "corpus_version", "prompt_ids")):
+        raise PhaseFailure("benchmark", "benchmark-summary.json does not match the validated prompt set")
+
+
 def phase_benchmark() -> None:
     artifacts = REPO_ROOT / "artifacts" / "benchmark"
     artifacts.mkdir(parents=True, exist_ok=True)
-    run("benchmark", [
-        "python3", "eng/llm_benchmark.py", "validate-prompt-set",
-        "--root", ".", "--output", "artifacts/benchmark/prompt-set.json",
-    ])
-    budget = run("benchmark", [
-        "python3", "eng/llm_benchmark.py", "budget-status",
-        "--output", "artifacts/benchmark/budget.json",
-    ], tolerate_failure=True)
-    if budget.returncode != 0:
-        log("benchmark", "budget not available; recording candidate evidence without provider spend")
-    bench = run("benchmark", [
-        "python3", "eng/llm_benchmark.py", "run-benchmark",
-        "--root", ".",
-        "--budget-artifact", "artifacts/benchmark/budget.json",
-        "--output", str(EVIDENCE_DIR / "benchmark-summary.json"),
-    ], tolerate_failure=True)
-    if bench.returncode != 0:
+    summary = REPO_ROOT / EVIDENCE_DIR / "benchmark-summary.json"
+    summary.parent.mkdir(parents=True, exist_ok=True)
+    # Stage beside each destination for atomic replacement. None of the current
+    # subprocesses can accidentally reuse an earlier attempt's published outputs.
+    with (
+        tempfile.TemporaryDirectory(prefix=".benchmark-", dir=artifacts) as diagnostic_dir,
+        tempfile.TemporaryDirectory(prefix=".benchmark-", dir=summary.parent) as summary_dir,
+    ):
+        prompt_report = pathlib.Path(diagnostic_dir) / "prompt-set.json"
+        budget_report = pathlib.Path(diagnostic_dir) / "budget.json"
+        staged = pathlib.Path(summary_dir) / summary.name
+        run("benchmark", [
+            "python3", "eng/llm_benchmark.py", "validate-prompt-set",
+            "--root", ".", "--output", str(prompt_report),
+        ])
+        prompts = _read_benchmark_report(prompt_report)
+        if (
+            prompts.get("status") != "valid"
+            or prompts.get("prompt_count") != PROMPT_COUNT
+            or not isinstance(prompts.get("corpus_version"), str)
+            or not prompts["corpus_version"]
+            or not isinstance(prompts.get("corpus_hash"), str)
+            or not _SHA256_RE.fullmatch(prompts["corpus_hash"])
+        ):
+            raise PhaseFailure("benchmark", "prompt-set.json does not describe the validated corpus")
+
+        budget = run("benchmark", [
+            "python3", "eng/llm_benchmark.py", "budget-status",
+            "--output", str(budget_report),
+        ], tolerate_failure=True)
+        if budget.returncode not in (0, 2):
+            raise PhaseFailure("benchmark", f"unexpected budget-status exit {budget.returncode}")
+        report = _read_benchmark_report(budget_report)
+        status = report.get("status")
+        allowed = report.get("api_spend_allowed")
+        if not (
+            (budget.returncode == 0 and status == "available" and allowed is True)
+            or (budget.returncode == 2 and status in ("budget-unknown", "budget-exhausted") and allowed is False)
+        ):
+            raise PhaseFailure("benchmark", "budget.json status does not match the budget-status exit")
+        if budget.returncode == 2:
+            log("benchmark", "budget not available; recording candidate evidence without provider spend")
+
+        bench = run("benchmark", [
+            "python3", "eng/llm_benchmark.py", "run-benchmark",
+            "--root", ".",
+            "--budget-artifact", str(budget_report),
+            "--output", str(staged),
+        ], tolerate_failure=True)
+        _validate_benchmark_summary(staged, prompts, returncode=bench.returncode, budget_returncode=budget.returncode)
+        prompt_report.replace(artifacts / prompt_report.name)
+        budget_report.replace(artifacts / budget_report.name)
+        staged.replace(summary)
+    if bench.returncode == 2:
         log("benchmark", "recorded as candidate evidence (budget-blocked / no provider spend)")
-    if not (REPO_ROOT / EVIDENCE_DIR / "benchmark-summary.json").is_file():
-        raise PhaseFailure("benchmark", "benchmark-summary.json was not produced")
 
 
 def phase_checksums() -> None:

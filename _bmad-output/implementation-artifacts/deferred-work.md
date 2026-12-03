@@ -6373,7 +6373,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of rel-2-align-
 location: benchmark-summary.json
 source_spec: `_bmad-output/implementation-artifacts/rel-2-align-frontcomposer-cicd-with-tenants.md`
 reason: summary: Partial `benchmark-summary.json` from a crashed `run-benchmark` is sealed into the manifest as valid evidence. evidence: In `release-evidence.yml` the "Record FR24 release evidence bundle" step computes `benchmark_hash=$(sha256sum release-evidence/benchmark-summary.json)` whenever the file exists. `run-benchmark`'s non-zero exit is intentionally swallowed by the `if …; then…else…fi` (the budget-blocked candidate path), so a crash that writes a *partial* file still yields a real (non-empty) sha256 of corrupt content. `prepare-manifest`/`verify-manifest` only assert the hash `looks_like_sha256` (`eng/release_evidence.py:832`) — the file's content is never validated — so garbage benchmark evidence seals as verified. A crash that writes *nothing* is caught (empty hash → verify-manifest fails closed). Deferred: requires a mid-write crash and the benchmark is offline candidate evidence with no provider spend. Evidence: `.github/workflows/release-evidence.yml:331`, `eng/release_evidence.py:826-834`.
-status: open
+status: done 2026-12-03
+resolution: Staged fresh benchmark evidence and validated its exit, budget and prompt identity before publishing.
 
 ### DW-1607: A genuinely-timestamped package can be scored `timestamp_status="missing"` when a verbose cert chain pushes the `Timestamp:` line outside the 80-line scan window.
 

@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "eng"))
 
 import release_contract  # noqa: E402
 import release_prepublish as prepublish  # noqa: E402
+from llm_benchmark import PROMPT_COUNT, PROMPT_SET  # noqa: E402
 
 
 class ReleasePrepublishTests(unittest.TestCase):
@@ -306,6 +307,138 @@ class ReleasePrepublishTests(unittest.TestCase):
         self.assertIn('_validate_unsigned_candidates(REPO_ROOT, "bundle")', source[bundle_start:descriptor_start])
         self.assertIn('_validate_unsigned_candidates(base, "restore")', source[descriptor_start:restore_start])
         self.assertIn("_validate_candidate_descriptor", source[restore_start:verify_start])
+
+
+class ReleaseBenchmarkPhaseTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = pathlib.Path(temporary.name)
+        self.summary = self.root / "release-evidence/benchmark-summary.json"
+        self.budget = self.root / "artifacts/benchmark/budget.json"
+        self.prompt_set = json.loads((ROOT / PROMPT_SET).read_text(encoding="utf-8"))
+        prompt_set = self.root / PROMPT_SET
+        prompt_set.parent.mkdir(parents=True)
+        prompt_set.write_text(json.dumps(self.prompt_set), encoding="utf-8")
+
+    def run_phase(self, *, mode: str) -> None:
+        run = subprocess.run
+        provider_results = self.root / "provider-results.json"
+        if mode == "pass":
+            provider_results.write_text(json.dumps({"results": [
+                {"prompt_id": row["id"], "status": "valid", "compile_succeeded": True, "validator_succeeded": True}
+                for row in self.prompt_set["prompts"]
+            ]}), encoding="utf-8")
+
+        def run_command(argv, **kwargs):
+            self.assertEqual(self.root, kwargs["cwd"])
+            self.assertEqual(["python3", "eng/llm_benchmark.py"], argv[:2])
+            output = self.root / argv[argv.index("--output") + 1]
+            command = [sys.executable, str(ROOT / argv[1]), *argv[2:]]
+            if argv[2] == "budget-status":
+                self.assertNotEqual(self.budget, output)
+                self.assertFalse(output.exists())
+                if mode == "pass":
+                    output.write_text('{"status":"available","api_spend_allowed":true}', encoding="utf-8")
+                    return subprocess.CompletedProcess(argv, 0)
+                if mode == "missing-budget":
+                    return subprocess.CompletedProcess(argv, 2)
+                if mode == "contradictory-budget":
+                    output.write_text('{"status":"budget-unknown","api_spend_allowed":true}', encoding="utf-8")
+                    return subprocess.CompletedProcess(argv, 2)
+            if argv[2] == "run-benchmark":
+                self.assertNotIn(mode, ("missing-budget", "contradictory-budget"))
+                self.assertNotEqual(self.summary, output)
+                self.assertFalse(output.exists())
+                if mode == "pass":
+                    command.extend(["--provider-results", str(provider_results)])
+                elif mode == "missing":
+                    return subprocess.CompletedProcess(argv, 2)
+                elif mode == "malformed":
+                    output.write_text('{"status":"invalid","classification":', encoding="utf-8")
+                    return subprocess.CompletedProcess(argv, 2)
+                elif mode == "incomplete":
+                    output.write_text('{"status":"invalid","classification":"budget-blocked"}', encoding="utf-8")
+                    return subprocess.CompletedProcess(argv, 2)
+                elif mode == "wrong-status":
+                    output.write_text('{"status":"valid","classification":"pass"}', encoding="utf-8")
+                    return subprocess.CompletedProcess(argv, 2)
+                elif mode == "interrupted":
+                    # The child can be killed just after emitting a complete document.
+                    result = run(command, **kwargs, timeout=15)
+                    self.assertEqual(2, result.returncode)
+                    return subprocess.CompletedProcess(argv, -15)
+                elif mode in ("wrong-corpus", "wrong-prompts"):
+                    result = run(command, **kwargs, timeout=15)
+                    self.assertEqual(2, result.returncode)
+                    payload = json.loads(output.read_text(encoding="utf-8"))
+                    if mode == "wrong-corpus":
+                        payload["corpus_hash"] = "0" * 64
+                    else:
+                        for index, row in enumerate(payload["results"]):
+                            prompt_id = f"substituted-{index:02}"
+                            row["prompt_id"] = payload["prompt_ids"][index] = prompt_id
+                    output.write_text(json.dumps(payload), encoding="utf-8")
+                    return result
+            return run(command, **kwargs, timeout=15)
+
+        with (
+            mock.patch.object(prepublish, "REPO_ROOT", self.root),
+            mock.patch.object(prepublish.subprocess, "run", side_effect=run_command),
+        ):
+            prepublish.phase_benchmark()
+
+    def test_complete_real_producer_evidence_is_published_for_pass_and_budget_blocked(self) -> None:
+        for mode, status, classification in (
+            ("pass", "valid", "pass"),
+            ("blocked", "invalid", "budget-blocked"),
+        ):
+            with self.subTest(mode=mode):
+                self.run_phase(mode=mode)
+                payload = json.loads(self.summary.read_text(encoding="utf-8"))
+                self.assertEqual((status, classification), (payload["status"], payload["classification"]))
+                self.assertEqual(PROMPT_COUNT, len(payload["results"]))
+                self.assertEqual([self.summary], list(self.summary.parent.iterdir()))
+                self.assertCountEqual(("budget.json", "prompt-set.json"), (p.name for p in self.budget.parent.iterdir()))
+
+    def test_crashed_or_incomplete_runs_never_publish_their_summary(self) -> None:
+        for mode, error in (
+            ("missing", "was not produced"),
+            ("malformed", "is not readable JSON"),
+            ("incomplete", "does not cover the complete prompt run"),
+            ("wrong-status", "status does not match the benchmark exit"),
+            ("interrupted", "unexpected run-benchmark exit -15"),
+            ("wrong-corpus", "does not match the validated prompt set"),
+            ("wrong-prompts", "does not match the validated prompt set"),
+        ):
+            with self.subTest(mode=mode):
+                with self.assertRaisesRegex(prepublish.PhaseFailure, error) as caught:
+                    self.run_phase(mode=mode)
+                self.assertEqual("benchmark", caught.exception.phase)
+                self.assertEqual([], list(self.summary.parent.iterdir()))
+
+    def test_previous_complete_output_does_not_satisfy_a_failed_current_run(self) -> None:
+        self.run_phase(mode="blocked")
+        previous = self.summary.read_bytes()
+        with self.assertRaisesRegex(prepublish.PhaseFailure, "was not produced"):
+            self.run_phase(mode="missing")
+        self.assertEqual(previous, self.summary.read_bytes())
+        self.assertEqual([self.summary], list(self.summary.parent.iterdir()))
+
+    def test_budget_evidence_must_be_fresh_and_agree_with_the_exit(self) -> None:
+        self.run_phase(mode="blocked")
+        previous = self.budget.read_bytes()
+        self.summary.unlink()
+        for mode, error in (
+            ("missing-budget", r"budget\.json was not produced"),
+            ("contradictory-budget", r"budget\.json status does not match"),
+        ):
+            with self.subTest(mode=mode):
+                with self.assertRaisesRegex(prepublish.PhaseFailure, error) as caught:
+                    self.run_phase(mode=mode)
+                self.assertEqual("benchmark", caught.exception.phase)
+                self.assertEqual(previous, self.budget.read_bytes())
+                self.assertEqual([], list(self.summary.parent.iterdir()))
 
 
 class ReleaseTestPhaseTests(unittest.TestCase):
