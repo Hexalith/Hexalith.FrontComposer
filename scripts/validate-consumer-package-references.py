@@ -22,9 +22,9 @@ from __future__ import annotations
 
 import argparse
 import os
-import shutil
 import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
@@ -241,7 +241,11 @@ def build_consumer(project_file: Path) -> Path:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Validate package-only consumer restore/build experience.")
     parser.add_argument("package_directory", type=Path, help="Directory containing local FrontComposer .nupkg files.")
-    parser.add_argument("--work-directory", type=Path, default=Path("/tmp/hexalith-frontcomposer-consumer-package-smoke"))
+    parser.add_argument(
+        "--work-directory",
+        type=Path,
+        help="Parent for a per-run workspace, which is deleted on exit. Defaults to the system temporary directory.",
+    )
     parser.add_argument(
         "--nuget-source",
         action="append",
@@ -254,18 +258,27 @@ def main() -> int:
     versions = package_versions(package_directory)
     package_version = versions["Hexalith.FrontComposer.Contracts"]
 
-    work_directory = args.work_directory.resolve()
-    if work_directory.exists():
-        shutil.rmtree(work_directory)
-    work_directory.mkdir(parents=True)
-    write_nuget_config(work_directory, package_directory, args.nuget_source)
+    work_parent = args.work_directory
+    if work_parent is not None:
+        work_parent = work_parent.resolve()
+        work_parent.mkdir(parents=True, exist_ok=True)
 
-    contracts_only_project = write_contracts_only_consumer(work_directory, package_version)
-    shell_ui_project = write_shell_ui_consumer(work_directory, package_version)
+    with tempfile.TemporaryDirectory(
+        prefix="hexalith-frontcomposer-consumer-package-smoke-", dir=work_parent,
+    ) as temporary:
+        work_directory = Path(temporary).resolve()
+        # A TMPDIR or explicit parent inside a checkout must not turn these
+        # standalone consumers into participants in that checkout's build.
+        for name in ("Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props"):
+            (work_directory / name).write_text("<Project />\n", encoding="utf-8")
+        write_nuget_config(work_directory, package_directory, args.nuget_source)
 
-    contracts_output = build_consumer(contracts_only_project)
-    assert_no_ui_runtime_deps(contracts_output)
-    build_consumer(shell_ui_project)
+        contracts_only_project = write_contracts_only_consumer(work_directory, package_version)
+        shell_ui_project = write_shell_ui_consumer(work_directory, package_version)
+
+        contracts_output = build_consumer(contracts_only_project)
+        assert_no_ui_runtime_deps(contracts_output)
+        build_consumer(shell_ui_project)
 
     print(f"Validated package-only consumer restore/build experience at {package_version}:")
     print("- Contracts-only consumer build (kernel-split: no Blazor/Fluent/Fluxor runtime deps)")

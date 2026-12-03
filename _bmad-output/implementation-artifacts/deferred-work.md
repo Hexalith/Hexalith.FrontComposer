@@ -6388,7 +6388,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of rel-2-align-
 location: validate-consumer-package-references.py
 source_spec: `_bmad-output/implementation-artifacts/rel-2-align-frontcomposer-cicd-with-tenants.md`
 reason: summary: `validate-consumer-package-references.py` uses a fixed `/tmp` work dir with no cleanup-on-failure, so concurrent local runs corrupt each other. evidence: `work_directory` (default `/tmp/hexalith-frontcomposer-consumer-package-smoke`) is wiped only at the *start* of a run (no `finally`/cleanup on exit). Two concurrent local invocations share the fixed path, so the second run's `shutil.rmtree` deletes the first run's in-flight build tree. Deferred: local-only — CI runners are isolated per job, so this has no CI impact. Evidence: `scripts/validate-consumer-package-references.py:248-251`.
-status: open
+status: done 2026-12-03
+resolution: Isolated and cleaned each consumer smoke workspace without inheriting ancestor MSBuild configuration.
 
 ### DW-1609: `ExceptionGuard.IsFatal` classifies only the outer exception type, so a process-fatal exception wrapped in `TargetInvocationException`/`AggregateException` is treated as non-fatal and swallowed.
 
