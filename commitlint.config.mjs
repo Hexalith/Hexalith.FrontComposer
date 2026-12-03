@@ -1,3 +1,4 @@
+/** @type {import('@commitlint/types').UserConfig} */
 export default {
   extends: ['@commitlint/config-conventional'],
   // Conventional-commit subjects are written in sentence-case (e.g. "feat: Add ...").

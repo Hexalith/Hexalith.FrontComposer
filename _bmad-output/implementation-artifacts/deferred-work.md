@@ -7963,7 +7963,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of set-commitli
 location: commitlint.config.mjs
 source_spec: `_bmad-output/implementation-artifacts/spec-set-commitlint-max-lines-to-200.md`
 reason: summary: Add JSDoc `@type` annotation to `commitlint.config.mjs` for IDE autocompletion and schema validation. evidence: Review of `commitlint.config.mjs` identified missing `@type {import('@commitlint/types').UserConfig}` JSDoc annotation.
-status: open
+status: done 2026-12-03
+resolution: Annotated the configuration with the installed public UserConfig type without changing effective rules.
 
 ### DW-1814: Execute the Release prepublish `phase_tests` path in an automated regression instead of validating it only through source-text assertions.
 
