@@ -7955,7 +7955,8 @@ origin: migrated from legacy ledger ("Deferred from: Story 11.24 owner decision 
 location: eng/release_contract.py
 source_spec: `_bmad-output/implementation-artifacts/spec-split-builds-catalog-gitlink-from-ci-cd-execution-sha.md`
 reason: summary: Harden Builds execution-coordinate extraction against commented, duplicated, misplaced, or mutable YAML values. evidence: `eng/release_contract.py` and `CiGovernanceTests.cs` still use unanchored raw-text regular expressions, so an approved literal in a comment can mask an active mutable or mismatched coordinate; this parser behavior predates the catalog/execution split.
-status: open
+status: done 2026-12-03
+resolution: Validate active Builds coordinates at the expected caller mapping and publisher step, with focused structural pin regressions.
 
 ### DW-1813: Add JSDoc `@type` annotation to `commitlint.config.mjs` for IDE autocompletion and schema validation.
 

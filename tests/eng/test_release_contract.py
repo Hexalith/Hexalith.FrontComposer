@@ -294,11 +294,7 @@ class ReleaseContractTests(unittest.TestCase):
     def test_builds_identity_accepts_diverged_gitlink_and_rejects_pin_mismatch(self) -> None:
         approved = "a" * 40
         catalog = "b" * 40
-        workflow = (
-            "    uses: ./.github/workflows/release-publish.yml\n"
-            "      builds-execution-sha: " + approved + "\n"
-        )
-        publisher = "uses: Hexalith/Hexalith.Builds/Github/prepare-domain-release@" + approved + "\n"
+        workflow, publisher = self._builds_identity_sources(approved, approved)
         rc.validate_builds_identity(workflow, publisher, approved, approved)
         rc.validate_builds_identity(workflow, publisher, catalog, approved)
         for changed_workflow, changed_publisher in (
@@ -311,11 +307,7 @@ class ReleaseContractTests(unittest.TestCase):
 
     def test_builds_identity_rejects_malformed_catalog_or_execution_sha(self) -> None:
         approved = "a" * 40
-        workflow = (
-            "    uses: ./.github/workflows/release-publish.yml\n"
-            "      builds-execution-sha: " + approved + "\n"
-        )
-        publisher = "uses: Hexalith/Hexalith.Builds/Github/prepare-domain-release@" + approved + "\n"
+        workflow, publisher = self._builds_identity_sources(approved, approved)
         for catalog, execution in (("b" * 39, approved), ("B" * 40, approved), ("b" * 40, "A" * 40)):
             with self.subTest(catalog=catalog, execution=execution):
                 with self.assertRaises(rc.ContractError):
@@ -324,10 +316,18 @@ class ReleaseContractTests(unittest.TestCase):
     @staticmethod
     def _builds_identity_sources(input_pin: str, action_pin: str) -> tuple[str, str]:
         workflow = (
+            "jobs:\n"
+            "  release:\n"
             "    uses: ./.github/workflows/release-publish.yml\n"
-            "      builds-execution-sha: " + input_pin + "\n"
+            "    with:\n"
+            f"      builds-execution-sha: {input_pin}\n"
         )
-        publisher = "uses: Hexalith/Hexalith.Builds/Github/prepare-domain-release@" + action_pin + "\n"
+        publisher = (
+            "jobs:\n"
+            "  publish:\n"
+            "    steps:\n"
+            f"      - uses: Hexalith/Hexalith.Builds/Github/prepare-domain-release@{action_pin}\n"
+        )
         return workflow, publisher
 
     def test_builds_identity_pin_drift_names_file_field_expected_and_actual(self) -> None:
@@ -447,10 +447,122 @@ class ReleaseContractTests(unittest.TestCase):
         # A trailing comment after the exact SHA is accepted; commented-out lines are not pins.
         rc.validate_builds_identity(
             workflow.replace(approved, approved + "  # release pin") + "      # builds-execution-sha: main\n",
-            "        # " + action + "main\n        - " + action + approved + " # v-pin\n",
+            publisher.replace(
+                f"      - {action}{approved}",
+                f"      # {action}main\n      - {action}{approved} # v-pin",
+            ),
             "b" * 40,
             approved,
         )
+
+    def test_builds_identity_requires_active_job_input_and_action(self) -> None:
+        approved = "a" * 40
+        workflow, publisher = self._builds_identity_sources(approved, approved)
+        action_ref = f"Hexalith/Hexalith.Builds/Github/prepare-domain-release@{approved}"
+        for label, changed_workflow, changed_publisher, diagnostic in (
+            (
+                "input in an unrelated mapping",
+                workflow.replace("    with:", "    env:") + "    with:\n",
+                publisher,
+                "jobs.release.with.builds-execution-sha",
+            ),
+            (
+                "delegation text in a block scalar",
+                "notes: |\n" + workflow.replace("jobs:\n", ""),
+                publisher,
+                "block-form jobs",
+            ),
+            (
+                "duplicate caller container",
+                workflow + "  release:\n    name: duplicate\n",
+                publisher,
+                "exactly one block-form jobs.release",
+            ),
+            (
+                "quoted duplicate caller job",
+                workflow + '  "release":\n    name: duplicate\n',
+                publisher,
+                "exactly one block-form jobs.release",
+            ),
+            (
+                "quoted duplicate caller input",
+                workflow + '      "builds-execution-sha": main\n',
+                publisher,
+                "jobs.release.with.builds-execution-sha",
+            ),
+            (
+                "sequence instead of caller input mapping",
+                workflow.replace("    with:", "    - with:"),
+                publisher,
+                "exactly one block-form jobs.release.with",
+            ),
+            (
+                "sequence instead of publisher jobs mapping",
+                workflow,
+                "- jobs:\n" + "".join("  " + line for line in publisher.splitlines(keepends=True)[1:]),
+                "exactly one block-form jobs",
+            ),
+            (
+                "sequence instead of publisher job",
+                workflow,
+                publisher.replace("  publish:", "  - publish:"),
+                "exactly one block-form jobs.publish",
+            ),
+            (
+                "sequence instead of publisher steps key",
+                workflow,
+                publisher.replace("    steps:", "    - steps:"),
+                "exactly one block-form jobs.publish.steps",
+            ),
+            (
+                "action in a different job",
+                workflow,
+                publisher.replace("  publish:\n", "  prepare:\n") + "  publish:\n    steps:\n",
+                "active jobs.publish.steps action",
+            ),
+            (
+                "action text in a folded scalar",
+                workflow,
+                (
+                    "jobs:\n  publish:\n    steps:\n      - run: >-\n"
+                    f"          uses: {action_ref}\n"
+                ),
+                "active jobs.publish.steps action",
+            ),
+            (
+                "multiline input value",
+                workflow + "        continued\n",
+                publisher,
+                "jobs.release.with.builds-execution-sha",
+            ),
+            (
+                "duplicate step uses key",
+                workflow,
+                publisher + "        uses: actions/example@" + "c" * 40 + "\n",
+                "active jobs.publish.steps action",
+            ),
+            (
+                "step given as a mapping",
+                workflow,
+                publisher.replace("      - uses:", "      uses:"),
+                "active jobs.publish.steps action",
+            ),
+            (
+                "duplicate quoted action occurrence",
+                workflow,
+                publisher + f'      - uses: "{action_ref}"\n',
+                "active jobs.publish.steps action",
+            ),
+        ):
+            with self.subTest(label), self.assertRaisesRegex(rc.ContractError, re.escape(diagnostic)):
+                rc.validate_builds_identity(changed_workflow, changed_publisher, "b" * 40, approved)
+
+    def test_builds_identity_accepts_initial_step_marker_and_ignores_quoted_scalar_text(self) -> None:
+        approved = "a" * 40
+        workflow, publisher = self._builds_identity_sources(approved, approved)
+        workflow = 'notes: |\n  "builds-execution-sha": main\n' + workflow
+        publisher = publisher.replace("      - uses:", "      -\n        uses:")
+        rc.validate_builds_identity(workflow, publisher, "b" * 40, approved)
 
     def test_builds_identity_diagnostics_escape_control_characters(self) -> None:
         approved = "a" * 40
@@ -499,11 +611,7 @@ class ReleaseContractTests(unittest.TestCase):
     def test_builds_cli_reports_distinct_catalog_and_execution_sha(self) -> None:
         approved = "a" * 40
         catalog = "b" * 40
-        workflow = (
-            "    uses: ./.github/workflows/release-publish.yml\n"
-            "      builds-execution-sha: " + approved + "\n"
-        )
-        publisher = "uses: Hexalith/Hexalith.Builds/Github/prepare-domain-release@" + approved + "\n"
+        workflow, publisher = self._builds_identity_sources(approved, approved)
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
             subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)

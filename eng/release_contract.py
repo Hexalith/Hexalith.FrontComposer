@@ -368,6 +368,11 @@ _ACTION_PIN_RE = re.compile(
 _WORKFLOW_USES_RE = re.compile(r"^[ \t]*(?:-[ \t]+)?uses:.*\.github/workflows/")
 # A pin value is exactly 40 lowercase hex, ended by the line end or by whitespace and a comment.
 _PIN_VALUE_RE = re.compile(r"([0-9a-f]{40})(?:[ \t]+#.*)?")
+# Let the scanner count equivalent quoted spellings in the relevant mappings.
+# The selected active keys must still have plain block form in the original text.
+_QUOTED_COORDINATE_KEY_RE = re.compile(
+    rf"""(?m)^( *(?:- +)?)(['"])(jobs|release|with|publish|steps|{re.escape(_BUILDS_INPUT_FIELD)})\2(?= *:)"""
+)
 
 
 def _shown(values: list[str]) -> str:
@@ -379,6 +384,126 @@ def _pin_value(observed: str) -> str:
     """Return the commit an observed pin names, or the raw value when it is not an exact SHA."""
     match = _PIN_VALUE_RE.fullmatch(observed)
     return match.group(1) if match else observed
+
+
+def _plain_yaml_key(line: str, key: str) -> bool:
+    # Requiring YAML delimiter whitespace also excludes lookalike plain scalars.
+    return re.match(rf"^ *{re.escape(key)} *:(?:[ \t]|$)", line) is not None
+
+
+def _yaml_scalar_continues(lines: list[str], line_number: int, column: int) -> bool:
+    for line in lines[line_number:]:
+        stripped = line.lstrip()
+        if stripped and not stripped.startswith("#"):
+            return len(line) - len(stripped) > column
+    return False
+
+
+def _yaml_step_start(lines: list[str], line_number: int, column: int) -> int | None:
+    if lines[line_number - 1][:column].strip() == "-":
+        return line_number
+    for previous in range(line_number - 1, 0, -1):
+        line = lines[previous - 1]
+        stripped = line.lstrip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if len(line) - len(stripped) < column:
+            return previous if stripped == "-" or stripped.startswith("- ") else None
+    return None
+
+
+def _require_active_builds_coordinates(workflow_text: str, publisher_text: str, approved: str) -> None:
+    """Bind the literal coordinates to the owned caller job and publisher steps.
+
+    This uses the shared scanner's static YAML subset, not a general YAML loader.
+    The scanner requires active uses fields to contain one supported scalar token.
+    """
+    from workflow_source_closure import WorkflowClosureError, _parse_yaml_scalar, _scan_yaml
+
+    release_job = ("jobs", "release")
+    publish_job = ("jobs", "publish")
+    publisher_steps = (*publish_job, "steps")
+    def scan(text: str, source: str) -> list[tuple[tuple[str, ...], str, int]]:
+        # Keep line offsets stable so checked coordinates can be verified against
+        # the original spelling. Comments and block scalar content remain inactive.
+        return _scan_yaml(_QUOTED_COORDINATE_KEY_RE.sub(r"\1\3", text).encode("utf-8"), source)
+
+    try:
+        workflow = scan(workflow_text, RELEASE_WORKFLOW_PATH)
+        publisher = scan(publisher_text, RELEASE_PUBLISHER_PATH)
+    except WorkflowClosureError as error:
+        raise ContractError(f"cannot verify active Builds execution coordinates: {error}") from error
+
+    workflow_lines = workflow_text.splitlines()
+    publisher_lines = publisher_text.splitlines()
+    for source, entries, lines, containers in (
+        (RELEASE_WORKFLOW_PATH, workflow, workflow_lines, (("jobs",), release_job, (*release_job, "with"))),
+        (RELEASE_PUBLISHER_PATH, publisher, publisher_lines, (("jobs",), publish_job, publisher_steps)),
+    ):
+        for container in containers:
+            declarations = [(value, number) for path, value, number in entries if path == container]
+            if len(declarations) == 1:
+                value, number = declarations[0]
+                if not value and _plain_yaml_key(lines[number - 1], container[-1]):
+                    continue
+            raise ContractError(
+                f"{source}: expected exactly one block-form {'.'.join(container)} for the Builds execution coordinates"
+            )
+
+    for field, expected in (
+        ((*release_job, "uses"), f"./{RELEASE_PUBLISHER_PATH}"),
+        ((*release_job, "with", _BUILDS_INPUT_FIELD), approved),
+    ):
+        coordinates = [(value, line_number) for path, value, line_number in workflow if path == field]
+        if len(coordinates) == 1:
+            value, line_number = coordinates[0]
+            line = workflow_lines[line_number - 1]
+            if (
+                value == expected
+                and _plain_yaml_key(line, field[-1])
+                and not _yaml_scalar_continues(workflow_lines, line_number, len(line) - len(line.lstrip()))
+            ):
+                continue
+        raise ContractError(
+            f"{RELEASE_WORKFLOW_PATH}: expected one active {'.'.join(field)} equal to {json.dumps(expected)}"
+        )
+
+    action_field = (*publisher_steps, "uses")
+    actions = [
+        (path, _parse_yaml_scalar(value, f"line {line_number}"), line_number)
+        for path, value, line_number in publisher
+        if path[-1] == "uses"
+    ]
+    expected_action = _PUBLISHER_ACTION_REFERENCE + approved
+    occurrences = [
+        (path, value, line_number)
+        for path, value, line_number in actions
+        if value.casefold().startswith(_PUBLISHER_ACTION_REFERENCE.casefold())
+    ]
+    if len(occurrences) == 1 and occurrences[0][:2] == (action_field, expected_action):
+        line_number = occurrences[0][2]
+        source_line = publisher_lines[line_number - 1]
+        column = source_line.index("uses")
+        step_start = _yaml_step_start(publisher_lines, line_number, column)
+        if (
+            step_start is not None
+            and _plain_yaml_key(source_line[column:], "uses")
+            and not _yaml_scalar_continues(publisher_lines, line_number, column)
+        ):
+            step_uses = [
+                other_line
+                for path, _, other_line in actions
+                if path == action_field and (
+                    _yaml_step_start(publisher_lines, other_line, publisher_lines[other_line - 1].index("uses"))
+                    == step_start
+                )
+            ]
+            if step_uses == [line_number]:
+                return
+    raise ContractError(
+        f"{RELEASE_PUBLISHER_PATH}: expected one active {'.'.join(publisher_steps)} action "
+        f"equal to {json.dumps(expected_action)}"
+    )
 
 
 def validate_builds_identity(workflow_text: str, publisher_text: str, selected_gitlink: str, approved: str) -> None:
@@ -422,6 +547,7 @@ def validate_builds_identity(workflow_text: str, publisher_text: str, selected_g
             f"release publisher action and {_BUILDS_INPUT_FIELD} must use the identical approved Builds commit: "
             + "; ".join(mismatches)
         )
+    _require_active_builds_coordinates(workflow_text, publisher_text, approved)
 
 
 def main(argv: list[str] | None = None) -> int:
