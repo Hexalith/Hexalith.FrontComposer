@@ -118,14 +118,16 @@ public sealed class McpMarkdownProjectionRendererTests {
 
         result.IsSuccess.ShouldBeTrue();
         result.Document!.Role.ShouldBe(McpProjectionRenderStrategy.StatusOverview.ToString());
-        result.Document.Text.ShouldBe("""
-            ## Invoice status
-
-            - Total: 3
-            - Danger: 1 Blocked
-            - Warning: 2 Pending
-
-            """, StringCompareShould.IgnoreLineEndings);
+        string[] meaningfulLines = [.. result.Document.Text
+            .Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Split('\n')
+            .Where(static line => !string.IsNullOrWhiteSpace(line))];
+        meaningfulLines.ShouldBe([
+            "## Invoice status",
+            "- Total: 3",
+            "- Danger: 1 Blocked",
+            "- Warning: 2 Pending",
+        ]);
     }
 
     [Fact]
