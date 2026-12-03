@@ -8088,7 +8088,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge
 location: .agents/skills/bmad-eval-runner/scripts/run_triggers.py
 source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
 reason: summary: Fail trigger evaluation when execution fails, produces zero runs, or supplies incomplete evidence, including negative-query cases. evidence: `.agents/skills/bmad-eval-runner/scripts/run_triggers.py` can score a negative query as passing without proving a successful evaluator run.
-status: open
+status: done 2026-12-03
+resolution: Require successful and complete evidence for every trigger attempt. Report incomplete queries as failures without scoring their partial observations.
 
 ### DW-1829: Validate trigger score thresholds are finite values within the closed interval from zero to one.
 
@@ -11675,3 +11676,9 @@ decision: 2026-11-29 Skipped. The pinned .NET 11.0.100 watcher still reproduces 
 - source_spec: `_bmad-output/implementation-artifacts/spec-dw-1825-validate-eval-case-ids.md`
   summary: Reject ambiguous duplicate case ID properties in raw eval manifests.
   evidence: The existing JSON decoder silently keeps the last id member of one object before row-level policy runs. A separate raw decoding change needs a deliberate duplicate-property contract.
+
+## Deferred from: DW-1828 review (2026-12-03)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1828-require-complete-trigger-evidence.md`
+  summary: Require Read-based trigger evidence to identify a file in the exact synthetic skill directory.
+  evidence: The existing trigger detector checks whether the generated name occurs anywhere in a Read path. A separate detection-precision fix should resolve adapter-relative paths against the current query workspace.

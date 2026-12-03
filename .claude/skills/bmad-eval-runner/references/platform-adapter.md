@@ -36,7 +36,7 @@ An adapter is a JSON file the scripts read. A working Claude Code adapter ships 
 2. `BMAD_EVAL_ADAPTER` env var pointing at a config file.
 3. `adapter.json` or `.bmad-eval-adapter.json` beside the cases/queries file.
 
-Nothing found means the run degrades to staging-only (cases prepared, results recorded as skipped). When the current runtime is Claude Code and no project adapter exists, pass `--adapter {skill-root}/assets/adapter-claude-code.json`.
+When no adapter is configured, quality evaluation prepares the cases and records them as skipped, and trigger evaluation records an unscored skip. Trigger evaluation rejects an invalid or missing explicitly configured adapter instead of reporting a skip. When the current runtime is Claude Code and no project adapter exists, pass `--adapter {skill-root}/assets/adapter-claude-code.json`.
 
 ## Invocation and isolation
 
@@ -58,7 +58,11 @@ Trigger mode does not measure output; it measures whether the description caused
 
 Trigger mode uses the same portable relative `skill_dir` spelling in a fresh query workspace. It rejects symlink redirection and never reuses a run or query directory. The plain or quoted skill frontmatter name must represent a single portable path component, and both generated directory names must fit within 255 UTF-8 bytes. Cleanup removes only the unchanged synthetic manifest owned by that query and its directory if empty. Siblings, edits, replacement files, and redirected paths are left untouched.
 
-Only `tool_use` events count as a load: a `skill_tool` call whose input names the synthetic skill, or a `read_tool` call whose `file_path` falls inside the synthetic skill's directory (its SKILL.md). Whole-transcript substring matching is rejected outright, because the runtime's init event lists every discovered skill by name — a substring match would report 100% trigger rate no matter what the description says.
+Only `tool_use` events count as a load: a `skill_tool` call whose `skill` input (or its `name` input if `skill` is absent) exactly names the synthetic skill, or a `read_tool` call whose `file_path` identifies a file inside the synthetic skill's directory (its SKILL.md). Recognized tools must supply the corresponding identifier as a nonempty string, even when they did not load the synthetic skill. A mention in other arguments or in the runtime's init event is not a load.
+
+A trigger query passes only after every requested run exits with code zero and supplies a complete UTF-8 JSONL transcript. A file transcript must be created during the run at its configured portable relative path in the query working directory, without symlink redirection or other hard links. Both transcript sources use LF or CRLF line separators. Every nonblank line must be a typed JSON object, with at least one inspectable nonempty assistant event before the final `result`. If present, the result's `is_error` must be `false` and its `subtype` must be `"success"`. A complete transcript with no load event is a valid non-trigger observation.
+
+The trigger runner requires a nonempty query list, a positive `--runs-per-query`, and an invocation with a `{query}` or `{prompt}` placeholder. Each placeholder in the argv template is expanded once, so braces in the query itself are passed literally. An incomplete query has `pass: false`, a null trigger rate, and per-attempt errors in `triggers-result.json`. The command exits nonzero if any query lacks complete evidence. If every query has complete evidence, the command writes the measured scores normally, even when a score misses its expectation.
 
 ## Adding a runtime
 

@@ -34,8 +34,9 @@ Each query runs in a built-from-scratch environment (PATH, fresh empty HOME,
 CLAUDE_CONFIG_DIR inside it, auth var only when set, adapter env_passthrough
 keys) so the host's installed skills, memory, and config cannot bias firing.
 
-If no adapter is configured the runner degrades gracefully: it stages each query
-and records "skipped: no runtime adapter configured" rather than crashing.
+If no adapter is configured, the runner records "skipped: no runtime adapter
+configured" without scoring any queries. A configured run needs successful,
+complete transcript evidence for every attempt before its query can pass.
 
 Usage:
   uv run run_triggers.py \\
@@ -46,7 +47,7 @@ Usage:
     [--runs-per-query N] [--threshold 0.5] [--timeout SECS] \\
     [--workers N] [--quiet]
 
-QUERIES.json is a list of {"query": "...", "should_trigger": true|false}.
+QUERIES.json is a nonempty list of {"query": "...", "should_trigger": true|false}.
 SKILL_DIR contains the SKILL.md whose name + description are under test; the
 description is what the synthetic skill advertises.
 """
@@ -66,6 +67,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PureWindowsPath
+
+
+INVOCATION_TOKEN = re.compile(r"\{(prompt|query|cwd)\}")
 
 
 # --- self-contained helpers -------------------------------------------------
@@ -156,34 +160,40 @@ def parse_skill_md(skill_path: Path) -> tuple[str, str]:
 
 def find_adapter(explicit: Path | None, queries_file: Path) -> Path | None:
     if explicit is not None:
-        return explicit if explicit.is_file() else None
+        return explicit
     env_path = os.environ.get("BMAD_EVAL_ADAPTER")
-    if env_path and Path(env_path).is_file():
+    if env_path:
         return Path(env_path)
     for candidate in (
         queries_file.parent / "adapter.json",
         queries_file.parent / ".bmad-eval-adapter.json",
     ):
-        if candidate.is_file():
+        if candidate.exists() or candidate.is_symlink():
             return candidate
     return None
 
 
 def load_adapter(path: Path) -> dict:
     cfg = read_json(path)
-    if not isinstance(cfg, dict) or "invocation" not in cfg:
-        raise ValueError(f"adapter config missing 'invocation': {path}")
+    if not isinstance(cfg, dict):
+        raise ValueError("adapter config must be a JSON object")
+    invocation = cfg.get("invocation")
+    if (not isinstance(invocation, list) or not invocation
+            or not all(isinstance(arg, str) for arg in invocation)
+            or not invocation[0].strip()):
+        raise ValueError("adapter invocation must be a nonempty argv list of strings")
+    if not any("{prompt}" in arg or "{query}" in arg for arg in invocation):
+        raise ValueError("trigger adapter invocation must contain {prompt} or {query}")
+    validate_load_signal(cfg.get("load_signal"))
+    portable_relative_path(cfg.get("skill_dir", ".claude/skills"), "adapter skill_dir")
+    transcript_file(cfg)
     return cfg
 
 
 def build_argv(invocation: list, query: str, cwd: str) -> list[str]:
-    out: list[str] = []
-    for tok in invocation:
-        tok = (str(tok).replace("{prompt}", query)
-               .replace("{query}", query)
-               .replace("{cwd}", cwd))
-        out.append(tok)
-    return out
+    values = {"prompt": query, "query": query, "cwd": cwd}
+    return [INVOCATION_TOKEN.sub(lambda match: values[match[1]], arg)
+            for arg in invocation]
 
 
 def build_case_env(adapter: dict | None, home_dir: Path,
@@ -321,6 +331,8 @@ def staged_synthetic_skill(stage_dir: Path, skill_subdir: str, skill_name: str,
 
 def validate_load_signal(load_signal: dict | None) -> None:
     """Reject substring-style load signals before any query runs."""
+    if load_signal is not None and not isinstance(load_signal, dict):
+        raise ValueError("load_signal must be a JSON object")
     if (load_signal or {}).get("type") == "string":
         raise ValueError(
             "load_signal type 'string' is not supported: the runtime's init "
@@ -329,9 +341,21 @@ def validate_load_signal(load_signal: dict | None) -> None:
             "description. Use tool-call detection "
             '({"skill_tool": ..., "read_tool": ...}).'
         )
+    for key in ("skill_tool", "read_tool"):
+        if load_signal and key in load_signal:
+            if not isinstance(load_signal[key], str) or not load_signal[key].strip():
+                raise ValueError(f"load_signal {key} must be a nonempty string")
 
 
-def detect_load(transcript_text: str, load_signal: dict, clean_name: str) -> bool:
+def nonempty_string(value: object) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def skill_identifier(tool_input: dict) -> str | None:
+    return nonempty_string(tool_input.get("skill", tool_input.get("name")))
+
+
+def detect_load(transcript_text: str, load_signal: dict | None, clean_name: str) -> bool:
     """Did the synthetic skill load? Only tool_use events count.
 
     The init event of a stream-json transcript lists every discovered skill
@@ -345,7 +369,7 @@ def detect_load(transcript_text: str, load_signal: dict, clean_name: str) -> boo
     skill_tool = sig.get("skill_tool", "Skill")
     read_tool = sig.get("read_tool", "Read")
 
-    for raw in transcript_text.splitlines():
+    for raw in transcript_text.split("\n"):
         raw = raw.strip()
         if not raw:
             continue
@@ -364,14 +388,95 @@ def detect_load(transcript_text: str, load_signal: dict, clean_name: str) -> boo
             inp = item.get("input", {})
             if not isinstance(inp, dict):
                 inp = {}
-            if name == skill_tool and clean_name in json.dumps(inp):
+            if name == skill_tool and skill_identifier(inp) == clean_name:
                 return True
-            if name == read_tool and clean_name in str(inp.get("file_path", "")):
+            path = nonempty_string(inp.get("file_path"))
+            if name == read_tool and path is not None and clean_name in path:
                 return True
     return False
 
 
 # --- per-query execution ----------------------------------------------------
+
+def transcript_file(adapter: dict) -> Path | None:
+    """Return the portable per-query transcript path, or None for stdout."""
+    config = adapter.get("transcript", {})
+    if not isinstance(config, dict):
+        raise ValueError("adapter transcript must be a JSON object")
+    mode = config.get("format", "stdout-jsonl")
+    if mode == "stdout-jsonl":
+        return None
+    if mode == "file":
+        return portable_relative_path(config.get("path", "transcript.jsonl"),
+                                      "adapter transcript path")
+    raise ValueError("adapter transcript format must be 'stdout-jsonl' or 'file'")
+
+
+def reject_non_json_constant(value: str) -> None:
+    raise ValueError(f"{value} is not valid JSON")
+
+
+def valid_assistant_item(item: object, load_signal: dict) -> bool:
+    if not isinstance(item, dict) or nonempty_string(item.get("type")) is None:
+        return False
+    if item["type"] != "tool_use":
+        return True
+    name = nonempty_string(item.get("name"))
+    tool_input = item.get("input")
+    if name is None or not isinstance(tool_input, dict):
+        return False
+    if name == load_signal.get("skill_tool", "Skill"):
+        return skill_identifier(tool_input) is not None
+    if name == load_signal.get("read_tool", "Read"):
+        return nonempty_string(tool_input.get("file_path")) is not None
+    return True
+
+
+def validate_transcript(text: str, load_signal: dict | None) -> None:
+    """Reject missing, lossy, or unsuccessful evidence before scoring it."""
+    validate_load_signal(load_signal)
+    if re.search(r"\r(?!\n)", text):
+        raise ValueError("trigger JSONL lines must use LF or CRLF")
+    signal = load_signal or {}
+    result = None
+    has_assistant_content = False
+    for line_number, raw in enumerate(text.split("\n"), start=1):
+        if not raw.strip():
+            continue
+        if result is not None:
+            raise ValueError("trigger transcript has events after its terminal result")
+        try:
+            event = json.loads(raw, parse_constant=reject_non_json_constant)
+        except ValueError as e:
+            raise ValueError(f"invalid trigger JSONL at line {line_number}") from e
+        if (not isinstance(event, dict) or not isinstance(event.get("type"), str)
+                or not event["type"].strip()):
+            raise ValueError(f"invalid trigger event at line {line_number}")
+        if event["type"] == "result":
+            result = event
+        if event["type"] == "assistant":
+            message = event.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            if not isinstance(content, list) or any(
+                not valid_assistant_item(item, signal) for item in content
+            ):
+                raise ValueError(f"invalid assistant evidence at line {line_number}")
+            has_assistant_content = has_assistant_content or bool(content)
+    if result is None:
+        raise ValueError("trigger transcript is missing a terminal result")
+    if (result.get("is_error", False) is not False
+            or result.get("subtype", "success") != "success"):
+        raise ValueError("trigger transcript reports an unsuccessful result")
+    if not has_assistant_content:
+        raise ValueError("trigger transcript is missing nonempty assistant evidence")
+
+
+def query_transcript_path(stage_dir: Path, relative: Path) -> Path:
+    candidate = stage_dir.absolute() / relative
+    if candidate.resolve() != candidate:
+        raise ValueError("trigger transcript path must not redirect through a symlink")
+    return candidate
+
 
 def run_query_once(query: str, skill_name: str, description: str,
                    adapter: dict, stage_dir: Path, timeout: int) -> bool:
@@ -382,33 +487,56 @@ def run_query_once(query: str, skill_name: str, description: str,
         env = build_case_env(adapter, home_dir, dict(os.environ))
 
         argv = build_argv(adapter["invocation"], query, str(stage_dir))
-        try:
-            proc = subprocess.run(
-                argv,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                cwd=str(stage_dir),
-                env=env,
-                timeout=timeout,
-            )
-            captured = proc.stdout or b""
-        except subprocess.TimeoutExpired as e:
-            captured = e.stdout or b""
-        except FileNotFoundError:
-            # Invocation command absent; let the caller note it.
-            raise
+        relative = transcript_file(adapter)
+        workspace = stage_dir.stat()
+        if relative is not None:
+            path = query_transcript_path(stage_dir, relative)
+            if path.exists() or path.is_symlink():
+                raise ValueError("trigger transcript file must not exist before execution")
 
-        transcript_cfg = adapter.get("transcript", {"format": "stdout-jsonl"})
-        if transcript_cfg.get("format") == "file":
-            f = stage_dir / transcript_cfg.get("path", "transcript.jsonl")
-            text = f.read_text(encoding="utf-8", errors="replace") if f.is_file() else ""
+        proc = subprocess.run(
+            argv,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            cwd=str(stage_dir),
+            env=env,
+            timeout=timeout,
+        )
+        if proc.returncode != 0:
+            raise ValueError(f"adapter exited with code {proc.returncode}")
+
+        if relative is not None:
+            path = query_transcript_path(stage_dir, relative)
+            if not os.path.samestat(stage_dir.stat(), workspace):
+                raise ValueError("trigger transcript workspace changed during execution")
+            if not path.is_file():
+                raise ValueError("adapter did not write the trigger transcript file")
+            if path.stat().st_nlink != 1:
+                raise ValueError("trigger transcript file must not have other hard links")
+            raw = path.read_bytes()
         else:
-            text = captured.decode("utf-8", errors="replace")
+            raw = proc.stdout or b""
 
-        return detect_load(text, adapter.get("load_signal", {}), clean_name)
+        text = raw.decode("utf-8")
+        load_signal = adapter.get("load_signal")
+        validate_transcript(text, load_signal)
+        return detect_load(text, load_signal, clean_name)
 
 
 # --- main -------------------------------------------------------------------
+
+def load_queries(path: Path) -> list[dict]:
+    queries = read_json(path)
+    if not isinstance(queries, list) or not queries:
+        raise ValueError("queries file must be a nonempty JSON list")
+    for index, query in enumerate(queries, start=1):
+        if (not isinstance(query, dict) or not isinstance(query.get("query"), str)
+                or not query["query"].strip()):
+            raise ValueError(f"query {index} must have nonempty 'query' text")
+        if not isinstance(query.get("should_trigger", True), bool):
+            raise ValueError(f"query {index} must have a boolean 'should_trigger' if provided")
+    return queries
+
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
@@ -426,6 +554,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--quiet", action="store_true")
     args = p.parse_args(argv)
 
+    if args.runs_per_query < 1:
+        print("--runs-per-query must be at least one", file=sys.stderr)
+        return 2
     skill_path = args.skill_path.resolve()
     queries_file = args.queries.resolve()
     if not queries_file.is_file():
@@ -438,9 +569,10 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as e:
         print(f"invalid trigger skill: {e}", file=sys.stderr)
         return 2
-    queries = read_json(queries_file)
-    if not isinstance(queries, list):
-        print("queries file must be a JSON list", file=sys.stderr)
+    try:
+        queries = load_queries(queries_file)
+    except (OSError, ValueError) as e:
+        print(f"invalid trigger queries: {e}", file=sys.stderr)
         return 2
 
     adapter_path = find_adapter(args.adapter, queries_file)
@@ -449,20 +581,10 @@ def main(argv: list[str] | None = None) -> int:
     if adapter_path is not None:
         try:
             adapter = load_adapter(adapter_path)
-            validate_load_signal(adapter.get("load_signal"))
             adapter_note = str(adapter_path)
-        except Exception as e:
-            print(f"adapter config invalid ({e}); degrading to skip-only",
-                  file=sys.stderr)
-            adapter = None
-            adapter_note = f"invalid: {e}"
-
-    try:
-        portable_relative_path((adapter or {}).get("skill_dir", ".claude/skills"),
-                               "adapter skill_dir")
-    except ValueError as e:
-        print(f"adapter config invalid: {e}", file=sys.stderr)
-        return 2
+        except (OSError, ValueError) as e:
+            print(f"adapter config invalid: {e}", file=sys.stderr)
+            return 2
 
     run_id = new_run_id(f"{skill_name}-triggers")
     try:
@@ -495,8 +617,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if adapter is None:
         if not args.quiet:
-            print("[run_triggers] no runtime adapter configured; staging only "
-                  "(no crash).", file=sys.stderr)
+            print("[run_triggers] no runtime adapter configured; queries skipped.",
+                  file=sys.stderr)
         output = {
             "run_id": run_id,
             "completed_at": utc_now_iso(),
@@ -512,67 +634,57 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(output, indent=2))
         return 0
 
-    adapter_missing = {"flag": False}
-
-    def run_one(idx: int, q: dict, run_idx: int) -> tuple[int, bool]:
+    def run_one(idx: int, q: dict, run_idx: int) -> bool:
         if queries_dir.resolve(strict=True) != queries_dir:
             raise ValueError("query workspace must not redirect through a symlink")
         stage = queries_dir / f"q{idx:03d}-r{run_idx}"
         stage.mkdir()
-        try:
-            triggered = run_query_once(
-                q["query"], skill_name, description, adapter, stage, args.timeout)
-        except FileNotFoundError:
-            adapter_missing["flag"] = True
-            triggered = False
-        return idx, triggered
+        return run_query_once(q["query"], skill_name, description,
+                              adapter, stage, args.timeout)
 
-    per_query: dict[int, list[bool]] = {}
+    per_query: list[list[bool]] = [[] for _ in queries]
+    errors: list[dict[int, str]] = [{} for _ in queries]
     if not args.quiet:
         print(f"[run_triggers] {len(queries)} queries x {args.runs_per_query} "
               f"runs", file=sys.stderr)
 
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
-        futures = []
-        for idx, q in enumerate(queries):
-            for run_idx in range(args.runs_per_query):
-                futures.append(pool.submit(run_one, idx, q, run_idx))
-        for fut in as_completed(futures):
-            try:
-                idx, triggered = fut.result()
-            except Exception as e:
-                print(f"Warning: query run failed: {e}", file=sys.stderr)
-                continue
-            per_query.setdefault(idx, []).append(triggered)
-
-    if adapter_missing["flag"]:
-        output = {
-            "run_id": run_id,
-            "completed_at": utc_now_iso(),
-            "skill_name": skill_name,
-            "status": "adapter-missing",
-            "reason": "adapter invocation command not found on PATH",
-            "results": [],
-            "summary": {"total": len(queries), "passed": 0, "failed": 0},
+        futures = {
+            pool.submit(run_one, idx, q, run_idx): (idx, run_idx)
+            for idx, q in enumerate(queries)
+            for run_idx in range(args.runs_per_query)
         }
-        write_json(run_dir / "triggers-result.json", output)
-        print(json.dumps(output, indent=2))
-        return 0
+        for fut in as_completed(futures):
+            idx, run_idx = futures[fut]
+            try:
+                per_query[idx].append(fut.result())
+            except subprocess.TimeoutExpired:
+                errors[idx][run_idx] = f"adapter timed out after {args.timeout} seconds"
+            except FileNotFoundError:
+                errors[idx][run_idx] = "required adapter executable or workspace file not found"
+            except Exception as e:
+                errors[idx][run_idx] = str(e) or type(e).__name__
 
     results = []
     for idx, q in enumerate(queries):
-        runs = per_query.get(idx, [])
-        rate = (sum(runs) / len(runs)) if runs else 0.0
-        should = bool(q.get("should_trigger", True))
-        passed = (rate >= args.threshold) if should else (rate < args.threshold)
-        results.append({
+        runs = per_query[idx]
+        complete = len(runs) == args.runs_per_query
+        rate = sum(runs) / len(runs) if complete else None
+        should = q.get("should_trigger", True)
+        passed = rate is not None and (rate >= args.threshold if should else rate < args.threshold)
+        result = {
             "query": q["query"],
             "should_trigger": should,
-            "trigger_rate": round(rate, 3),
-            "triggers": int(sum(runs)),
+            "trigger_rate": round(rate, 3) if rate is not None else None,
+            "triggers": sum(runs),
             "runs": len(runs),
             "pass": passed,
-        })
+        }
+        if not complete:
+            result["expected_runs"] = args.runs_per_query
+            result["errors"] = [{"run": i + 1, "reason": reason}
+                                for i, reason in sorted(errors[idx].items())]
+        results.append(result)
 
     output = {
         "run_id": run_id,
@@ -587,9 +699,16 @@ def main(argv: list[str] | None = None) -> int:
             "failed": sum(1 for r in results if not r["pass"]),
         },
     }
+    incomplete = sum(1 for result in results if result["trigger_rate"] is None)
+    if incomplete:
+        output["status"] = "error"
+        output["summary"]["incomplete"] = incomplete
+        if not args.quiet:
+            print(f"[run_triggers] {incomplete} queries lack complete execution evidence",
+                  file=sys.stderr)
     write_json(run_dir / "triggers-result.json", output)
     print(json.dumps(output, indent=2))
-    return 0
+    return 1 if incomplete else 0
 
 
 if __name__ == "__main__":

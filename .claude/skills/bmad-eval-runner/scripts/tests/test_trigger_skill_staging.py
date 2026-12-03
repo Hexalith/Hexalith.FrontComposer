@@ -31,7 +31,8 @@ def make_trigger(tmp_path, *, name="sample-skill", adapter_options=None):
         [{"query": "not for the skill", "should_trigger": False}]), encoding="utf-8")
     adapter = tmp_path / "adapter.json"
     adapter.write_text(json.dumps(
-        {"invocation": ["test-adapter"], **(adapter_options or {})}), encoding="utf-8")
+        {"invocation": ["test-adapter", "{query}"], **(adapter_options or {})}),
+        encoding="utf-8")
     output = tmp_path / "results"
     arguments = ["--skill-path", str(skill), "--queries", str(queries),
                  "--adapter", str(adapter), "--output-dir", str(output),
