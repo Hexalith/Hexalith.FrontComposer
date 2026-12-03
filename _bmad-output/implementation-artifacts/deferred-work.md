@@ -7684,7 +7684,8 @@ origin: migrated from legacy ledger ("Deferred from: REL-4 supersession token sp
 location: sprint-change-proposal-2026-08-03.md
 source_spec: `_bmad-output/implementation-artifacts/rel-4-enforce-temporary-release-freeze.md`
 reason: summary: Annotate sprint-change-proposal-2026-08-03.md so every live-caller-freeze claim is marked historical/relocated. evidence: Split from REL-4 supersession closure to keep the implementable story under the token budget; proposal annotate is documentation-only and not required to land the Builds freeze pin.
-status: open
+status: done 2026-12-03
+resolution: Mark the August 3 caller freeze record historical and link the currently pinned publisher without changing historical approval or evidence.
 
 ### DW-1777: Align sprint-status.yaml REL-4 / REL-AI-1 release_control comments with Builds-hosted freeze supersession wording.
 

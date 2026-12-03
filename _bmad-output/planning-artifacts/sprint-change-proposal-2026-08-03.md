@@ -20,7 +20,24 @@ refines:
 
 # Sprint Change Proposal: Re-seal REL-AI-1 Operational Truth and Authorization
 
+> **Historical release-control proposal.** The caller-side `freeze-guard`, the
+> variable readings and run outcomes, and the containment/reset instructions
+> below are the record approved on 2026-08-03. They are not a current runbook
+> or a readback of the live variable. The [REL-4 supersession](../implementation-artifacts/rel-4-enforce-temporary-release-freeze.md#historical-implementation-record-2026-07-18-superseded)
+> records the caller guard’s removal and the relocation of enforcement to Builds.
+>
+> In the checked-in operator-dispatch flow, [the Release caller](../../.github/workflows/release.yml)
+> delegates to [the protected publisher](../../.github/workflows/release-publish.yml),
+> which passes `HEXALITH_RELEASE_PUBLISH_ENABLED` to the pinned Builds
+> `prepare-domain-release` action. A value other than exact, untrimmed lowercase
+> `true` keeps NuGet login and Semantic Release disabled. The variable is a deny
+> control, not an authorization to publish. The [governing architecture](architecture.md#fr-24-release-evidence-architecture)
+> distinguishes the current implementation from the remaining G-8 requirements.
+
 ## 1. Issue Summary
+
+> **Historical snapshot.** The live caller and switch state cited in this section
+> are the state observed on 2026-08-03, before relocation.
 
 ### Trigger
 
@@ -105,6 +122,9 @@ Treat this as a high-risk, moderate-scope direct adjustment:
 FR24 remains unchanged. Publication remains unauthorized.
 
 ## 2. Impact Analysis
+
+> **Historical impact assessment.** Caller-era freeze statements and projected
+> risks in this section refer to the topology assessed on 2026-08-03.
 
 ### Epic and story impact
 
@@ -198,6 +218,9 @@ Mitigations:
 
 ## 3. Recommended Approach
 
+> **Historical decision.** This sequencing and rollback plan record the approved
+> caller-era containment. They are not instructions to change the variable now.
+
 ### Selected path: Direct Adjustment
 
 Continue with the existing FR24/REL-AI-1 plan and correct the operational and
@@ -263,6 +286,9 @@ The following edits were approved by Administrator and applied on 2026-08-03.
 
 ### 4.1 Sprint status: REL-AI-1 control and progress
 
+> **Historical excerpts.** Both sprint-status examples preserve the wording of
+> the 2026-08-03 change, including the then-live caller guard and switch reading.
+
 **File:** `_bmad-output/implementation-artifacts/sprint-status.yaml`
 
 **OLD**
@@ -302,6 +328,9 @@ Retain:
   historical reconciliation.
 
 ### 4.2 REL-4: record implemented freeze evidence
+
+> **Historical evidence.** The frozen run below proves the superseded caller
+> guard. The REL-4 supersession records the relocation of the enforcement.
 
 **File:**
 `_bmad-output/implementation-artifacts/rel-4-enforce-temporary-release-freeze.md`
@@ -355,6 +384,10 @@ GOV-1 conditions and are not implied by this story's implementation status.
 ```
 
 ### 4.4 REL-5: repair status and authorization semantics
+
+> **Historical wording.** The guard timing and switch reset below describe the
+> former caller. The part that still applies is the distinction between the
+> publication switch and protected authorization.
 
 **File:**
 `_bmad-output/implementation-artifacts/rel-5-provision-signing-identity-and-first-governed-release.md`
@@ -431,6 +464,9 @@ No duplicate REL-AI-1 action or release epic is proposed.
 
 ## 5. REL-AI-1 Closure Gate
 
+> **Historical closure wording.** The coarse-switch reset below is recorded as
+> approved on 2026-08-03. It is not a current procedure or a closure decision.
+
 REL-AI-1 may close only when all of the following are true for at least one real
 release candidate and its publication:
 
@@ -458,6 +494,9 @@ further publication and invokes the REL-3 correction path.
 
 ## 6. Correct Course Checklist Result
 
+> **Historical checklist.** The publication decision below records the
+> containment handoff made on 2026-08-03.
+
 | Checklist area | Result | Notes |
 |---|---|---|
 | Trigger and context | Done | Same 2026-07-16 trigger; current live/control/artifact drift established. |
@@ -471,6 +510,9 @@ further publication and invokes the REL-3 correction path.
 | Implementation handoff | Ready | Release Owner leads; FrontComposer, GOV-1/upstream, Security Reviewer, and Project Lead support. |
 
 ## 7. Approval and Handoff
+
+> **Historical handoff.** The reset and enabled-window audit below record the
+> earlier operator handoff. This proposal does not issue a new instruction.
 
 Administrator approved the artifact edits in Section 4 and the handoff of the
 live containment action to the Release Owner on 2026-08-03. It does **not**
