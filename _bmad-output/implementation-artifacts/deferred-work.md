@@ -8226,7 +8226,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enf
 location: process-template.py
 source_spec: `_bmad-output/implementation-artifacts/spec-bump-latest-hexalith-nuget-packages-2.md`
 reason: summary: Add executable coverage for agent-builder template conditional evaluation and variable substitution. evidence: The post-baseline `process-template.py` implementation controls all emitted template content, but repository test searches found no fixtures for true, false, nested, malformed-marker, or unresolved-variable behavior.
-status: open
+status: done 2026-12-03
+resolution: Covered conditionals, nesting, variable substitution, malformed marker reporting and both CLI output modes.
 
 ### DW-1844: Add table-driven coverage for agent-builder stateless, memory, and autonomous classification.
 
