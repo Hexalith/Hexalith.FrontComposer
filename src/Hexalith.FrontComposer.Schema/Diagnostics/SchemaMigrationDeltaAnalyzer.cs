@@ -162,12 +162,13 @@ public static class SchemaMigrationDeltaAnalyzer {
         //   canonicalizer-bug case — same canonicalizer version, same algorithm, structurally
         //   identical documents, divergent hashes), classify as Unknown rather than Exact so the
         //   negotiator fails closed instead of granting AllowsSideEffects.
-        SchemaCompatibilityDecision preliminaryAggregate = ComputeAggregate(deltas);
+        SchemaCompatibilityDecision aggregate = ComputeAggregate(deltas);
 
         // P-18: a Breaking delta against shipped public material requires a migration guide
         // declared on the baseline provenance; if absent, append a MissingMigrationGuide delta
-        // so the build fails closed on un-documented breakage.
-        if (preliminaryAggregate == SchemaCompatibilityDecision.Breaking && !baseline.Provenance.RequiresMigrationGuide) {
+        // so the build fails closed on un-documented breakage. This marker cannot change the
+        // aggregate because it is only added to an already Breaking result.
+        if (aggregate == SchemaCompatibilityDecision.Breaking && !baseline.Provenance.RequiresMigrationGuide) {
             deltas.Add(Delta(
                 SchemaDeltaKind.MissingMigrationGuide,
                 SchemaCompatibilityDecision.Breaking,
@@ -176,7 +177,6 @@ public static class SchemaMigrationDeltaAnalyzer {
         }
 
         bool truncated = deltas.Count > maxDeltaCount;
-        SchemaCompatibilityDecision aggregate = ComputeAggregate(deltas);
 
         if (truncated) {
             // Reserve at least one slot for a concrete finding. The result's IsTruncated
@@ -244,13 +244,28 @@ public static class SchemaMigrationDeltaAnalyzer {
     }
 
     private static SchemaCompatibilityDecision ComputeAggregate(List<SchemaDelta> deltas)
-            => deltas.Count == 0
-            ? SchemaCompatibilityDecision.Unknown
-            : deltas.Any(d => d.Decision == SchemaCompatibilityDecision.Breaking)
-                ? SchemaCompatibilityDecision.Breaking
-                : deltas.All(d => d.Decision == SchemaCompatibilityDecision.AdditiveCompatible)
-                    ? SchemaCompatibilityDecision.AdditiveCompatible
-                    : SchemaCompatibilityDecision.CompatibleWarning;
+    {
+        if (deltas.Count == 0)
+        {
+            return SchemaCompatibilityDecision.Unknown;
+        }
+
+        SchemaCompatibilityDecision aggregate = SchemaCompatibilityDecision.AdditiveCompatible;
+        foreach (SchemaDelta delta in deltas)
+        {
+            if (delta.Decision == SchemaCompatibilityDecision.Breaking)
+            {
+                return SchemaCompatibilityDecision.Breaking;
+            }
+
+            if (delta.Decision != SchemaCompatibilityDecision.AdditiveCompatible)
+            {
+                aggregate = SchemaCompatibilityDecision.CompatibleWarning;
+            }
+        }
+
+        return aggregate;
+    }
 
     private static int DecisionRank(SchemaCompatibilityDecision decision)
         => decision switch {

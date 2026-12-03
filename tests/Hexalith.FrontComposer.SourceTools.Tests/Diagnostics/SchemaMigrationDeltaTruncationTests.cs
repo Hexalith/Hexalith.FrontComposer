@@ -148,7 +148,57 @@ public sealed class SchemaMigrationDeltaTruncationTests {
         result.Decision.ShouldBe(SchemaCompatibilityDecision.AdditiveCompatible);
     }
 
-    private static SchemaBaselineSnapshot Snapshot(IReadOnlyList<SchemaFieldContract> fields) {
+    [Theory]
+    [InlineData(false, SchemaCompatibilityDecision.CompatibleWarning, SchemaDeltaKind.BoundsChanged)]
+    [InlineData(true, SchemaCompatibilityDecision.Breaking, SchemaDeltaKind.RendererCapabilityChanged)]
+    public void AggregatePreservesLateMetadataDecisionUnderTruncation(
+        bool changeRenderer,
+        SchemaCompatibilityDecision expectedDecision,
+        SchemaDeltaKind expectedFirstFinding)
+    {
+        Dictionary<string, string> metadata = new(StringComparer.Ordinal) { ["bounds.take"] = "10" };
+        if (changeRenderer)
+        {
+            metadata["outputContentType"] = "text/markdown";
+        }
+
+        // Optional fields are compared before metadata. Within metadata, the bounds warning
+        // precedes the renderer change, so the aggregate cannot stop scanning after a warning.
+        SchemaBaselineSnapshot current = Snapshot([
+            new SchemaFieldContract("Alpha", "String", "string", false, true),
+            new SchemaFieldContract("Bravo", "String", "string", false, true),
+            new SchemaFieldContract("Zeta", "String", "string", false, true),
+        ], metadata);
+
+        SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(Snapshot([]), current, maxDeltaCount: 3);
+
+        result.Decision.ShouldBe(expectedDecision);
+        result.IsTruncated.ShouldBeTrue();
+        result.Deltas.Count.ShouldBe(3);
+        result.Deltas[0].Kind.ShouldBe(expectedFirstFinding);
+        result.Deltas[1].Kind.ShouldBe(changeRenderer ? SchemaDeltaKind.MissingMigrationGuide : SchemaDeltaKind.AddedOptionalField);
+        result.Deltas[^1].Kind.ShouldBe(SchemaDeltaKind.Truncated);
+        result.Deltas[^1].Decision.ShouldBe(expectedDecision);
+    }
+
+    [Fact]
+    public void AggregateIsUnknownWhenFingerprintDiffersWithoutFindings()
+    {
+        SchemaBaselineSnapshot baseline = Snapshot([]);
+        SchemaFingerprint fingerprint = baseline.Fingerprint;
+        string differentValue = string.Concat(fingerprint.Value[0] == '0' ? "1" : "0", fingerprint.Value.AsSpan(1));
+        SchemaBaselineSnapshot current = baseline with { Fingerprint = fingerprint with { Value = differentValue } };
+
+        SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, current);
+
+        result.Decision.ShouldBe(SchemaCompatibilityDecision.Unknown);
+        result.IsTruncated.ShouldBeFalse();
+        result.Deltas.ShouldBeEmpty();
+    }
+
+    private static SchemaBaselineSnapshot Snapshot(
+        IReadOnlyList<SchemaFieldContract> fields,
+        IReadOnlyDictionary<string, string>? metadata = null) {
         var document = new SchemaContractDocument(
             "frontcomposer.schema.contract.v1",
             SchemaContractFamily.ProjectionResource,
@@ -159,7 +209,7 @@ public sealed class SchemaMigrationDeltaTruncationTests {
             "frontcomposer://Sales/projections/Truncation",
             fields,
             [new SchemaCollectionContract("fields", SchemaCollectionOrder.NonStructuralSorted, "name")],
-            new Dictionary<string, string>());
+            metadata ?? new Dictionary<string, string>());
         SchemaCanonicalPayload payload = CanonicalSchemaMaterial.CreatePayload(document);
         return new SchemaBaselineSnapshot(
             new SchemaBaselineProvenance(
