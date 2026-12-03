@@ -3548,5 +3548,38 @@
       "root_selectors_sha256": "396d6e3050a0f0a1e822d758bcb1c550933dae0c0b6afe392ab01cde96d99276",
       "consumer_configuration_sha256": "0a73522799910888d10c8b41343ca43ea6ba4fd8f6ca098eb7d3834cff7f3952"
     }
+  },
+  "consumer_projection_transition": {
+    "owner_repository": "github.com/hexalith/hexalith.platform",
+    "to": {
+      "owner_commit": "5e513e0f8802f371b9e91489afad5a33c1304e31",
+      "gitmodules_sha256": "0e0b9eaf9e639f24cc4e9816aabbda14909358e70f3ab66d4714a99ae61897bd",
+      "inventory_sha256": "c79d2e7d17c515fab4213d425d9ea499617c430933b057c934b4a3462298cb7a",
+      "inventory_only_identities": [
+        "github.com/hexalith/hexalith.agents",
+        "github.com/hexalith/hexalith.chatbot",
+        "github.com/hexalith/hexalith.conversations",
+        "github.com/hexalith/hexalith.folders",
+        "github.com/hexalith/hexalith.projects",
+        "github.com/hexalith/hexalith.timesheets",
+        "github.com/hexalith/hexalith.works"
+      ],
+      "source_files": {
+        "DaprSelfHostedMtls.cs": "a378574e27ed24e1d503e4ba1fc74e91e57165980e5d86801efe39eb2d4099a7",
+        "DaprSelfHostedMtlsSubscriber.cs": "e36dee920aacc19873d5deafbca7130b0eba7dd3e3ae627e8ef3116fa4ef26c8"
+      },
+      "consumer_repository": "github.com/hexalith/hexalith.frontcomposer",
+      "consumer_project": "src/Hexalith.FrontComposer.AppHost/Hexalith.FrontComposer.AppHost.csproj",
+      "source_root_property": "HexalithPlatformRoot",
+      "compile_links": {
+        "DaprSelfHostedMtls.cs": "Platform/DaprSelfHostedMtls.cs",
+        "DaprSelfHostedMtlsSubscriber.cs": "Platform/DaprSelfHostedMtlsSubscriber.cs"
+      },
+      "builds_commit": "4fb65c16f5129bea6024f3ac554b39520c7cfcd9",
+      "builds_project": "src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj",
+      "root_selectors_sha256": "396d6e3050a0f0a1e822d758bcb1c550933dae0c0b6afe392ab01cde96d99276",
+      "consumer_configuration_sha256": "1ec5b4b8afd340c0f28f759bc306564aa671fc7e71351183b8e7bea396bb1c47"
+    },
+    "profiles": {}
   }
 }
