@@ -5333,7 +5333,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run (2026-05-16)"), 2026-08-27
 location: release-readiness-cases.json
 reason: **CR-12-4-Def1 — `deep_merge` cannot remove keys or override-to-empty-dict:** `override == {}` short-circuits back to base in the override branch, and there is no sentinel for key deletion in fixtures. Empty-dict override and missing-field cases cannot be expressed in `release-readiness-cases.json`. Deferred: fixture-design limitation, not a release-evidence correctness defect; pick up when a future fixture needs missing-field coverage. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:550-556, 157-177`.
-status: open
+status: done 2026-12-03
+resolution: Allow offline readiness fixtures to delete inherited keys and replace nested maps with empty objects, and assert the resulting blockers.
 
 ### DW-1460: `safe_run_attempt` accepts float and truncates via `int(1.9) == 1`: Asymmetric with `"1.9"` string rejection — a JSON producer that sends a float `run_attempt` is silently truncated to an integer instead of being rejected or surfacing a typed diagnostic. Deferred: very low likelihood in practice (CI emits integer `GITHUB_RUN_ATTEMPT`, well-formed JSON; env vars are strings caught by the try/except). Pick up if a producer or fixture is found that sends float `run_attempt` values. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:184-191`.
 

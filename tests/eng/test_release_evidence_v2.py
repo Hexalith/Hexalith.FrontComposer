@@ -1108,6 +1108,58 @@ class ReleaseEvidenceCliInputTests(unittest.TestCase):
                         for reason in decision["grouped_reasons"]["blocking"]),
                 )
 
+    def test_fixture_overlay_distinguishes_clear_delete_and_inherit(self) -> None:
+        base = {
+            "clear": {"inherited": True},
+            "delete": "inherited",
+            "inherit": {"nested": [1]},
+            "items": [{"keep": 1, "delete": 2}, 10, 20],
+            "list_to_clear": [1],
+        }
+        override = {
+            "clear": {},
+            "delete": {"$delete": True},
+            "inherit": None,
+            "items": [{"delete": {"$delete": True}}],
+            "list_to_clear": [],
+            "not_boolean_marker": {"$delete": 1},
+            "not_exact_marker": {"$delete": True, "reason": "ordinary object"},
+        }
+        self.assertEqual(base, HELPER.deep_merge(base, {}))
+        self.assertEqual(base, HELPER.deep_merge(base, None))
+        result = HELPER.deep_merge(base, override)
+        self.assertEqual({
+            "clear": {},
+            "inherit": {"nested": [1]},
+            "items": [{"keep": 1}, 10, 20],
+            "list_to_clear": [],
+            "not_boolean_marker": {"$delete": 1},
+            "not_exact_marker": {"$delete": True, "reason": "ordinary object"},
+        }, result)
+        result["inherit"]["nested"].append(2)
+        self.assertEqual({"nested": [1]}, base["inherit"])
+        self.assertEqual({"keep": 1, "delete": 2}, base["items"][0])
+        self.assertEqual([1, {"$delete": True}, 3], HELPER.deep_merge(
+            [1, 2], [None, {"$delete": True}, 3],
+        ))
+
+    def test_classify_fixtures_exposes_deleted_and_empty_object_diagnostics(self) -> None:
+        fixtures = REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json"
+        result = self.run_cli("classify-fixtures", "--fixtures", str(fixtures), "--output", str(self.output))
+        self.assertEqual(0, result.returncode, result.stderr)
+        report = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual("valid", report["status"], report["diagnostics"])
+        decisions = {row["name"]: row for row in report["results"]}
+        for name, blocker in (
+            ("missing-test-count", "release tests must record at least one executed test"),
+            ("empty-approval-object", "explicit release-owner approval is required before side effects"),
+        ):
+            with self.subTest(name=name):
+                decision = decisions[name]
+                self.assertEqual("blocked", decision["classification"])
+                self.assertIs(decision["publish_authorized"], False)
+                self.assertEqual([blocker], decision["grouped_reasons"]["blocking"])
+
     def test_dry_run_carve_out_keeps_real_blockers(self) -> None:
         fixtures = REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json"
         base = json.loads(fixtures.read_text(encoding="utf-8"))["base_evidence"]

@@ -1414,34 +1414,37 @@ def fingerprint_diff(current: dict[str, str], baseline: dict[str, str]) -> list[
 
 
 def deep_merge(base: Any, override: Any) -> Any:
-    if isinstance(base, dict) and isinstance(override, dict):
-        merged = {k: deep_merge(v, {}) for k, v in base.items()}
+    """Overlay an offline verification fixture without mutating its inputs."""
+    # The fixture runner defaults omitted case overrides to an empty root object.
+    if isinstance(override, dict) and not override:
+        return copy.deepcopy(base)
+    return _merge_fixture_override(base, override)
+
+
+def _merge_fixture_override(base: Any, override: Any) -> Any:
+    if override is None:
+        return copy.deepcopy(base)
+    if isinstance(override, dict):
+        if not override:
+            return {}
+        merged = copy.deepcopy(base) if isinstance(base, dict) else {}
         for key, value in override.items():
-            merged[key] = deep_merge(merged.get(key), value)
+            if isinstance(value, dict) and len(value) == 1 and value.get("$delete") is True:
+                merged.pop(key, None)
+            else:
+                merged[key] = _merge_fixture_override(merged.get(key), value)
         return merged
-    if isinstance(base, list) and isinstance(override, list):
-        # CR-12-4-Def25: an explicit empty-list override clears the base list. The
-        # element-wise merge below can only grow or rewrite entries, never shrink, so a
-        # fixture that pins `packages: []` (to exercise the "package rows are required"
-        # gate) would otherwise silently retain the base row. An OMITTED field still
-        # routes through the `override == {}` reset branch below, so this only triggers
-        # on a deliberate empty-list override.
+    if isinstance(override, list):
         if not override:
             return []
-        merged = [deep_merge(item, {}) for item in base]
+        merged = copy.deepcopy(base) if isinstance(base, list) else []
         for index, value in enumerate(override):
             if index < len(merged):
-                merged[index] = deep_merge(merged[index], value)
+                merged[index] = _merge_fixture_override(merged[index], value)
             else:
-                merged.append(deep_merge(value, {}))
+                merged.append(_merge_fixture_override(None, value))
         return merged
-    if override == {}:
-        if isinstance(base, dict):
-            return {k: deep_merge(v, {}) for k, v in base.items()}
-        if isinstance(base, list):
-            return [deep_merge(item, {}) for item in base]
-        return base
-    return override if override is not None else base
+    return override
 
 
 def _manifest_v2_diagnostics(

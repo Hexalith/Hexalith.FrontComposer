@@ -157,6 +157,28 @@
       "name": "trusted-ready"
     },
     {
+      "expected_classification": "blocked",
+      "expected_context_class": "trusted-main-or-release",
+      "expected_publish_authorized": false,
+      "name": "missing-test-count",
+      "override": {
+        "checks": {
+          "test_count": {
+            "$delete": true
+          }
+        }
+      }
+    },
+    {
+      "expected_classification": "blocked",
+      "expected_context_class": "trusted-main-or-release",
+      "expected_publish_authorized": false,
+      "name": "empty-approval-object",
+      "override": {
+        "approval": {}
+      }
+    },
+    {
       "expected_classification": "fallback-approved",
       "expected_context_class": "trusted-main-or-release",
       "expected_next_owner_action_contains": "release owner must consciously accept the approved fallback",
