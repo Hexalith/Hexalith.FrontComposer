@@ -814,31 +814,48 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         await cut.WaitForAssertionAsync(() => {
             string markup = cut.Markup;
 
-            // Slot replaces Count cell content.
-            markup.ShouldContain("counter-count-slot");
-            AssertCountSlotLabelledByVisibleContent(cut);
+            markup.ShouldSatisfyAllConditions(
+                // Slot replaces Count cell content.
+                () => markup.ShouldContain("counter-count-slot"),
+                () => AssertCountSlotLabelledByVisibleContent(cut),
 
-            // GC-P3 — DataGrid envelope and adjacent generated rendering preserved.
-            markup.ShouldContain("data-fc-datagrid");
+                // GC-P3 — DataGrid envelope and adjacent generated rendering preserved.
+                () => markup.ShouldContain("data-fc-datagrid"),
 
-            // GC-P3 / GC-P8 — column headers (including the slot's own column) remain
-            // generated. Use the header positions to check the adjacent fields in the rendered row.
-            var grid = (IHtmlTableElement)cut.Find("[data-fc-datagrid] table[role='grid']");
-            string[] headers = grid.Head.ShouldNotBeNull().Rows.ShouldHaveSingleItem().Cells
-                .Select(header => header.TextContent.Trim())
-                .ToArray();
-            int idColumn = Array.IndexOf(headers, "Id");
-            int lastChangedColumn = Array.IndexOf(headers, "Last changed");
-            idColumn.ShouldBeGreaterThanOrEqualTo(0, "The generated grid must have an Id column.");
-            headers.ShouldContain("Count");
-            lastChangedColumn.ShouldBeGreaterThanOrEqualTo(0, "The generated grid must have a Last changed column.");
+                // GC-P3 / GC-P8 — use the generated header positions to check the fields in the row.
+                () =>
+                {
+                    var grid = (IHtmlTableElement)cut.Find("[data-fc-datagrid] table[role='grid']");
+                    string[] headers = grid.Head.ShouldNotBeNull().Rows.ShouldHaveSingleItem().Cells
+                        .Select(header => header.TextContent.Trim())
+                        .ToArray();
+                    int idColumn = Array.IndexOf(headers, "Id");
+                    int lastChangedColumn = Array.IndexOf(headers, "Last changed");
+                    headers.ShouldSatisfyAllConditions(
+                        () => idColumn.ShouldBeGreaterThanOrEqualTo(0, "The generated grid must have an Id column."),
+                        () => headers.ShouldContain("Count"),
+                        () => lastChangedColumn.ShouldBeGreaterThanOrEqualTo(0, "The generated grid must have a Last changed column."),
+                        () =>
+                        {
+                            // Without the Id column, this row cannot be selected.
+                            if (idColumn < 0)
+                            {
+                                return;
+                            }
 
-            var cells = grid.Bodies.SelectMany(body => body.Rows)
-                .Select(row => row.Cells)
-                .Where(rowCells => rowCells.Length > idColumn && rowCells[idColumn].TextContent.Trim() == "counter-1")
-                .ShouldHaveSingleItem();
-            lastChangedColumn.ShouldBeLessThan(cells.Length, "The Counter row must have a Last changed cell.");
-            cells[lastChangedColumn].TextContent.Trim().ShouldBe(s_lastUpdated.ToString("d", CultureInfo.InvariantCulture));
+                            var cells = grid.Bodies.SelectMany(body => body.Rows)
+                                .Select(row => row.Cells)
+                                .Where(rowCells => rowCells.Length > idColumn && rowCells[idColumn].TextContent.Trim() == "counter-1")
+                                .ShouldHaveSingleItem();
+                            if (lastChangedColumn < 0)
+                            {
+                                return;
+                            }
+
+                            lastChangedColumn.ShouldBeLessThan(cells.Length, "The Counter row must have a Last changed cell.");
+                            cells[lastChangedColumn].TextContent.Trim().ShouldBe(s_lastUpdated.ToString("d", CultureInfo.InvariantCulture));
+                        });
+                });
         });
 
         // GC-P9 — visible-label invariant from Spec line 328 ("slot replacing a badge-like
@@ -975,13 +992,14 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         await cut.WaitForAssertionAsync(() => {
             string markup = cut.Markup;
 
-            // Slot was REJECTED — no slot markup visible.
-            markup.ShouldNotContain("counter-count-slot");
-            markup.ShouldNotContain("INVALID-SLOT-RENDERED");
+            markup.ShouldSatisfyAllConditions(
+                // Slot was rejected — no slot markup visible.
+                () => markup.ShouldNotContain("counter-count-slot"),
+                () => markup.ShouldNotContain("INVALID-SLOT-RENDERED"),
 
-            // Generated default still renders the field.
-            markup.ShouldContain("1,234");
-            FindColumnHeaderLabels(cut).ShouldContain("Count");
+                // Generated default still renders the field.
+                () => markup.ShouldContain("1,234"),
+                () => FindColumnHeaderLabels(cut).ShouldContain("Count"));
         });
 
         // HFC1039 fired through the support-safe generated event contract.
