@@ -4,19 +4,26 @@
 # ///
 """Tests for scaffold-setup-skill.py"""
 
+import errno
 import json
+import os
 import runpy
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest import SkipTest
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scaffold-setup-skill.py"
 TEMPLATE_DIR = Path(__file__).resolve().parent.parent.parent / "assets" / "setup-skill-template"
 
 
-def run_scaffold(tmp: Path, **kwargs) -> tuple[int, dict]:
+def run_scaffold(tmp: Path, *, rename=None, script: Path = SCRIPT, **kwargs) -> tuple[int, dict]:
     """Run the scaffold script and return (exit_code, parsed_json)."""
     target_dir = kwargs.get("target_dir", str(tmp / "output"))
     Path(target_dir).mkdir(parents=True, exist_ok=True)
@@ -27,29 +34,46 @@ def run_scaffold(tmp: Path, **kwargs) -> tuple[int, dict]:
     yaml_path = tmp / "module.yaml"
     csv_path = tmp / "module-help.csv"
     yaml_path.write_text(kwargs.get("yaml_content", f'code: {module_code}\nname: "{module_name}"\n'))
-    csv_path.write_text(
-        kwargs.get(
-            "csv_content",
-            "module,skill,display-name,menu-code,description,action,args,phase,after,before,required,output-location,outputs\n"
-            f'{module_name},{module_code}-example,Example,EX,An example skill,do-thing,,anytime,,,false,output_folder,artifact\n',
-        )
+    csv_content = kwargs.get(
+        "csv_content",
+        "module,skill,display-name,menu-code,description,action,args,phase,after,before,required,output-location,outputs\n"
+        f'{module_name},{module_code}-example,Example,EX,An example skill,do-thing,,anytime,,,false,output_folder,artifact\n',
     )
+    if isinstance(csv_content, bytes):
+        csv_path.write_bytes(csv_content)
+    else:
+        csv_path.write_text(csv_content, encoding="utf-8")
 
     cmd = [
         sys.executable,
-        str(SCRIPT),
+        str(script),
         "--target-dir", target_dir,
         "--module-code", module_code,
         "--module-name", module_name,
         "--module-yaml", str(yaml_path),
         "--module-csv", str(csv_path),
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    stderr = ""
+    if rename is None:
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        returncode, stdout = result.returncode, result.stdout
+        stderr = result.stderr
+    else:
+        output, error = StringIO(), StringIO()
+        main = runpy.run_path(str(script))["main"]
+        with (
+            patch.object(sys, "argv", cmd[1:]),
+            patch.object(Path, "rename", rename),
+            redirect_stdout(output),
+            redirect_stderr(error),
+        ):
+            returncode = main()
+        stdout, stderr = output.getvalue(), error.getvalue()
     try:
-        data = json.loads(result.stdout)
+        data = json.loads(stdout)
     except json.JSONDecodeError:
-        data = {"raw_stdout": result.stdout, "raw_stderr": result.stderr}
-    return result.returncode, data
+        data = {"raw_stdout": stdout, "raw_stderr": stderr}
+    return returncode, data
 
 
 def test_basic_scaffold():
@@ -148,6 +172,207 @@ def test_anti_zombie_replaces_existing():
         code, data = run_scaffold(tmp, target_dir=str(target_dir))
         assert code == 0
         assert not stale_file.exists()
+        assert list(target_dir.iterdir()) == [target_dir / "tst-setup"]
+
+
+def snapshot_tree(path: Path) -> dict[Path, bytes]:
+    return {entry.relative_to(path): entry.read_bytes() for entry in path.rglob("*") if entry.is_file()}
+
+
+def installed_setup(tmp: Path) -> Path:
+    code, data = run_scaffold(tmp, module_name="Previous version")
+    assert code == 0, data
+    target = tmp / "output" / "tst-setup"
+    (target / "custom.txt").write_text("previous user's file", encoding="utf-8")
+    return target
+
+
+def test_generation_failure_leaves_previous_skill_unchanged():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target = installed_setup(root)
+        prior = snapshot_tree(target)
+
+        code, data = run_scaffold(root, module_name="New version", csv_content=b"\xff")
+
+        assert code == 2, data
+        assert data["status"] == "error"
+        assert "utf-8" in data["message"]
+        assert snapshot_tree(target) == prior
+        assert list(target.parent.iterdir()) == [target]
+
+
+def test_missing_staged_helper_leaves_previous_skill_unchanged():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target = installed_setup(root)
+        prior = snapshot_tree(target)
+        script = root / "incomplete-builder" / "scripts" / SCRIPT.name
+        script.parent.mkdir(parents=True)
+        shutil.copy2(SCRIPT, script)
+        template = script.parent.parent / "assets" / "setup-skill-template"
+        shutil.copytree(TEMPLATE_DIR, template)
+        (template / "scripts" / "merge-config.py").unlink()
+
+        code, data = run_scaffold(root, script=script, module_name="New version")
+
+        assert code == 2, data
+        assert data["status"] == "error"
+        assert "Incomplete staged setup skill" in data["message"]
+        assert "scripts/merge-config.py" in data["message"]
+        assert snapshot_tree(target) == prior
+        assert list(target.parent.iterdir()) == [target]
+
+
+def test_busy_live_directory_is_never_deleted():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target = installed_setup(root)
+        prior = snapshot_tree(target)
+
+        def fail_first_rename(source: Path, destination: Path) -> None:
+            assert source == target.resolve()
+            assert destination.name == "previous"
+            raise OSError(errno.EBUSY, "injected busy live directory")
+
+        code, data = run_scaffold(root, rename=fail_first_rename, module_name="New version")
+
+        assert code == 2, data
+        assert data["status"] == "error"
+        assert "busy live directory" in data["message"]
+        assert snapshot_tree(target) == prior
+        assert list(target.parent.iterdir()) == [target]
+
+
+def test_promotion_failure_restores_previous_skill():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target = installed_setup(root)
+        custom = target / "custom.txt"
+        link = target / "link.txt"
+        if os.name == "posix":
+            custom.chmod(0o751)
+            link.symlink_to(custom.name)
+        prior_mode = stat.S_IMODE(custom.stat().st_mode)
+        prior = snapshot_tree(target)
+        real_rename = Path.rename
+        attempts = []
+
+        def fail_promotion(source: Path, destination: Path) -> Path:
+            attempts.append((source.name, destination.name))
+            if source.name == "replacement":
+                assert "New version" in (source / "SKILL.md").read_text(encoding="utf-8")
+                assert (source / "assets" / "module-help.csv").is_file()
+                assert snapshot_tree(source.parent / "previous") == prior
+                raise OSError("injected replace failure")
+            return real_rename(source, destination)
+
+        code, data = run_scaffold(root, rename=fail_promotion, module_name="New version")
+
+        assert code == 2, data
+        assert data["status"] == "error"
+        assert "injected replace failure" in data["message"]
+        assert attempts == [("tst-setup", "previous"), ("replacement", "tst-setup"), ("previous", "tst-setup")]
+        assert snapshot_tree(target) == prior
+        assert stat.S_IMODE(custom.stat().st_mode) == prior_mode
+        if os.name == "posix":
+            assert link.is_symlink()
+            assert link.readlink() == Path(custom.name)
+        assert list(target.parent.iterdir()) == [target]
+
+
+def test_rollback_failure_reports_intact_backup():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target = installed_setup(root)
+        prior = snapshot_tree(target)
+        real_rename = Path.rename
+
+        def fail_promotion_and_rollback(source: Path, destination: Path) -> Path:
+            if source.name in {"replacement", "previous"}:
+                raise OSError(f"injected {source.name} move failure")
+            return real_rename(source, destination)
+
+        code, data = run_scaffold(root, rename=fail_promotion_and_rollback, module_name="New version")
+
+        assert code == 2, data
+        assert data["status"] == "error"
+        assert "injected replacement move failure" in data["message"]
+        assert "injected previous move failure" in data["message"]
+        assert not target.exists()
+        backup = Path(data["recovery_path"])
+        assert backup.parent.parent == target.parent.resolve()
+        assert backup.name == "previous"
+        assert snapshot_tree(backup) == prior
+
+
+def test_occupied_rollback_destination_is_not_replaced():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target = installed_setup(root)
+        prior = snapshot_tree(target)
+        real_rename = Path.rename
+
+        def occupy_destination(source: Path, destination: Path) -> Path:
+            if source.name == "replacement":
+                destination.mkdir()
+                (destination / "new.txt").write_text("leave intact", encoding="utf-8")
+                raise FileExistsError("injected destination collision")
+            assert source.name != "previous", "rollback must not overwrite an occupied destination"
+            return real_rename(source, destination)
+
+        code, data = run_scaffold(root, rename=occupy_destination, module_name="New version")
+
+        assert code == 2, data
+        assert data["status"] == "error"
+        assert "destination became occupied before rollback" in data["message"]
+        assert (target / "new.txt").read_text(encoding="utf-8") == "leave intact"
+        assert snapshot_tree(Path(data["recovery_path"])) == prior
+
+
+def test_cleanup_failure_reports_completed_install_and_retained_workspace():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target = installed_setup(root)
+        prior = snapshot_tree(target)
+
+        def fail_cleanup(path: Path) -> None:
+            assert path.parent == target.parent.resolve()
+            assert path.name.startswith(".bmad-setup-")
+            raise OSError("injected cleanup failure")
+
+        with patch.object(shutil, "rmtree", fail_cleanup):
+            code, data = run_scaffold(root, rename=Path.rename, module_name="New version")
+
+        assert code == 0, data
+        assert data["status"] == "success"
+        assert "New version" in (target / "SKILL.md").read_text(encoding="utf-8")
+        warning = data["cleanup_warning"]
+        assert "injected cleanup failure" in warning["message"]
+        workspace = Path(warning["workspace"])
+        backup = Path(warning["backup_path"])
+        assert backup.parent == workspace
+        assert snapshot_tree(backup) == prior
+
+
+def test_detected_mounted_directory_leaves_backup_intact():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target = installed_setup(root)
+        prior = snapshot_tree(target)
+
+        def is_mount(path: Path) -> bool:
+            return path.parts[-2:] == ("previous", "assets")
+
+        with patch.object(os.path, "ismount", is_mount):
+            code, data = run_scaffold(root, rename=Path.rename, module_name="New version")
+
+        assert code == 0, data
+        assert data["status"] == "success"
+        assert "New version" in (target / "SKILL.md").read_text(encoding="utf-8")
+        warning = data["cleanup_warning"]
+        assert "Found a mounted directory under the prior skill" in warning["message"]
+        assert snapshot_tree(Path(warning["backup_path"])) == prior
 
 
 def test_invalid_module_codes_are_rejected_before_changing_existing_skills():
@@ -318,6 +543,14 @@ if __name__ == "__main__":
         test_template_frontmatter_uses_quoted_name_placeholder,
         test_generated_files_written,
         test_anti_zombie_replaces_existing,
+        test_generation_failure_leaves_previous_skill_unchanged,
+        test_missing_staged_helper_leaves_previous_skill_unchanged,
+        test_busy_live_directory_is_never_deleted,
+        test_promotion_failure_restores_previous_skill,
+        test_rollback_failure_reports_intact_backup,
+        test_occupied_rollback_destination_is_not_replaced,
+        test_cleanup_failure_reports_completed_install_and_retained_workspace,
+        test_detected_mounted_directory_leaves_backup_intact,
         test_invalid_module_codes_are_rejected_before_changing_existing_skills,
         test_absolute_module_code_is_rejected_by_target_validation,
         test_linked_destination_is_never_replaced,

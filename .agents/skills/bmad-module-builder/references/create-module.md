@@ -194,6 +194,24 @@ Hyphens and underscores are also allowed after the first character. The scaffold
 replaces only the matching real directory directly in the selected skills
 folder. It rejects a linked or redirected setup destination.
 
+Before moving an existing skill, the scaffold checks that the staged file set
+is complete and that it can read and write the generated assets as UTF-8. It
+does not check the meaning of the YAML or CSV. The two directory moves can leave
+the setup path briefly absent. If the second move fails, the command tries to
+restore the prior directory. If that also fails, it reports a `recovery_path`.
+
+A process terminated before it can restore or report an error, including on
+SIGTERM, may leave the old directory at `.bmad-setup-*/previous` under the
+selected skills folder. If `{code}-setup/` is absent, identify the matching
+backup and move it back after resolving the underlying problem. A successful
+install may report `cleanup_warning` with the staging workspace and any backup
+location known when cleanup started. The replacement is live even if cleanup failed.
+Do not treat files left after a cleanup error as a complete backup.
+
+Do not edit or mount anything inside the destination while scaffolding.
+Detected mounts in the old tree stop cleanup, but not every platform can
+identify every mount or redirection.
+
 #### Standalone modules (self-registering approach)
 
 Write the confirmed module.yaml and module-help.csv directly to the skill's `assets/` folder (create the folder if needed). Then run the standalone scaffold script to copy the template infrastructure:

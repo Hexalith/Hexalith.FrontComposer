@@ -8000,7 +8000,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge
 location: .agents/skills/bmad-module-builder/scripts/scaffold-setup-skill.py
 source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
 reason: summary: Make setup-skill scaffold replacement atomic so a generation or move failure cannot destroy the previously valid skill. evidence: `.agents/skills/bmad-module-builder/scripts/scaffold-setup-skill.py` removes the existing target before the replacement is durably installed.
-status: open
+status: done 2026-12-03
+resolution: Stage setup skills before replacing the live directory and preserve the prior skill on generation, promotion or rollback failure.
 
 ### DW-1819: Constrain cleanup-legacy removal candidates to the configured BMad and skills roots before performing deletion.
 
