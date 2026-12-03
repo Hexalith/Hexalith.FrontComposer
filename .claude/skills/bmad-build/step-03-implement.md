@@ -26,7 +26,11 @@ Change `{spec_file}` status to `in-progress` in the frontmatter before starting 
 
 If `{story_key}` is not empty and `{{.implementation_artifacts}}/sprint-status.yaml` exists, read `[[bmad-snapshot:sync-sprint-status.md]]` with `{target_status}` = `in-progress`.
 
-Execute the implementation handoff below: substitute the runtime placeholders (e.g. `{spec_file}`) into it, then follow it verbatim.
+Before the handoff, set `{story_commit_instruction}` to empty if `{story_commit_id}` is empty. Otherwise, substitute the resolved `{story_commit_id}` for `<epic.story>` in this instruction:
+
+> Use `<epic.story>` as the Conventional Commit scope in every story-owned implementation commit you create, for example `fix(<epic.story>): Describe the change`. Respect the story's File List when present, and keep unrelated commits free of this story ID.
+
+Substitute the runtime placeholders (for example, `{spec_file}` and `{story_commit_instruction}`) in the implementation handoff below. If a custom handoff omits the placeholder, insert the nonempty instruction in the initial implementer input before executing the handoff. Apply it yourself when implementing inline.
 
 {workflow.implementation_handoff}
 

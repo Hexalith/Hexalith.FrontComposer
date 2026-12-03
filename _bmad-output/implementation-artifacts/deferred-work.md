@@ -8062,7 +8062,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add
 location: step-05-present.md
 source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
 reason: summary: Instruct the implementer to put the canonical story ID in implementation commit subjects. evidence: The exact-subject rule is stated only in `step-05-present.md`, and only for the final transition commit. `step-03-implement.md` captures `baseline_commit` and says nothing about commit subjects, so any commit made during implementation that touches a File List path is classified `unmapped` and hard-fails the step-04 gate.
-status: open
+status: done 2026-12-03
+resolution: BMad build resolves the canonical story ID independently of sprint status and uses it in story-owned Conventional Commit subjects on dispatch and one-shot routes. Renderer checks cover all three mirrors and a custom handoff; the focused renderer and commit-scope suite passed 68 tests.
 
 ### DW-1857: Constrain `shared` and `process` disposition authorization the way review loop 3 constrained `bootstrap-owned`.
 

@@ -18,6 +18,8 @@ If `{story_key}` is not empty and `{{.implementation_artifacts}}/sprint-status.y
 
 Build the change from `{spec_file}`. The Intent section is what you implement. As you work, add notes to `## Implementation Notes`: decisions you made, files you changed, surprises.
 
+If `{story_commit_id}` is set, use it as the scope in the Conventional Commit subject of every story-owned commit you create in this route, including the final commit (for example, `fix(9.7): Describe the change`). Keep unrelated commits free of this story ID.
+
 **When to stop and replan.** Stop coding if you learn something step 2 did not account for:
 
 - the request left out something the user would notice in the result
@@ -80,7 +82,9 @@ If `{story_key}` is not empty and `{{.implementation_artifacts}}/sprint-status.y
 
 ### Commit
 
-If git is available and there are uncommitted changes, commit with a conventional message based on the Intent. If git is not available, skip.
+If git is available and this work left uncommitted changes, commit with a conventional message based on the Intent. If git is not available, skip.
+
+Before staging or committing, examine staged and unstaged changes. Include only changes owned by this work, and respect the story's File List when present. Leave unrelated staged and unstaged changes intact. If owned changes cannot be isolated safely, report the overlap and leave the commit pending.
 
 ### Present
 

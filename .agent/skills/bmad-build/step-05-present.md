@@ -18,7 +18,9 @@ If `{story_key}` is not empty and `{{.implementation_artifacts}}/sprint-status.y
 
 ### Commit and Complete
 
-If version control is available and the tree is dirty, create a local commit with a conventional message derived from the spec title.
+If version control is available and this work left uncommitted changes, create a local commit with a conventional message derived from the spec title. If `{story_commit_id}` is set, use it as the subject scope (for example, `fix(9.7): Describe the change`).
+
+Before staging or committing, examine staged and unstaged changes. Include only changes owned by this work, and respect the story's File List when present. Leave unrelated staged and unstaged changes intact. If owned changes cannot be isolated safely, report the overlap and leave the commit pending.
 
 {workflow.open_spec}
 
