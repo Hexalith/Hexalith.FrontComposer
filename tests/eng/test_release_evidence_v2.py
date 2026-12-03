@@ -972,6 +972,27 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         self.assertEqual(owner_digest, decision["fallback_record"]["approved_against_fingerprints_sha256"])
         fallback_gate = next(row for row in decision["approval_matrix"] if row["action"] == "attestation-fallback")
         self.assertCountEqual(fallback_gate["evidence_fields"], decision["fallback_record"].keys())
+        skew_note = "fallback approved_at is ahead of the release clock and was accepted within the five-minute tolerance"
+        self.assertNotIn(skew_note, positive.stderr)
+        for minutes, accepted in ((4, True), (10, False)):
+            with self.subTest(future_skew_minutes=minutes):
+                changed = copy.deepcopy(evidence)
+                changed["attestation"]["fallback"]["approved_at"] = (
+                    dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=minutes)
+                ).isoformat()
+                _write_json(source, changed)
+                skewed = _run(*command, cwd=REPOSITORY_ROOT)
+                self.assertEqual(0 if accepted else 1, skewed.returncode, skewed.stdout + skewed.stderr)
+                self.assertEqual(positive.stdout, skewed.stdout)
+                skewed_decision = json.loads(output.read_text())
+                self.assertIs(accepted, skewed_decision["publish_authorized"])
+                if accepted:
+                    self.assertEqual([skew_note], skewed.stderr.splitlines())
+                    self.assertIn(skew_note, skewed_decision["grouped_reasons"]["fallback"])
+                else:
+                    self.assertNotIn(skew_note, skewed.stderr)
+                    self.assertIn("approved_at must not be in the future", skewed.stderr)
+                    self.assertNotIn(skew_note, skewed_decision["grouped_reasons"]["fallback"])
         for field in (
             "dependency_graph", "dependency_policy", "workflow_provenance",
             "approval-missing", "approval-overlong", "approval-expiry-utc-range", "approval-before-helper-upgrade",
@@ -1382,6 +1403,72 @@ class ReleaseEvidenceCliInputTests(unittest.TestCase):
                         (False, f"{field} is out of range when converted to UTC"),
                         HELPER.fallback_complete({**fallback, field: timestamp}),
                     )
+
+    def test_future_fallback_approval_skew_is_audited_without_changing_readiness(self) -> None:
+        fixtures = json.loads(
+            (REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json").read_text(encoding="utf-8"),
+        )
+        cases = {case["name"]: case.get("override", {}) for case in fixtures["cases"]}
+        now = dt.datetime(2026, 12, 3, 12, tzinfo=dt.timezone.utc)
+        tick = dt.timedelta(microseconds=1)
+        tolerance = dt.timedelta(minutes=5)
+        offset = dt.timezone(dt.timedelta(hours=3))
+        advisory = "fallback approved_at is ahead of the release clock and was accepted within the five-minute tolerance"
+
+        with unittest.mock.patch.object(HELPER.dt, "datetime", wraps=dt.datetime) as clock:
+            clock.now.return_value = now
+            for case, authorized in (
+                ("approved-fallback", True),
+                ("dry-run-from-dispatch-fallback-approved", False),
+            ):
+                evidence = HELPER.deep_merge(fixtures["base_evidence"], cases[case])
+                fallback = evidence["attestation"]["fallback"]
+                fallback["approved_at"] = now.isoformat()
+                normal = HELPER.classify_release_payload(evidence, self.root, verify_drift=False)
+                self.assertEqual("fallback-approved", normal["classification"])
+                self.assertIs(authorized, normal["publish_authorized"])
+                self.assertEqual([], normal["grouped_reasons"]["blocking"])
+                self.assertNotIn(advisory, normal["grouped_reasons"]["fallback"])
+
+                for skew, accepted, audited in (
+                    (-tick, True, False),
+                    (dt.timedelta(0), True, False),
+                    (tick, True, True),
+                    (tolerance, True, True),
+                    (tolerance + tick, False, False),
+                ):
+                    with self.subTest(case=case, skew=skew):
+                        fallback["approved_at"] = (now + skew).astimezone(offset).isoformat()
+                        clock.reset_mock()
+                        decision = HELPER.classify_release_payload(evidence, self.root, verify_drift=False)
+                        clock.now.assert_called_once_with(dt.timezone.utc)
+                        if accepted:
+                            for field in ("classification", "publish_authorized", "next_owner_action",
+                                          "helper_state", "carve_out_advisory", "decision_contract"):
+                                self.assertEqual(normal[field], decision[field], field)
+                            self.assertEqual([], decision["grouped_reasons"]["blocking"])
+                            self.assertEqual(
+                                normal["grouped_reasons"]["fallback"] + ([advisory] if audited else []),
+                                decision["grouped_reasons"]["fallback"],
+                            )
+                        else:
+                            self.assertEqual("blocked", decision["classification"])
+                            self.assertIs(False, decision["publish_authorized"])
+                            self.assertEqual([], decision["grouped_reasons"]["fallback"])
+                            self.assertIn("approved_at must not be in the future", decision["grouped_reasons"]["blocking"])
+
+    def test_future_approval_advisory_is_absent_when_fallback_validation_fails(self) -> None:
+        now = dt.datetime(2026, 12, 3, 12, tzinfo=dt.timezone.utc)
+        fallback = self.fallback_record()
+        fallback["approved_at"] = (now + dt.timedelta(minutes=1)).isoformat()
+        fallback["expires_at"] = (now + dt.timedelta(days=1)).isoformat()
+        with unittest.mock.patch.object(HELPER.dt, "datetime", wraps=dt.datetime) as clock:
+            clock.now.return_value = now
+            self.assertEqual(
+                (False, "fallback approved against drifted release definition or package set"),
+                HELPER.fallback_complete(fallback, {"helper_version": "2" * 64}),
+            )
+            clock.now.assert_called_once_with(dt.timezone.utc)
 
     def test_fallback_expiry_preserves_order_expiration_and_stale_approval_diagnostics(self) -> None:
         now = dt.datetime(2026, 12, 3, 12, tzinfo=dt.timezone.utc)

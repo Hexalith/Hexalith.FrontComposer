@@ -5590,7 +5590,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-19, round 9)"), 2026-08-27
 location: eng/release_evidence.py:1069-1071
 reason: **CR-12-4-Def59 — `parse_release_timestamp` 5-minute future-skew tolerance is silent:** Blind Hunter BH-011 + Edge Case Hunter EC-38 — auditors cannot tell from logs that an approval timestamp was accepted within a 5-minute skew window. Pick up alongside diagnostic-clarity batch. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:1069-1071`.
-status: open
+status: done 2026-12-03
+resolution: Accepted positive approval timestamp skew within the existing five-minute limit is recorded in readiness evidence and hosted logs. Approval and expiry use one UTC clock sample, and the authorization rules are unchanged.
 
 ### DW-1519: `parse_release_timestamp` date-only short-circuit relies on Python-version-specific parsing: Blind Hunter BH-012 — `dt.date.fromisoformat("20260519")` raises ValueError in Python <3.11. CI uses 3.12; pick up if Python downgrade is considered. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:1057-1067`.
 

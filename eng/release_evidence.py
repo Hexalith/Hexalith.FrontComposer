@@ -43,7 +43,8 @@ from typing import Any
 # 4.4.0: expose the required fallback-record fields in the readiness approval matrix.
 # 4.4.1: record the actual archive filenames for non-publishing versions with build metadata.
 # 4.4.2: distinguish the next owner action for blocked PR and local contexts.
-__version__ = "4.4.2"
+# 4.4.3: record accepted fallback approval clock skew in readiness evidence.
+__version__ = "4.4.3"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -68,6 +69,10 @@ _CANDIDATE_BLOCKER_TEMPLATE = "candidate evidence from {context_class} cannot au
 PACKAGE_COLLAPSE_MARKER = "<!-- frontcomposer:package-count-collapse -->"
 MAX_FIELD = 600
 _FALLBACK_APPROVAL_WINDOW = dt.timedelta(days=365)
+_FALLBACK_APPROVAL_FUTURE_TOLERANCE = dt.timedelta(minutes=5)
+_FALLBACK_APPROVAL_SKEW_NOTE = (
+    "fallback approved_at is ahead of the release clock and was accepted within the five-minute tolerance"
+)
 SHA256_RE = re.compile(r"^[a-fA-F0-9]{64}$")
 LOWER_SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
 COMMIT_RE = re.compile(r"^[a-f0-9]{40}$")
@@ -1362,7 +1367,7 @@ def parse_expiry(value: Any) -> tuple[dt.datetime | None, str | None]:
         return None, "expires_at is out of range when converted to UTC"
 
 
-def parse_release_timestamp(value: Any, field: str) -> tuple[dt.datetime | None, str | None]:
+def parse_release_timestamp(value: Any, field: str, *, now: dt.datetime) -> tuple[dt.datetime | None, str | None]:
     """Parse a required release-governance timestamp.
 
     This mirrors the fallback-expiry parser's date-only rejection, but does not require
@@ -1387,7 +1392,7 @@ def parse_release_timestamp(value: Any, field: str) -> tuple[dt.datetime | None,
         parsed_utc = parsed.astimezone(dt.timezone.utc)
     except OverflowError:
         return None, f"{field} is out of range when converted to UTC"
-    if parsed_utc > dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=5):
+    if parsed_utc - now > _FALLBACK_APPROVAL_FUTURE_TOLERANCE:
         return None, f"{field} must not be in the future"
     return parsed_utc, None
 
@@ -2390,7 +2395,9 @@ def fallback_complete(
     dependency_policy_sha256: str | None = None,
     workflow_definition_digest: str | None = None,
 ) -> tuple[bool, str | None]:
-    """Validate fallback completeness. Returns (complete, diagnostic-or-None).
+    """Validate fallback completeness. Returns (complete, reason-or-None).
+
+    On success, the optional reason is a non-blocking clock skew advisory.
 
     CR-12-4-P120 (round-6): when `package_set` (the current `package_set_fingerprint`)
     is supplied, fold it into the digest the fallback was approved against so a
@@ -2422,7 +2429,8 @@ def fallback_complete(
     expiry, expiry_diagnostic = parse_expiry(fallback["expires_at"])
     if expiry is None:
         return False, expiry_diagnostic
-    approved_at, approved_at_diagnostic = parse_release_timestamp(fallback["approved_at"], "approved_at")
+    now = dt.datetime.now(dt.timezone.utc)
+    approved_at, approved_at_diagnostic = parse_release_timestamp(fallback["approved_at"], "approved_at", now=now)
     if approved_at is None:
         return False, approved_at_diagnostic
     # CR-12-4-P243 (round-10, BH-F21/EC-6): the parser rejects future-skewed
@@ -2439,7 +2447,6 @@ def fallback_complete(
         return False, f"approved_at ({approved_at.isoformat()}) must be before expires_at ({expiry.isoformat()})"
     # CR-12-4-P152 (round-7): full-datetime comparison so a sub-day TZ offset cannot
     # silently shift expiry by a calendar day.
-    now = dt.datetime.now(dt.timezone.utc)
     if expiry <= now:
         return False, f"fallback expired on {expiry.isoformat()}"
     approval_age = now - approved_at
@@ -2517,6 +2524,8 @@ def fallback_complete(
             if fingerprints.get("helper_version") == sentinel_helper_hash:
                 return False, "fallback digest mismatch caused by malformed manifest.helper_version (see manifest diagnostics)"
             return False, "fallback approved against drifted release definition or package set"
+    if approval_age < dt.timedelta(0):
+        return True, _FALLBACK_APPROVAL_SKEW_NOTE
     return True, None
 
 
@@ -2808,7 +2817,7 @@ def classify_release_payload(
             # CR-12-4-P109 (round-5): pass the evidence root so `fallback_complete`
             # can path-check the `evidence` pointer. A fallback that references a
             # missing or empty `attestation-unavailable.md` is treated as incomplete.
-            complete, fallback_diagnostic = fallback_complete(
+            complete, fallback_note = fallback_complete(
                 fallback,
                 fingerprints_for_drift,
                 evidence_root=evidence_root,
@@ -2819,12 +2828,14 @@ def classify_release_payload(
             )
             if complete:
                 fallback_reasons.append("GitHub artifact attestation unavailable; approved unsupported-attestation fallback is in force")
+                if fallback_note is not None:
+                    fallback_reasons.append(fallback_note)
                 fallback_record = {
                     key: sanitize(fallback.get(key, ""))
                     for key in _REQUIRED_FALLBACK_RECORD_FIELDS
                 }
             else:
-                blocking.append(fallback_diagnostic or "unsupported-attestation fallback is missing, stale, or incomplete")
+                blocking.append(fallback_note or "unsupported-attestation fallback is missing, stale, or incomplete")
             # CR-12-4-Def107 (AC34): when the approved fallback is scoped to a SPECIFIC
             # package artifact, the sealed manifest must actually ship that artifact — a
             # changed/mismatched affected artifact is a distinct invalidation trigger
@@ -4060,6 +4071,8 @@ def classify_release(args: argparse.Namespace) -> int:
         for diagnostic in cli_diagnostics:
             print(diagnostic, file=sys.stderr)
         return 2
+    if _FALLBACK_APPROVAL_SKEW_NOTE in decision["grouped_reasons"]["fallback"]:
+        print(_FALLBACK_APPROVAL_SKEW_NOTE, file=sys.stderr)
     if args.require_publishable and not decision["publish_authorized"]:
         blocking = decision["grouped_reasons"]["blocking"]
         # CR-12-4-P214 (round-8, from CR-12-4-D14): when the only remaining blockers
