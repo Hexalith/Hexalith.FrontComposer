@@ -7683,7 +7683,8 @@ origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recom
 location: analyzer-policy-exception-ledger-v1.json
 source_spec: `_bmad-output/implementation-artifacts/11-21-recommended-analyzer-product-and-generator-burndown.md`
 reason: summary: The Story 11.21 census records `totalWarnings: 1125` against `locatedDiagnostics: 1120`, and the five unlocated diagnostics are never dispositioned. evidence: `story1121Census` in `analyzer-policy-exception-ledger-v1.json`; `ownedTotal` 778 + `deferredToStory1122` 342 reconciles to 1120 exactly. Story 11.21 Task 1 required escalating any unmatched finding, so the five should either be enumerated or the census should state that project-level MSBuild diagnostics without a file location are out of scope.
-status: open
+status: done 2026-12-03
+resolution: Document the five unlocated historical warnings outside the file-based disposition scope without changing the historical counts.
 
 ### DW-1776: Annotate sprint-change-proposal-2026-08-03.md so every live-caller-freeze claim is marked historical/relocated.
 

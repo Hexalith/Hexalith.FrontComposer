@@ -1071,6 +1071,7 @@
     "generatedCodeTreatment": "SDK default; generated trees are analyzed and their diagnostics are counted at their obj/ generated paths rather than reclassified",
     "totalWarnings": 1125,
     "locatedDiagnostics": 1120,
+    "dispositionScope": "Story 11.21 reconciles only diagnostics with a source or generated-file location. The five unlocated warnings remain in the build-summary total but are outside the source disposition scope. The retained census does not identify their diagnostic IDs or claim a disposition for them.",
     "ownedProductFindings": 275,
     "ownedGeneratedFindings": 503,
     "ownedTotal": 778,
