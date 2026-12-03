@@ -7229,7 +7229,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-
 location: eng/dependency_graph.py:441-446
 source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
 reason: summary: Apply whatever condition-awareness the required-property check gains to `assert_guarded_imports` as well. evidence: `eng/dependency_graph.py:441-446` performs the same `iter(prop_name)` lookup with no `Condition`/`Choose` handling and is exercised by the live `parties-catalog-v1` profile. It was untouched by this delta, and `tests/eng/test_dependency_graph.py:566-574` covers only an import-count mismatch. Reopen trigger: the required-property path becomes condition-aware, leaving this one inconsistent.
-status: open
+status: done 2026-12-03
+resolution: Require guarded import properties to be statically available during evaluation and cover conditional, Choose, and execution-time declarations.
 
 ### DW-1718: Distinguish cardinality failures from value failures in the required-property diagnostic, and handle namespaced catalogs.
 

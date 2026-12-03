@@ -1625,6 +1625,25 @@ def _require_unique_catalog_property(
     return matches[0]
 
 
+def _assert_static_property_conditions(
+    element: ET.Element, prop_name: str, parents: dict[ET.Element, ET.Element], context: str,
+) -> None:
+    """Accept only conditions whose default declaration the XML check can prove."""
+    ancestors = _ancestors(element, parents)
+    if any(node.tag in ("Choose", "When", "Otherwise") for node in ancestors):
+        raise GraphError(f"{context}: {prop_name} must not be selected through an MSBuild Choose branch")
+    if any(node.get("Condition") is not None for node in ancestors):
+        raise GraphError(f"{context}: {prop_name} must not be declared under a conditional group")
+    condition = element.get("Condition")
+    if condition is not None:
+        match = _SELF_DEFAULT_CONDITION.match(condition)
+        if match is None or match.group("name") != prop_name:
+            raise GraphError(
+                f"{context}: {prop_name} must be unconditional or use the canonical self-default "
+                f"condition \"'$({prop_name})' == ''\", found {condition!r}"
+            )
+
+
 def assert_selected_catalog_property(root: ET.Element, prop_name: str, expected_value: str, context: str) -> None:
     """Assert the selected shared catalog defines prop_name exactly once, with expected_value.
 
@@ -1637,20 +1656,7 @@ def assert_selected_catalog_property(root: ET.Element, prop_name: str, expected_
     applies to package rows.
     """
     element = _require_unique_catalog_property(list(root.iter(prop_name)), prop_name, context)
-    parents = _parent_map(root)
-    ancestors = _ancestors(element, parents)
-    if any(node.tag in ("Choose", "When", "Otherwise") for node in ancestors):
-        raise GraphError(f"{context}: {prop_name} must not be selected through an MSBuild Choose branch")
-    if any(node.get("Condition") is not None for node in ancestors):
-        raise GraphError(f"{context}: {prop_name} must not be declared under a conditional group in the shared catalog")
-    condition = element.get("Condition")
-    if condition is not None:
-        match = _SELF_DEFAULT_CONDITION.match(condition)
-        if match is None or match.group("name") != prop_name:
-            raise GraphError(
-                f"{context}: {prop_name} must be unconditional or use the canonical self-default "
-                f"condition \"'$({prop_name})' == ''\", found {condition!r}"
-            )
+    _assert_static_property_conditions(element, prop_name, _parent_map(root), context)
     observed_text = element.text or ""
     if observed_text != expected_value:
         raise GraphError(f"{context}: {prop_name} expected {expected_value!r}, found {observed_text!r}")
@@ -2579,12 +2585,21 @@ def assert_guarded_imports(root: ET.Element, spec: dict[str, Any], context: str)
             raise GraphError(f"{context}: import[{idx}] Project mismatch (found {el.get('Project')!r})")
         if el.get("Condition") != expected_conditions[idx]:
             raise GraphError(f"{context}: import[{idx}] Condition mismatch (found {el.get('Condition')!r})")
-    for prop_name, expected_value in spec["required_properties"].items():
+    required_properties = spec["required_properties"]
+    if not required_properties:
+        return
+    parents = _parent_map(root)
+    for prop_name, expected_value in required_properties.items():
         matches = list(root.iter(prop_name))
         if len(matches) != 1:
             raise GraphError(f"{context}: expected exactly one {prop_name} property (found {len(matches)})")
-        if (matches[0].text or "") != expected_value:
-            raise GraphError(f"{context}: {prop_name} expected {expected_value!r}, found {matches[0].text!r}")
+        element = matches[0]
+        _assert_static_property_conditions(element, prop_name, parents, context)
+        group = parents.get(element)
+        if group is None or group.tag != "PropertyGroup" or parents.get(group) is not root or root.tag != "Project":
+            raise GraphError(f"{context}: {prop_name} must be declared in a top-level PropertyGroup for project evaluation")
+        if (element.text or "") != expected_value:
+            raise GraphError(f"{context}: {prop_name} expected {expected_value!r}, found {element.text!r}")
 
 
 def list_tracked_files(

@@ -1327,6 +1327,60 @@ class SemanticEvaluationTests(unittest.TestCase):
         with self.assertRaises(dg.GraphError):
             dg.assert_guarded_imports(xml, spec, "test")
 
+    def test_guarded_imports_accepts_unconditional_and_self_default_properties(self) -> None:
+        spec = {
+            "import_projects": ["$(CatalogPath)"],
+            "import_conditions": ["Exists('$(CatalogPath)')"],
+            "required_properties": {"CatalogPath": "shared.props"},
+        }
+        for condition in ("", " Condition=\"'$(CatalogPath)' == ''\""):
+            with self.subTest(condition=condition):
+                project = (
+                    f'<Project><PropertyGroup><CatalogPath{condition}>shared.props</CatalogPath></PropertyGroup>'
+                    """<Import Project="$(CatalogPath)" Condition="Exists('$(CatalogPath)')" /></Project>"""
+                )
+                dg.assert_guarded_imports(dg.parse_project_xml(project.encode(), "test"), spec, "test")
+
+    def test_guarded_imports_rejects_required_properties_not_available_at_evaluation(self) -> None:
+        spec = {
+            "import_projects": ["$(CatalogPath)"],
+            "import_conditions": ["Exists('$(CatalogPath)')"],
+            "required_properties": {"CatalogPath": "shared.props"},
+        }
+        declaration = '<CatalogPath>shared.props</CatalogPath>'
+        variants = (
+            (
+                '<PropertyGroup><CatalogPath Condition="false">shared.props</CatalogPath></PropertyGroup>',
+                "canonical self-default",
+            ),
+            (
+                """<PropertyGroup><CatalogPath Condition="'$(DifferentPath)' == ''">shared.props</CatalogPath></PropertyGroup>""",
+                "canonical self-default",
+            ),
+            (f'<PropertyGroup Condition="false">{declaration}</PropertyGroup>', "conditional group"),
+            (
+                f'<Choose><When Condition="false"><PropertyGroup>{declaration}</PropertyGroup></When></Choose>',
+                "Choose branch",
+            ),
+            (
+                f'<Target Name="Initialize"><PropertyGroup>{declaration}</PropertyGroup></Target>',
+                "top-level PropertyGroup",
+            ),
+            (
+                f'<ProjectExtensions><PropertyGroup>{declaration}</PropertyGroup></ProjectExtensions>',
+                "top-level PropertyGroup",
+            ),
+            (declaration, "top-level PropertyGroup"),
+        )
+        for body, diagnostic in variants:
+            with self.subTest(body=body):
+                project = (
+                    f"<Project>{body}"
+                    """<Import Project="$(CatalogPath)" Condition="Exists('$(CatalogPath)')" /></Project>"""
+                )
+                with self.assertRaisesRegex(dg.GraphError, diagnostic):
+                    dg.assert_guarded_imports(dg.parse_project_xml(project.encode(), "test"), spec, "test")
+
     def test_bom_crlf_violations_fail(self) -> None:
         with self.assertRaises(dg.GraphError):
             dg.assert_utf8_bom_and_crlf(b"<Project></Project>", "no-bom")
