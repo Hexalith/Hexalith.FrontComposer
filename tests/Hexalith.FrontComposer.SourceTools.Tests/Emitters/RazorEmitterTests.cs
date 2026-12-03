@@ -108,8 +108,10 @@ public class RazorEmitterTests {
         source.ShouldContain("private void OnNewItemIndicatorsChanged()");
         source.ShouldContain("if (System.Threading.Volatile.Read(ref _disposed) != 0)");
         source.ShouldContain("_ = InvokeAsync(() =>");
-        source.ShouldContain("private void RenderNewItemIndicators(global::Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder)");
-        source.ShouldContain("foreach (var entry in NewItemIndicators.Snapshot(_viewKey))");
+        source.ShouldContain("private void RenderNewItemIndicators(global::Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder,");
+        source.ShouldContain("var entries = NewItemIndicators.Snapshot(_viewKey);");
+        source.ShouldContain("if (materializedKeys?.Contains(entry.EntityKey) == true)");
+        source.ShouldContain("foreach (var entry in entries)");
         source.ShouldContain("builder.SetKey(entry.EntityKey);");
         int subscriptionDispose = source.IndexOf("_newItemIndicatorSubscription?.Dispose();", StringComparison.Ordinal);
         int asynchronousDispose = source.IndexOf("await ScrollInterop.DisposeInstanceAsync", StringComparison.Ordinal);
@@ -123,7 +125,7 @@ public class RazorEmitterTests {
         masked.ShouldContain("builder.AddAttribute(#, \"Entry\", entry);");
         masked.ShouldContain("builder.AddAttribute(#, \"SharedStatusOwner\", true);");
         masked.ShouldContain("builder.OpenRegion(#);");
-        masked.ShouldContain("RenderNewItemIndicators(builder);");
+        masked.ShouldContain("RenderNewItemIndicators(builder, state.Items, gridSnapshot,");
         masked.ShouldContain("builder.CloseRegion();");
         source.ShouldNotContain("ref int seq");
     }
@@ -158,6 +160,8 @@ public class RazorEmitterTests {
         source.ShouldContain("DismissMaterializedIndicators(OrderProjectionState.Value.Items);");
         source.ShouldContain("DismissMaterializedIndicators(typed);");
         source.ShouldContain("NewItemIndicators.DismissMaterialized(_viewKey, entityKey);");
+        source.ShouldContain("DismissAlreadyMaterializedIndicators();");
+        source.ShouldContain("NewItemIndicators.DismissMaterialized(_viewKey, key);");
         source.ShouldContain("if (_registeredProjectionFallbackLaneKey is not null)");
         source.ShouldContain("NewItemIndicators.DismissForFilterChange(_viewKey);");
     }

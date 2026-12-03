@@ -13,6 +13,7 @@ using Hexalith.FrontComposer.Contracts.Attributes;
 using Hexalith.FrontComposer.Contracts.Lifecycle;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Services.Announcements;
+using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Components.Rendering;
 using Hexalith.FrontComposer.Shell.Components.Layout;
 using Microsoft.AspNetCore.Components;
@@ -199,6 +200,169 @@ public sealed class GeneratedFreshRowAnnouncementTests : GeneratedComponentTestB
         audible.Count.ShouldBe(beforeExpiry);
     }
 
+    [Theory]
+    [InlineData(PendingCommandTerminalOutcome.Confirmed, false)]
+    [InlineData(PendingCommandTerminalOutcome.IdempotentConfirmed, false)]
+    [InlineData(PendingCommandTerminalOutcome.Confirmed, true)]
+    public async Task MaterialOutcomeForAlreadyMaterializedRowIsNeitherDisplayedNorAnnounced(
+        PendingCommandTerminalOutcome outcome, bool beforeMount)
+    {
+        await InitializeStoreAsync();
+        Seed("existing-row");
+        var indicators = Services.GetRequiredService<INewItemIndicatorStateService>();
+        List<string> spoken = [];
+        using var subscription = ObserveFreshSpeech(Services.GetRequiredService<ISurfaceAnnouncementCoordinator>(), spoken);
+        IRenderedComponent<CounterProjectionView> grid;
+        if (beforeMount) {
+            ResolveMaterialOutcome("existing-row", outcome, useSecondIdentity: false);
+            indicators.Snapshot(ViewKey).ShouldHaveSingleItem();
+            grid = Render<CounterProjectionView>();
+        }
+        else {
+            grid = Render<CounterProjectionView>();
+            await grid.InvokeAsync(() => ResolveMaterialOutcome("existing-row", outcome, useSecondIdentity: false));
+        }
+
+        grid.WaitForAssertion(() => indicators.Snapshot(ViewKey).ShouldBeEmpty());
+        grid.FindAll(Cue).ShouldBeEmpty();
+        spoken.ShouldBeEmpty();
+
+        await grid.InvokeAsync(() => ResolveMaterialOutcome("not-materialized", outcome, useSecondIdentity: true));
+        grid.WaitForAssertion(() =>
+        {
+            grid.Find(Cue).TextContent.Trim().ShouldBe("Updated row: not-materialized.");
+            spoken.ShouldBe(["Updated row: not-materialized."]);
+        });
+    }
+
+    [Theory]
+    [InlineData("current")]
+    [InlineData("stale")]
+    [InlineData("unrelated")]
+    [InlineData("cache-only")]
+    [InlineData("cache-replaced-delivered")]
+    [InlineData("overlap-canceled")]
+    public async Task OnlyProviderDeliveredCurrentRowsCanDismissMaterialOutcome(string pageKind)
+    {
+        IProjectionPageLoader loader = Substitute.For<IProjectionPageLoader>();
+        loader.LoadPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(),
+            Arg.Any<IImmutableDictionary<string, string>>(), Arg.Any<string?>(), Arg.Any<bool>(),
+            Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(call => Task.FromResult(
+                new ProjectionPageResult([new CounterProjection { Id = call.ArgAt<int>(1) == 1 ? "overlap-row" : "paged-row", Count = 2 }], 600, "etag")));
+        Services.Replace(ServiceDescriptor.Singleton(loader));
+        await InitializeStoreAsync();
+        Seed([.. Enumerable.Range(0, 500).Select(index => "initial-" + index.ToString(CultureInfo.InvariantCulture))]);
+        var grid = Render<CounterProjectionView>();
+        ValueTask<Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<CounterProjection>> page = default;
+        await grid.InvokeAsync(() => page = (ValueTask<Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<CounterProjection>>)
+            typeof(CounterProjectionView).GetMethod("LoadPageAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(grid.Instance, [default(Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderRequest<CounterProjection>)])!);
+        (await page.ConfigureAwait(true)).Items.Single().Id.ShouldBe("paged-row");
+
+        var pageState = Services.GetRequiredService<IState<LoadedPageState>>();
+        string request = pageState.Value.ActiveRequestIdentityByView[ViewKey];
+        long requestGeneration = pageState.Value.ActiveRequestGenerationByView[ViewKey];
+        var dispatcher = Services.GetRequiredService<IDispatcher>();
+        if (pageKind == "stale")
+        {
+            await grid.InvokeAsync(() => dispatcher.Dispatch(
+                new MarkProjectionStaleAction(ViewKey, 0, pageState.Value.ScopeGeneration, request, requestGeneration)));
+            pageState.Value.StalePages.ShouldContain((ViewKey, 0));
+        }
+
+        using CancellationTokenSource canceledOverlap = new();
+        if (pageKind == "overlap-canceled")
+        {
+            ValueTask<Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<CounterProjection>> overlap = default;
+            var overlappingRequest = new Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderRequest<CounterProjection>
+            {
+                StartIndex = 1,
+                Count = 10,
+                CancellationToken = canceledOverlap.Token,
+            };
+            await grid.InvokeAsync(() => overlap = (ValueTask<Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<CounterProjection>>)
+                typeof(CounterProjectionView).GetMethod("LoadPageAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
+                    .Invoke(grid.Instance, [overlappingRequest])!);
+            (await overlap.AsTask().WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken)).Items.Single().Id.ShouldBe("overlap-row");
+            await canceledOverlap.CancelAsync();
+            await grid.InvokeAsync(() => grid.Instance.HandleScrollAsync(ViewKey, 88d));
+        }
+
+        string target = "paged-row";
+        if (pageKind is "unrelated" or "cache-only" or "cache-replaced-delivered")
+        {
+            int offset = pageKind == "unrelated" ? 300 : 0;
+            const string CacheOnlyRow = "cache-only-row";
+            if (pageKind != "cache-replaced-delivered") { target = CacheOnlyRow; }
+            await grid.InvokeAsync(() => dispatcher.Dispatch(
+                new LoadPageSucceededAction(ViewKey, offset, [new CounterProjection { Id = CacheOnlyRow }], 600, 0)
+                {
+                    OriginScopeGeneration = pageState.Value.ScopeGeneration,
+                    RequestIdentity = request,
+                    RequestGeneration = requestGeneration,
+                }));
+            pageState.Value.PagesByKey[(ViewKey, offset)].OfType<CounterProjection>().Single().Id.ShouldBe(CacheOnlyRow);
+        }
+
+        var indicators = Services.GetRequiredService<INewItemIndicatorStateService>();
+        List<string> spoken = [];
+        using var subscription = ObserveFreshSpeech(Services.GetRequiredService<ISurfaceAnnouncementCoordinator>(), spoken);
+        await grid.InvokeAsync(() => ResolveMaterialOutcome(target, PendingCommandTerminalOutcome.IdempotentConfirmed,
+            useSecondIdentity: false));
+        if (pageKind is "current" or "cache-replaced-delivered" or "overlap-canceled")
+        {
+            grid.WaitForAssertion(() => indicators.Snapshot(ViewKey).ShouldBeEmpty());
+            grid.FindAll(Cue).ShouldBeEmpty();
+            spoken.ShouldBeEmpty();
+        }
+        else
+        {
+            grid.WaitForAssertion(() =>
+            {
+                grid.Find(Cue).TextContent.Trim().ShouldBe($"Updated row: {target}.");
+                spoken.ShouldBe([$"Updated row: {target}."]);
+            });
+        }
+    }
+
+    [Fact]
+    public async Task CustomBodyWithoutGeneratedRowsRetainsTheCue()
+    {
+        Services.AddViewOverride<CounterProjection, RowlessCounterReplacement>();
+        await InitializeStoreAsync();
+        Seed("state-only-row");
+        var grid = Render<CounterProjectionView>();
+        grid.FindComponents<RowlessCounterReplacement>().ShouldHaveSingleItem();
+        grid.FindComponents<Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid<CounterProjection>>().ShouldBeEmpty();
+        List<string> spoken = [];
+        using var subscription = ObserveFreshSpeech(Services.GetRequiredService<ISurfaceAnnouncementCoordinator>(), spoken);
+        await grid.InvokeAsync(() => ResolveMaterialOutcome("state-only-row", PendingCommandTerminalOutcome.Confirmed,
+            useSecondIdentity: false));
+        grid.WaitForAssertion(() =>
+        {
+            grid.Find(Cue).TextContent.Trim().ShouldBe("Updated row: state-only-row.");
+            spoken.ShouldBe(["Updated row: state-only-row."]);
+        });
+    }
+
+    private void ResolveMaterialOutcome(string entity, PendingCommandTerminalOutcome outcome, bool useSecondIdentity)
+    {
+        string message = useSecondIdentity ? "01BRZ3NDEKTSV4RRFFQ69G5FAV" : "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        string correlation = useSecondIdentity ? "01DPZ3NDEKTSV4RRFFQ69G5FAV" : "01CPZ3NDEKTSV4RRFFQ69G5FAV";
+        var pending = Services.GetRequiredService<IPendingCommandStateService>();
+        var resolver = Services.GetRequiredService<IPendingCommandOutcomeResolver>();
+        DateTimeOffset now = _time.GetUtcNow();
+        var target = new CommandTargetSnapshot("Counter.Domain.CounterProjection", ViewKey, entity,
+            CommandTargetChangeKind.Update, null, null, "test-tenant", "test-user", now);
+        pending.Register(new(correlation, message, "TestCommand", "Counter.Domain.CounterProjection", ViewKey,
+            entity, SubmittedAt: now) { TargetSnapshot = target }).Status.ShouldBe(PendingCommandRegistrationStatus.Registered);
+        var result = resolver.Resolve(new(PendingCommandOutcomeSource.LiveNudgeRefresh, outcome, MessageId: message,
+            ObservedAt: now) { Materiality = CommandMateriality.Material });
+        result.Entry.ShouldNotBeNull().Status.ShouldBe(outcome == PendingCommandTerminalOutcome.IdempotentConfirmed
+            ? PendingCommandStatus.IdempotentConfirmed
+            : PendingCommandStatus.Confirmed);
+    }
+
     [Fact]
     public async Task MaterializationFilterRequeryAndDismissalRemoveSilently()
     {
@@ -353,8 +517,8 @@ public sealed class GeneratedFreshRowAnnouncementTests : GeneratedComponentTestB
 
     private NewItemIndicatorEntry Entry(string entity, string message) => new(ViewKey, entity, message, _time.GetUtcNow());
 
-    private void Seed(string key) => Services.GetRequiredService<IDispatcher>().Dispatch(
-        new CounterProjectionLoadedAction("seed", [new CounterProjection { Id = key, Count = 1 }]) {
+    private void Seed(params string[] keys) => Services.GetRequiredService<IDispatcher>().Dispatch(
+        new CounterProjectionLoadedAction("seed", [.. keys.Select(key => new CounterProjection { Id = key, Count = 1 })]) {
             ScopeTenantId = _scope.TenantId, ScopeUserId = _scope.UserId,
         });
 }

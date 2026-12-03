@@ -231,6 +231,17 @@ unlisted outcome suppresses indicators by default. Pre-accept failure, cancellat
 malformed-message, unsupported, and future lifecycle outcomes are therefore ineligible unless a later
 approved contract explicitly adds them.
 
+### Already-materialized rows (DW-1571, 2026-12-03)
+
+Terminal confirmation, including a material idempotent confirmation, still consumes the producer's
+indicator decision. Before displaying or announcing the cue, the framework-owned default grid
+checks its current materialized rows using the same stable entity key and exact view. An
+already-present row consumes the cue silently. A row outside those results remains eligible.
+For a server-backed grid, only a successful ItemsProvider return for the matching viewport and
+current request can prove row delivery. A refresh that only populates the shared cache cannot.
+A replacement or template may omit the generated grid, so its envelope does not infer that a row
+was rendered from projection state alone. Producer identity, materiality, and replay are unchanged.
+
 ## Forbidden Identity And Materiality Sources
 
 No implementation may infer or repair target identity or materiality from:

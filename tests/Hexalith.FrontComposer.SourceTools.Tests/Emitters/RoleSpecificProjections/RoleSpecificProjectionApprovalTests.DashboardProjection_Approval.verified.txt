@@ -483,6 +483,10 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
     private long _gridViewGeneration;
     private readonly string _gridInstanceId = System.Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture);
     private long _announcementScopeGeneration = long.MinValue;
+    private System.Collections.Generic.List<string>? _materializedIndicatorKeys;
+    private (string Tenant, string User, long Generation) _materializedIndicatorScope;
+    private readonly System.Collections.Generic.SortedDictionary<int, (int Take, System.Collections.Generic.List<DashboardProjection> Items, System.Threading.CancellationToken Cancellation)> _returnedIndicatorPages = new();
+    private (string Tenant, string User, long Scope, string Request, long RequestGeneration) _returnedIndicatorPageScope;
     private string? _lastPageRequestIdentity;
     private string? _resultPageRequestIdentity;
     private long _pageRequestGeneration;
@@ -715,6 +719,7 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        DismissAlreadyMaterializedIndicators();
         if (firstRender)
         {
             // Story 4-4 T2.5 / D4 — DotNetObjectReference scoped to the view; disposed in DisposeAsync.
@@ -798,6 +803,8 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
             _pageRequestGeneration = System.Math.Max(_pageRequestGeneration, observedGeneration) + 1;
         }
         _lastPageRequestIdentity = requestIdentity;
+        long scopeGeneration = LoadedPageState.Value.ScopeGeneration;
+        long requestGeneration = _pageRequestGeneration;
         Dispatcher.Dispatch(new global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadPageAction(
             viewKey: _viewKey,
             skip: skip,
@@ -807,7 +814,7 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
             sortDescending: snapshot?.SortDescending ?? false,
             searchQuery: searchQuery,
             completion: completion,
-            cancellationToken: ct) { RequestIdentity = requestIdentity, RequestGeneration = _pageRequestGeneration, OperatorInitiated = operatorInitiated, RegisteredAt = TimeProvider.GetUtcNow(), OriginTenantId = requestScope.TenantId, OriginUserId = requestScope.UserId, OriginScopeGeneration = LoadedPageState.Value.ScopeGeneration });
+            cancellationToken: ct) { RequestIdentity = requestIdentity, RequestGeneration = requestGeneration, OperatorInitiated = operatorInitiated, RegisteredAt = TimeProvider.GetUtcNow(), OriginTenantId = requestScope.TenantId, OriginUserId = requestScope.UserId, OriginScopeGeneration = scopeGeneration });
         try
         {
             var resolved = await completion.Task.WaitAsync(ct).ConfigureAwait(true);
@@ -823,6 +830,7 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
             }
             DismissMaterializedIndicators(typed);
             int totalCount = LoadedPageState.Value.TotalCountByKey.TryGetValue(_viewKey, out var c) ? c : typed.Count;
+            RememberReturnedIndicatorPage(skip, take, typed, requestScope.TenantId, requestScope.UserId, scopeGeneration, requestIdentity, requestGeneration, ct);
             return new global::Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<DashboardProjection> { Items = typed, TotalItemCount = totalCount };
         }
         catch (System.OperationCanceledException)
@@ -843,6 +851,7 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
         _newItemIndicatorSubscription?.Dispose();
         _failedRetryCancellation?.Cancel();
         _newItemIndicatorSubscription = null;
+        _returnedIndicatorPages.Clear();
         DashboardProjectionState.StateChanged -= OnStateChanged;
         LoadedPageState.StateChanged -= OnStateChanged;
         GridNavigationState.StateChanged -= OnStateChanged;
@@ -1002,15 +1011,98 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
         }
     }
 
-    private void RenderNewItemIndicators(global::Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder)
+    private void RenderNewItemIndicators(global::Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder,
+        System.Collections.Generic.IReadOnlyList<DashboardProjection> items, global::Hexalith.FrontComposer.Contracts.Rendering.GridViewSnapshot? snapshot,
+        string tenantId, string userId, bool defaultBodyIsSelected)
     {
-        foreach (var entry in NewItemIndicators.Snapshot(_viewKey))
+        var entries = NewItemIndicators.Snapshot(_viewKey);
+        if (entries.Count == 0) { return; }
+        var materializedKeys = defaultBodyIsSelected ? MaterializedIndicatorKeys(items, snapshot, tenantId, userId) : null;
+        _materializedIndicatorScope = (tenantId, userId, LoadedPageState.Value.ScopeGeneration);
+        foreach (var entry in entries)
         {
+            if (materializedKeys?.Contains(entry.EntityKey) == true)
+            {
+                (_materializedIndicatorKeys ??= new()).Add(entry.EntityKey);
+                continue;
+            }
             builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DataGrid.FcNewItemIndicator>(0);
             builder.SetKey(entry.EntityKey);
             builder.AddAttribute(1, "Entry", entry);
             builder.AddAttribute(2, "SharedStatusOwner", true);
             builder.CloseComponent();
+        }
+    }
+
+    private System.Collections.Generic.HashSet<string> MaterializedIndicatorKeys(
+        System.Collections.Generic.IReadOnlyList<DashboardProjection> items, global::Hexalith.FrontComposer.Contracts.Rendering.GridViewSnapshot? snapshot,
+        string tenantId, string userId)
+    {
+        var keys = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+        System.Collections.Generic.IEnumerable<DashboardProjection> materialized;
+        if (items.Count >= ShellOptions.Value.VirtualizationServerSideThreshold)
+        {
+            var pageState = LoadedPageState.Value;
+            string request = PageRequestIdentity(snapshot);
+            if (!pageState.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest)
+                || !string.Equals(activeRequest, request, StringComparison.Ordinal)
+                || !pageState.ActiveRequestGenerationByView.TryGetValue(_viewKey, out long generation)
+                || _returnedIndicatorPageScope != (tenantId, userId, pageState.ScopeGeneration, request, generation)) { return keys; }
+            int visibleIndex = (int)System.Math.Min(int.MaxValue, System.Math.Floor(_viewportScrollTop / GridRowHeight));
+            int skip = _returnedIndicatorPages.Where(entry => entry.Key <= visibleIndex && visibleIndex - entry.Key < entry.Value.Take
+                && !entry.Value.Cancellation.IsCancellationRequested && !pageState.StalePages.Contains((_viewKey, entry.Key))
+                && (!pageState.ResultsByPage.TryGetValue((_viewKey, entry.Key), out var result) || !result.Failed))
+                .Select(entry => entry.Key).DefaultIfEmpty(-1).Max();
+            if (skip < 0 || !_returnedIndicatorPages.TryGetValue(skip, out var page)) { return keys; }
+            materialized = page.Items;
+        }
+        else
+        {
+            materialized = items;
+        }
+        foreach (var row in materialized)
+        {
+            if (EntityKeyFromItem(row) is { Length: > 0 } key) { _ = keys.Add(key); }
+        }
+        return keys;
+    }
+
+    private void RememberReturnedIndicatorPage(int skip, int take, System.Collections.Generic.List<DashboardProjection> items,
+        string tenantId, string userId, long scope, string request, long requestGeneration, System.Threading.CancellationToken cancellation)
+    {
+        var pageState = LoadedPageState.Value;
+        var current = global::Hexalith.FrontComposer.Shell.Services.ProjectionStateScopeOwnership.ResolveCurrentScope(TenantContextAccessor, RenderContext?.TenantId, "projection-page");
+        if (System.Threading.Volatile.Read(ref _disposed) != 0 || cancellation.IsCancellationRequested
+            || current is null || pageState.ScopeGeneration != scope
+            || !string.Equals(current.TenantId, tenantId, StringComparison.Ordinal) || !string.Equals(current.UserId, userId, StringComparison.Ordinal)
+            || !pageState.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest) || !string.Equals(activeRequest, request, StringComparison.Ordinal)
+            || !pageState.ActiveRequestGenerationByView.TryGetValue(_viewKey, out long generation) || generation != requestGeneration) { return; }
+        var owner = (tenantId, userId, scope, request, requestGeneration);
+        if (_returnedIndicatorPageScope != owner) { _returnedIndicatorPages.Clear(); _returnedIndicatorPageScope = owner; }
+        _returnedIndicatorPages[skip] = (take, items, cancellation);
+        int capacity = System.Math.Max(1, ShellOptions.Value.MaxCachedPages);
+        while (_returnedIndicatorPages.Count > capacity)
+        {
+            int evicted = _returnedIndicatorPages.Keys.First();
+            if (evicted == skip) { evicted = _returnedIndicatorPages.Keys.Last(); }
+            _ = _returnedIndicatorPages.Remove(evicted);
+        }
+    }
+
+    private void DismissAlreadyMaterializedIndicators()
+    {
+        var materialized = _materializedIndicatorKeys;
+        _materializedIndicatorKeys = null;
+        if (materialized is null || System.Threading.Volatile.Read(ref _disposed) != 0) { return; }
+        var current = global::Hexalith.FrontComposer.Shell.Services.ProjectionStateScopeOwnership.ResolveCurrentScope(TenantContextAccessor, RenderContext?.TenantId, "projection-render");
+        if (current is null || _materializedIndicatorScope != (current.TenantId, current.UserId, LoadedPageState.Value.ScopeGeneration)) { return; }
+        var state = DashboardProjectionState.Value;
+        if (state.Items is null || state.RequiresScopedRequest
+            || !global::Hexalith.FrontComposer.Shell.Services.ProjectionStateScopeOwnership.For(Dispatcher).IsCurrent(AnnouncementSurface, state.ScopeTenantId, state.ScopeUserId, current, LoadedPageState.Value.ScopeGeneration, CanClaimUnstampedInitialState(state))) { return; }
+        var stillMaterialized = MaterializedIndicatorKeys(state.Items, CurrentGridSnapshot(), current.TenantId, current.UserId);
+        foreach (string key in materialized)
+        {
+            if (stillMaterialized.Contains(key)) { NewItemIndicators.DismissMaterialized(_viewKey, key); }
         }
     }
 
@@ -1167,6 +1259,7 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
     /// <inheritdoc />
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
+        _materializedIndicatorKeys = null;
         global::Hexalith.FrontComposer.Shell.Infrastructure.Tenancy.TenantContextResult __scope;
         try { __scope = TenantContextAccessor.TryGetContext(RenderContext?.TenantId, "projection-render"); }
         catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException and not System.Threading.ThreadAbortException and not AccessViolationException) { __scope = global::Hexalith.FrontComposer.Shell.Infrastructure.Tenancy.TenantContextResult.Failure(global::Hexalith.FrontComposer.Shell.Infrastructure.Tenancy.TenantContextFailureCategory.TenantMissing, string.Empty); }
@@ -1629,6 +1722,8 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
             #endif
         };
 
+        var __viewOverrideDescriptor = ProjectionViewOverrideRegistry.Resolve(typeof(DashboardProjection), (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.Dashboard);
+        var __templateDescriptor = __viewOverrideDescriptor is null ? ProjectionTemplateRegistry.Resolve(typeof(DashboardProjection), (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.Dashboard) : null;
         builder.AddMarkupContent(100, "<!-- Phone-viewport layout (UX-DR7 phone variant) deferred to Story 10-2 -->");
 
         var primaryPage = PrimaryCompletedPage();
@@ -1652,7 +1747,7 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
         }
 
         builder.OpenRegion(111);
-        RenderNewItemIndicators(builder);
+        RenderNewItemIndicators(builder, state.Items, gridSnapshot, __scope.Context!.TenantId, __scope.Context.UserId, __viewOverrideDescriptor is null && __templateDescriptor is null);
         builder.CloseRegion();
 
         builder.OpenElement(112, "span");
@@ -1669,7 +1764,6 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
         builder.AddAttribute(121, "tabindex", "0");
         builder.AddAttribute(122, "onscroll", global::Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, OnScrollAsync));
 
-        var __viewOverrideDescriptor = ProjectionViewOverrideRegistry.Resolve(typeof(DashboardProjection), (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.Dashboard);
         if (__viewOverrideDescriptor is not null)
         {
             var __viewOverrideContext = new global::Hexalith.FrontComposer.Contracts.Rendering.ProjectionViewContext<DashboardProjection>(
@@ -1695,7 +1789,6 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
         }
         else
         {
-        var __templateDescriptor = ProjectionTemplateRegistry.Resolve(typeof(DashboardProjection), (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.Dashboard);
         if (__templateDescriptor is not null)
         {
             var __templateContext = new global::Hexalith.FrontComposer.Contracts.Rendering.ProjectionTemplateContext<DashboardProjection>(

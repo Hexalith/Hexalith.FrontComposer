@@ -1095,6 +1095,10 @@ public static class RazorEmitter {
             _ = sb.AppendLine("    private long _gridViewGeneration;");
             _ = sb.AppendLine("    private readonly string _gridInstanceId = System.Guid.NewGuid().ToString(\"N\", System.Globalization.CultureInfo.InvariantCulture);");
             _ = sb.AppendLine("    private long _announcementScopeGeneration = long.MinValue;");
+            _ = sb.AppendLine("    private System.Collections.Generic.List<string>? _materializedIndicatorKeys;");
+            _ = sb.AppendLine("    private (string Tenant, string User, long Generation) _materializedIndicatorScope;");
+            _ = sb.AppendLine("    private readonly System.Collections.Generic.SortedDictionary<int, (int Take, System.Collections.Generic.List<" + model.TypeReference + "> Items, System.Threading.CancellationToken Cancellation)> _returnedIndicatorPages = new();");
+            _ = sb.AppendLine("    private (string Tenant, string User, long Scope, string Request, long RequestGeneration) _returnedIndicatorPageScope;");
             _ = sb.AppendLine("    private string? _lastPageRequestIdentity;");
             _ = sb.AppendLine("    private string? _resultPageRequestIdentity;");
             _ = sb.AppendLine("    private long _pageRequestGeneration;");
@@ -1372,6 +1376,7 @@ public static class RazorEmitter {
             _ = sb.AppendLine("    /// <inheritdoc />");
             _ = sb.AppendLine("    protected override async Task OnAfterRenderAsync(bool firstRender)");
             _ = sb.AppendLine("    {");
+            _ = sb.AppendLine("        DismissAlreadyMaterializedIndicators();");
             _ = sb.AppendLine("        if (firstRender)");
             _ = sb.AppendLine("        {");
             _ = sb.AppendLine("            // Story 4-4 T2.5 / D4 — DotNetObjectReference scoped to the view; disposed in DisposeAsync.");
@@ -1464,6 +1469,8 @@ public static class RazorEmitter {
             _ = sb.AppendLine("            _pageRequestGeneration = System.Math.Max(_pageRequestGeneration, observedGeneration) + 1;");
             _ = sb.AppendLine("        }");
             _ = sb.AppendLine("        _lastPageRequestIdentity = requestIdentity;");
+            _ = sb.AppendLine("        long scopeGeneration = LoadedPageState.Value.ScopeGeneration;");
+            _ = sb.AppendLine("        long requestGeneration = _pageRequestGeneration;");
             _ = sb.AppendLine("        Dispatcher.Dispatch(new global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadPageAction(");
             _ = sb.AppendLine("            viewKey: _viewKey,");
             _ = sb.AppendLine("            skip: skip,");
@@ -1473,7 +1480,7 @@ public static class RazorEmitter {
             _ = sb.AppendLine("            sortDescending: snapshot?.SortDescending ?? false,");
             _ = sb.AppendLine("            searchQuery: searchQuery,");
             _ = sb.AppendLine("            completion: completion,");
-            _ = sb.AppendLine("            cancellationToken: ct) { RequestIdentity = requestIdentity, RequestGeneration = _pageRequestGeneration, OperatorInitiated = operatorInitiated, RegisteredAt = TimeProvider.GetUtcNow(), OriginTenantId = requestScope.TenantId, OriginUserId = requestScope.UserId, OriginScopeGeneration = LoadedPageState.Value.ScopeGeneration });");
+            _ = sb.AppendLine("            cancellationToken: ct) { RequestIdentity = requestIdentity, RequestGeneration = requestGeneration, OperatorInitiated = operatorInitiated, RegisteredAt = TimeProvider.GetUtcNow(), OriginTenantId = requestScope.TenantId, OriginUserId = requestScope.UserId, OriginScopeGeneration = scopeGeneration });");
             _ = sb.AppendLine("        try");
             _ = sb.AppendLine("        {");
             _ = sb.AppendLine("            var resolved = await completion.Task.WaitAsync(ct).ConfigureAwait(true);");
@@ -1489,6 +1496,7 @@ public static class RazorEmitter {
             _ = sb.AppendLine("            }");
             _ = sb.AppendLine("            DismissMaterializedIndicators(typed);");
             _ = sb.AppendLine("            int totalCount = LoadedPageState.Value.TotalCountByKey.TryGetValue(_viewKey, out var c) ? c : typed.Count;");
+            _ = sb.AppendLine("            RememberReturnedIndicatorPage(skip, take, typed, requestScope.TenantId, requestScope.UserId, scopeGeneration, requestIdentity, requestGeneration, ct);");
             _ = sb.AppendLine("            return new global::Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<" + model.TypeReference + "> { Items = typed, TotalItemCount = totalCount };");
             _ = sb.AppendLine("        }");
             _ = sb.AppendLine("        catch (System.OperationCanceledException)");
@@ -1515,6 +1523,7 @@ public static class RazorEmitter {
             _ = sb.AppendLine("        _newItemIndicatorSubscription?.Dispose();");
             _ = sb.AppendLine("        _failedRetryCancellation?.Cancel();");
             _ = sb.AppendLine("        _newItemIndicatorSubscription = null;");
+            _ = sb.AppendLine("        _returnedIndicatorPages.Clear();");
             _ = sb.AppendLine("        " + model.ArtifactName + "State.StateChanged -= OnStateChanged;");
             _ = sb.AppendLine("        LoadedPageState.StateChanged -= OnStateChanged;");
             _ = sb.AppendLine("        GridNavigationState.StateChanged -= OnStateChanged;");
@@ -1846,16 +1855,113 @@ public static class RazorEmitter {
         _ = sb.AppendLine();
         // Story 11.21 ASP0006 — the caller opens a render region around this call, so the loop reuses
         // one literal per source location; SetKey keeps each indicator individually identifiable.
-        _ = sb.AppendLine("    private void RenderNewItemIndicators(global::Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder)");
+        _ = sb.AppendLine("    private void RenderNewItemIndicators(global::Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder,");
+        _ = sb.AppendLine("        System.Collections.Generic.IReadOnlyList<" + model.TypeReference + "> items, global::Hexalith.FrontComposer.Contracts.Rendering.GridViewSnapshot? snapshot,");
+        _ = sb.AppendLine("        string tenantId, string userId, bool defaultBodyIsSelected)");
         _ = sb.AppendLine("    {");
+        _ = sb.AppendLine("        var entries = NewItemIndicators.Snapshot(_viewKey);");
+        _ = sb.AppendLine("        if (entries.Count == 0) { return; }");
+        _ = sb.AppendLine("        var materializedKeys = defaultBodyIsSelected ? MaterializedIndicatorKeys(items, snapshot, tenantId, userId) : null;");
+        _ = sb.AppendLine("        _materializedIndicatorScope = (tenantId, userId, LoadedPageState.Value.ScopeGeneration);");
         _ = sb.AppendLine("        int seq = 0;");
-        _ = sb.AppendLine("        foreach (var entry in NewItemIndicators.Snapshot(_viewKey))");
+        _ = sb.AppendLine("        foreach (var entry in entries)");
         _ = sb.AppendLine("        {");
+        _ = sb.AppendLine("            if (materializedKeys?.Contains(entry.EntityKey) == true)");
+        _ = sb.AppendLine("            {");
+        _ = sb.AppendLine("                (_materializedIndicatorKeys ??= new()).Add(entry.EntityKey);");
+        _ = sb.AppendLine("                continue;");
+        _ = sb.AppendLine("            }");
         _ = sb.AppendLine("            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DataGrid.FcNewItemIndicator>(seq++);");
         _ = sb.AppendLine("            builder.SetKey(entry.EntityKey);");
         _ = sb.AppendLine("            builder.AddAttribute(seq++, \"Entry\", entry);");
         _ = sb.AppendLine("            builder.AddAttribute(seq++, \"SharedStatusOwner\", true);");
         _ = sb.AppendLine("            builder.CloseComponent();");
+        _ = sb.AppendLine("        }");
+        _ = sb.AppendLine("    }");
+        _ = sb.AppendLine();
+        bool hasIndividualRows = model.Strategy != ProjectionRenderStrategy.StatusOverview || statusColumn is null;
+        _ = sb.AppendLine("    private " + (hasIndividualRows ? "" : "static ") + "System.Collections.Generic.HashSet<string> MaterializedIndicatorKeys(");
+        _ = sb.AppendLine("        System.Collections.Generic.IReadOnlyList<" + model.TypeReference + "> items, global::Hexalith.FrontComposer.Contracts.Rendering.GridViewSnapshot? snapshot,");
+        _ = sb.AppendLine("        string tenantId, string userId)");
+        _ = sb.AppendLine("    {");
+        _ = sb.AppendLine("        var keys = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);");
+        // A grouped status overview has bucket rows, not projection-entity rows.
+        if (hasIndividualRows) {
+            _ = sb.AppendLine("        System.Collections.Generic.IEnumerable<" + model.TypeReference + "> materialized;");
+            _ = sb.AppendLine("        if (items.Count >= ShellOptions.Value.VirtualizationServerSideThreshold)");
+            _ = sb.AppendLine("        {");
+            _ = sb.AppendLine("            var pageState = LoadedPageState.Value;");
+            _ = sb.AppendLine("            string request = PageRequestIdentity(snapshot);");
+            _ = sb.AppendLine("            if (!pageState.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest)");
+            _ = sb.AppendLine("                || !string.Equals(activeRequest, request, StringComparison.Ordinal)");
+            _ = sb.AppendLine("                || !pageState.ActiveRequestGenerationByView.TryGetValue(_viewKey, out long generation)");
+            _ = sb.AppendLine("                || _returnedIndicatorPageScope != (tenantId, userId, pageState.ScopeGeneration, request, generation)) { return keys; }");
+            _ = sb.AppendLine("            int visibleIndex = (int)System.Math.Min(int.MaxValue, System.Math.Floor(_viewportScrollTop / GridRowHeight));");
+            _ = sb.AppendLine("            int skip = _returnedIndicatorPages.Where(entry => entry.Key <= visibleIndex && visibleIndex - entry.Key < entry.Value.Take");
+            _ = sb.AppendLine("                && !entry.Value.Cancellation.IsCancellationRequested && !pageState.StalePages.Contains((_viewKey, entry.Key))");
+            _ = sb.AppendLine("                && (!pageState.ResultsByPage.TryGetValue((_viewKey, entry.Key), out var result) || !result.Failed))");
+            _ = sb.AppendLine("                .Select(entry => entry.Key).DefaultIfEmpty(-1).Max();");
+            _ = sb.AppendLine("            if (skip < 0 || !_returnedIndicatorPages.TryGetValue(skip, out var page)) { return keys; }");
+            _ = sb.AppendLine("            materialized = page.Items;");
+            _ = sb.AppendLine("        }");
+            _ = sb.AppendLine("        else");
+            _ = sb.AppendLine("        {");
+            string? actionQueuePredicate = model.Strategy == ProjectionRenderStrategy.ActionQueue
+                ? RoleBodyHelpers.ResolveWhenStateFilterPredicate(model)
+                : null;
+            string clientItems = actionQueuePredicate is null ? "items" : "items.Where(x => " + actionQueuePredicate + ")";
+            if (HasBadgeMappings(model)) {
+                clientItems = "StatusFilteredItems(" + clientItems + ", snapshot)";
+            }
+
+            _ = sb.AppendLine("            materialized = " + clientItems + ";");
+            _ = sb.AppendLine("        }");
+            _ = sb.AppendLine("        foreach (var row in materialized)");
+            _ = sb.AppendLine("        {");
+            _ = sb.AppendLine("            if (EntityKeyFromItem(row) is { Length: > 0 } key) { _ = keys.Add(key); }");
+            _ = sb.AppendLine("        }");
+        }
+
+        _ = sb.AppendLine("        return keys;");
+        _ = sb.AppendLine("    }");
+        _ = sb.AppendLine();
+        // A completion-less refresh of the shared cache does not witness delivery to this grid.
+        _ = sb.AppendLine("    private void RememberReturnedIndicatorPage(int skip, int take, System.Collections.Generic.List<" + model.TypeReference + "> items,");
+        _ = sb.AppendLine("        string tenantId, string userId, long scope, string request, long requestGeneration, System.Threading.CancellationToken cancellation)");
+        _ = sb.AppendLine("    {");
+        _ = sb.AppendLine("        var pageState = LoadedPageState.Value;");
+        _ = sb.AppendLine("        var current = global::Hexalith.FrontComposer.Shell.Services.ProjectionStateScopeOwnership.ResolveCurrentScope(TenantContextAccessor, RenderContext?.TenantId, \"projection-page\");");
+        _ = sb.AppendLine("        if (System.Threading.Volatile.Read(ref _disposed) != 0 || cancellation.IsCancellationRequested");
+        _ = sb.AppendLine("            || current is null || pageState.ScopeGeneration != scope");
+        _ = sb.AppendLine("            || !string.Equals(current.TenantId, tenantId, StringComparison.Ordinal) || !string.Equals(current.UserId, userId, StringComparison.Ordinal)");
+        _ = sb.AppendLine("            || !pageState.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest) || !string.Equals(activeRequest, request, StringComparison.Ordinal)");
+        _ = sb.AppendLine("            || !pageState.ActiveRequestGenerationByView.TryGetValue(_viewKey, out long generation) || generation != requestGeneration) { return; }");
+        _ = sb.AppendLine("        var owner = (tenantId, userId, scope, request, requestGeneration);");
+        _ = sb.AppendLine("        if (_returnedIndicatorPageScope != owner) { _returnedIndicatorPages.Clear(); _returnedIndicatorPageScope = owner; }");
+        _ = sb.AppendLine("        _returnedIndicatorPages[skip] = (take, items, cancellation);");
+        _ = sb.AppendLine("        int capacity = System.Math.Max(1, ShellOptions.Value.MaxCachedPages);");
+        _ = sb.AppendLine("        while (_returnedIndicatorPages.Count > capacity)");
+        _ = sb.AppendLine("        {");
+        _ = sb.AppendLine("            int evicted = _returnedIndicatorPages.Keys.First();");
+        _ = sb.AppendLine("            if (evicted == skip) { evicted = _returnedIndicatorPages.Keys.Last(); }");
+        _ = sb.AppendLine("            _ = _returnedIndicatorPages.Remove(evicted);");
+        _ = sb.AppendLine("        }");
+        _ = sb.AppendLine("    }");
+        _ = sb.AppendLine();
+        _ = sb.AppendLine("    private void DismissAlreadyMaterializedIndicators()");
+        _ = sb.AppendLine("    {");
+        _ = sb.AppendLine("        var materialized = _materializedIndicatorKeys;");
+        _ = sb.AppendLine("        _materializedIndicatorKeys = null;");
+        _ = sb.AppendLine("        if (materialized is null || System.Threading.Volatile.Read(ref _disposed) != 0) { return; }");
+        _ = sb.AppendLine("        var current = global::Hexalith.FrontComposer.Shell.Services.ProjectionStateScopeOwnership.ResolveCurrentScope(TenantContextAccessor, RenderContext?.TenantId, \"projection-render\");");
+        _ = sb.AppendLine("        if (current is null || _materializedIndicatorScope != (current.TenantId, current.UserId, LoadedPageState.Value.ScopeGeneration)) { return; }");
+        _ = sb.AppendLine("        var state = " + model.ArtifactName + "State.Value;");
+        _ = sb.AppendLine("        if (state.Items is null || state.RequiresScopedRequest");
+        _ = sb.AppendLine("            || !global::Hexalith.FrontComposer.Shell.Services.ProjectionStateScopeOwnership.For(Dispatcher).IsCurrent(AnnouncementSurface, state.ScopeTenantId, state.ScopeUserId, current, LoadedPageState.Value.ScopeGeneration, CanClaimUnstampedInitialState(state))) { return; }");
+        _ = sb.AppendLine("        var stillMaterialized = MaterializedIndicatorKeys(state.Items, CurrentGridSnapshot(), current.TenantId, current.UserId);");
+        _ = sb.AppendLine("        foreach (string key in materialized)");
+        _ = sb.AppendLine("        {");
+        _ = sb.AppendLine("            if (stillMaterialized.Contains(key)) { NewItemIndicators.DismissMaterialized(_viewKey, key); }");
         _ = sb.AppendLine("        }");
         _ = sb.AppendLine("    }");
         _ = sb.AppendLine();
@@ -2198,6 +2304,9 @@ public static class RazorEmitter {
         _ = sb.AppendLine("    /// <inheritdoc />");
         _ = sb.AppendLine("    protected override void BuildRenderTree(RenderTreeBuilder builder)");
         _ = sb.AppendLine("    {");
+        if (isGrid) {
+            _ = sb.AppendLine("        _materializedIndicatorKeys = null;");
+        }
         _ = sb.AppendLine("        global::Hexalith.FrontComposer.Shell.Infrastructure.Tenancy.TenantContextResult __scope;");
         _ = sb.AppendLine("        try { __scope = TenantContextAccessor.TryGetContext(RenderContext?.TenantId, \"projection-render\"); }");
         _ = sb.AppendLine("        catch (Exception ex) when (ex is not OutOfMemoryException and not StackOverflowException and not System.Threading.ThreadAbortException and not AccessViolationException) { __scope = global::Hexalith.FrontComposer.Shell.Infrastructure.Tenancy.TenantContextResult.Failure(global::Hexalith.FrontComposer.Shell.Infrastructure.Tenancy.TenantContextFailureCategory.TenantMissing, string.Empty); }");
@@ -2282,10 +2391,6 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        };");
         _ = sb.AppendLine();
 
-        if (isGrid) {
-            EmitGridEnvelopeOpen(sb, model);
-        }
-
         // Story 6-2 T5 / AC4 — registry lookup. Resolve(...) returns null when no descriptor
         // matches, when the descriptor is contract-incompatible, or when the (projection, role)
         // tuple has duplicate registrations (D10) — in all three cases the default body is used.
@@ -2302,6 +2407,11 @@ public static class RazorEmitter {
             : "state.Items ?? (System.Collections.Generic.IReadOnlyList<" + model.TypeReference + ">)System.Array.Empty<" + model.TypeReference + ">()";
 
         _ = sb.AppendLine("        var __viewOverrideDescriptor = ProjectionViewOverrideRegistry.Resolve(typeof(" + model.TypeReference + "), " + roleExpr + ");");
+        if (isGrid) {
+            _ = sb.AppendLine("        var __templateDescriptor = __viewOverrideDescriptor is null ? ProjectionTemplateRegistry.Resolve(typeof(" + model.TypeReference + "), " + roleExpr + ") : null;");
+            EmitGridEnvelopeOpen(sb, model);
+        }
+
         _ = sb.AppendLine("        if (__viewOverrideDescriptor is not null)");
         _ = sb.AppendLine("        {");
         _ = sb.AppendLine("            var __viewOverrideContext = new global::Hexalith.FrontComposer.Contracts.Rendering.ProjectionViewContext<" + model.TypeReference + ">(");
@@ -2330,7 +2440,10 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        }");
         _ = sb.AppendLine("        else");
         _ = sb.AppendLine("        {");
-        _ = sb.AppendLine("        var __templateDescriptor = ProjectionTemplateRegistry.Resolve(typeof(" + model.TypeReference + "), " + roleExpr + ");");
+        if (!isGrid) {
+            _ = sb.AppendLine("        var __templateDescriptor = ProjectionTemplateRegistry.Resolve(typeof(" + model.TypeReference + "), " + roleExpr + ");");
+        }
+
         _ = sb.AppendLine("        if (__templateDescriptor is not null)");
         _ = sb.AppendLine("        {");
         // Story 6-2 D15 / AC15 — context constructed per render so tenant/user/culture/item
@@ -2412,7 +2525,7 @@ public static class RazorEmitter {
         // its own method scope, so it gets an explicit render region rather than borrowing (and
         // advancing) the caller's sequence space.
         _ = sb.AppendLine("        builder.OpenRegion(seq++);");
-        _ = sb.AppendLine("        RenderNewItemIndicators(builder);");
+        _ = sb.AppendLine("        RenderNewItemIndicators(builder, state.Items, gridSnapshot, __scope.Context!.TenantId, __scope.Context.UserId, __viewOverrideDescriptor is null && __templateDescriptor is null);");
         _ = sb.AppendLine("        builder.CloseRegion();");
         _ = sb.AppendLine();
 
