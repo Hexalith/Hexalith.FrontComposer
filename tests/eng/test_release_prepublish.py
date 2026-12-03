@@ -105,6 +105,57 @@ class ReleasePrepublishTests(unittest.TestCase):
         self.assertEqual(placeholder, incident.read_text(encoding="utf-8"))
         log.assert_called_once_with("publish", "incident writer failed for package-push with exit 1")
 
+    def test_verify_prepared_persists_incident_when_restored_manifest_verification_fails(self) -> None:
+        tools = self.root / "eng"
+        tools.mkdir()
+        shutil.copyfile(ROOT / "eng/release_evidence.py", tools / "release_evidence.py")
+        evidence = self.root / "release-evidence"
+        seal = {
+            "algorithm": "sha256",
+            "hash": "0" * 64,
+            "sealed_at": "unvalidated-timestamp",
+            "untrusted": {"note": "unvalidated-seal-content"},
+        }
+        (evidence / "sealed-manifest.json").write_text(json.dumps({"seal": seal}), encoding="utf-8")
+        (evidence / "release-readiness.json").write_text(
+            '{"classification":"ready","publish_authorized":true}', encoding="utf-8",
+        )
+        incident = evidence / "partial-publish-incident.json"
+        incident.write_text('{"classification":"none","failed_phase":"none"}', encoding="utf-8")
+        with mock.patch.dict(prepublish.os.environ, {
+            "GITHUB_SHA": "a" * 40,
+            "GITHUB_RUN_ID": "42",
+            "GITHUB_RUN_ATTEMPT": "3",
+            "GITHUB_REF_NAME": f"v{self.version}",
+        }, clear=False), mock.patch.object(prepublish, "log") as log:
+            args = types.SimpleNamespace(version=self.version)
+            self.assertEqual(0, prepublish.cmd_bundle(args))
+            with self.assertRaisesRegex(prepublish.PhaseFailure, "restored sealed manifest failed live verification"):
+                prepublish.cmd_verify_prepared(args)
+
+        verification = json.loads((evidence / "release-verification.json").read_text(encoding="utf-8"))
+        self.assertIn("manifest seal hash does not match manifest contents", verification["diagnostics"])
+        recorded = json.loads(incident.read_text(encoding="utf-8"))
+        self.assertEqual("partial-publish-incident", recorded["classification"])
+        self.assertEqual("post-seal-verification", recorded["failed_phase"])
+        self.assertEqual("frontcomposer.partial-publish-incident.v1", recorded["decision_contract"])
+        self.assertEqual(seal, recorded["manifest_seal"])
+        self.assertEqual("42", recorded["run_id"])
+        self.assertEqual(3, recorded["run_attempt"])
+        self.assertEqual(f"v{self.version}", recorded["tag"])
+        logged = [
+            message.removeprefix("incident record: ")
+            for call in log.call_args_list
+            for phase, message in [call.args]
+            if phase == "publish" and message.startswith("incident record: ")
+        ]
+        self.assertEqual(1, len(logged))
+        self.assertNotIn("unvalidated", logged[0])
+        logged_record = json.loads(logged[0])
+        self.assertEqual({"algorithm": "sha256", "hash": seal["hash"]}, logged_record["manifest_seal"])
+        for field in ("classification", "failed_phase", "run_id", "run_attempt", "tag", "next_owner_action"):
+            self.assertEqual(recorded[field], logged_record[field], field)
+
     def test_package_push_suppresses_automatic_symbols_but_symbol_push_does_not(self) -> None:
         package = pathlib.Path("nupkgs/Package.2.0.0.nupkg")
         symbols = pathlib.Path("nupkgs/Package.2.0.0.snupkg")

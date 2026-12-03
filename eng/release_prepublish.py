@@ -815,7 +815,8 @@ def cmd_verify_prepared(args: argparse.Namespace) -> int:
         "--output", str(EVIDENCE_DIR / "release-verification.json"),
     ], tolerate_failure=True)
     if result.returncode != 0:
-        _record_incident("post-restore-verification")
+        # Use the same typed incident as the final pre-push manifest verification.
+        _record_incident("post-seal-verification")
         raise PhaseFailure("prepared-verify", "restored sealed manifest failed live verification")
     readiness = read_json(EVIDENCE_DIR / "release-readiness.json")
     if readiness.get("publish_authorized") is not True or readiness.get("classification") not in {"ready", "fallback-approved"}:
@@ -847,7 +848,17 @@ def _record_incident(phase: str, base: pathlib.Path | None = None) -> None:
     # log, the one durable trace the domain-release run keeps. The independent
     # verifier re-derives the divergence from published state regardless.
     if incident.is_file():
-        log("publish", f"incident record: {sanitize_paths(incident.read_text(encoding='utf-8')).strip()}")
+        record = read_json(incident)
+        # A failed verifier has not authenticated the seal. Preserve the forensic file,
+        # but include only bounded seal identifiers in the durable job log.
+        seal = record.get("manifest_seal")
+        digest = seal.get("hash") if isinstance(seal, dict) and seal.get("algorithm") == "sha256" else None
+        record["manifest_seal"] = (
+            {"algorithm": "sha256", "hash": digest}
+            if isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest)
+            else {}
+        )
+        log("publish", f"incident record: {sanitize_paths(json.dumps(record, indent=2, sort_keys=True))}")
 
 
 def _confine_to_repo(package_id: str, raw_path: str, base: pathlib.Path | None = None) -> pathlib.Path:

@@ -11530,9 +11530,13 @@ November 28 disposition for Story 17.2 (observed `2026-11-28T07:29:30Z`). `jpiqu
   status: done 2026-11-23
   resolution: An explicitly missing manifest still permits the append using CLI values and emits a diagnostic on stderr. Omission keeps the same fallback silent.
 
-- source_spec: `spec-five-deferred-release-evidence-followups.md`
-  summary: Record an incident when verification of a restored release manifest fails.
-  evidence: The existing `cmd_verify_prepared` passes `post-restore-verification` to `_record_incident`, and `_PARTIAL_PUBLISH_PHASES` rejects that value. Align the producer with the release evidence phase contract and verify that the failure path preserves the resulting incident.
+### DW-1991: Record an incident when verification of a restored release manifest fails.
+
+origin: migrated from legacy ledger (Deferred from review of release evidence outputs — 2026-11-23)
+source_spec: `spec-five-deferred-release-evidence-followups.md`
+reason: The existing `cmd_verify_prepared` passes `post-restore-verification` to `_record_incident`, and `_PARTIAL_PUBLISH_PHASES` rejects that value. Align the producer with the release evidence phase contract and verify that the failure path preserves the resulting incident.
+status: done 2026-12-03
+resolution: Use the existing post-seal-verification incident phase, preserving the forensic file and a bounded seal identifier in the durable log.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-dw-1980.md`
   summary: Verify that generated command routes expose the main landmark name before route focus lands.
