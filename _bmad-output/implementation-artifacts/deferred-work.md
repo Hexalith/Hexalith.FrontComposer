@@ -1,5 +1,9 @@
 # Deferred Work
 
+Closed entries keep their IDs here. For a stub’s evidence, look up its ID and
+archive date in the [current archive](deferred-work-archive.md) or
+[September 2026 archive](deferred-work-archive-2026-09.md).
+
 For rows split during the retired Story 12.2 release certification, the
 [split-row handoff](story-12-2-split-row-handoff.md) maps historical IDs to
 current items and explains how to verify their closure.
@@ -334,143 +338,123 @@ archived: 2026-09-18
 
 ### DW-714: Story 11.1 — ledger reconciliation, duplicate/superseded markers, and owner tightening.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Backlog Routing Status (2026-05-10)"), 2026-08-27
-location: n/a
-reason: **Story 11.1** — ledger reconciliation, duplicate/superseded markers, and owner tightening.
-status: open
+archived: 2026-12-03
 
 ### DW-715: Story 11.2 — diagnostic registry, documentation governance, HFCM strategy, docs slug/schema/sample validation, and compatibility suppression policy.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Backlog Routing Status (2026-05-10)"), 2026-08-27
-location: n/a
-reason: **Story 11.2** — diagnostic registry, documentation governance, HFCM strategy, docs slug/schema/sample validation, and compatibility suppression policy.
-status: open
+archived: 2026-12-03
 
 ### DW-716: Story 11.3 — CLI migration tooling, IDE parity, manifest parsing, path normalization, sidecar, and help/README edge cases.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Backlog Routing Status (2026-05-10)"), 2026-08-27
-location: n/a
-reason: **Story 11.3** — CLI migration tooling, IDE parity, manifest parsing, path normalization, sidecar, and help/README edge cases.
-status: open
+archived: 2026-12-03
 
 ### DW-717: Story 11.4 — drift detection, source-generator coverage, metadata-drift tests, performance coverage, and deterministic generated-output safeguards.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Backlog Routing Status (2026-05-10)"), 2026-08-27
-location: n/a
-reason: **Story 11.4** — drift detection, source-generator coverage, metadata-drift tests, performance coverage, and deterministic generated-output safeguards.
-status: open
+archived: 2026-12-03
 
 ### DW-718: Story 11.5 — MCP schema negotiation, skill corpus, agent contract, fingerprint, tenant-scope, and schema-rejection hardening.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Backlog Routing Status (2026-05-10)"), 2026-08-27
-location: n/a
-reason: **Story 11.5** — MCP schema negotiation, skill corpus, agent contract, fingerprint, tenant-scope, and schema-rejection hardening.
-status: open
+archived: 2026-12-03
 
 ### DW-719: Story 11.6 — shell UX, accessibility, visual/localization/RTL, sample-domain, and customization-gradient follow-ups.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Backlog Routing Status (2026-05-10)"), 2026-08-27
-location: n/a
-reason: **Story 11.6** — shell UX, accessibility, visual/localization/RTL, sample-domain, and customization-gradient follow-ups.
-status: open
+archived: 2026-12-03
 
 ### DW-720: Story 11.7 — EventStore reliability, realtime behavior, telemetry/exporter guidance, CI/release governance, and release-readiness blockers.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Backlog Routing Status (2026-05-10)"), 2026-08-27
-location: n/a
-reason: **Story 11.7** — EventStore reliability, realtime behavior, telemetry/exporter guidance, CI/release governance, and release-readiness blockers.
-status: open
+archived: 2026-12-03
 
 ### DW-721: Story 12.1 — ledger marker parity and the Epic 11 top-level status decision.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Release Certification Routing Status (2026-05-13)"), 2026-08-27
-location: n/a
-reason: **Story 12.1** — ledger marker parity and the Epic 11 top-level status decision.
-status: open
+archived: 2026-12-03
 
 ### DW-722: Story 12.2 — MCP/Story 11.5 row-state reconciliation and contract snapshot decisions.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Release Certification Routing Status (2026-05-13)"), 2026-08-27
-location: n/a
-reason: **Story 12.2** — MCP/Story 11.5 row-state reconciliation and contract snapshot decisions.
-status: open
+archived: 2026-12-03
 
 ### DW-723: Story 12.3 — provider-backed pending-command status release gating.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Release Certification Routing Status (2026-05-13)"), 2026-08-27
-location: n/a
-reason: **Story 12.3** — provider-backed pending-command status release gating.
-status: open
+archived: 2026-12-03
 
 ### DW-724: Story 12.4 — trusted release evidence dry-run validation.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Release Certification Routing Status (2026-05-13)"), 2026-08-27
-location: n/a
-reason: **Story 12.4** — trusted release evidence dry-run validation.
-status: open
+archived: 2026-12-03
 
 ### DW-725: Story 12.5 — manual accessibility and stakeholder acceptance evidence.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Release Certification Routing Status (2026-05-13)"), 2026-08-27
-location: n/a
-reason: **Story 12.5** — manual accessibility and stakeholder acceptance evidence.
-status: open
+archived: 2026-12-03
 
 ### DW-726: Unresolved owned row: `Reconciliation: Row: DW-####; Owner: Story 11.x; Related: Story 11.y; Evidence: repo-relative path or source labels.`
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Marker Examples"), 2026-08-27
-location: n/a
-reason: Unresolved owned row: `Reconciliation: Row: DW-####; Owner: Story 11.x; Related: Story 11.y; Evidence: repo-relative path or source labels.`
-status: open
+archived: 2026-12-03
 
 ### DW-727: Resolved preserved row: `Reconciliation: Row: DW-####; Resolved YYYY-MM-DD; Evidence: repo-relative path or source labels; Original review source/date preserved.`
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Marker Examples"), 2026-08-27
-location: n/a
-reason: Resolved preserved row: `Reconciliation: Row: DW-####; Resolved YYYY-MM-DD; Evidence: repo-relative path or source labels; Original review source/date preserved.`
-status: open
+archived: 2026-12-03
 
 ### DW-728: Duplicate alias row: `Reconciliation: Row: DW-####; Duplicate of DEF-...; Evidence: repo-relative path or source labels; Alias preserves original source row.`
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Marker Examples"), 2026-08-27
-location: n/a
-reason: Duplicate alias row: `Reconciliation: Row: DW-####; Duplicate of DEF-...; Evidence: repo-relative path or source labels; Alias preserves original source row.`
-status: open
+archived: 2026-12-03
 
 ### DW-729: Non-action row: `Reconciliation: Row: DW-####; Non-action decision YYYY-MM-DD; Decision owner: Story 11.1 reconciliation; Rationale: existing row records no active fix required; Evidence: repo-relative path or source labels.`
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Marker Examples"), 2026-08-27
-location: n/a
-reason: Non-action row: `Reconciliation: Row: DW-####; Non-action decision YYYY-MM-DD; Decision owner: Story 11.1 reconciliation; Rationale: existing row records no active fix required; Evidence: repo-relative path or source labels.`
-status: open
+archived: 2026-12-03
 
 ### DW-730: Split or ambiguity row: `Split parent` or `Needs Product/Architecture decision` must include an ambiguity/evidence-gap note before later implementation work proceeds.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Marker Examples"), 2026-08-27
-location: n/a
-reason: Split or ambiguity row: `Split parent` or `Needs Product/Architecture decision` must include an ambiguity/evidence-gap note before later implementation work proceeds.
-status: open
+archived: 2026-12-03
 
 ### DW-731: Story 12.2+ Final classification row: `Reconciliation: Row: DW-####; Final classification YYYY-MM-DD: <bucket>; Decision owner: <named story or release artifact>; ...` where `<bucket>` is one of `resolved` (counted as `resolved-preserved` in the Reconciliation Summary), `accepted-constraint`, `split-to-named-story`, or `superseded-preserved`. Used by release-certification stories (Story 12.x onward) when reclassifying previously-routed rows. The bucket token `resolved` is an alias of summary-table bucket `resolved-preserved`; both refer to the same disposition.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Marker Examples"), 2026-08-27
-location: n/a
-reason: Story 12.2+ Final classification row: `Reconciliation: Row: DW-####; Final classification YYYY-MM-DD: <bucket>; Decision owner: <named story or release artifact>; ...` where `<bucket>` is one of `resolved` (counted as `resolved-preserved` in the Reconciliation Summary), `accepted-constraint`, `split-to-named-story`, or `superseded-preserved`. Used by release-certification stories (Story 12.x onward) when reclassifying previously-routed rows. The bucket token `resolved` is an alias of summary-table bucket `resolved-preserved`; both refer to the same disposition.
-status: open
+archived: 2026-12-03
 
-### DW-732: Synthesized titles with PascalCase splits and ID-prefix duplication [~65 stubs: HFC0001, HFC1013, HFC1601, HFC2004, HFC2005, HFC2007, HFC2010–2019, HFC2100–2121, HFC4001] — already tracked as DEF-9-4-A16; reaffirmed in chunk C. Mechanical title authoring deferred to Story 9-5 prose pass. Sources: blind+edge. Reconciliation: Row: DW-0001; Duplicate of DEF-9-4-A16; Evidence: source labels: blind+edge; Alias preserves original source row.
+### DW-732: **DEF-9-4-C1** — Synthesized titles with PascalCase splits and ID-prefix duplication [~65 stubs: HFC0001, HFC1013, HFC1601, HFC2004, HFC2005, HFC2007, HFC2010–2019, HFC2100–2121, HFC4001] — already tracked as DEF-9-4-A16; reaffirmed in chunk C. Mechanical title authoring deferred to Story 9-5 prose pass. Sources: blind+edge. Reconciliation: Row: DW-0001; Duplicate of DEF-9-4-A16; Evidence: source labels: blind+edge; Alias preserves original source row.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 9-4-diagnostic-id-system-and-deprecation-policy — chunk C (2026-05-10)"), 2026-08-27
-location: n/a
-reason: **DEF-9-4-C1 — Synthesized titles with PascalCase splits and ID-prefix duplication** [~65 stubs: HFC0001, HFC1013, HFC1601, HFC2004, HFC2005, HFC2007, HFC2010–2019, HFC2100–2121, HFC4001] — already tracked as DEF-9-4-A16; reaffirmed in chunk C. Mechanical title authoring deferred to Story 9-5 prose pass. Sources: blind+edge. Reconciliation: Row: DW-0001; Duplicate of DEF-9-4-A16; Evidence: source labels: blind+edge; Alias preserves original source row.
-status: open
+archived: 2026-12-03
 
-### DW-733: `relatedIds: []` empty for every entry [all 106 stubs] — already tracked in chunk-A deferred. Concrete relations to seed: HFC1037/1040/1044 (duplicate-override family), HFC1058 (drift sample), HFC2015–2019 (tenant-context family), HFC0001 ↔ ColumnFilters consumer side. Authoring task for Story 9-5. Sources: blind+auditor. Reconciliation: Row: DW-0002; Duplicate of DEF-9-4-A5; Evidence: source labels: blind+auditor; Alias preserves original source row.
+### DW-733: **DEF-9-4-C2** — `relatedIds: []` empty for every entry [all 106 stubs] — already tracked in chunk-A deferred. Concrete relations to seed: HFC1037/1040/1044 (duplicate-override family), HFC1058 (drift sample), HFC2015–2019 (tenant-context family), HFC0001 ↔ ColumnFilters consumer side. Authoring task for Story 9-5. Sources: blind+auditor. Reconciliation: Row: DW-0002; Duplicate of DEF-9-4-A5; Evidence: source labels: blind+auditor; Alias preserves original source row.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 9-4-diagnostic-id-system-and-deprecation-policy — chunk C (2026-05-10)"), 2026-08-27
-location: n/a
-reason: **DEF-9-4-C2 — `relatedIds: []` empty for every entry** [all 106 stubs] — already tracked in chunk-A deferred. Concrete relations to seed: HFC1037/1040/1044 (duplicate-override family), HFC1058 (drift sample), HFC2015–2019 (tenant-context family), HFC0001 ↔ ColumnFilters consumer side. Authoring task for Story 9-5. Sources: blind+auditor. Reconciliation: Row: DW-0002; Duplicate of DEF-9-4-A5; Evidence: source labels: blind+auditor; Alias preserves original source row.
-status: open
+archived: 2026-12-03
 
 ### DW-734: Example block payload duplicates the title rather than showing a real emitted message [all 106 stubs] — chunk-C synthesizer limitation. Real `What/Expected/Got/Fix/DocsLink` example authoring belongs in the Story 9-5 prose pass per `messageTemplatePolicy`. Sources: blind. Reconciliation: Row: DW-0003; Rejected with rationale 2026-05-11; Evidence: Story 11.2 prioritized HFC0001 and HFC1601 example authoring per AC26; full-corpus example rewrite is beyond Story 11.2 budget and requires a Product/Architecture decision on per-diagnostic example sourcing (Story 9-5 prose pass).
 
@@ -855,11 +839,9 @@ archived: 2026-09-18
 
 ### DW-795: HFC1069 redaction precedence position not documented in spec precedence table [`_bmad-output/implementation-artifacts/9-1-build-time-drift-detection.md`] — Spec precedence table (1-10) does not assign a number for redaction failure; Story 9-4 owns final governance. Source: auditor. Reconciliation: Row: DW-0064; Accepted constraint 2026-05-14; Decision owner: FrontComposer diagnostic governance maintainers; Evidence: `DriftDiagnosticRedactionTests.RedactionFailure_EmitsRedactionFallbackDiagnostic_AndSuppressesOriginal`, HFC1069 redaction tests, and `_bmad-output/implementation-artifacts/11-2-diagnostic-registry-and-documentation-governance-follow-ups.md`; Likelihood: low; Impact: low; Release risk: low because executable tests pin redaction precedence; Downstream impact: narrative/spec precedence documentation can lag without changing fail-closed behavior; Expiry/review trigger: next diagnostic docs regeneration or HFC1069 precedence-text edit; Previous owner was Story 11.2.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 9-1-build-time-drift-detection chunk A (2026-05-07)"), 2026-08-27
-location: _bmad-output/implementation-artifacts/9-1-build-time-drift-detection.md
-reason: **DEF-9-1A-10 — HFC1069 redaction precedence position not documented in spec precedence table** [`_bmad-output/implementation-artifacts/9-1-build-time-drift-detection.md`] — Spec precedence table (1-10) does not assign a number for redaction failure; Story 9-4 owns final governance. Source: auditor. Reconciliation: Row: DW-0064; Accepted constraint 2026-05-14; Decision owner: FrontComposer diagnostic governance maintainers; Evidence: `DriftDiagnosticRedactionTests.RedactionFailure_EmitsRedactionFallbackDiagnostic_AndSuppressesOriginal`, HFC1069 redaction tests, and `_bmad-output/implementation-artifacts/11-2-diagnostic-registry-and-documentation-governance-follow-ups.md`; Likelihood: low; Impact: low; Release risk: low because executable tests pin redaction precedence; Downstream impact: narrative/spec precedence documentation can lag without changing fail-closed behavior; Expiry/review trigger: next diagnostic docs regeneration or HFC1069 precedence-text edit; Previous owner was Story 11.2.
-status: open
-decision: 2026-11-29 Skipped. The live drift baseline contract already documents that HFC1069 suppresses HFC1065 and HFC1066. Existing redaction tests pin the precedence.
+archived: 2026-12-03
 
 ### DW-796: `DriftCurrentSnapshot.From` silently skips `result.Model is not DomainModel` [`src/Hexalith.FrontComposer.SourceTools/Drift/DriftDetection.cs:896-899`] — Mid-edit unparsable projections drop without info-level diagnostic; could hide `RemovedDeclaration` warnings the user expects. Source: blind. Reconciliation: Row: DW-0065; Accepted constraint 2026-05-12; Evidence: `IncrementalRebuildBenchmarkTests.MalformedProjection_ToleratedWithoutGeneratorException` preserves the current inner-loop contract; Risk: likelihood medium during edit-in-progress, impact low because Roslyn compile errors remain authoritative; Decision owner: Story 11.4; Reopen trigger: product decides malformed contracts should emit a specific informational drift diagnostic.
 
@@ -933,11 +915,9 @@ archived: 2026-11-23
 
 ### DW-807: `SchemaFingerprintCrossPackageTests` State row split on `|` brittle to future pipe-bearing payloads [`tests/Hexalith.FrontComposer.Mcp.Tests/Schema/SchemaFingerprintCrossPackageTests.cs:1190-1201`] — Future enum value containing `|` would silently split rows. C# enum identifier rules disallow `|` today. Owner: Revisit if cell format ever changes. Sources: edge. Reconciliation: Row: DW-0076; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.4 SourceTools/schema-fingerprint follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.4 SourceTools/schema-fingerprint follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 8-6a-schema-negotiation-runtime-gate chunk 4 (2026-05-07)"), 2026-08-27
-location: tests/Hexalith.FrontComposer.Mcp.Tests/Schema/SchemaFingerprintCrossPackageTests.cs:1190-1201
-reason: **DEF-CK4-10 — `SchemaFingerprintCrossPackageTests` State row split on `|` brittle to future pipe-bearing payloads** [`tests/Hexalith.FrontComposer.Mcp.Tests/Schema/SchemaFingerprintCrossPackageTests.cs:1190-1201`] — Future enum value containing `|` would silently split rows. C# enum identifier rules disallow `|` today. **Owner:** Revisit if cell format ever changes. Sources: edge. Reconciliation: Row: DW-0076; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.4 SourceTools/schema-fingerprint follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.4 SourceTools/schema-fingerprint follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
-status: open
-decision: 2026-11-29 Skipped. The current catalog test rejoins the State cell and compares it with the canonical state names. The documented format-change trigger has not occurred.
+archived: 2026-12-03
 
 ### DW-808: Resolver tests lack 128-char length-cap, null-byte, NBSP/ZWSP, Windows backslash-traversal coverage [`tests/Hexalith.FrontComposer.Mcp.Tests/Schema/SchemaBaselineResolverTests.cs:1006-1070`] — `SafeIdentifier` regex enforces strict ASCII; coverage gaps are defensive. Owner: v1.x identifier-policy hardening. Sources: edge. Reconciliation: Row: DW-0077; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.7 EventStore/release-governance follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.7 EventStore/release-governance follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
 
@@ -1007,11 +987,9 @@ archived: 2026-09-18
 
 ### DW-819: Group B deferred-list note misdescribes path-truncation marker length budget [`_bmad-output/implementation-artifacts/8-6a-schema-negotiation-runtime-gate.md:258`] — Group B note implies prior marker was single `…`; verified via `git show b115e11` that prior code already used `"..."` (3 ASCII dots), so marker length was always +3. Only surrogate-pair adjustment changed. Documentation accuracy only. Owner: Doc cleanup pass. Sources: auditor. Reconciliation: Row: DW-0088; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.2 diagnostic/docs governance follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.2 diagnostic/docs governance follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 8-6a-schema-negotiation-runtime-gate Group C (2026-05-05)"), 2026-08-27
-location: _bmad-output/implementation-artifacts/8-6a-schema-negotiation-runtime-gate.md:258
-reason: **DEF-C4 — Group B deferred-list note misdescribes path-truncation marker length budget** [`_bmad-output/implementation-artifacts/8-6a-schema-negotiation-runtime-gate.md:258`] — Group B note implies prior marker was single `…`; verified via `git show b115e11` that prior code already used `"..."` (3 ASCII dots), so marker length was always +3. Only surrogate-pair adjustment changed. Documentation accuracy only. **Owner:** Doc cleanup pass. Sources: auditor. Reconciliation: Row: DW-0088; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.2 diagnostic/docs governance follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.2 diagnostic/docs governance follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
-status: open
-decision: 2026-11-29 Skipped. Commit 06e361db deleted the obsolete note. The old and current marker is three ASCII dots, and current truncation tests cover its length and surrogate boundaries.
+archived: 2026-12-03
 
 ### DW-820: Build-time baseline-snapshot materialization [`src/Hexalith.FrontComposer.Mcp/Schema/InMemorySchemaBaselineProvider.cs`, `src/Hexalith.FrontComposer.Mcp/Schema/SchemaNegotiationRuntimeGate.cs:13`] — Story 8-6a kept the in-memory 3-fixture stub and the hardcoded `DefaultFixtureId = "baseline-known-v1"`. Real per-descriptor baseline snapshots must be generated at build time (alongside SourceTools manifest emission) and shipped as embedded resources or a versioned package-owned catalog. Until then, `InMemorySchemaBaselineProvider` is a placeholder and the gate cannot discriminate per-resource baselines. Owner: Follow-up story (Epic 8 or 9). Sources: blind+edge+auditor. Reconciliation: Row: DW-0089; Final classification 2026-05-14: accepted-constraint; Decision owner: MCP release owner plus Story 11.7/build-time corpus signing successor; Likelihood: low; Impact: low to medium; Release risk: non-blocking for v1 with documented trigger; Downstream impact: agent/adopter behavior remains stable for v1; Evidence: Story 11.5 D11/DN9/DN14/DN15 notes, row-scoped matrix, and Story 12.2 release-owner summary; Expiry/revalidation trigger: public MCP category/key changes, descriptor-registry mutability, build-time corpus signing/baseline materialization, or a consumer parsing diagnostic polish strings as contract input; Release-note requirement: required only if public machine keys/categories or corpus/fingerprint publication semantics change; Regression guard: Story11_5ResolutionTests, AggregateManifestIntegrityTests, SchemaNegotiationPrecedenceMatrixTests, AuthContextAccessorTests, and diagnostic docs governance tests as applicable; Previous owner was Story 11.5.
 
@@ -1068,11 +1046,9 @@ status: open
 
 ### DW-828: `CompilationHelper.ParseProjection`/`ParseCommand` test infrastructure not in 8-6 diff [`tests/Hexalith.FrontComposer.SourceTools.Tests/Transforms/SchemaFingerprintTransformTests.cs`,`tests/Hexalith.FrontComposer.SourceTools.Tests/Emitters/McpManifestEmitterTests.cs`] — Helper exists in repo from earlier stories; review noted reference but it is pre-existing infrastructure and not in scope. Owner: SourceTools test-helper consolidation. Sources: blind. Reconciliation: Row: DW-0097; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.4 SourceTools/schema-fingerprint follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.4 SourceTools/schema-fingerprint follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 8-6-schema-versioning-and-multi-surface-abstraction (2026-05-05)"), 2026-08-27
-location: tests/Hexalith.FrontComposer.SourceTools.Tests/Transforms/SchemaFingerprintTransformTests.cs
-reason: **DEF-1 — `CompilationHelper.ParseProjection`/`ParseCommand` test infrastructure not in 8-6 diff** [`tests/Hexalith.FrontComposer.SourceTools.Tests/Transforms/SchemaFingerprintTransformTests.cs`,`tests/Hexalith.FrontComposer.SourceTools.Tests/Emitters/McpManifestEmitterTests.cs`] — Helper exists in repo from earlier stories; review noted reference but it is pre-existing infrastructure and not in scope. **Owner:** SourceTools test-helper consolidation. Sources: blind. Reconciliation: Row: DW-0097; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.4 SourceTools/schema-fingerprint follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.4 SourceTools/schema-fingerprint follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
-status: open
-decision: 2026-11-29 Skipped. The named tests use the shared helpers that predate Story 8.6. Shared test-helper coverage landed in 6a3c2020.
+archived: 2026-12-03
 
 ### DW-829: `MessageKey` (stable id) and `AgentCategory` (prose) mixed in `McpSchemaNegotiationResult` [`src/Hexalith.FrontComposer.Mcp/Schema/SchemaNegotiation.cs:54`] — Mirrors existing failure-category naming inconsistency across the MCP surface. Owner: v1.x naming-consistency cleanup. Sources: edge. Reconciliation: Row: DW-0098; Final classification 2026-05-14: accepted-constraint; Decision owner: MCP v1.x contract-hardening owner; Likelihood: low; Impact: low to medium; Release risk: non-blocking for v1 with documented trigger; Downstream impact: agent/adopter behavior remains stable for v1; Evidence: Story 11.5 D11/DN9/DN14/DN15 notes, row-scoped matrix, and Story 12.2 release-owner summary; Expiry/revalidation trigger: public MCP category/key changes, descriptor-registry mutability, build-time corpus signing/baseline materialization, or a consumer parsing diagnostic polish strings as contract input; Release-note requirement: required only if public machine keys/categories or corpus/fingerprint publication semantics change; Regression guard: Story11_5ResolutionTests, AggregateManifestIntegrityTests, SchemaNegotiationPrecedenceMatrixTests, AuthContextAccessorTests, and diagnostic docs governance tests as applicable; Previous owner was Story 11.5.
 
@@ -1227,11 +1203,9 @@ archived: 2026-09-18
 
 ### DW-852: `EmitStringDictionary` does not null-check `values` [`src/Hexalith.FrontComposer.SourceTools/Emitters/McpManifestEmitter.cs`] — Producer-side `McpParameterDescriptor.BadgeMappings` defaults to empty dictionary in primary ctor, so safe today. NRE-prone if a producer ever passes null. Owner: Defensive cleanup. Sources: blind. Reconciliation: Row: DW-0121; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.4 SourceTools/schema-fingerprint follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.4 SourceTools/schema-fingerprint follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 8-4-projection-rendering-for-agents (2026-05-03)"), 2026-08-27
-location: src/Hexalith.FrontComposer.SourceTools/Emitters/McpManifestEmitter.cs
-reason: **DF8.4-3 — `EmitStringDictionary` does not null-check `values`** [`src/Hexalith.FrontComposer.SourceTools/Emitters/McpManifestEmitter.cs`] — Producer-side `McpParameterDescriptor.BadgeMappings` defaults to empty dictionary in primary ctor, so safe today. NRE-prone if a producer ever passes null. **Owner:** Defensive cleanup. Sources: blind. Reconciliation: Row: DW-0121; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.4 SourceTools/schema-fingerprint follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.4 SourceTools/schema-fingerprint follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
-status: open
-decision: 2026-11-24 Skipped. The only emitter caller receives a non-null map from McpParameterDescriptorModel, which already normalizes null input to an empty ordinal dictionary.
+archived: 2026-12-03
 
 ### DW-853: `MaxFieldsPerResource = 0` and `MaxRowsPerResource = 0` silently fall back to 1 via `Math.Max(1, ...)` clamp [`src/Hexalith.FrontComposer.Mcp/FrontComposerMcpOptions.cs` validator] — Validator covers new projection bounds (cell, doc, suggestions, status groups, timeline entries) but not pre-existing per-resource bounds; operator setting 0 expects a hard fail. Owner: Options-pattern hardening (paired with F25 cell-min validator patch). Sources: auditor. Reconciliation: Row: DW-0122; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.7 EventStore/release-governance follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.7 EventStore/release-governance follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
 
@@ -1579,11 +1553,9 @@ archived: 2026-11-29
 
 ### DW-906: Aria-live / `role="alert"` assertion on `FluentMessageBar` warning [`tests/Hexalith.FrontComposer.Shell.Tests/Generated/Authorization/`] — Defense-in-depth: spec wording "screen readers receive the warning" (T7). Currently relies on Fluent UI Blazor intrinsic behavior. Owner: Add to bUnit suite alongside DF15. Sources: A39. Reconciliation: Row: DW-0175; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.6 Shell/sample/accessibility follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.6 Shell/sample/accessibility follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 7-3-command-authorization-policies (Pass 3, 2026-05-02)"), 2026-08-27
-location: tests/Hexalith.FrontComposer.Shell.Tests/Generated/Authorization/
-reason: **DF26 — Aria-live / `role="alert"` assertion on `FluentMessageBar` warning** [`tests/Hexalith.FrontComposer.Shell.Tests/Generated/Authorization/`] — Defense-in-depth: spec wording "screen readers receive the warning" (T7). Currently relies on Fluent UI Blazor intrinsic behavior. **Owner:** Add to bUnit suite alongside DF15. Sources: A39. Reconciliation: Row: DW-0175; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.6 Shell/sample/accessibility follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.6 Shell/sample/accessibility follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
-status: open
-decision: 2026-11-29 Skipped. Story 13.3 replaced the warning with focusable, linked denial semantics covered by generated UI tests.
+archived: 2026-12-03
 
 ### DW-907: HFC1057 partial-class duplicate-attribute reachability fixture [`tests/Hexalith.FrontComposer.SourceTools.Tests/Parsing/`] — Roslyn CS0579 already errors on duplicate `[RequiresPolicy]` per type; HFC1057 may be unreachable for compiler-checked code. Add a partial-class fixture with one declaration per partial to test reachability. Owner: SourceTools test-completeness backlog. Sources: A18 / E33. Reconciliation: Row: DW-0176; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.4 SourceTools/schema-fingerprint follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.4 SourceTools/schema-fingerprint follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
 
@@ -1655,11 +1627,9 @@ archived: 2026-11-29
 
 ### DW-918: `ITenantScopedManifestGate` lacks "no tools" enumeration test [`src/Hexalith.FrontComposer.Shell/Infrastructure/Tenancy/ITenantScopedManifestGate.cs`] — AC15 demands "returns no tools when context invalid" but only `TenantContextResult` is exposed; no enumeration adapter. Owner: Epic 8 (MCP server / tool enumeration). Sources: A21. Reconciliation: Row: DW-0187; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.6 Shell/sample/accessibility follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.6 Shell/sample/accessibility follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 7-3-command-authorization-policies (Pass 3, 2026-05-02)"), 2026-08-27
-location: src/Hexalith.FrontComposer.Shell/Infrastructure/Tenancy/ITenantScopedManifestGate.cs
-reason: **D7 — `ITenantScopedManifestGate` lacks "no tools" enumeration test** [`src/Hexalith.FrontComposer.Shell/Infrastructure/Tenancy/ITenantScopedManifestGate.cs`] — AC15 demands "returns no tools when context invalid" but only `TenantContextResult` is exposed; no enumeration adapter. **Owner:** Epic 8 (MCP server / tool enumeration). Sources: A21. Reconciliation: Row: DW-0187; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.6 Shell/sample/accessibility follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.6 Shell/sample/accessibility follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
-status: open
-decision: 2026-11-29 Skipped. The current MCP SDK handler test verifies a caller missing its tenant sees an empty tool list even with registered tools.
+archived: 2026-12-03
 
 ### DW-919: User-visible failure affordance for `TenantContextException` [`src/Hexalith.FrontComposer.Shell/Infrastructure/Tenancy/TenantContextException.cs`] — Spec defers exact UI copy + placement to Product/UX (Advanced Elicitation Hardening Addendum Deferred Decisions table). Currently surfaces as raw `InvalidOperationException` to UI. Owner: Product/UX + Story 10-2. Sources: A12. Reconciliation: Row: DW-0188; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.6 Shell/sample/accessibility follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.6 Shell/sample/accessibility follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
 
@@ -1734,11 +1704,9 @@ archived: 2026-11-29
 
 ### DW-930: Lessons L01/L03/L06/L07/L08/L10 traceability annotations [`tests/.../`] — Spec references lessons but tests are not annotated with `[Trait("Lesson", "Lxx")]`. Process polish only. Owner: Future test-governance pass. Sources: B53. Reconciliation: Row: DW-0199; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.7 EventStore/release-governance follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.7 EventStore/release-governance follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 7-1-oidc-saml-authentication-integration (2026-05-01)"), 2026-08-27
-location: tests/.../
-reason: **D5 — Lessons L01/L03/L06/L07/L08/L10 traceability annotations** [`tests/.../`] — Spec references lessons but tests are not annotated with `[Trait("Lesson", "Lxx")]`. Process polish only. **Owner:** Future test-governance pass. Sources: B53. Reconciliation: Row: DW-0199; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.7 EventStore/release-governance follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.7 EventStore/release-governance follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
-status: open
-decision: 2026-11-29 Skipped. The original story was retired. Four of its six lesson IDs concern story authoring and have no truthful test mapping.
+archived: 2026-12-03
 
 ### DW-931: `FrontComposerAccessTokenProvider` Singleton lifetime closes off per-tenant token brokers [`Extensions/FrontComposerAuthenticationServiceExtensions.cs:36`] — Singleton is fine for v1 single-provider. Owner: Story 7-2 (multi-tenant scoping may want Scoped). Sources: B19. Reconciliation: Row: DW-0200; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.7 EventStore/release-governance follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.7 EventStore/release-governance follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
 
@@ -1806,11 +1774,9 @@ decision: 2026-11-29 Skipped. A manifest-version stamp and comparison policy are
 
 ### DW-940: Carryover W2/W3/W7 relocations (originally `Owner: Story 6-6`) — Relocations applied to the deferred-work entries below: W2 (generic-closure constraint analyzer for `AddViewOverride`) → Story 9-1 (build-time drift detection) or 9-4 (analyzer governance); W3 (`Context.DefaultBody` lambda captures stale snapshot — analyzer/generation-token check) → Story 9-1 or 9-4; W7 (`Context.FieldRenderer` unknown-field contract docs) → Story 9-5 (Diataxis docs site). Story 6-6 ACs do not include them; relocation reflects the fact that 6-6 scope is diagnostics catalog + boundaries, not generator-emit governance or contract docs. Reconciliation: Row: DW-0209; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.4; AC coverage: AC12, AC23, AC29, AC34; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.4.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.4; Evidence: section: code review of 6-6-build-time-validation-error-boundaries-and-diagnostics (2026-05-01).
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 6-6-build-time-validation-error-boundaries-and-diagnostics (2026-05-01)"), 2026-08-27
-location: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md
-reason: **D6 — Carryover W2/W3/W7 relocations (originally `Owner: Story 6-6`)** — Relocations applied to the deferred-work entries below: **W2** (generic-closure constraint analyzer for `AddViewOverride`) → Story 9-1 (build-time drift detection) or 9-4 (analyzer governance); **W3** (`Context.DefaultBody` lambda captures stale snapshot — analyzer/generation-token check) → Story 9-1 or 9-4; **W7** (`Context.FieldRenderer` unknown-field contract docs) → Story 9-5 (Diataxis docs site). Story 6-6 ACs do not include them; relocation reflects the fact that 6-6 scope is diagnostics catalog + boundaries, not generator-emit governance or contract docs. Reconciliation: Row: DW-0209; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.4; AC coverage: AC12, AC23, AC29, AC34; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.4.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.4; Evidence: section: code review of 6-6-build-time-validation-error-boundaries-and-diagnostics (2026-05-01).
-status: open
-decision: 2026-11-25 Skipped. The requested routing is historical and already recorded. DW-942, DW-943, and DW-947 track the actionable work.
+archived: 2026-12-03
 
 ### DW-941: AC10 hot-reload proof artefacts [story Dev Agent Record] — T8 hot-reload subtasks (Razor body edit reload, registration/contract/component/generic rebuild matrix) are box-checked without a script, recording, or note documenting what was exercised. Add a Hot-Reload Verification subsection listing edit categories tried + observed outcome. Supporting evidence per spec, not a CI gate. Owner: dev follow-up before 6-4 closure or deferred indefinitely. Reconciliation: Row: DW-0210; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.7; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.7.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.7; Evidence: section: code review of 6-4-level-4-full-component-replacement (2026-05-01).
 
@@ -1920,11 +1886,9 @@ decision: 2026-11-25 Skipped. The ledger calls for integer-tick arithmetic if a 
 
 ### DW-957: "No runtime registry, template registration, DI-per-domain renderer, or custom component hook" negative tests are absent (T10 sub-bullet) — writing tests that prove a negative against an entire architectural surface is high-cost / low-ROI; the constraint is verifiable via static code review and is enforced primarily by the explicit absence of new DI registrations in this diff. Re-introduce the obligation when Story 6-3 / 6-4 surfaces start adding registry-shaped types. Reconciliation: Row: DW-0226; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC5-AC13, AC26-AC29, AC33-AC34; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: section: code review of 6-1-level-1-annotation-overrides (2026-04-29).
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 6-1-level-1-annotation-overrides (2026-04-29)"), 2026-08-27
-location: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md
-reason: **F22 — "No runtime registry, template registration, DI-per-domain renderer, or custom component hook" negative tests are absent** (T10 sub-bullet) — writing tests that prove a negative against an entire architectural surface is high-cost / low-ROI; the constraint is verifiable via static code review and is enforced primarily by the explicit absence of new DI registrations in this diff. Re-introduce the obligation when Story 6-3 / 6-4 surfaces start adding registry-shaped types. Reconciliation: Row: DW-0226; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC5-AC13, AC26-AC29, AC33-AC34; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: section: code review of 6-1-level-1-annotation-overrides (2026-04-29).
-status: open
-decision: 2026-11-25 Skipped. The historical requirement described Level 1 in isolation. The current shell deliberately includes registries for Levels 2 through 4, so the original surface-wide negative test no longer represents the architecture.
+archived: 2026-12-03
 
 ### DW-958: Counter sample integration test only string-greps for `FormatRelativeTime`; verified.txt snapshot still shows absolute date (AC11 / T8) [`tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.CounterProjectionView_LoadedState_RendersColumnsAndFormatting.verified.txt`] — adding a render-time assertion that produces "Xd ago" requires injecting a near-now `TimeProvider` into the bUnit context and updating the verified snapshot. Source-level verification (the integration test asserts the helper call appears in generated source) covers AC11 today; revisit if the demo evidence becomes adopter-facing documentation. Reconciliation: Row: DW-0227; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC17-AC20, AC35; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.CounterProjectionView_LoadedState_RendersColumnsAndFormatting.verified.txt.
 
@@ -1934,11 +1898,9 @@ archived: 2026-11-29
 
 ### DW-959: ETag cache write race: telemetry `cache_outcome=miss` may diverge from served payload under concurrent writes [`src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore/EventStoreQueryClient.cs:39-58, 85`] — Pass-1 decision: accept eventual consistency (option b). Race window is small and observability-only; the served payload is correct. Re-tagging the activity at end-of-method based on resolved entry is the future fix if operator dashboards report confusion. Story 9-4 governance/AOT cleanup may revisit. Reconciliation: Row: DW-0228; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.7; Evidence: src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore/EventStoreQueryClient.cs:39-58, 85.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 5-6-build-time-infrastructure-enforcement-and-observability — Pass-1 follow-up (2026-04-27 bmad-code-review)"), 2026-08-27
-location: src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore/EventStoreQueryClient.cs:39-58
-reason: **F11 — ETag cache write race: telemetry `cache_outcome=miss` may diverge from served payload under concurrent writes** [`src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore/EventStoreQueryClient.cs:39-58, 85`] — Pass-1 decision: accept eventual consistency (option b). Race window is small and observability-only; the served payload is correct. Re-tagging the activity at end-of-method based on resolved entry is the future fix if operator dashboards report confusion. Story 9-4 governance/AOT cleanup may revisit. Reconciliation: Row: DW-0228; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.7; Evidence: src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore/EventStoreQueryClient.cs:39-58, 85.
-status: open
-decision: 2026-11-25 Skipped. The query uses a single captured cache entry for both lookup telemetry and any cached response. The result separately reports whether it was served from cache.
+archived: 2026-12-03
 
 ### DW-960: T8 sample/host OpenTelemetry snippet OR docs deferred to Story 9-5 [`samples/Counter/Counter.Web/Program.cs` unchanged] — Pass-1 decision: ratify deferral (option a). The no-exporter governance proof exists in `InfrastructureGovernanceTests.FrameworkAssemblies_DoNotReferenceProviderAssemblies`; the OpenTelemetry exporter recipe doc is owned by Story 9-5 (Diataxis docs site) per the existing Known Gaps row. Reconciliation: Row: DW-0229; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC17-AC20, AC35; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.7; Evidence: samples/Counter/Counter.Web/Program.cs.
 
@@ -1976,11 +1938,9 @@ archived: 2026-11-29
 
 ### DW-965: Outer catch overwrites inner failure tag with wrapping exception type [`src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore/EventStoreQueryClient.cs:200-210`] — `ProjectionSchemaMismatchException` outer catch tags `failure_category=ProjectionSchemaMismatchException` overwriting inner `JsonException`/`InvalidOperationException` cause. Operators see only the wrapping type. Defer to diagnostic-catalog tightening. Reconciliation: Row: DW-0234; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.7; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.7.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.7; Evidence: src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore/EventStoreQueryClient.cs:200-210.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 5-6-build-time-infrastructure-enforcement-and-observability — Pass-1 follow-up (2026-04-27 bmad-code-review)"), 2026-08-27
-location: src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore/EventStoreQueryClient.cs:200-210
-reason: **F42 — Outer catch overwrites inner failure tag with wrapping exception type** [`src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore/EventStoreQueryClient.cs:200-210`] — `ProjectionSchemaMismatchException` outer catch tags `failure_category=ProjectionSchemaMismatchException` overwriting inner `JsonException`/`InvalidOperationException` cause. Operators see only the wrapping type. Defer to diagnostic-catalog tightening. Reconciliation: Row: DW-0234; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.7; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.7.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.7; Evidence: src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore/EventStoreQueryClient.cs:200-210.
-status: open
-decision: 2026-11-25 Skipped. The outer query catch already preserves the underlying cause set by the fresh HTTP 200 schema parser. DW-964 verifies that wrapping behavior.
+archived: 2026-12-03
 
 ### DW-966: `SafeIdentifier` silently truncates correlation/message IDs at 64 chars without indicator [`src/Hexalith.FrontComposer.Shell/Infrastructure/Telemetry/FrontComposerTelemetry.cs:127-167`] — ULIDs (26) / GUID-N (32) fit. UUIDv7+suffix or long correlation values silently lose discriminator. Revisit when upstream contract demands longer IDs. Reconciliation: Row: DW-0235; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.7; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.7.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.7; Evidence: src/Hexalith.FrontComposer.Shell/Infrastructure/Telemetry/FrontComposerTelemetry.cs:127-167.
 
@@ -1990,11 +1950,9 @@ archived: 2026-11-29
 
 ### DW-967: `BoundCategory` returns null for inputs producing zero sanitized chars [`FrontComposerTelemetry.cs:130-145`] — `SetFailure(null)` returns silently without status. Real risk theoretical for type names; cosmetic edge. Reconciliation: Row: DW-0236; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.7; Evidence: FrontComposerTelemetry.cs:130-145.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 5-6-build-time-infrastructure-enforcement-and-observability — Pass-1 follow-up (2026-04-27 bmad-code-review)"), 2026-08-27
-location: FrontComposerTelemetry.cs:130-145
-reason: **F44 — `BoundCategory` returns null for inputs producing zero sanitized chars** [`FrontComposerTelemetry.cs:130-145`] — `SetFailure(null)` returns silently without status. Real risk theoretical for type names; cosmetic edge. Reconciliation: Row: DW-0236; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.7; Evidence: FrontComposerTelemetry.cs:130-145.
-status: open
-decision: 2026-11-25 Skipped. All nonblank input now produces at least one sanitized character. Null and whitespace still intentionally represent an absent category.
+archived: 2026-12-03
 
 ### DW-968: `ReadCorrelationIdAsync` raw `commandType` vs sanitized span tag [`EventStoreCommandClient.cs:163-184`] — `FullName` reflection-bounded so safe; consistency drift only. Reconciliation: Row: DW-0237; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.4; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.4.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.4, Story 11.7; Evidence: EventStoreCommandClient.cs:163-184.
 
@@ -2054,11 +2012,9 @@ decision: 2026-11-25 Skipped. The fixed window is a supported default. The reque
 
 ### DW-976: Generated baseline scanner FP risk on Verify snapshots referencing provider names [`InfrastructureGovernanceTests.cs:ScanGeneratedBaselines`] — No current snapshot references provider namespaces; tighten matcher to `using` line discipline if/when Verify fixtures legitimately quote them. Reconciliation: Row: DW-0245; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC12, AC23, AC29, AC34; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: InfrastructureGovernanceTests.cs:ScanGeneratedBaselines.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 5-6-build-time-infrastructure-enforcement-and-observability — Pass-1 follow-up (2026-04-27 bmad-code-review)"), 2026-08-27
-location: InfrastructureGovernanceTests.cs:ScanGeneratedBaselines
-reason: **F53 — Generated baseline scanner FP risk on Verify snapshots referencing provider names** [`InfrastructureGovernanceTests.cs:ScanGeneratedBaselines`] — No current snapshot references provider namespaces; tighten matcher to `using` line discipline if/when Verify fixtures legitimately quote them. Reconciliation: Row: DW-0245; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC12, AC23, AC29, AC34; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: InfrastructureGovernanceTests.cs:ScanGeneratedBaselines.
-status: open
-decision: 2026-11-25 Skipped. The snapshot check already examines using directives. A separate scanner checks generated C# directly and no current snapshot exhibits the proposed false positive.
+archived: 2026-12-03
 
 ### DW-977: `ProjectionFallbackRefreshScheduler.TriggerFallbackOnceAsync` activity has no `ProjectionType` tag [`ProjectionFallbackRefreshScheduler.cs:122-148`] — Aggregate fallback span only; per-lane child spans not yet emitted by `RefreshLaneAsync(...)`. Defer to richer per-lane observability when operator demand surfaces. Reconciliation: Row: DW-0246; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionFallbackRefreshScheduler.cs:122-148.
 
@@ -2124,11 +2080,9 @@ decision: 2026-11-25 Skipped. The lock serializes registration and teardown. The
 
 ### DW-986: `BadgeCountChangedArgs` property-shadowing pattern
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 3-7-command-palette-e2e-and-scorer-bench (2026-04-25 bmad-code-review)"), 2026-08-27
-location: src/Hexalith.FrontComposer.Contracts/Badges/BadgeCountChangedArgs.cs:781-786
-reason: **`BadgeCountChangedArgs` property-shadowing pattern** [`src/Hexalith.FrontComposer.Contracts/Badges/BadgeCountChangedArgs.cs:781-786`] — Blind Hunter flagged as Critical structural-equality break, but the C# 12 idiom `record Foo(Type X) { public Type X { get; init; } = X ?? throw ...; }` is the documented canonical pattern for adding validation to record positional parameters (the explicit `init` body initializer references the primary-ctor parameter, not the property). Runtime behaviour change (null-now-throws) is captured separately as Patch P13/P14 — defer the structural concern. Reconciliation: Row: DW-0255; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.7 EventStore/release-governance follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.7 EventStore/release-governance follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
-status: open
-decision: 2026-11-25 Skipped. The record initializer already preserves equality and provides the intended null guard. The original concern was rejected.
+archived: 2026-12-03
 
 ### DW-987: `registerPaletteKeyFilter` ArrowUp/Down preventDefault breaks caret navigation in long search-input queries
 
@@ -2391,11 +2345,9 @@ archived: 2026-09-18
 
 ### DW-1025: Plural-unaware `"1 results"` live-region string
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of story 3-4-fccommandpalette-and-keyboard-shortcuts — Chunk 1 review (2026-04-21 pass 5)"), 2026-08-27
-location: tests/Hexalith.FrontComposer.Shell.Tests/Components/Layout/FcCommandPaletteTests.cs:88
-reason: **Plural-unaware `"1 results"` live-region string** — F-14 from Pass 3; v1.x resource polish (ICU message format or separate singular/plural keys). `tests/Hexalith.FrontComposer.Shell.Tests/Components/Layout/FcCommandPaletteTests.cs:88` Reconciliation: Row: DW-0294; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: section: code review of story 3-4-fccommandpalette-and-keyboard-shortcuts — Chunk 1 review (2026-04-21 pass 5).
-status: open
-decision: 2026-11-26 Skipped. Story 13.2 superseded the result-count announcement. The palette announces only the no-results case.
+archived: 2026-12-03
 
 ### DW-1026: `NavigationManager.ToAbsoluteUri(targetUrl)` throws on malformed `targetUrl`
 
@@ -2525,11 +2477,9 @@ archived: 2026-09-18
 
 ### DW-1046: `IsChordPrefix` linear `O(N)` per keystroke
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of story 3-4-fccommandpalette-and-keyboard-shortcuts (2026-04-20)"), 2026-08-27
-location: src/Hexalith.FrontComposer.Shell/Shortcuts/ShortcutService.cs:IsChordPrefix
-reason: **`IsChordPrefix` linear `O(N)` per keystroke** — `ShortcutService.IsChordPrefix` scans `_entries.Keys` for any `StartsWith(prefix + " ")` on every bare-letter keystroke that reaches the service. Deferred because realistic adopter shortcut counts stay under 50, well below any perceptible keystroke budget. Revisit if an adopter registers hundreds of chord bindings or if profiler traces surface this as a hotspot. `src/Hexalith.FrontComposer.Shell/Shortcuts/ShortcutService.cs:IsChordPrefix` Reconciliation: Row: DW-0315; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: section: code review of story 3-4-fccommandpalette-and-keyboard-shortcuts (2026-04-20).
-status: open
-decision: 2026-11-26 Skipped. Duplicates DW-1029. No profile or large binding catalog meets the reopening condition.
+archived: 2026-12-03
 
 ### DW-1047: Invalid-tier log-spam circuit breaker (DN3 promoted to defer)
 
@@ -2781,11 +2731,9 @@ decision: 2026-08-27 Implement change — Implement the behavior requested by DW
 
 ### DW-1085: Task 7.2 `_Imports.razor`
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of story 2-1 (2026-04-15)"), 2026-08-27
-location: _Imports.razor
-reason: **Task 7.2 `_Imports.razor`** — Counter.Web should have `@using Counter.Domain` added so `<IncrementCommandForm />` can be used without a FQN. Cosmetic; current FQN usage works. Reconciliation: Row: DW-0354; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC17-AC20, AC35; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: section: code review of story 2-1 (2026-04-15).
-status: open
-decision: 2026-11-26 Skipped. Counter.Web uses density-aware renderer components with local imports. The directly mounted fully qualified form was removed.
+archived: 2026-12-03
 
 ### DW-1086: Parent-driven `OnParametersSet` on generated form
 
@@ -2909,11 +2857,9 @@ archived: 2026-09-18
 
 ### DW-1106: PrefersReducedMotion bUnit assertion (`Renderer_CompactInline_PrefersReducedMotionHonored`)
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: Story 2-2 Session D (2026-04-16) — bUnit-vs-spec gap"), 2026-08-27
-location: fc-expandinrow.js
-reason: **PrefersReducedMotion bUnit assertion (`Renderer_CompactInline_PrefersReducedMotionHonored`)** — the renderer hands an `ElementReference` to `initializeExpandInRow`; the reduced-motion check happens inside the JS module and is not visible to bUnit. The contract is verified via the JS module file (`fc-expandinrow.js`); end-to-end behavior is exercised by the deferred Task 13.3 E2E pass. Reconciliation: Row: DW-0375; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: section: Story 2-2 Session D (2026-04-16) — bUnit-vs-spec gap.
-status: open
-decision: 2026-11-26 Skipped. The bUnit renderer test already verifies the interop boundary. The Quality JavaScript test exercises the actual reduced-motion behavior, which bUnit cannot run.
+archived: 2026-12-03
 
 ### DW-1107: Manual keyboard walk-through (Task 12.2)
 
@@ -3266,11 +3212,9 @@ archived: 2026-09-18
 
 ### DW-1158: `PersistencePrecedenceTests` deterministic channel-level hook (Task 10.13)
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: story 3-1-shell-layout-theme-and-typography (2026-04-18)"), 2026-08-27
-location: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md
-reason: **`PersistencePrecedenceTests` deterministic channel-level hook (Task 10.13)** — needed `InternalsVisibleTo` + a test-only `ManualResetEventSlim` exposed by `LocalStorageService`. The spec design (Challenge-from-Critical-Perspective rewrite) is sound but the instrumentation has non-trivial footprint on the production type. **Defer target:** add the hook alongside the SignalR reconciliation work in Epic 5-4 where the same channel-test-harness pattern is needed. Reconciliation: Row: DW-0427; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.4; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.4.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.4, Story 11.7; Evidence: section: story 3-1-shell-layout-theme-and-typography (2026-04-18).
-status: open
-decision: 2026-11-27 Skipped. The proposed test and production hook are obsolete. LocalStorageServiceTests controls the real drain through JS completion gates and FlushAsync, covering write/remove ordering and persisted state.
+archived: 2026-12-03
 
 ### DW-1159: `FrontComposerShellParameterSurfaceTests` snapshot + full bUnit render tests (Task 10.1)
 
@@ -3292,11 +3236,9 @@ archived: 2026-09-18
 
 ### DW-1162: `PaletteResultCountTemplate` not plural-aware
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 3-4-fccommandpalette-and-keyboard-shortcuts (2026-04-21 pass 3)"), 2026-08-27
-location: src/Hexalith.FrontComposer.Shell/Resources/FcShellResources.resx
-reason: **`PaletteResultCountTemplate` not plural-aware** — renders "1 results" / "1 résultats" for single-result case. v1.x a11y polish. `src/Hexalith.FrontComposer.Shell/Resources/FcShellResources.resx + .fr.resx` Reconciliation: Row: DW-0431; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC17-AC20, AC35; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: section: code review of 3-4-fccommandpalette-and-keyboard-shortcuts (2026-04-21 pass 3).
-status: open
-decision: 2026-11-27 Skipped. The palette no longer renders or announces a positive result count. The current live region has a dedicated no-results announcement.
+archived: 2026-12-03
 
 ### DW-1163: Turkish `İ` → combining marks via `ToLowerInvariant`
 
@@ -3334,11 +3276,9 @@ decision: 2026-11-27 Skipped. There is no adopter profile showing the recorded p
 
 ### DW-1168: Registrar / `ShortcutService` scoped test-fixture reuse hygiene
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 3-4-fccommandpalette-and-keyboard-shortcuts (2026-04-21 pass 3)"), 2026-08-27
-location: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md
-reason: **Registrar / `ShortcutService` scoped test-fixture reuse hygiene** — bUnit fixtures reusing the same `Services` container see stale registrations across tests. Test-infrastructure concern. **Defer target:** `LayoutComponentTestBase` refresh when Shell.Tests fixtures are next revisited. Reconciliation: Row: DW-0437; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: section: code review of 3-4-fccommandpalette-and-keyboard-shortcuts (2026-04-21 pass 3).
-status: open
-decision: 2026-11-27 Skipped. Layout component tests now construct a fresh BunitContext and scoped services per test case. The shared-container premise no longer applies.
+archived: 2026-12-03
 
 ### DW-1169: Remaining spec-named tests (D3 option c — ~33 tests)
 
@@ -3368,11 +3308,9 @@ archived: 2026-11-29
 
 ### DW-1173: `FrontComposerShortcutRegistrar` slash handler does not wrap `DataGridFocusScope.IsFocusWithinDataGridAsync` in try/catch
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 4-3-datagrid-filtering-sorting-and-search (2026-04-24 pass 2)"), 2026-08-27
-location: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md
-reason: **`FrontComposerShortcutRegistrar` slash handler does not wrap `DataGridFocusScope.IsFocusWithinDataGridAsync` in try/catch** — A JS-interop failure (disconnected circuit, disposed module) bubbles unhandled out of the shortcut pump. Defensive `try/catch` returning `false` would align with other shortcut handlers. Reconciliation: Row: DW-0442; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: section: code review of 4-3-datagrid-filtering-sorting-and-search (2026-04-24 pass 2).
-status: open
-decision: 2026-11-27 Skipped. The current slash shortcut uses FocusSolePageSearchAsync with JS failure handling. The cited focus call remains only on an obsolete compatibility path.
+archived: 2026-12-03
 
 ### DW-1174: `FcStatusFilterChips.HumanizeSlotName` returns raw `slot.ToString()`
 
@@ -3432,11 +3370,9 @@ decision: 2026-11-27 Skipped. Accepted synchronous subscriber delivery. The docu
 
 ### DW-1183: Handler added during `Apply` silently misses the in-flight transition [`ReconnectionReconciliationState.cs:90-103`] — Snapshot-iteration via `[.. _handlers]` follows the conventional concurrency tradeoff (don't invoke under lock). Mid-flight subscribers can miss a single Reconciling→Refreshed flip if mounting concurrently. Acceptable given the 3s message TTL and rarity of the race; revisit only if a UX regression surfaces. Reconciliation: Row: DW-0452; Accepted constraint 2026-05-13; Disposition: accepted-with-risk; Risk: likelihood low, impact low; Release risk: mid-flight subscriber may miss one short-lived marker; Downstream impact: transient reconnect notice only; Owner: Shell runtime owner; Review by: 2026-06-30; Reopen trigger: UX report of missing reconnection marker; Validation: ReconnectionReconciliationState snapshot iteration review.; Evidence: ReconnectionReconciliationState.cs:90-103.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 5-4-reconnection-reconciliation-and-batched-updates (2026-04-26 bmad-code-review Pass-1)"), 2026-08-27
-location: ReconnectionReconciliationState.cs:90-103
-reason: **W2 — Handler added during `Apply` silently misses the in-flight transition** [`ReconnectionReconciliationState.cs:90-103`] — Snapshot-iteration via `[.. _handlers]` follows the conventional concurrency tradeoff (don't invoke under lock). Mid-flight subscribers can miss a single Reconciling→Refreshed flip if mounting concurrently. Acceptable given the 3s message TTL and rarity of the race; revisit only if a UX regression surfaces. Reconciliation: Row: DW-0452; Accepted constraint 2026-05-13; Disposition: accepted-with-risk; Risk: likelihood low, impact low; Release risk: mid-flight subscriber may miss one short-lived marker; Downstream impact: transient reconnect notice only; Owner: Shell runtime owner; Review by: 2026-06-30; Reopen trigger: UX report of missing reconnection marker; Validation: ReconnectionReconciliationState snapshot iteration review.; Evidence: ReconnectionReconciliationState.cs:90-103.
-status: open
-decision: 2026-11-27 Skipped. The current SnapshotPublisher already atomically registers and replays the current snapshot by default. Opting out of replay is explicit.
+archived: 2026-12-03
 
 ### DW-1184: `IState<LoadedPageState>` dependency in `ProjectionFallbackRefreshScheduler` is a Fluxor anti-pattern [`ProjectionFallbackRefreshScheduler.cs:8`] — Services should observe state via reducers/effects, not by holding `IState<>` directly. Refactor to dispatch a Compare action and let a reducer compute Changed. Defer target: Story 5-5 or 5-6 architectural cleanup. Reconciliation: Row: DW-0453; Split to Shell architecture cleanup 2026-05-13; Disposition: split-to-named-story; Reason: Fluxor service-state dependency refactor is architectural cleanup, not release blocker; Residual release-gate risk: low.; Evidence: ProjectionFallbackRefreshScheduler.cs:8.
 
@@ -3506,11 +3442,9 @@ archived: 2026-09-18
 
 ### DW-1194: `ProjectionFallbackPollingDriver` positional parameter ordering hazard [`ProjectionFallbackPollingDriver.cs:1147-1162`] — Optional trailing parameter is conventional; existing tests pass. Document in adopter migration notes. Reconciliation: Row: DW-0463; Accepted constraint 2026-05-13; Disposition: accepted-with-risk; Risk: likelihood low, impact low; Release risk: optional trailing parameter remains conventional; Downstream impact: internal constructor readability only; Owner: Shell runtime owner; Review by: 2026-06-30; Reopen trigger: constructor parameter bug recurs; Validation: ProjectionFallbackPollingDriver tests.; Evidence: ProjectionFallbackPollingDriver.cs:1147-1162.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 5-5-command-idempotency-and-optimistic-updates (2026-04-26)"), 2026-08-27
-location: ProjectionFallbackPollingDriver.cs:1147-1162
-reason: **D3 — `ProjectionFallbackPollingDriver` positional parameter ordering hazard** [`ProjectionFallbackPollingDriver.cs:1147-1162`] — Optional trailing parameter is conventional; existing tests pass. Document in adopter migration notes. Reconciliation: Row: DW-0463; Accepted constraint 2026-05-13; Disposition: accepted-with-risk; Risk: likelihood low, impact low; Release risk: optional trailing parameter remains conventional; Downstream impact: internal constructor readability only; Owner: Shell runtime owner; Review by: 2026-06-30; Reopen trigger: constructor parameter bug recurs; Validation: ProjectionFallbackPollingDriver tests.; Evidence: ProjectionFallbackPollingDriver.cs:1147-1162.
-status: open
-decision: 2026-11-27 Skipped. The cited optional trailing parameter no longer exists. The public constructor uses the required arguments and the internal overload takes an explicit clock.
+archived: 2026-12-03
 
 ### DW-1195: Resolve-before-Register grace window [`PendingCommandStateService.cs:980-985`] — Buffering design needs cross-team alignment; current behavior (drop unknown observation) is documented per spec. Reconciliation: Row: DW-0464; Accepted constraint 2026-05-13; Disposition: accepted-with-risk; Risk: likelihood medium, impact low; Release risk: unknown observations before registration are intentionally dropped; Downstream impact: rare status race; Owner: pending-command owner; Review by: 2026-06-30; Reopen trigger: provider-backed status arrives before registration in production; Validation: PendingCommandStateService behavior review.; Evidence: PendingCommandStateService.cs:980-985.
 
@@ -3770,11 +3704,9 @@ decision: 2026-11-27 Skipped. A read-only render context intentionally applies t
 
 ### DW-1232: `ProjectionSlotRegistry` constructor enumerates `IEnumerable<ProjectionSlotDescriptorSource>` once at startup; post-startup registrations invisible [`ProjectionSlotRegistry.cs:194-198`] — Story 6-3 explicitly scopes registration to startup wiring; runtime add/remove is anti-pattern. Reconciliation: Row: DW-0501; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotRegistry.cs:194-198.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group B — Shell Runtime (2026-04-30)"), 2026-08-27
-location: ProjectionSlotRegistry.cs:194-198
-reason: GB-D4 — `ProjectionSlotRegistry` constructor enumerates `IEnumerable<ProjectionSlotDescriptorSource>` once at startup; post-startup registrations invisible [`ProjectionSlotRegistry.cs:194-198`] — Story 6-3 explicitly scopes registration to startup wiring; runtime add/remove is anti-pattern. Reconciliation: Row: DW-0501; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotRegistry.cs:194-198.
-status: open
-decision: 2026-11-27 Skipped. The Level 3 registration contract explicitly builds and freezes the descriptor snapshot at startup.
+archived: 2026-12-03
 
 ### DW-1233: `Resolve` does not log telemetry on null-return / ambiguous-flag fall-through [`ProjectionSlotRegistry.cs:202-216`] — defer to Story 6-6 rich runtime diagnostics per spec lines 461-462. Reconciliation: Row: DW-0502; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.7; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.7.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.7; Evidence: ProjectionSlotRegistry.cs:202-216.
 
@@ -3806,11 +3738,9 @@ decision: 2026-11-27 Skipped. The Level 3 contract requires the exact closed Fie
 
 ### DW-1237: `ContainsGenericParameters` vs `IsGenericTypeDefinition` for open-generic detection [`ProjectionSlotRegistry.cs:290`] — both reject the same set of relevant cases for IComponent types. Reconciliation: Row: DW-0506; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotRegistry.cs:290.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group B — Shell Runtime (2026-04-30)"), 2026-08-27
-location: ProjectionSlotRegistry.cs:290
-reason: GB-D9 — `ContainsGenericParameters` vs `IsGenericTypeDefinition` for open-generic detection [`ProjectionSlotRegistry.cs:290`] — both reject the same set of relevant cases for IComponent types. Reconciliation: Row: DW-0506; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotRegistry.cs:290.
-status: open
-decision: 2026-11-27 Skipped. ContainsGenericParameters already rejects both open definitions and partially open component types.
+archived: 2026-12-03
 
 ### DW-1238: `ProjectionRole?` not validated via `Enum.IsDefined` in `AddSlotOverride` [`ProjectionSlotServiceCollectionExtensions.cs:122`] — defensible; runtime resolve simply finds no entry on undefined enum value. Reconciliation: Row: DW-0507; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotServiceCollectionExtensions.cs:122.
 
@@ -3820,11 +3750,9 @@ archived: 2026-11-29
 
 ### DW-1239: Cross-field exact-role + role-agnostic coexistence not exercised by tests [`ProjectionSlotRegistryTests.cs`] — covered indirectly by `Resolve_DifferentField_ReturnsNull`. Reconciliation: Row: DW-0508; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotRegistryTests.cs.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group B — Shell Runtime (2026-04-30)"), 2026-08-27
-location: ProjectionSlotRegistryTests.cs
-reason: GB-D11 — Cross-field exact-role + role-agnostic coexistence not exercised by tests [`ProjectionSlotRegistryTests.cs`] — covered indirectly by `Resolve_DifferentField_ReturnsNull`. Reconciliation: Row: DW-0508; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotRegistryTests.cs.
 status: done 2026-11-29
-resolution: The registry test proves independent exact-role and role-agnostic resolution across two fields and descriptor sources. Implementation e6677bc31d0c70d3d57b3d42cbf8edba12f465c5.
+origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group B — Shell Runtime (2026-04-30)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1240: Concurrent registration / Resolve+Register interleaving not tested [`ProjectionSlotRegistryTests.cs`] — constructor-only registration model; concurrent Resolve is `ConcurrentDictionary`-safe by .NET contract. Reconciliation: Row: DW-0509; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotRegistryTests.cs.
 
@@ -3866,19 +3794,15 @@ decision: 2026-11-29 Skipped. The descriptor collection exposes selectable overr
 
 ### DW-1245: `AddOrUpdate` factory may execute multiple times under contention, duplicating HFC1040 logs [`ProjectionSlotRegistry.cs:262-278`] — constructor-only registration so contention is process-rare; benign log noise if it ever fires twice. Reconciliation: Row: DW-0514; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.2; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.2.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.2; Evidence: ProjectionSlotRegistry.cs:262-278.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group B — Shell Runtime (2026-04-30)"), 2026-08-27
-location: ProjectionSlotRegistry.cs:262-278
-reason: GB-D17 — `AddOrUpdate` factory may execute multiple times under contention, duplicating HFC1040 logs [`ProjectionSlotRegistry.cs:262-278`] — constructor-only registration so contention is process-rare; benign log noise if it ever fires twice. Reconciliation: Row: DW-0514; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.2; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.2.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.2; Evidence: ProjectionSlotRegistry.cs:262-278.
-status: open
-decision: 2026-11-29 Skipped. Registration runs within one constructor and has no concurrent mutation entry point.
+archived: 2026-12-03
 
 ### DW-1246: `RegistryKey.FieldName` is ordinal case-sensitive without explicit comparer (Group A B1 carry-forward) [`ProjectionSlotRegistry.cs:325`] — generated `Field.Name` from generator metadata is canonical exact-case; risk only on hand-built descriptors which are out of v1 scope. Reconciliation: Row: DW-0515; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotRegistry.cs:325.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group B — Shell Runtime (2026-04-30)"), 2026-08-27
-location: ProjectionSlotRegistry.cs:325
-reason: GB-D18 — `RegistryKey.FieldName` is ordinal case-sensitive without explicit comparer (Group A B1 carry-forward) [`ProjectionSlotRegistry.cs:325`] — generated `Field.Name` from generator metadata is canonical exact-case; risk only on hand-built descriptors which are out of v1 scope. Reconciliation: Row: DW-0515; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotRegistry.cs:325.
-status: open
-decision: 2026-11-29 Skipped. The key explicitly uses ordinal equality and tests verify case-sensitive matching.
+archived: 2026-12-03
 
 ### DW-1247: `MakeGenericType` reflection exceptions if `FieldSlotContext<,>` ever gains generic constraints [`ProjectionSlotRegistry.cs:300-302`] — theoretical; `FieldSlotContext<,>` has no constraints today. Reconciliation: Row: DW-0516; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC14-AC16, AC30; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotRegistry.cs:300-302.
 
@@ -3910,11 +3834,9 @@ status: open
 
 ### DW-1251: Identical descriptors emitted by two sources rely on record equality for dedupe (Group A B7 carry-forward) [`ProjectionSlotRegistry.cs:266`] — works for default record equality; subclass/derived-record adopters out of v1 scope. Reconciliation: Row: DW-0520; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotRegistry.cs:266.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group B — Shell Runtime (2026-04-30)"), 2026-08-27
-location: ProjectionSlotRegistry.cs:266
-reason: GB-D23 — Identical descriptors emitted by two sources rely on record equality for dedupe (Group A B7 carry-forward) [`ProjectionSlotRegistry.cs:266`] — works for default record equality; subclass/derived-record adopters out of v1 scope. Reconciliation: Row: DW-0520; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotRegistry.cs:266.
-status: open
-decision: 2026-11-29 Skipped. ProjectionSlotDescriptor is sealed and the existing equality check deduplicates identical descriptors.
+archived: 2026-12-03
 
 ### DW-1252: `AddSlotOverride` does not check that the property selected by `field` exists / is readable on `TProjection` [`ProjectionSlotServiceCollectionExtensions.cs:126`] — `ProjectionSlotSelector.Parse` already validates expression shape; existence is intrinsic to the typed selector. Reconciliation: Row: DW-0521; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotServiceCollectionExtensions.cs:126.
 
@@ -3962,11 +3884,9 @@ status: open
 
 ### DW-1258: Test does not assert which validation gate rejects `OpenGenericSlot<>` [`ProjectionSlotRegistryTests.cs:67-73`] — refactor risk only; current test passes whether the open-generic check or the closed-generic context-type check rejects it. Reconciliation: Row: DW-0527; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotRegistryTests.cs:67-73.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group B — Shell Runtime (2026-04-30)"), 2026-08-27
-location: ProjectionSlotRegistryTests.cs:67-73
-reason: GB-D30 — Test does not assert which validation gate rejects `OpenGenericSlot<>` [`ProjectionSlotRegistryTests.cs:67-73`] — refactor risk only; current test passes whether the open-generic check or the closed-generic context-type check rejects it. Reconciliation: Row: DW-0527; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotRegistryTests.cs:67-73.
 status: done 2026-11-29
-resolution: The registry test checks the structured HFC1039 reason for both open generic component forms and verifies fallback. Implementation eb76b6d36188887300625b24641da23235e46f15.
+origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group B — Shell Runtime (2026-04-30)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1259: `ProjectionSlotDescriptor` record equality includes `ContractVersion`; identical-component re-registration with bumped version triggers false HFC1040 [`ProjectionSlotRegistry.cs:266`] — bumping `ContractVersion` mid-process is a non-scenario; if it occurs, HFC1040 + a follow-on HFC1041 will fire correctly. Reconciliation: Row: DW-0528; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC14-AC16, AC30; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.2; Evidence: ProjectionSlotRegistry.cs:266.
 
@@ -4039,43 +3959,33 @@ status: open
 
 ### DW-1269: `markup.ShouldNotContain("fluent-data-grid")` and `>Last changed<` text-anchored assertions are FluentUI-version brittle [`tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs:174,259`] — defer to Story 10-2 visual specimen coverage which establishes a stable rendering harness. Reconciliation: Row: DW-0538; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC17-AC20, AC35; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs:174,259.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
-location: markup.Sh
-reason: GC-D6 — `markup.ShouldNotContain("fluent-data-grid")` and `>Last changed<` text-anchored assertions are FluentUI-version brittle [`tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs:174,259`] — defer to Story 10-2 visual specimen coverage which establishes a stable rendering harness. Reconciliation: Row: DW-0538; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC17-AC20, AC35; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs:174,259.
 status: done 2026-11-29
-resolution: Counter override tests use typed grid queries and semantic header labels while checking the seeded fallback row. Implementation d91ce1625630332d0c939237e16f73016536a360.
+origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1270: `CounterCardLayoutTemplate.Context?.DefaultBody` null-conditional masks contract violations when `Context` is null [`samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor:31`] — `[Parameter, EditorRequired]` should prevent null Context. Defensive `?.` matches Story 6-2 template pattern. Revisit alongside Story 6-6 runtime diagnostic policy. Reconciliation: Row: DW-0539; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.2; AC coverage: AC17-AC20, AC35; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.2.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor:31.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
-location: samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor:31
-reason: GC-D7 — `CounterCardLayoutTemplate.Context?.DefaultBody` null-conditional masks contract violations when `Context` is null [`samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor:31`] — `[Parameter, EditorRequired]` should prevent null Context. Defensive `?.` matches Story 6-2 template pattern. Revisit alongside Story 6-6 runtime diagnostic policy. Reconciliation: Row: DW-0539; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.2; AC coverage: AC17-AC20, AC35; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.2.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor:31.
 status: done 2026-11-29
-resolution: The Counter card template reports absent required context and renders the default body for a valid empty projection. Implementation 0bc5c4d91cfa09f54f2b56e5e34b61ad357fba06.
+origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1271: `<FluentCard role="article">` lacks `aria-labelledby` [`samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor:14`] — sample a11y polish; out of Story 6-3 contract scope; defer to Story 10-2 visual/a11y specimen pass. Reconciliation: Row: DW-0540; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC17-AC20, AC35; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor:14.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
-location: samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor:14
-reason: GC-D8 — `<FluentCard role="article">` lacks `aria-labelledby` [`samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor:14`] — sample a11y polish; out of Story 6-3 contract scope; defer to Story 10-2 visual/a11y specimen pass. Reconciliation: Row: DW-0540; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC17-AC20, AC35; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor:14.
 status: done 2026-11-29
-resolution: Counter articles take their accessible names from their own visible identifiers and use an explicit name when an identifier is blank. Implementation 3c910de2f5d8856a037700eaccd00743d194512f.
+origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1272: Cross-projection slot-isolation negative test (slot for CounterProjection should not bleed into StatusProjection) [`tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs`] — isolation enforced by `RegistryKey.ProjectionType` reference equality; negative test would be combinatorial bloat. Reconciliation: Row: DW-0541; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
-location: tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs
-reason: GC-D9 — Cross-projection slot-isolation negative test (slot for CounterProjection should not bleed into StatusProjection) [`tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs`] — isolation enforced by `RegistryKey.ProjectionType` reference equality; negative test would be combinatorial bloat. Reconciliation: Row: DW-0541; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs.
 status: done 2026-11-29
-resolution: A generated sibling fixture with the same bounded context, field and role verifies the Counter slot is isolated by projection type. Implementation b4d06e4a4e0f89dc0df17c908148e378f1ec1f65.
+origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1273: Inline `Style="..."` on `FluentStack`/`FluentCard` violates strict CSP `style-src 'self'` [`samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor:7,11,14`] — sample CSP discipline polish; not a Story 6-3 spec violation. Reconciliation: Row: DW-0542; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC17-AC20, AC35; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor:7,11,14.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
-location: samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor:7
-reason: GC-D10 — Inline `Style="..."` on `FluentStack`/`FluentCard` violates strict CSP `style-src 'self'` [`samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor:7,11,14`] — sample CSP discipline polish; not a Story 6-3 spec violation. Reconciliation: Row: DW-0542; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC17-AC20, AC35; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor:7,11,14.
 status: done 2026-11-29
-resolution: Scoped Counter card styles preserve the layout without inline layout styles, verified through the Chromium fixture. Implementation 70d07ebc18669dbc6f6473cac45f637de66f0361.
+origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1274: `CounterCountSlot` uses `<span><strong>` instead of spec-recommended `FluentBadge` shape [`samples/Counter/Counter.Web/Components/Slots/CounterCountSlot.razor:5-7`] — spec line 225 explicitly says recommended shapes are non-normative; current shape preserves typed-identity / default-callable / soft-fail invariants. Reconciliation: Row: DW-0543; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC17-AC20, AC35; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: samples/Counter/Counter.Web/Components/Slots/CounterCountSlot.razor:5-7.
 
@@ -4093,11 +4003,9 @@ status: open
 
 ### DW-1276: Throwing-slot scenario not exercised at Counter sample level (AC11) [`tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs`] — defer to Story 6-6; minimal isolation owned by Group B Dismissed item #1 (Blazor outer error boundary). Reconciliation: Row: DW-0545; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC17-AC20, AC35; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
-location: tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs
-reason: GC-D13 — Throwing-slot scenario not exercised at Counter sample level (AC11) [`tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs`] — defer to Story 6-6; minimal isolation owned by Group B Dismissed item #1 (Blazor outer error boundary). Reconciliation: Row: DW-0545; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC17-AC20, AC35; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs.
 status: done 2026-11-29
-resolution: Exercise a throwing typed slot in the generated Counter view and verify HFC2115 plus recovery of the count and adjacent cells. Implementation d65245d3a6fbceedb346f108a26013118eba28f9.
+origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1277: Recursion-guard (RenderDefault same-field bypass) test not in Counter slot [`samples/Counter/Counter.Web/Components/Slots/CounterCountSlot.razor`] — covered at Shell layer in `FcFieldSlotHostTests.RenderDefault fallback path` (Group B GB-P2); spec D15 same-field bypass discipline lives at the Shell host, not in the sample. Reconciliation: Row: DW-0546; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC17-AC20, AC35; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: samples/Counter/Counter.Web/Components/Slots/CounterCountSlot.razor.
 
@@ -4133,11 +4041,9 @@ archived: 2026-09-18
 
 ### DW-1282: `ProjectionTemplateAssemblySource` does not defensive-copy adopter-supplied descriptors (parallel to GB-P7 `ProjectionSlotDescriptorSource`) [`src/Hexalith.FrontComposer.Shell/Services/ProjectionTemplates/ProjectionTemplateAssemblySource.cs:24-27`] — Story 6-2 follow-up; symmetric concern to GB-P7. Reconciliation: Row: DW-0551; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: src/Hexalith.FrontComposer.Shell/Services/ProjectionTemplates/ProjectionTemplateAssemblySource.cs:24-27.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
-location: src/Hexalith.FrontComposer.Shell/Services/ProjectionTemplates/ProjectionTemplateAssemblySource.cs:24-27
-reason: GC-D19 — `ProjectionTemplateAssemblySource` does not defensive-copy adopter-supplied descriptors (parallel to GB-P7 `ProjectionSlotDescriptorSource`) [`src/Hexalith.FrontComposer.Shell/Services/ProjectionTemplates/ProjectionTemplateAssemblySource.cs:24-27`] — Story 6-2 follow-up; symmetric concern to GB-P7. Reconciliation: Row: DW-0551; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: src/Hexalith.FrontComposer.Shell/Services/ProjectionTemplates/ProjectionTemplateAssemblySource.cs:24-27.
 status: done 2026-11-29
-resolution: Snapshot template descriptors in registration order and expose a read-only collection. Implementation 1bb1cd3785096106a04876c48308b96a8873ea96.
+origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1283: Test base uses `AddSingleton` (not `TryAddSingleton`/`TryAddEnumerable`) for `IProjectionSlotRegistry` and `IProjectionTemplateRegistry` [`tests/Hexalith.FrontComposer.Shell.Tests/Generated/GeneratedComponentTestBase.cs:137-143`] — production uses `TryAddSingleton`; tests intentionally use `AddSingleton` so the test wins ordering. Document the intentional asymmetry. Reconciliation: Row: DW-0552; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC14-AC16, AC30; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: tests/Hexalith.FrontComposer.Shell.Tests/Generated/GeneratedComponentTestBase.cs:137-143.
 
@@ -4153,11 +4059,9 @@ archived: 2026-09-18
 
 ### DW-1285: `var(--neutral-foreground-hint)` Fluent design token may not exist in all FluentUI versions [`samples/Counter/Counter.Web/Components/Slots/CounterCountSlot.razor.css:12`] — design-token stability is FluentUI Blazor scope, not Story 6-3. Reconciliation: Row: DW-0554; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC17-AC20, AC35; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: samples/Counter/Counter.Web/Components/Slots/CounterCountSlot.razor.css:12.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
-location: samples/Counter/Counter.Web/Components/Slots/CounterCountSlot.razor.css:12
-reason: GC-D22 — `var(--neutral-foreground-hint)` Fluent design token may not exist in all FluentUI versions [`samples/Counter/Counter.Web/Components/Slots/CounterCountSlot.razor.css:12`] — design-token stability is FluentUI Blazor scope, not Story 6-3. Reconciliation: Row: DW-0554; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC17-AC20, AC35; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: samples/Counter/Counter.Web/Components/Slots/CounterCountSlot.razor.css:12.
 status: done 2026-11-29
-resolution: Use the Fluent 2 secondary foreground role in the Counter count slot's compiled scoped stylesheet. Implementation 3dcb310c2f118e2480904675fc8883ac85d4a1a6.
+origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1286: Multiple `ShouldContain` calls inside one `WaitForAssertionAsync` callback hide which assertion fails first [`tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs:213-223,251-260`] — bUnit polling pattern; failure diagnosis is degraded but acceptable test-quality polish. Reconciliation: Row: DW-0555; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC17-AC20, AC35; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs:213-223,251-260.
 
@@ -4187,13 +4091,9 @@ status: open
 
 ### DW-1290: `[ProjectionTemplate(typeof(CounterProjection), Current)]` registers without role discriminator [`samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor.cs:17`] — only one template per projection in current sample; role discriminator is Story 6-2 concern. Reconciliation: Row: DW-0559; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor.cs:17.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
-location: samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor.cs:17
-reason: GC-D27 — `[ProjectionTemplate(typeof(CounterProjection), Current)]` registers without role discriminator [`samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor.cs:17`] — only one template per projection in current sample; role discriminator is Story 6-2 concern. Reconciliation: Row: DW-0559; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: samples/Counter/Counter.Web/Components/Templates/CounterCardLayoutTemplate.razor.cs:17.
 status: done 2026-12-03
-resolution: Pin omitted and explicit zero roles, duplicate-key isolation, and generated ActionQueue template behavior without changing the existing optional Role API.
-decision: 2026-09-06 Optional role discriminator — Add a backward-compatible defaulted role discriminator and collision tests across parsing, registry, and generated consumers.
-decision: 2026-09-06 Optional role discriminator — Add a backward-compatible defaulted role discriminator and collision tests across parsing, registry, and generated consumers.
+origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1291: `EmitDetailDescription` emits `Typography.Caption` which is a `Hexalith.FrontComposer.Contracts.Rendering.FcTypoToken` while `FluentLabel.Typography` is the FluentUI Blazor enum, plus the generator omits the FQN namespace [`src/Hexalith.FrontComposer.SourceTools/Emitters/ProjectionRoleBodyEmitter.cs:838`] — surfaced during Group C apply when adding `[Display(Description=...)]` to `CounterProjection.Count` triggered CS0103 in `Counter.Domain.CounterProjection.g.razor.cs(879,54)`. Carry forward to Story 4-6 emitter follow-up; Story 6-3 sample rolled back the description annotation to keep build green. Reconciliation: Row: DW-0560; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.4; AC coverage: AC5-AC13, AC26-AC29, AC33-AC34; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.4.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.4; Evidence: src/Hexalith.FrontComposer.SourceTools/Emitters/ProjectionRoleBodyEmitter.cs:838.
 
@@ -4437,12 +4337,9 @@ decision: 2026-08-27 Implement the change — Implement the behavior requested b
 
 ### DW-1328: `McpResourceDescriptor.BadgeMappings` is `IReadOnlyDictionary<string, string>?` (nullable) on Contracts but `McpParameterDescriptorModel` defaults to an empty dict; same logical descriptor is `null` on hand-constructed paths and non-null on SourceTools-emitted paths. Owner: Contracts/Model alignment. [`src/Hexalith.FrontComposer.Contracts/Mcp/McpParameterDescriptor.cs`, `src/Hexalith.FrontComposer.SourceTools/Transforms/McpManifestTransform.cs`] Reconciliation: Row: DW-0597; Final classification 2026-05-14: accepted-constraint; Decision owner: Story 11.2 diagnostic/docs governance owner; Likelihood: low; Impact: low to medium; Release risk: non-blocking for v1 with documented trigger; Downstream impact: agent/adopter behavior remains stable for v1; Evidence: Story 11.5 D11/DN9/DN14/DN15 notes, row-scoped matrix, and Story 12.2 release-owner summary; Expiry/revalidation trigger: public MCP category/key changes, descriptor-registry mutability, build-time corpus signing/baseline materialization, or a consumer parsing diagnostic polish strings as contract input; Release-note requirement: required only if public machine keys/categories or corpus/fingerprint publication semantics change; Regression guard: Story11_5ResolutionTests, AggregateManifestIntegrityTests, SchemaNegotiationPrecedenceMatrixTests, AuthContextAccessorTests, and diagnostic docs governance tests as applicable; Previous owner was Story 11.5.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 8-4-projection-rendering-for-agents re-review (2026-05-04)"), 2026-08-27
-location: src/Hexalith.FrontComposer.Contracts/Mcp/McpParameterDescriptor.cs
-reason: `McpResourceDescriptor.BadgeMappings` is `IReadOnlyDictionary<string, string>?` (nullable) on Contracts but `McpParameterDescriptorModel` defaults to an empty dict; same logical descriptor is `null` on hand-constructed paths and non-null on SourceTools-emitted paths. **Owner:** Contracts/Model alignment. [`src/Hexalith.FrontComposer.Contracts/Mcp/McpParameterDescriptor.cs`, `src/Hexalith.FrontComposer.SourceTools/Transforms/McpManifestTransform.cs`] Reconciliation: Row: DW-0597; Final classification 2026-05-14: accepted-constraint; Decision owner: Story 11.2 diagnostic/docs governance owner; Likelihood: low; Impact: low to medium; Release risk: non-blocking for v1 with documented trigger; Downstream impact: agent/adopter behavior remains stable for v1; Evidence: Story 11.5 D11/DN9/DN14/DN15 notes, row-scoped matrix, and Story 12.2 release-owner summary; Expiry/revalidation trigger: public MCP category/key changes, descriptor-registry mutability, build-time corpus signing/baseline materialization, or a consumer parsing diagnostic polish strings as contract input; Release-note requirement: required only if public machine keys/categories or corpus/fingerprint publication semantics change; Regression guard: Story11_5ResolutionTests, AggregateManifestIntegrityTests, SchemaNegotiationPrecedenceMatrixTests, AuthContextAccessorTests, and diagnostic docs governance tests as applicable; Previous owner was Story 11.5.
 status: done 2026-12-03
-resolution: Treat omitted and empty badge mappings as equal during retry while preserving the original descriptor and rejecting substantive conflicts.
-decision: 2026-08-27 Implement change — Implement the behavior requested by DW-1328, update affected contracts and consumers, and add focused regression evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of 8-4-projection-rendering-for-agents re-review (2026-05-04)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1329: `McpManifestEmitter` builds source via raw string concatenation; new positional record params are appended by hand-written `sb.AppendLine` calls with no compile-time check that emission and the Contracts record stay in sync. Owner: source-gen robustness. [`src/Hexalith.FrontComposer.SourceTools/Emitters/McpManifestEmitter.cs`] Reconciliation: Row: DW-0598; Final classification 2026-05-14: accepted-constraint; Decision owner: Story 11.2 diagnostic/docs governance owner; Likelihood: low; Impact: low to medium; Release risk: non-blocking for v1 with documented trigger; Downstream impact: agent/adopter behavior remains stable for v1; Evidence: Story 11.5 D11/DN9/DN14/DN15 notes, row-scoped matrix, and Story 12.2 release-owner summary; Expiry/revalidation trigger: public MCP category/key changes, descriptor-registry mutability, build-time corpus signing/baseline materialization, or a consumer parsing diagnostic polish strings as contract input; Release-note requirement: required only if public machine keys/categories or corpus/fingerprint publication semantics change; Regression guard: Story11_5ResolutionTests, AggregateManifestIntegrityTests, SchemaNegotiationPrecedenceMatrixTests, AuthContextAccessorTests, and diagnostic docs governance tests as applicable; Previous owner was Story 11.5.
 
@@ -4571,10 +4468,9 @@ archived: 2026-09-18
 
 ### DW-1346: Hardcoded `DefaultFixtureId = "baseline-known-v1"` — every projection/command resolves the same fixture; rolled into existing D3 deferral. Owner: D3 follow-up story. [`src/Hexalith.FrontComposer.Mcp/Schema/SchemaNegotiationRuntimeGate.cs:14`] Reconciliation: Row: DW-0615; Duplicate of DEF-D3 (DW-0089); Evidence: src/Hexalith.FrontComposer.Mcp/Schema/SchemaNegotiationRuntimeGate.cs:14; Alias preserves original source row.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 8-6a-schema-negotiation-runtime-gate Group A re-review (2026-05-05)"), 2026-08-27
-location: src/Hexalith.FrontComposer.Mcp/Schema/SchemaNegotiationRuntimeGate.cs:14
-reason: Hardcoded `DefaultFixtureId = "baseline-known-v1"` — every projection/command resolves the same fixture; rolled into existing D3 deferral. **Owner:** D3 follow-up story. [`src/Hexalith.FrontComposer.Mcp/Schema/SchemaNegotiationRuntimeGate.cs:14`] Reconciliation: Row: DW-0615; Duplicate of DEF-D3 (DW-0089); Evidence: src/Hexalith.FrontComposer.Mcp/Schema/SchemaNegotiationRuntimeGate.cs:14; Alias preserves original source row.
-status: open
+archived: 2026-12-03
 
 ### DW-1347: `IsHiddenOrUnknown` and `IsStaleDescriptor` hardcoded `false` at runtime gate — visibility/policy filtering happens upstream so hidden/stale precedence in the negotiator is unreachable from production paths. AC2/AC3 hold by flow ordering. Document the constraint. Owner: Story 8-6a doc update or unit-test-only invariant. [`src/Hexalith.FrontComposer.Mcp/Schema/SchemaNegotiationRuntimeGate.cs:29-30,55-56`] Reconciliation: Row: DW-0616; Final classification 2026-05-14: resolved; Decision owner: Story 12.2 release certification; Evidence: Story 11.5 source/tests and Story 12.2 MCP validation (`dotnet test tests/Hexalith.FrontComposer.Mcp.Tests/Hexalith.FrontComposer.Mcp.Tests.csproj --configuration Release`, 291 passed); Negative cases covered: negotiation rejection, hidden/unknown precedence, tenant-gated admission, schema/fingerprint mismatch, descriptor stripping, redaction, culture-invariant public categories, memoized deterministic retry, and zero side effects before admission; Downstream impact: MCP v1 contract evidence closed; Release-note requirement: none unless public machine keys change; Regression guard: focused MCP tests named in Story 11.5 Dev Agent Record; Previous owner was Story 11.5.
 
@@ -4754,13 +4650,9 @@ status: open
 
 ### DW-1372: AgentCategory wire-format change `"projection temporarily unavailable"` → `"projection_unavailable"`
 
-origin: migrated from legacy ledger ("Deferred from: code review of 8-6a-schema-negotiation-runtime-gate Chunk 2 re-review (2026-05-07)"), 2026-08-27
-location: src/Hexalith.FrontComposer.Mcp/Schema/SchemaNegotiation.cs:79
-reason: **AgentCategory wire-format change `"projection temporarily unavailable"` → `"projection_unavailable"`**: any agent / dashboard keying on the prior literal silently breaks. 8-6a-only signal — adopters were unlikely to be keying on this string mid-story, but document the change explicitly in release notes. **Owner:** release-notes follow-up. [`src/Hexalith.FrontComposer.Mcp/Schema/SchemaNegotiation.cs:79`] Reconciliation: Row: DW-0641; Final classification 2026-05-14: resolved; Decision owner: Story 12.2 release certification; Evidence: Story 11.5 source/tests and Story 12.2 MCP validation (`dotnet test tests/Hexalith.FrontComposer.Mcp.Tests/Hexalith.FrontComposer.Mcp.Tests.csproj --configuration Release`, 291 passed); Negative cases covered: negotiation rejection, hidden/unknown precedence, tenant-gated admission, schema/fingerprint mismatch, descriptor stripping, redaction, culture-invariant public categories, memoized deterministic retry, and zero side effects before admission; Downstream impact: MCP v1 contract evidence closed; Release-note requirement: none unless public machine keys change; Regression guard: focused MCP tests named in Story 11.5 Dev Agent Record; Previous owner was Story 11.5.
 status: done 2026-12-03
-resolution: Record the historical negotiation AgentCategory change and distinguish it from the ordinary MCP projection-read category.
-decision: 2026-08-28 Implement change — Implement the requested change at src/Hexalith.FrontComposer.Mcp/Schema/SchemaNegotiation.cs:79, update affected contracts and consumers, and add focused regression evidence.
-decision: 2026-08-28 Implement change — Implement the requested change at src/Hexalith.FrontComposer.Mcp/Schema/SchemaNegotiation.cs:79, update affected contracts and consumers, and add focused regression evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of 8-6a-schema-negotiation-runtime-gate Chunk 2 re-review (2026-05-07)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1373: `compatibility-suppressions.json` per-row schema not enforced [`docs/diagnostics/compatibility-suppressions.json`] — file ships with `"suppressions": []`; no per-row schema guard for AC14's required fields (package, TFM, oldSignature, newState, hfcId, targetRelease, reviewerRationale). Belongs in chunk B test work. Sources: edge+auditor. Reconciliation: Row: DW-0642; Resolved 2026-05-11; Evidence: ValidateCompatibilitySuppressionsJson and suppression-scope fixtures.
 
@@ -4907,12 +4799,9 @@ status: open
 
 ### DW-1396: Suppression `expiresAfter` exactly equal to `targetRelease` yields `suppression-expired`; the equal-version semantics could be documented either way. Add a Theory inline if the behavior is confirmed. (edge)
 
-origin: migrated from legacy ledger ("Deferred from: code review of story-11-2-diagnostic-registry-and-documentation-governance-follow-ups (2026-05-11)"), 2026-08-27
-location: n/a
-reason: Suppression `expiresAfter` exactly equal to `targetRelease` yields `suppression-expired`; the equal-version semantics could be documented either way. Add a Theory inline if the behavior is confirmed. (edge)
 status: done 2026-11-29
-resolution: Pin the exclusive suppression-expiry boundary in both validators and document it. Implementation 46544829ff9dfd6fb1c0693e833c7b88232a7f84.
-decision: 2026-08-27 Implement change — Implement the behavior requested by DW-1396, update affected contracts and consumers, and add focused regression evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of story-11-2-diagnostic-registry-and-documentation-governance-follow-ups (2026-05-11)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1397: `introducedIn: "0.2.0"` semantic correctness — six HFCM rows in `docs/diagnostics/migration-findings.json` use the literal `"0.2.0"`; resolve as a documentation decision whether this represents tool version (Story 9-2 CLI) or FrontComposer release. Reconciliation: Row: DW-0660; Resolved 2026-05-12; Evidence: docs/diagnostics/README.md; User-visible behavior: `introducedIn` records the FrontComposer CLI/tooling release that introduced the CLI-emitted finding, not the first product release containing the migrated API. (blind)
 
@@ -4995,31 +4884,27 @@ archived: 2026-09-18
 
 ### DW-1410: Category A — Diagnostic registry / docs governance
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Accepted or Split by Story 11.5 — row-scoped closure matrix (revised 2026-05-12 to address DN16/DN22)"), 2026-08-27
-location: DiagnosticRegistryTests
-reason: **Category A — Diagnostic registry / docs governance**     - Rows: DW-0067, DW-0068, DW-0069, DW-0070, DW-0071, DW-0072, DW-0073, DW-0074, DW-0075, DW-0076, DW-0077, DW-0078, DW-0079, DW-0080, DW-0081, DW-0082, DW-0083, DW-0084, DW-0085, DW-0086, DW-0087, DW-0088, DW-0089, DW-0090, DW-0091, DW-0092, DW-0093, DW-0094, DW-0095, DW-0096, DW-0097, DW-0098, DW-0099, DW-0100, DW-0101, DW-0102, DW-0103, DW-0104, DW-0105, DW-0106, DW-0107, DW-0108, DW-0109, DW-0110, DW-0111, DW-0112, DW-0113, DW-0114, DW-0115, DW-0116, DW-0117, DW-0118, DW-0119, DW-0120, DW-0121, DW-0122, DW-0123, DW-0124, DW-0125, DW-0126, DW-0127, DW-0128, DW-0129, DW-0130, DW-0131, DW-0132, DW-0133, DW-0134, DW-0135, DW-0136, DW-0137, DW-0138, DW-0139, DW-0140, DW-0141, DW-0142, DW-0143, DW-0144, DW-0147, DW-0148, DW-0149, DW-0150, DW-0151, DW-0152, DW-0153, DW-0154, DW-0155, DW-0156, DW-0157, DW-0158, DW-0159, DW-0160, DW-0161, DW-0162, DW-0163, DW-0164, DW-0165, DW-0166, DW-0167, DW-0168, DW-0169, DW-0170, DW-0171, DW-0172, DW-0173, DW-0174, DW-0175, DW-0176, DW-0177, DW-0178, DW-0179, DW-0180, DW-0181, DW-0182, DW-0183, DW-0184, DW-0185, DW-0186, DW-0187, DW-0188, DW-0189, DW-0190, DW-0191, DW-0192, DW-0193, DW-0194, DW-0195, DW-0196, DW-0197, DW-0198, DW-0199, DW-0200, DW-0201, DW-0202, DW-0203, DW-0253, DW-0254, DW-0255, DW-0341, DW-0342, DW-0343, DW-0344.     - Disposition/date/rationale: split 2026-05-12 to Story 11.2 because these rows govern HFC diagnostic IDs, docs governance, registry validators, suppression schema, diagnostic prose, docs-stub formatting, or governance fixtures rather than MCP runtime behavior.     - Original owner: Story 11.2. Revalidation trigger: Story 11.5 introduces a new HFC diagnostic ID or changes MCP failure category docs. Downstream impact: none for MCP agent contract. Regression guard/evidence: `DiagnosticRegistryTests`, `RegistryValidator_DeterministicUnderShuffledInput`, Story 11.2 `PackableProjects_UsePackageValidationBaselinePolicy`.
-status: open
+archived: 2026-12-03
 
 ### DW-1411: Category B — Schema/SourceTools drift hardening
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Accepted or Split by Story 11.5 — row-scoped closure matrix (revised 2026-05-12 to address DN16/DN22)"), 2026-08-27
-location: SchemaFingerprintTransform
-reason: **Category B — Schema/SourceTools drift hardening**     - Rows: DW-0576, DW-0577, DW-0578, DW-0579, DW-0580, DW-0581, DW-0582, DW-0583, DW-0584, DW-0585, DW-0586, DW-0587.     - Disposition/date/rationale: split 2026-05-12 to Story 11.4 because these rows affect SourceTools fingerprint normalization, Roslyn-host allocation, magic-number documentation, or typed schema drift helpers upstream of MCP.     - Original owner: Story 11.4. Revalidation trigger: `SchemaFingerprintTransform`, `CanonicalSchemaMaterial`, or `SchemaMigrationDeltaAnalyzer` changes. Downstream impact: none for MCP agent contract while MCP consumes canonicalized fingerprint values. Regression guard/evidence: `SchemaFingerprintCrossPackageTests`, `SchemaFingerprintReflectionTests`.
-status: open
+archived: 2026-12-03
 
 ### DW-1412: Category C — Diagnostic UX / path-truncation polish
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Accepted or Split by Story 11.5 — row-scoped closure matrix (revised 2026-05-12 to address DN16/DN22)"), 2026-08-27
-location: SchemaNegotiationPrecedenceMatrixTests.LeakageGuards_DocsCodeIsBoundedShortStableIdentifier
-reason: **Category C — Diagnostic UX / path-truncation polish**     - Rows: DW-0590, DW-0591, DW-0592, DW-0593, DW-0594, DW-0595, DW-0596, DW-0597, DW-0598, DW-0599, DW-0600, DW-0601, DW-0602, DW-0603, DW-0604, DW-0605, DW-0606, DW-0607, DW-0608, DW-0609, DW-0610, DW-0611, DW-0612, DW-0613, DW-0614.     - Disposition/date/rationale: accepted 2026-05-12 as v1.x diagnostic defense-in-depth or split to Story 11.2 where strings affect agent-visible diagnostics; these rows are diagnostic-only and do not feed MCP fingerprint material.     - Original owner: Story 11.2 for diagnostic prose/governance, otherwise v1.x defense-in-depth. Revalidation trigger: a consumer parses JSONPath/truncation strings or relies on a specific SCHEMA-DELTA diagnostic ID. Downstream impact: none for v1 agents. Regression guard/evidence: `SchemaNegotiationPrecedenceMatrixTests.LeakageGuards_DocsCodeIsBoundedShortStableIdentifier`.
-status: open
+archived: 2026-12-03
 
 ### DW-1413: Category D — Runtime gate hidden/stale + aggregator design verification
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Accepted or Split by Story 11.5 — row-scoped closure matrix (revised 2026-05-12 to address DN16/DN22)"), 2026-08-27
-location: SchemaNegotiationPrecedenceMatrixTests
-reason: **Category D — Runtime gate hidden/stale + aggregator design verification**     - Rows: DW-0616, DW-0619, DW-0620, DW-0622, DW-0623, DW-0624, DW-0625, DW-0626, DW-0627, DW-0628, DW-0629, DW-0630, DW-0631, DW-0632, DW-0633.     - Disposition/date/rationale: resolved or split 2026-05-12. Rows tied to Story 8-6/8-6a design are already in `done`; Story 11.5 pins the remaining runtime behavior through focused schema/admission tests.     - Owner: Story 8-6/8-6a for original design, Story 11.5 for the verification pass. Revalidation trigger: hidden-equivalent UI behavior changes, a new aggregate fingerprint source, or manifest hot-reload in Story 11.7. Downstream impact: bounded categories remain stable; hidden-equivalent failures remain indistinguishable. Regression guard/evidence: `SchemaNegotiationPrecedenceMatrixTests`, `AggregateManifestIntegrityTests`, `Story11_5ResolutionTests.DN8_*`, `DN10_*`, `DN13_*`.
-status: open
+archived: 2026-12-03
 
 ### DW-1414: Category E — Schema negotiator design rows fixed or pinned by Story 11.5
 
@@ -5035,24 +4920,21 @@ archived: 2026-09-18
 
 ### DW-1416: Owner: Story 11.7 (EventStore/realtime reliability) or its successor architecture-decision row when build-time corpus signing / generated baseline materialization lands.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("D11 missing-claimed-fingerprint / corpus runtime aggregate — v1 release constraint (revised 2026-05-12 to address DN14)"), 2026-08-27
-location: n/a
-reason: **Owner:** Story 11.7 (EventStore/realtime reliability) or its successor architecture-decision row when build-time corpus signing / generated baseline materialization lands.
-status: open
+archived: 2026-12-03
 
 ### DW-1417: Revalidation trigger: any of (a) `ISkillCorpusFingerprintProvider` gaining a production caller beyond the registry's `ValidateAggregateIntegrity` (currently only test code computes the corpus aggregate), (b) the corpus aggregate participating in agent-contract response material (header, ETag, schema-negotiation result), (c) build-time corpus signing / baseline materialization landing (DW-0089 / DEF-D3).
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("D11 missing-claimed-fingerprint / corpus runtime aggregate — v1 release constraint (revised 2026-05-12 to address DN14)"), 2026-08-27
-location: ISkillCorpusFingerprintProvider
-reason: **Revalidation trigger:** any of (a) `ISkillCorpusFingerprintProvider` gaining a production caller beyond the registry's `ValidateAggregateIntegrity` (currently only test code computes the corpus aggregate), (b) the corpus aggregate participating in agent-contract response material (header, ETag, schema-negotiation result), (c) build-time corpus signing / baseline materialization landing (DW-0089 / DEF-D3).
-status: open
+archived: 2026-12-03
 
 ### DW-1418: Downstream consumer impact:
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("D11 missing-claimed-fingerprint / corpus runtime aggregate — v1 release constraint (revised 2026-05-12 to address DN14)"), 2026-08-27
-location: n/a
-reason: **Downstream consumer impact:** hosts shipping no skill corpus continue to pass registry construction — no agent-observable difference. Hosts that ship a corpus today see the fingerprints collected and aggregated, but the aggregate is not surfaced in any public response.
-status: open
+archived: 2026-12-03
 
 ### DW-1419: Telemetry/evidence path: `FrontComposerMcpDescriptorRegistry` ctor invokes every registered `ISkillCorpusFingerprintProvider` exactly once at host startup; pinned by `AggregateManifestIntegrityTests.DescriptorRegistry_DiConstruction_InvokesAllRegisteredCorpusProviders` (multi-provider) and `DescriptorRegistry_DiConstruction_ZeroProviders_DoesNotFailClosed` (zero-provider). Per-manifest integrity bypass is exercised by `AggregateManifestIntegrityTests.DescriptorRegistry_LoadingTamperedAggregate_FailsClosed_WithIntegrityMismatch` (which proves manifests with claimed fingerprints still fail closed on tamper).
 
@@ -5128,13 +5010,9 @@ archived: 2026-09-18
 
 ### DW-1430: Empty `200 OK` body surfaces as `ProjectionSchemaMismatchException`: The new `ReadBoundedResponseBodyAsync` preserves the prior behavior of routing zero-length successful responses through `JsonDocument.Parse("")`, which then surfaces as a schema-mismatch failure rather than an empty `QueryResult<T>`. Pre-existing classifier behavior, not introduced by this diff. Consider an `EmptyOkBody` failure category in a future EventStore HTTP classifier pass. Owner: EventStore HTTP classifier owner (cf. DW-0252 accepted-with-risk).
 
-origin: migrated from legacy ledger ("Deferred from: code review of 11-7-eventstore-reliability-and-ci-governance-follow-ups (2026-05-13)"), 2026-08-27
-location: ProjectionSchemaMismatchException
-reason: **W1 — Empty `200 OK` body surfaces as `ProjectionSchemaMismatchException`:** The new `ReadBoundedResponseBodyAsync` preserves the prior behavior of routing zero-length successful responses through `JsonDocument.Parse("")`, which then surfaces as a schema-mismatch failure rather than an empty `QueryResult<T>`. Pre-existing classifier behavior, not introduced by this diff. Consider an `EmptyOkBody` failure category in a future EventStore HTTP classifier pass. Owner: EventStore HTTP classifier owner (cf. DW-0252 accepted-with-risk).
 status: done 2026-11-29
-resolution: Classify empty successful HTTP query responses in telemetry and verify redaction plus scoped cache-family invalidation. Implementation b71a758a812aaf1fd99a9fcf03dca829df2b4cf3.
-decision: 2026-08-28 Implement change — Implement the requested change at ProjectionSchemaMismatchException, update affected contracts and consumers, and add focused regression evidence.
-decision: 2026-08-28 Implement change — Implement the requested change at ProjectionSchemaMismatchException, update affected contracts and consumers, and add focused regression evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of 11-7-eventstore-reliability-and-ci-governance-follow-ups (2026-05-13)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1431: Pre-image Reconciliation Summary bucket totals did not reconcile: Old bucket counts `unresolved-owned 637 + unresolved-ambiguous 0 + duplicate-alias 6 + resolved-preserved 13 + superseded-preserved 0 + non-action 2 + rejected-with-rationale 4 + split-parent 0 = 662`, but the pre-image total line claimed `659`. Story 12.1 rewrote the summary; the table-authoritative totals reconcile as `unresolved-owned 0 + unresolved-ambiguous 0 + duplicate-alias 6 + resolved-preserved 119 + accepted-constraint 149 + split-to-named-story 377 + superseded-preserved 3 + non-action 7 + rejected-with-rationale 4 + release-gate 1 = 666`. (Earlier 12.1 hand-rolled `91+112+442` figures were superseded by the live bucket table after Story 12.2/12.3/12.5 reclassifications; treat the bucket table as the source of truth.) The 3-row historical drift versus the 659 pre-image total was inherited, not introduced. Owner: deferred-work ledger maintainer (one-time audit on next ledger touch).
 
@@ -5182,13 +5060,9 @@ status: open
 
 ### DW-1438: 142 split rows route to target stories that are already `done`, so close triggers cannot fire: Targets are Story 11.2, 11.4, 11.6, 11.7, 10.6 — all `done` per `sprint-status.yaml`. Receiving story files do not contain the routed DW-* IDs (grep-verified for routed ID ranges). Rephrasing 142 close triggers to standalone backlog actions or creating named follow-up artifacts is the work. Owner: Story 12.2.1 follow-up.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 12-2-mcp-ledger-closure-and-contract-snapshot-decisions (2026-05-15)"), 2026-08-27
-location: sprint-status.yaml
-reason: **W3 — 142 split rows route to target stories that are already `done`, so close triggers cannot fire:** Targets are Story 11.2, 11.4, 11.6, 11.7, 10.6 — all `done` per `sprint-status.yaml`. Receiving story files do not contain the routed DW-* IDs (grep-verified for routed ID ranges). Rephrasing 142 close triggers to standalone backlog actions or creating named follow-up artifacts is the work. Owner: Story 12.2.1 follow-up.
 status: done 2026-12-03
-resolution: Use the [split-row handoff](story-12-2-split-row-handoff.md) to map 142 historical IDs to current ledger items and verify each closure independently.
-decision: 2026-08-28 Implement approved behavior — Implement the narrowest compatible behavior described by DW-1438 across affected contracts and consumers, then add focused regression evidence.
-decision: 2026-08-28 Implement approved behavior — Implement the narrowest compatible behavior described by DW-1438 across affected contracts and consumers, then add focused regression evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of 12-2-mcp-ledger-closure-and-contract-snapshot-decisions (2026-05-15)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1439: Scope mismatch: 11+ MCP-domain rows routed to Story 11.7 (EventStore reliability / CI governance): DW-0067, 0068, 0070, 0075, 0077-0081, 0103, 0105, 0587 are MCP work (schema, render-contract adapter, tool admission, skill corpus, precedence matrix); Story 11.7's scope is EventStore + telemetry + CI governance. Owner: Story 12.2.1 follow-up (re-route to a named MCP successor or Story 11.4 for schema-fingerprint-adjacent work).
 
@@ -5330,11 +5204,9 @@ archived: 2026-09-18
 
 ### DW-1459: `deep_merge` cannot remove keys or override-to-empty-dict: `override == {}` short-circuits back to base in the override branch, and there is no sentinel for key deletion in fixtures. Empty-dict override and missing-field cases cannot be expressed in `release-readiness-cases.json`. Deferred: fixture-design limitation, not a release-evidence correctness defect; pick up when a future fixture needs missing-field coverage. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:550-556, 157-177`.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run (2026-05-16)"), 2026-08-27
-location: release-readiness-cases.json
-reason: **CR-12-4-Def1 — `deep_merge` cannot remove keys or override-to-empty-dict:** `override == {}` short-circuits back to base in the override branch, and there is no sentinel for key deletion in fixtures. Empty-dict override and missing-field cases cannot be expressed in `release-readiness-cases.json`. Deferred: fixture-design limitation, not a release-evidence correctness defect; pick up when a future fixture needs missing-field coverage. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:550-556, 157-177`.
 status: done 2026-12-03
-resolution: Allow offline readiness fixtures to delete inherited keys and replace nested maps with empty objects, and assert the resulting blockers.
+origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run (2026-05-16)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1460: `safe_run_attempt` accepts float and truncates via `int(1.9) == 1`: Asymmetric with `"1.9"` string rejection — a JSON producer that sends a float `run_attempt` is silently truncated to an integer instead of being rejected or surfacing a typed diagnostic. Deferred: very low likelihood in practice (CI emits integer `GITHUB_RUN_ATTEMPT`, well-formed JSON; env vars are strings caught by the try/except). Pick up if a producer or fixture is found that sends float `run_attempt` values. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:184-191`.
 
@@ -5351,11 +5223,9 @@ status: open
 
 ### DW-1462: `next_owner_action` specialization only covers `rerun-review` and `fallback-approved`: `fork-pr`/`pr-same-repo`/`local-candidate` collapse into a generic "resolve blocking release gates" message even though remediation differs (fork PR needs maintainer-initiated re-run from a trusted ref). Deferred: UX polish; pick up after the broader concurrency/dry-run decisions land. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:587-591`.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run (2026-05-17)"), 2026-08-27
-location: eng/release_evidence.py:587-591
-reason: **CR-12-4-Def4 — `next_owner_action` specialization only covers `rerun-review` and `fallback-approved`:** `fork-pr`/`pr-same-repo`/`local-candidate` collapse into a generic "resolve blocking release gates" message even though remediation differs (fork PR needs maintainer-initiated re-run from a trusted ref). Deferred: UX polish; pick up after the broader concurrency/dry-run decisions land. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:587-591`.
 status: done 2026-12-03
-resolution: Published distinct informational next actions for blocked PR and local/hosted candidate contexts without changing authorization.
+origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run (2026-05-17)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1463: `nextRelease.version` provenance is not bound into the sealed manifest: `args.version` is echoed into manifest rows but the semantic-release commit SHA + computed version isn't recorded as a fingerprintable provenance field. AC30/D15 require binding "version inputs." Deferred: defensible because per-row `Version` drift is already inventory-rejected at `eng/release_evidence.py inventory`. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py` `prepare_manifest`.
 
@@ -5402,11 +5272,9 @@ status: open
 
 ### DW-1470: Null-manifest test does not assert specific diagnostic message: `nullPackageManifest.Error.ShouldBeEmpty()` checks exit code without binding to the diagnostic text `"package rows must be objects"`. A future code change that returns exit-1 for any reason still passes. Deferred: tighten the assertion when the test suite next gets a coverage-hardening pass. Owner: release governance test maintainer. Evidence: `tests/Hexalith.FrontComposer.Shell.Tests/Governance/CiGovernanceTests.cs:962-963`.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 4 (2026-05-17)"), 2026-08-27
-location: nullPackageManifest.Error.Sh
-reason: **CR-12-4-Def12 — Null-manifest test does not assert specific diagnostic message:** `nullPackageManifest.Error.ShouldBeEmpty()` checks exit code without binding to the diagnostic text `"package rows must be objects"`. A future code change that returns exit-1 for any reason still passes. Deferred: tighten the assertion when the test suite next gets a coverage-hardening pass. Owner: release governance test maintainer. Evidence: `tests/Hexalith.FrontComposer.Shell.Tests/Governance/CiGovernanceTests.cs:962-963`.
 status: done 2026-12-03
-resolution: Assert invalid status and the exact null package row diagnostic in verify-manifest JSON, with a passing focused Shell regression.
+origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 4 (2026-05-17)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1471: `parse_strict_bool` does not reject `bool` instances for non-boolean callers: Related to `safe_run_attempt` (P76) — Python's bool-is-int conflation means a JSON `true`/`false` could pass through fields expecting integer text. Deferred: latent footgun in current callsites but no observed defect; pick up alongside P76. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:177-180` `parse_strict_bool`.
 
@@ -5434,14 +5302,9 @@ archived: 2026-11-29
 
 ### DW-1475: `parse_expiry` has no upper bound on accepted year (9999+): A fallback approval can be authored with effectively infinite expiry. Operationally low risk because fingerprint drift forces re-approval on real config changes regardless. Deferred: defense-in-depth; pick up if a future audit demands explicit max-expiry. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:911-922`.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 5 (2026-05-18)"), 2026-08-27
-location: eng/release_evidence.py:911-922
-reason: **CR-12-4-Def17 — `parse_expiry` has no upper bound on accepted year (9999+):** A fallback approval can be authored with effectively infinite expiry. Operationally low risk because fingerprint drift forces re-approval on real config changes regardless. Deferred: defense-in-depth; pick up if a future audit demands explicit max-expiry. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:911-922`.
 status: done 2026-12-03
-resolution: Cap attestation fallback expiry at 365 days from approval, return typed UTC conversion diagnostics, and preserve the existing evidence and approval gates.
-decision: 2026-09-05 Implement bounded change — Implement the behavior described by DW-1475 at eng/release_evidence.py:911-922, update affected contracts and consumers, and add focused compatibility and regression evidence.
-decision: 2026-09-05 Implement bounded change — Implement the behavior described by DW-1475 at eng/release_evidence.py:911-922, update affected contracts and consumers, and add focused compatibility and regression evidence.
-decision: 2026-08-31 Implement the change — Define the chosen behavior for DW-1475, update affected implementations and consumers, and add compatibility-focused regression evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 5 (2026-05-18)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1476: `_is_submodule_root` does not handle nested submodules: Edge Case Hunter E18 noted that `Hexalith.Commons/.gitmodules` lists a nested `Hexalith.Builds` submodule that the outer `_is_submodule_root` does not detect. Project rules explicitly forbid initializing or updating nested submodules, so this is outside the inventory boundary by policy. Deferred: pick up only if nested submodule handling becomes a project requirement. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:280-298` `_is_submodule_root`; `Hexalith.Commons/.gitmodules` (nested submodule registration).
 
@@ -5705,14 +5568,9 @@ status: open
 
 ### DW-1515: Stakeholder YAML `sign_off_refs: []` is opaque; can't distinguish partial sign-off states: Edge Case Hunter EC-13, EC-14, EC-51 — the flat list cannot represent 3-of-4 sign-off vs 0-of-4. The schema does not require role labels, dates, or scope. Pick up alongside the first stakeholder sign-off. Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:42,108-115`.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 12-5-accessibility-and-stakeholder-acceptance-evidence-pack (2026-05-19)"), 2026-08-27
-location: docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:42
-reason: **CR-12-5-Def14 — Stakeholder YAML `sign_off_refs: []` is opaque; can't distinguish partial sign-off states:** Edge Case Hunter EC-13, EC-14, EC-51 — the flat list cannot represent 3-of-4 sign-off vs 0-of-4. The schema does not require role labels, dates, or scope. Pick up alongside the first stakeholder sign-off. Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:42,108-115`.
 status: done 2026-12-03
-resolution: Record explicit per-gate sign-off state, candidate binding, scope and evidence while preserving legacy refs and the historical blocked classification.
-decision: 2026-09-05 Implement bounded change — Implement the behavior described by DW-1515 at docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:42, update affected contracts and consumers, and add focused compatibility and regression evidence.
-decision: 2026-09-05 Implement bounded change — Implement the behavior described by DW-1515 at docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:42, update affected contracts and consumers, and add focused compatibility and regression evidence.
-decision: 2026-08-31 Implement the change — Define the chosen behavior for DW-1515, update affected implementations and consumers, and add compatibility-focused regression evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of 12-5-accessibility-and-stakeholder-acceptance-evidence-pack (2026-05-19)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1516: `ready-for-dev → in-progress → review` audit trail loss: Edge Case Hunter EC-70 — Dev Agent Record states an `in-progress` intermediate transition but the diff shows direct `ready-for-dev → review`. Either the `in-progress` state was set and immediately overwritten or the record is inaccurate. Defer: minor; pick up when story status transitions are formally tracked (e.g., status-history field). Owner: story-creation/dev-agent maintainer. Evidence: story `Debug Log References:317`, diff lines 14-15.
 
@@ -5905,14 +5763,9 @@ status: open
 
 ### DW-1546: AC26 APPROVAL_MATRIX `attestation-fallback.evidence` field is prose, not structured array: Acceptance Auditor AA-004 — consumers must string-parse to enumerate required fallback_record subfields. Pick up alongside next APPROVAL_MATRIX schema bump. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:155-157`.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-19, round 9)"), 2026-08-27
-location: eng/release_evidence.py:155-157
-reason: **CR-12-4-Def87 — AC26 APPROVAL_MATRIX `attestation-fallback.evidence` field is prose, not structured array:** Acceptance Auditor AA-004 — consumers must string-parse to enumerate required fallback_record subfields. Pick up alongside next APPROVAL_MATRIX schema bump. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:155-157`.
 status: done 2026-12-03
-resolution: Expose ordered fallback evidence fields in classify JSON from the same declaration used by validation and projection while retaining the legacy evidence text.
-decision: 2026-09-05 Implement bounded change — Implement the behavior described by DW-1546 at eng/release_evidence.py:155-157, update affected contracts and consumers, and add focused compatibility and regression evidence.
-decision: 2026-09-05 Implement bounded change — Implement the behavior described by DW-1546 at eng/release_evidence.py:155-157, update affected contracts and consumers, and add focused compatibility and regression evidence.
-decision: 2026-08-31 Implement the change — Define the chosen behavior for DW-1546, update affected implementations and consumers, and add compatibility-focused regression evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-19, round 9)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1547: jq `display_title` word-boundary regex substitutes `${nextRelease.version}` without escaping dots: Blind Hunter BH-F8 + BH-F22 — resulting regex matches `v1X2Y3` literal substrings as well as `v1.2.3`. SemVer cannot produce `1X2Y3` versions, so real-world collision is impossible; defense-in-depth concern. Pick up alongside P210 follow-up if version schema expands to allow non-numeric segments. Owner: workflow maintainer. Evidence: `.releaserc.json:12` same_version_runs filter.
 
@@ -5966,11 +5819,9 @@ archived: 2026-09-18
 
 ### DW-1555: Carve-out coverage gap: no negative fixtures for `rerun-review + dry_run=true`, `local-candidate + dry_run=false + run_attempt=2`, `dry_run=true + extra blocker beyond candidate_blocker`: Edge Case Hunter EH-R10-12 — defense-in-depth for the `len(blocking) == 1` and `context_class == "local-candidate"` guards. P253 covers `local-candidate + dry_run=false`; the others remain. Pick up alongside P253 fixture expansion. Owner: governance-tests maintainer. Evidence: `tests/ci-governance/fixtures/release-readiness-cases.json`.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-20, round 11)"), 2026-08-27
-location: tests/ci-governance/fixtures/release-readiness-cases.json
-reason: **CR-12-4-Def96 — Carve-out coverage gap: no negative fixtures for `rerun-review + dry_run=true`, `local-candidate + dry_run=false + run_attempt=2`, `dry_run=true + extra blocker beyond candidate_blocker`:** Edge Case Hunter EH-R10-12 — defense-in-depth for the `len(blocking) == 1` and `context_class == "local-candidate"` guards. P253 covers `local-candidate + dry_run=false`; the others remain. Pick up alongside P253 fixture expansion. Owner: governance-tests maintainer. Evidence: `tests/ci-governance/fixtures/release-readiness-cases.json`.
 status: done 2026-12-03
-resolution: Exercise isolated retry and extra-blocker cases against a complete dry-run control without allowing publication.
+origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-20, round 11)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1556: P246's immutable-spread refactor still mutates `decision["grouped_reasons"]["blocking"]` in place after `classify_release_payload` returns: Blind Hunter MEDIUM-3 — internal-only mutation; not externally observable today. Inconsistent with P246's "treat evidence as read-only" goal. Pick up alongside the next typed-contract refactor. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:2502-2512`.
 
@@ -6070,12 +5921,9 @@ status: open
 
 ### DW-1571: Spurious indicator lingers ≤10s for an already-visible row / `IdempotentConfirmed` replay: the producer adds on any `Resolved`+`Confirmed`/`IdempotentConfirmed` outcome while dismissal is edge-triggered, so a badge can show for a row already on-screen until the 10s TTL. Self-heals; accepted (first-review Decision #2). Owner: Shell state maintainer. Evidence: `src/Hexalith.FrontComposer.Shell/State/PendingCommands/PendingCommandOutcomeResolver.cs:194`.
 
-origin: migrated from legacy ledger ("Deferred from: code review of story-9.2 (2026-07-05)"), 2026-08-27
-location: src/Hexalith.FrontComposer.Shell/State/PendingCommands/PendingCommandOutcomeResolver.cs:194
-reason: **CR-9-2-Def03 — Spurious indicator lingers ≤10s for an already-visible row / `IdempotentConfirmed` replay:** the producer adds on any `Resolved`+`Confirmed`/`IdempotentConfirmed` outcome while dismissal is edge-triggered, so a badge can show for a row already on-screen until the 10s TTL. Self-heals; accepted (first-review Decision #2). Owner: Shell state maintainer. Evidence: `src/Hexalith.FrontComposer.Shell/State/PendingCommands/PendingCommandOutcomeResolver.cs:194`.
 status: done 2026-12-03
-resolution: Dismiss fresh-row cues already materialized in the default grid using scoped provider results, never cache-only rows; retain valid cues for custom bodies.
-decision: 2026-08-27 Implement change — Implement the behavior requested by DW-1571, update affected contracts and consumers, and add focused regression evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of story-9.2 (2026-07-05)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1572: New-outside-filter indicator may not render promptly: `NewItemIndicatorStateService.Add` raises no change notification, so a new badge only appears on the next grid render; usually masked because the confirming lifecycle transition dispatches a Fluxor action that re-renders. Latent. Owner: Shell state maintainer. Evidence: `src/Hexalith.FrontComposer.Shell/State/PendingCommands/PendingCommandOutcomeResolver.cs:182`.
 
@@ -6099,46 +5947,30 @@ decision: 2026-08-27 Implement change — Implement the behavior requested by DW
 
 ### DW-1575: Token relay hook still targets the hard-coded default OIDC scheme: `AddHexalithFrontComposerAuthentication` registers OIDC using `options.OpenIdConnect.ChallengeScheme`, but `AddHexalithFrontComposerTokenRelay` configures only `FrontComposerTokenRelayServiceExtensions.OidcChallengeScheme`. A host that customizes the OIDC challenge scheme can sign in successfully while token capture attaches to an unused options instance. Deferred because the hard-coded scheme binding pre-existed Story 11.1; pick up in an owned auth-configuration compatibility story. Owner: Shell/auth maintainer. Evidence: `src/Hexalith.FrontComposer.Shell/Extensions/FrontComposerAuthenticationServiceExtensions.cs:254`, `src/Hexalith.FrontComposer.Shell/Extensions/FrontComposerTokenRelayServiceExtensions.cs:26`, `src/Hexalith.FrontComposer.Shell/Extensions/FrontComposerTokenRelayServiceExtensions.cs:47`.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 11-1-token-lifecycle-and-circuit-safe-eventstore-auth.md (2026-07-05)"), 2026-08-27
-location: src/Hexalith.FrontComposer.Shell/Extensions/FrontComposerAuthenticationServiceExtensions.cs:254
-reason: **CR-11-1-Def01 — Token relay hook still targets the hard-coded default OIDC scheme:** `AddHexalithFrontComposerAuthentication` registers OIDC using `options.OpenIdConnect.ChallengeScheme`, but `AddHexalithFrontComposerTokenRelay` configures only `FrontComposerTokenRelayServiceExtensions.OidcChallengeScheme`. A host that customizes the OIDC challenge scheme can sign in successfully while token capture attaches to an unused options instance. Deferred because the hard-coded scheme binding pre-existed Story 11.1; pick up in an owned auth-configuration compatibility story. Owner: Shell/auth maintainer. Evidence: `src/Hexalith.FrontComposer.Shell/Extensions/FrontComposerAuthenticationServiceExtensions.cs:254`, `src/Hexalith.FrontComposer.Shell/Extensions/FrontComposerTokenRelayServiceExtensions.cs:26`, `src/Hexalith.FrontComposer.Shell/Extensions/FrontComposerTokenRelayServiceExtensions.cs:47`.
-status: open
-decision: 2026-09-05 Use configured scheme — Bind token relay to FrontComposerAuthenticationOptions.OpenIdConnect.ChallengeScheme while preserving the default and add customized-scheme integration tests.
-decision: 2026-09-05 Use configured scheme — Bind token relay to FrontComposerAuthenticationOptions.OpenIdConnect.ChallengeScheme while preserving the default and add customized-scheme integration tests.
-decision: 2026-11-29 Skipped. The configured challenge scheme already owns relay capture, covered by the custom-scheme ticket test from f577f958.
+archived: 2026-12-03
 
 ### DW-1576: `ProjectionSubscriptionService.DisposeAsync` leaks the SignalR `HubConnection` (and its unbounded auto-reconnect loop) plus the disposal `CancellationTokenSource` when the operation gate cannot be acquired within the 2s bounded wait.
 
-origin: migrated from legacy ledger ("Deferred from: code review of spec-11-2-projection-realtime-resilience.md (2026-07-06)"), 2026-08-27
-location: tests/Hexalith.FrontComposer.Shell.Tests/Infrastructure/EventStore/FaultInjection/ProjectionSubscriptionServiceFaultTests.cs
-source_spec: `_bmad-output/implementation-artifacts/spec-11-2-projection-realtime-resilience.md`
-reason: summary: `ProjectionSubscriptionService.DisposeAsync` leaks the SignalR `HubConnection` (and its unbounded auto-reconnect loop) plus the disposal `CancellationTokenSource` when the operation gate cannot be acquired within the 2s bounded wait. evidence: DisposeAsync gates `_activeGroups.Clear()`, `_connection.StopAsync`/`DisposeAsync`, and `_disposalCts.Dispose()` behind `if (gateAcquired)`; a `SubscribeAsync`/`UnsubscribeAsync` blocked inside `StartAsync`/`JoinGroupAsync` on the caller's token (which `_disposalCts.Cancel()` does not cancel) holds the gate past `GateWaitTimeout`, so on a racing circuit teardown the connection keeps reconnecting forever and the CTS is never freed. Real but a DELIBERATE bounded-disposal tradeoff from the prior review pass (spec triage log 2026-07-06: "does not clear active groups or stop/dispose the hub connection unless the operation gate is owned"), backed by the `DisposeDuringBlockedSubscribe_CompletesWithinBoundedWait` 3s-bound test at `tests/Hexalith.FrontComposer.Shell.Tests/Infrastructure/EventStore/FaultInjection/ProjectionSubscriptionServiceFaultTests.cs`. A safe fix (e.g. best-effort background teardown once the gate frees, without breaking the bounded-wait guarantee) needs design attention, so it is deferred rather than reverting the prior decision. Evidence: `src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore/ProjectionSubscriptionService.cs` DisposeAsync `if (gateAcquired)` block.
 status: done 2026-11-29
-resolution: Finish projection hub teardown after the blocked subscription operation releases its gate. Implementation 7368bde8e8a69e565249900c3b6d1594b917fd9f.
-decision: 2026-09-05 Implement bounded change — Implement the behavior described by DW-1576 at tests/Hexalith.FrontComposer.Shell.Tests/Infrastructure/EventStore/FaultInjection/ProjectionSubscriptionServiceFaultTests.cs, update affected contracts and consumers, and add focused compatibility and regression evidence.
-decision: 2026-09-05 Implement bounded change — Implement the behavior described by DW-1576 at tests/Hexalith.FrontComposer.Shell.Tests/Infrastructure/EventStore/FaultInjection/ProjectionSubscriptionServiceFaultTests.cs, update affected contracts and consumers, and add focused compatibility and regression evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of spec-11-2-projection-realtime-resilience.md (2026-07-06)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-11-2-projection-realtime-resilience.md`
+archived: 2026-12-03
 
 ### DW-1577: A SignalR `Reconnected` event whose rejoin cannot acquire the operation gate within the 2s `GateWaitTimeout` applies `Disconnected`/`RejoinSkipped` and gives up with no retry, so a connection that is actually up can stay reported `Disconnected` with active groups never rejoined server-side (realtime nudges never resume; only slow fallback polling continues) until an unrelated next reconnect event — which is not guaranteed to arrive.
 
-origin: migrated from legacy ledger ("Follow-up review pass (2026-07-06) — new entries"), 2026-08-27
-location: src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore/ProjectionSubscriptionService.cs
-source_spec: `_bmad-output/implementation-artifacts/spec-11-2-projection-realtime-resilience.md`
-reason: summary: A SignalR `Reconnected` event whose rejoin cannot acquire the operation gate within the 2s `GateWaitTimeout` applies `Disconnected`/`RejoinSkipped` and gives up with no retry, so a connection that is actually up can stay reported `Disconnected` with active groups never rejoined server-side (realtime nudges never resume; only slow fallback polling continues) until an unrelated next reconnect event — which is not guaranteed to arrive. evidence: `RejoinActiveGroupsAsync` (`src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore/ProjectionSubscriptionService.cs`) now bounds the previously-unbounded gate wait to `GateWaitTimeout` (2s) and returns `false` on timeout; `HandleReconnectedEpochAsync` then applies `Disconnected`/`RejoinSkipped` and returns without any retry loop — unlike the closed-restart path which loops. Because the underlying transport is up, no further `Closed`/`Reconnected` fires to drive recovery. The clobber is aggravated by `ProjectionConnectionStateService.Apply` being unconditional last-writer-wins with no epoch/sequence guard (a pre-existing design characteristic): a late `RejoinSkipped` Apply can land after a concurrent restart's `Connected` Apply and strand the snapshot at `Disconnected`. Real but narrow (requires >2s gate contention coinciding with a `Reconnected`), and fallback polling provides graceful degradation, so a design fix (retry the reconnected rejoin like the closed path, and/or add an epoch/sequence guard to `Apply`) is deferred for focused attention rather than an inline unattended patch.
 status: done 2026-11-29
-resolution: Retry reconnect gate contention within a ten-second admission window, preserve admitted joins, and suppress stale group-health and reconciliation updates. Implementation 0c15bb86fe77f8778893605e3ed4649d6854a2e2.
-decision: 2026-09-05 Retry bounded rejoin — Schedule bounded disposal-aware rejoin retries using the established closed-restart policy and add prolonged-contention tests.
-decision: 2026-09-05 Retry bounded rejoin — Schedule bounded disposal-aware rejoin retries using the established closed-restart policy and add prolonged-contention tests.
+origin: migrated from legacy ledger ("Follow-up review pass (2026-07-06) — new entries"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-11-2-projection-realtime-resilience.md`
+archived: 2026-12-03
 
 ### DW-1578: A genuinely corrupt / permanently-unreadable persisted `:etag:` entry makes ETag LRU seeding re-run the full `GetKeysAsync` enumeration plus a per-key `GetAsync` on every subsequent `SetAsync`/invalidate forever, because the skip-one-bad-key patch keeps `_lruSeeded = 0` whenever any key read fails, with no cap, backoff, or give-up-after-N.
 
-origin: migrated from legacy ledger ("Follow-up review pass (2026-07-06) — new entries"), 2026-08-27
-location: src/Hexalith.FrontComposer.Shell/State/ETagCache/ETagCacheService.cs:340-371
-source_spec: `_bmad-output/implementation-artifacts/spec-11-2-projection-realtime-resilience.md`
-reason: summary: A genuinely corrupt / permanently-unreadable persisted `:etag:` entry makes ETag LRU seeding re-run the full `GetKeysAsync` enumeration plus a per-key `GetAsync` on every subsequent `SetAsync`/invalidate forever, because the skip-one-bad-key patch keeps `_lruSeeded = 0` whenever any key read fails, with no cap, backoff, or give-up-after-N. evidence: `TrySeedPersistedLruAsync` (`src/Hexalith.FrontComposer.Shell/State/ETagCache/ETagCacheService.cs:340-371`) returns `!anyFailed`, and `EnsurePersistedLruSeededAsync` writes `_lruSeeded = seeded ? 1 : 0`, so a permanent per-key fault never latches seeded and re-scans on every cache write (called at the top of `SetAsync`:179 and invalidate:259). The retry-on-failure itself is intended per the spec I/O matrix ("later caller retries seeding instead of treating the cache as permanently seeded"), but the spec did not distinguish a transient fault (should retry) from a permanent one (should give up), so the fix that honors the transient case regressed the permanent case relative to the pre-story one-way `_lruSeeded` flag. Bounded by `MaxETagCacheEntries` and only triggered by an unusual storage-corruption fault, so it is a low-consequence performance regression; a proper fix (per-key failure accounting / bounded seed attempts) is deferred for focused attention.
 status: done 2026-11-29
-resolution: Enumerate persisted ETags once, bound unreadable keys to three attempts, and keep quarantined values out of cache reads until a successful repair write. Implementation 188230e2799128e1a909c013fa6815476377d123.
-decision: 2026-09-05 Quarantine bad keys — Track bounded per-key failures, quarantine persistently unreadable entries, and complete seeding after the healthy set is loaded.
-decision: 2026-09-05 Quarantine bad keys — Track bounded per-key failures, quarantine persistently unreadable entries, and complete seeding after the healthy set is loaded.
+origin: migrated from legacy ledger ("Follow-up review pass (2026-07-06) — new entries"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-11-2-projection-realtime-resilience.md`
+archived: 2026-12-03
 
 ### DW-1579: `CommandResult.RetryAfter` golden-pins the .NET-specific `TimeSpan` "c" JSON format (`"retryAfter":"00:00:03"`), freezing a non-portable duration encoding into the pre-v1.0 HTTP/SignalR wire contract that non-.NET consumers (JS shell hosts, agents) must custom-parse.
 
@@ -6213,12 +6045,10 @@ archived: 2026-09-18
 
 ### DW-1587: The reflection-fallback manifest's fail-closed `FullPageCommands = []` (ServiceCollectionExtensions.AddHexalithDomain) has no regression test — every AddHexalithDomain test uses CounterDomain, whose commands all get generated registrations and are filtered out, so the fallback branch never executes under assertion.
 
-origin: migrated from legacy ledger ("Deferred from: spec-11-7-command-projection-route-contract-implementation (2026-07-11) — follow-up review"), 2026-08-27
-location: src/Hexalith.FrontComposer.Shell/Extensions/ServiceCollectionExtensions.cs:137
-source_spec: `_bmad-output/implementation-artifacts/spec-11-7-command-projection-route-contract-implementation.md`
-reason: summary: The reflection-fallback manifest's fail-closed `FullPageCommands = []` (ServiceCollectionExtensions.AddHexalithDomain) has no regression test — every AddHexalithDomain test uses CounterDomain, whose commands all get generated registrations and are filtered out, so the fallback branch never executes under assertion. evidence: Reverting `FullPageCommands = []` back to omitted/null (legacy-reachable) at `src/Hexalith.FrontComposer.Shell/Extensions/ServiceCollectionExtensions.cs:137` leaves the entire suite green; the fail-closed contract that stops a reflection-only command from advertising a phantom `/commands/{bc}/{cmd}` page is therefore unpinned. Closing it needs a marker assembly compiled WITHOUT the source generator, because `Hexalith.FrontComposer.Shell.Tests.csproj` references SourceTools as an analyzer, so any in-project `[Command]` fixture gets a generated registration and is excluded from the fallback path. Behavior is correct today by inspection; only the automated regression pin is missing.
 status: done 2026-11-29
-resolution: Exercise real reflection-only registration and prove the fallback explicitly excludes full-page route membership. Implementation 232c92c2649004cfff90a5d65d8ee99922b9d980.
+origin: migrated from legacy ledger ("Deferred from: spec-11-7-command-projection-route-contract-implementation (2026-07-11) — follow-up review"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-11-7-command-projection-route-contract-implementation.md`
+archived: 2026-12-03
 
 ### DW-1588: Command bounded-context fallback now resolves to the literal `Default` while the projection fallback still uses the namespace-last segment, so an un-annotated projection and its create-command co-located in one namespace land in different bounded contexts and the empty-state CTA can silently stop resolving.
 
@@ -6229,21 +6059,17 @@ archived: 2026-09-18
 
 ### DW-1589: The palette activation re-check logs `FcDiagnosticIds.HFC2111_PaletteHydrationEmpty` when rejecting a command that has no generated full-page route, but that id denotes "palette hydration empty", not "activation blocked because unreachable", so operators grepping diagnostics conflate two unrelated conditions.
 
-origin: migrated from legacy ledger ("Deferred from: spec-11-7-command-projection-route-contract-implementation (2026-07-11) — follow-up review"), 2026-08-27
-location: src/Hexalith.FrontComposer.Shell/State/CommandPalette/CommandPaletteEffects.cs
-source_spec: `_bmad-output/implementation-artifacts/spec-11-7-command-projection-route-contract-implementation.md`
-reason: summary: The palette activation re-check logs `FcDiagnosticIds.HFC2111_PaletteHydrationEmpty` when rejecting a command that has no generated full-page route, but that id denotes "palette hydration empty", not "activation blocked because unreachable", so operators grepping diagnostics conflate two unrelated conditions. evidence: The activation re-check block in `src/Hexalith.FrontComposer.Shell/State/CommandPalette/CommandPaletteEffects.cs` reuses HFC2111 for a semantically different runtime condition. A dedicated, correctly-named HFC2xxx id would require the full new-diagnostic contract (FcDiagnosticIds const + DiagnosticDescriptor + `docs/diagnostics/HFCxxxx.md` per project rules), so this is a low-severity logging-clarity item, not a trivial in-place rename. Informational log only; no functional impact.
 status: done 2026-11-29
-resolution: Use the dedicated missing-route event without attaching the palette hydration diagnostic. Implementation 3470e7609797387bec2924ac5b7b9fc0055a7a52.
+origin: migrated from legacy ledger ("Deferred from: spec-11-7-command-projection-route-contract-implementation (2026-07-11) — follow-up review"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-11-7-command-projection-route-contract-implementation.md`
+archived: 2026-12-03
 
 ### DW-1590: Add sanitized observability when the Shell-owned inline-popover registry suppresses a stale close failure.
 
-origin: migrated from legacy ledger ("Deferred from: spec-11-7-command-projection-route-contract-implementation (2026-07-11) — follow-up review"), 2026-08-27
-location: InlinePopoverRegistry.OpenAsync
-source_spec: `_bmad-output/implementation-artifacts/spec-11-12-relocate-runtime-and-testing-owned-types-out-of-contracts.md`
-reason: summary: Add sanitized observability when the Shell-owned inline-popover registry suppresses a stale close failure. evidence: `InlinePopoverRegistry.OpenAsync` intentionally preserves best-effort opening by swallowing non-cancellation close failures, but operators still receive no sanitized signal that a stale handle failed to close.
 status: done 2026-11-29
-resolution: Emit a sanitized stale-close warning and preserve best-effort popover replacement when a logging provider fails. Implementation 03d46fb1b49798d8b76bee5aa47a9276a7665398.
+origin: migrated from legacy ledger ("Deferred from: spec-11-7-command-projection-route-contract-implementation (2026-07-11) — follow-up review"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-11-12-relocate-runtime-and-testing-owned-types-out-of-contracts.md`
+archived: 2026-12-03
 
 ### DW-1591: Strengthen the pre-existing Contracts.UI package dependency proof so broken dependency metadata cannot false-pass.
 
@@ -6254,12 +6080,10 @@ archived: 2026-09-18
 
 ### DW-1592: Replace the pre-existing solution-level test commands in generated project guidance with the repository-required per-project lanes.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 11-14-update-architecture-context-ux-and-package-compat-docs.md (2026-07-11)"), 2026-08-27
-location: _bmad-output/project-docs/development-guide.md:56
-source_spec: `_bmad-output/implementation-artifacts/11-14-update-architecture-context-ux-and-package-compat-docs.md`
-reason: summary: Replace the pre-existing solution-level test commands in generated project guidance with the repository-required per-project lanes. evidence: `_bmad-output/project-docs/development-guide.md:56` and `_bmad-output/project-docs/index.md:30` still direct contributors to `dotnet test Hexalith.FrontComposer.slnx`, although the repository uses `.slnx` for restore/build only.
 status: done 2026-11-29
-resolution: Document per-project Microsoft.Testing.Platform commands, distinct governance lanes, and the source-mode Debug UI lane. Implementation 7bd05ea4ad49ecb8ba2d6fd2409356264d2d9248.
+origin: migrated from legacy ledger ("Deferred from: code review of 11-14-update-architecture-context-ux-and-package-compat-docs.md (2026-07-11)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/11-14-update-architecture-context-ux-and-package-compat-docs.md`
+archived: 2026-12-03
 
 ### DW-1593: Resolved 2026-08-04 — reconcile the generated project index with the live unsigned-package release posture.
 
@@ -6284,41 +6108,30 @@ archived: 2026-09-18
 
 ### DW-1596: Close the scoped-CSS governance guard blind spot for dynamic `Class="@..."` values on Fluent component roots.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 11-5-dead-css-remediation-and-visual-conformance-guards.md (2026-07-12)"), 2026-08-27
-location: tests/Hexalith.FrontComposer.Shell.Tests/Governance/FluentConformanceTests.cs:679
-source_spec: `_bmad-output/implementation-artifacts/11-5-dead-css-remediation-and-visual-conformance-guards.md`
-reason: summary: Close the scoped-CSS governance guard blind spot for dynamic `Class="@..."` values on Fluent component roots. evidence: `tests/Hexalith.FrontComposer.Shell.Tests/Governance/FluentConformanceTests.cs:679` — `FindDeadScopedCssOnFluentRoots` skips any Fluent-root class value containing `@`, so a genuinely dead interpolated class on a Fluent root is not flagged; AC3's drift guard therefore enforces only static `Class=`. Pre-existing guard behavior, not introduced by Story 11.5, and it does not affect the seven named surfaces (all `::deep`-reachable regardless). Skipping dynamic values is a defensible false-positive avoidance; a targeted enhancement would resolve the interpolated class against known safe patterns before deciding.
 status: done 2026-11-29
-resolution: Resolve literal Razor class tokens in supported dynamic expressions and ignore commented-out markup in the scoped CSS guard. Implementation 30370d29eabec5415dc03baa8f45cfc0838e5b76.
+origin: migrated from legacy ledger ("Deferred from: code review of 11-5-dead-css-remediation-and-visual-conformance-guards.md (2026-07-12)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/11-5-dead-css-remediation-and-visual-conformance-guards.md`
+archived: 2026-12-03
 
 ### DW-1597: Extend browser/computed-style evidence to the four AC1 surfaces that currently have none (FcColumnPrioritizer, FcDevModeAnnotation, FcDevModeToggleButton, FcDevModeOverlay).
 
-origin: migrated from legacy ledger ("Deferred from: code review of 11-5-dead-css-remediation-and-visual-conformance-guards.md (2026-07-12)"), 2026-08-27
-location: css.Sh
-source_spec: `_bmad-output/implementation-artifacts/11-5-dead-css-remediation-and-visual-conformance-guards.md`
-reason: summary: Extend browser/computed-style evidence to the four AC1 surfaces that currently have none (FcColumnPrioritizer, FcDevModeAnnotation, FcDevModeToggleButton, FcDevModeOverlay). evidence: These four scoped-CSS surfaces are covered only by bUnit class-present (rendered-DOM) + CSS source-string (`css.ShouldContain("... ::deep ...")`) checks; the governance guard `continue`s past `::deep` selectors (`FluentConformanceTests.cs:704`). A dead-`::deep` regression (rule kept but descendant no longer reachable) regresses uncaught because source-string still matches, bUnit class-present still matches, and governance skips `::deep` — only computed-style detects it, which the pulse/density/settings surfaces got and these four did not. Follow-up: add one Playwright computed-style block per surface (or a shared parametrized one) reaching each real rendered element on its specimen route and asserting a load-bearing property from the `::deep` rule is non-default. Deferred per user decision on 2026-07-12: AC1 is literally met via bUnit rendered-DOM, so this is out-of-scope for a confirm-and-pin remediation story.
 status: done 2026-11-29
-resolution: Verify scoped styles on the rendered column prioritizer and developer-mode controls, including keyboard focus and starter template preview. Implementation 4750e7425b3c88bc8bedf4d2d12accaa271da9a0.
-decision: 2026-08-27 Implement requested change — Implement the behavior requested by DW-1597, update affected contracts and consumers, and add focused regression evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of 11-5-dead-css-remediation-and-visual-conformance-guards.md (2026-07-12)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/11-5-dead-css-remediation-and-visual-conformance-guards.md`
+archived: 2026-12-03
 
 ### DW-1598: Move synthetic pulse insertion inside the cleanup scope. The Story 11.5 Playwright proof appends `fc-story-11-5-pulse-proof` before the outer `try/finally`; an exception inside the page evaluation after insertion but before it returns bypasses the cleanup. This is unrelated to Story 11.11 and should be corrected by the Story 11.5/e2e owner. Evidence: `tests/e2e/specs/specimen-accessibility.spec.ts:342-351`.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 11-11-create-contracts-ui-assembly-and-migrate-blazor-rendering-surface (2026-07-12)"), 2026-08-27
-location: tests/e2e/specs/specimen-accessibility.spec.ts:342-351
-reason: Move synthetic pulse insertion inside the cleanup scope. The Story 11.5 Playwright proof appends `fc-story-11-5-pulse-proof` before the outer `try/finally`; an exception inside the page evaluation after insertion but before it returns bypasses the cleanup. This is unrelated to Story 11.11 and should be corrected by the Story 11.5/e2e owner. Evidence: `tests/e2e/specs/specimen-accessibility.spec.ts:342-351`.
 status: done 2026-11-29
-resolution: Move pulse fixture setup into its cleanup scope and verify cleanup after a controlled setup failure. Implementation 17b3388c76403d7a739efa6720d96d726e1f4b58.
+origin: migrated from legacy ledger ("Deferred from: code review of 11-11-create-contracts-ui-assembly-and-migrate-blazor-rendering-surface (2026-07-12)"), 2026-08-27
+archived: 2026-12-03
 
 ### DW-1599: Harden projection-route construction against protocol-relative or non-internal routes in a dedicated behavior-changing security story.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 11-11-create-contracts-ui-assembly-and-migrate-blazor-rendering-surface (2026-07-12)"), 2026-08-27
-location: FrontComposerNavigation.BuildRoute
-source_spec: `_bmad-output/implementation-artifacts/spec-11-9-shell-layering-declaration-and-route-label-relocation.md`
-reason: summary: Harden projection-route construction against protocol-relative or non-internal routes in a dedicated behavior-changing security story. evidence: The pre-existing `FrontComposerNavigation.BuildRoute` contract accepts arbitrary bounded-context text; Story 11.9 deliberately preserves its byte-for-byte 2.x behavior while moving ownership, so introducing `IsInternalRoute` rejection here would exceed the relocation intent.
 status: done 2026-11-29
-resolution: Validate projection navigation with the shared internal-route predicate and preserve valid sibling links in the rail and palette. Implementation bc89cd649ce726913dba15fa62f3d381f185e521.
-decision: 2026-08-29 Harden internal routes — Reject non-internal routes while preserving valid routes and adding compatibility tests.
-decision: 2026-08-29 Harden internal routes — Reject non-internal routes while preserving valid routes and adding compatibility tests.
+origin: migrated from legacy ledger ("Deferred from: code review of 11-11-create-contracts-ui-assembly-and-migrate-blazor-rendering-surface (2026-07-12)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-11-9-shell-layering-declaration-and-route-label-relocation.md`
+archived: 2026-12-03
 
 ### DW-1600: Complete the one-type-per-file split for the retained projection fallback contracts and scheduler helper types under Story 11.17.
 
@@ -6339,47 +6152,37 @@ decision: 2026-11-29 Skipped. Removing the Shell package reference changes the s
 
 ### DW-1602: Serialize concurrent state advance and fan-out so subscribers cannot observe a newer snapshot followed by an older one.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 11-15-storage-scope-and-snapshot-publisher-consolidation.md (2026-07-13)"), 2026-08-27
-location: src/Hexalith.FrontComposer.Shell/Services/SnapshotPublisher.cs:104-129
-source_spec: `_bmad-output/implementation-artifacts/11-15-storage-scope-and-snapshot-publisher-consolidation.md`
-reason: summary: Serialize concurrent state advance and fan-out so subscribers cannot observe a newer snapshot followed by an older one. evidence: `SnapshotPublisher<T>.TryApply` advances `Current` and captures handlers under its lock, but owners call `Deliver` after releasing that lock. Two concurrent transitions can therefore advance S1 then S2 and deliver S2 before S1. Both pre-story owner implementations used the same mutate-under-lock/fan-out-after-lock shape, so this is real but pre-existing rather than a Story 11.15 regression. Evidence: `src/Hexalith.FrontComposer.Shell/Services/SnapshotPublisher.cs:104-129`.
 status: done 2026-11-29
-resolution: Deliver snapshots in accepted state order while preserving immediate replay and fault isolation. Replay progress follow-up 50f0adcc056b6ddf2247142d1df65bd638bb2fd5. Implementation 5f311060887c887658e3eb97d886e1296ba93a03.
+origin: migrated from legacy ledger ("Deferred from: code review of 11-15-storage-scope-and-snapshot-publisher-consolidation.md (2026-07-13)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/11-15-storage-scope-and-snapshot-publisher-consolidation.md`
+archived: 2026-12-03
 
 ### DW-1603: `ProjectionConnectionStateService.Apply` has no `_disposed` guard — post-dispose transitions rebuild suppression buckets the completed one-shot F07 flush never emits.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 11-15-storage-scope-and-snapshot-publisher-consolidation.md (2026-07-13, round 2)"), 2026-08-27
-location: src/Hexalith.FrontComposer.Shell/State/ProjectionConnection/ProjectionConnectionState.cs
-source_spec: `_bmad-output/implementation-artifacts/11-15-storage-scope-and-snapshot-publisher-consolidation.md`
-reason: summary: `ProjectionConnectionStateService.Apply` has no `_disposed` guard — post-dispose transitions rebuild suppression buckets the completed one-shot F07 flush never emits. evidence: A connection transition arriving after `Dispose()` has run (a SignalR callback landing during/after circuit teardown) re-enters `ShouldLogConnectionTransition`, which rebuilds `_logBuckets` under `_logSync`. The one-shot F07 flush in `Dispose` has already completed, so those suppressed-transition counts are never emitted — the "1 reconnect log, then silence" pattern F07 exists to avoid. Pre-existing (the missing post-dispose guard predates Story 11.15; the rewritten `Apply` merely keeps it reachable). Evidence: `src/Hexalith.FrontComposer.Shell/State/ProjectionConnection/ProjectionConnectionState.cs` (`Apply` has no `_disposed` check; `Dispose` is one-shot).
 status: done 2026-11-29
-resolution: Seal projection admission and suppression accounting at disposal, then flush once while allowing accepted updates to finish delivery. Implementation aa90efa3fc9d60702516b4f1deb38c098ecac24d.
+origin: migrated from legacy ledger ("Deferred from: code review of 11-15-storage-scope-and-snapshot-publisher-consolidation.md (2026-07-13, round 2)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/11-15-storage-scope-and-snapshot-publisher-consolidation.md`
+archived: 2026-12-03
 
 ### DW-1604: The Roslyn recurrence guard is name-coupled — it forbids only the exact identifier `TryResolveScope` under `State/`.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 11-15-storage-scope-and-snapshot-publisher-consolidation.md (2026-07-13, round 2)"), 2026-08-27
-location: tests/Hexalith.FrontComposer.Shell.Tests/Architecture/ShellLayeringTests.cs:367
-source_spec: `_bmad-output/implementation-artifacts/11-15-storage-scope-and-snapshot-publisher-consolidation.md`
-reason: summary: The Roslyn recurrence guard is name-coupled — it forbids only the exact identifier `TryResolveScope` under `State/**`. evidence: `ShellLayeringTests.StorageScopeResolver_IsSoleScopeResolver…` collects method + local-function declarations named `TryResolveScope` under `State/**` and asserts zero. Re-inlined tenant/user resolution under any other method name, or placed outside `State/**`, passes the guard undetected. It does carry a real synthetic negative (method + local-function forms), so it is not vacuously green — this is a hardening opportunity (semantic detection of tenant/user accessor reads), not a defect. Evidence: `tests/Hexalith.FrontComposer.Shell.Tests/Architecture/ShellLayeringTests.cs:367`.
 status: done 2026-11-29
-resolution: Detect renamed or relocated resolver-shaped methods and local functions through their tenant and user symbols. Implementation dec83b875c8fe66a9fc099c48498a95d1fb1f45e.
+origin: migrated from legacy ledger ("Deferred from: code review of 11-15-storage-scope-and-snapshot-publisher-consolidation.md (2026-07-13, round 2)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/11-15-storage-scope-and-snapshot-publisher-consolidation.md`
+archived: 2026-12-03
 
 ### DW-1605: note: The advance-vs-advance fan-out race (fresh-then-stale delivery) re-surfaced by this round's Edge Case Hunter is the SAME item already recorded above under the round-1 `code review of 11-15-…` heading (`SnapshotPublisher.cs:104-129`) — not duplicated here.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 11-15-storage-scope-and-snapshot-publisher-consolidation.md (2026-07-13, round 2)"), 2026-08-27
-location: SnapshotPublisher.cs:104-129
-reason: note: The advance-vs-advance fan-out race (fresh-then-stale delivery) re-surfaced by this round's Edge Case Hunter is the SAME item already recorded above under the round-1 `code review of 11-15-…` heading (`SnapshotPublisher.cs:104-129`) — not duplicated here.
-status: open
-decision: 2026-11-29 Skipped. Duplicate of DW-1602, as recorded in the item. The implementation is tracked there.
+archived: 2026-12-03
 
 ### DW-1606: Partial `benchmark-summary.json` from a crashed `run-benchmark` is sealed into the manifest as valid evidence.
 
-origin: migrated from legacy ledger ("Deferred from: code review of rel-2-align-frontcomposer-cicd-with-tenants (2026-07-13)"), 2026-08-27
-location: benchmark-summary.json
-source_spec: `_bmad-output/implementation-artifacts/rel-2-align-frontcomposer-cicd-with-tenants.md`
-reason: summary: Partial `benchmark-summary.json` from a crashed `run-benchmark` is sealed into the manifest as valid evidence. evidence: In `release-evidence.yml` the "Record FR24 release evidence bundle" step computes `benchmark_hash=$(sha256sum release-evidence/benchmark-summary.json)` whenever the file exists. `run-benchmark`'s non-zero exit is intentionally swallowed by the `if …; then…else…fi` (the budget-blocked candidate path), so a crash that writes a *partial* file still yields a real (non-empty) sha256 of corrupt content. `prepare-manifest`/`verify-manifest` only assert the hash `looks_like_sha256` (`eng/release_evidence.py:832`) — the file's content is never validated — so garbage benchmark evidence seals as verified. A crash that writes *nothing* is caught (empty hash → verify-manifest fails closed). Deferred: requires a mid-write crash and the benchmark is offline candidate evidence with no provider spend. Evidence: `.github/workflows/release-evidence.yml:331`, `eng/release_evidence.py:826-834`.
 status: done 2026-12-03
-resolution: Staged fresh benchmark evidence and validated its exit, budget and prompt identity before publishing.
+origin: migrated from legacy ledger ("Deferred from: code review of rel-2-align-frontcomposer-cicd-with-tenants (2026-07-13)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/rel-2-align-frontcomposer-cicd-with-tenants.md`
+archived: 2026-12-03
 
 ### DW-1607: A genuinely-timestamped package can be scored `timestamp_status="missing"` when a verbose cert chain pushes the `Timestamp:` line outside the 80-line scan window.
 
@@ -6390,12 +6193,10 @@ archived: 2026-09-18
 
 ### DW-1608: `validate-consumer-package-references.py` uses a fixed `/tmp` work dir with no cleanup-on-failure, so concurrent local runs corrupt each other.
 
-origin: migrated from legacy ledger ("Deferred from: code review of rel-2-align-frontcomposer-cicd-with-tenants (2026-07-13)"), 2026-08-27
-location: validate-consumer-package-references.py
-source_spec: `_bmad-output/implementation-artifacts/rel-2-align-frontcomposer-cicd-with-tenants.md`
-reason: summary: `validate-consumer-package-references.py` uses a fixed `/tmp` work dir with no cleanup-on-failure, so concurrent local runs corrupt each other. evidence: `work_directory` (default `/tmp/hexalith-frontcomposer-consumer-package-smoke`) is wiped only at the *start* of a run (no `finally`/cleanup on exit). Two concurrent local invocations share the fixed path, so the second run's `shutil.rmtree` deletes the first run's in-flight build tree. Deferred: local-only — CI runners are isolated per job, so this has no CI impact. Evidence: `scripts/validate-consumer-package-references.py:248-251`.
 status: done 2026-12-03
-resolution: Isolated and cleaned each consumer smoke workspace without inheriting ancestor MSBuild configuration.
+origin: migrated from legacy ledger ("Deferred from: code review of rel-2-align-frontcomposer-cicd-with-tenants (2026-07-13)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/rel-2-align-frontcomposer-cicd-with-tenants.md`
+archived: 2026-12-03
 
 ### DW-1609: `ExceptionGuard.IsFatal` classifies only the outer exception type, so a process-fatal exception wrapped in `TargetInvocationException`/`AggregateException` is treated as non-fatal and swallowed.
 
@@ -6432,21 +6233,17 @@ decision: 2026-11-29 Skipped. Reliable semantic binding requires authoritative m
 
 ### DW-1613: Preserve SDK default compile items when a project also declares explicit linked sources.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-package-split.md (2026-07-14)"), 2026-08-27
-location: src/Hexalith.FrontComposer.Cli/ProjectDocumentLoader.cs:20-37
-source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
-reason: summary: Preserve SDK default compile items when a project also declares explicit linked sources. evidence: `ProjectDocumentLoader.Load` uses the SDK-style default glob only when there are zero explicit `Compile Include` items; one linked source therefore suppresses discovery of ordinary default sources (`src/Hexalith.FrontComposer.Cli/ProjectDocumentLoader.cs:20-37`). The loader behavior predates the mechanical split.
 status: done 2026-11-29
-resolution: Include ordinary SDK sources alongside explicit items while respecting the static SDK opt-outs and implicit-source exclusions. SDK exclusion follow-up 3f82eab879c7d2e3ddcb1054e7274a9954a9067f. Implementation 1b7926fac2baa22a42a56970ad33235d424a43d1.
+origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-package-split.md (2026-07-14)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
+archived: 2026-12-03
 
 ### DW-1614: Honor wildcard `Compile Exclude` patterns beyond exact paths and trailing `/`.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-package-split.md (2026-07-14)"), 2026-08-27
-location: .g.cs
-source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
-reason: summary: Honor wildcard `Compile Exclude` patterns beyond exact paths and trailing `/**`. evidence: `ProjectDocumentLoader.IsExcluded` recognizes only exact paths and directory-prefix exclusions ending in `/**`; patterns such as `**/*.g.cs` are not evaluated (`src/Hexalith.FrontComposer.Cli/ProjectDocumentLoader.cs:137-151`). The README documents conservative MSBuild semantics, and this limitation predates the split.
 status: done 2026-11-29
-resolution: Apply wildcard compile exclusions to root and nested source paths while keeping explicit item exclusions independent. SDK exclusion follow-up 3f82eab879c7d2e3ddcb1054e7274a9954a9067f. Implementation 62810463734879abb2b307fcc889162483108e59.
+origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-package-split.md (2026-07-14)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
+archived: 2026-12-03
 
 ### DW-1615: Surface syntactically valid migration sidecars whose root has the wrong shape.
 
@@ -7018,12 +6815,10 @@ status: open
 
 ### DW-1689: `ShellTypeOrganizationGovernanceTests.FindOrganizationViolations` does not enforce namespace==folder for unpinned single-type Shell files — the organization guard checks filename==typename only, so a future file placed under a folder whose namespace it does not match would slip the guard.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-bundle-split (2026-07-21)"), 2026-08-27
-location: ShellTypeOrganizationGovernanceTests.FindOrganizationViolations
-source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
-reason: summary: `ShellTypeOrganizationGovernanceTests.FindOrganizationViolations` does not enforce namespace==folder for unpinned single-type Shell files — the organization guard checks filename==typename only, so a future file placed under a folder whose namespace it does not match would slip the guard. evidence: `ShellTypeOrganizationGovernanceTests.FindOrganizationViolations` compares `NormalizeOwnerName(path)` to the declaration name but never compares the declaration namespace to `NamespaceFromPath(path)` for non-exception files; that namespace check exists only in the exact action-group exception validation loop. The 111 current targets are namespace-pinned via the manifest, so this is a durability gap beyond AC4's declaration/file-parity scope, not a current defect. Citations are symbol-based because earlier line coordinates in this ledger went stale within days. Reopen trigger: a Shell namespace=folder guard is scoped, or a namespace-drift regression is observed.
 status: done 2026-12-03
-resolution: Enforce folder-matched namespaces for handwritten single-declaration Shell files, including Razor companions.
+origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-bundle-split (2026-07-21)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
+archived: 2026-12-03
 
 ### DW-1690: `IsGeneratedPath` excludes source files by `.g.cs`/`.g.i.cs`/`.generated.cs`/`.designer.cs`/`.AssemblyInfo.cs`/`.AssemblyAttributes.cs` filename suffix, so a handwritten multi-type file given one of those suffixes would be dropped from the census and bypass the one-declaration-per-file guard entirely.
 
@@ -7227,12 +7022,10 @@ archived: 2026-09-18
 
 ### DW-1717: Apply whatever condition-awareness the required-property check gains to `assert_guarded_imports` as well.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-bundle-split (2026-08-01, catalog-policy promotion delta)"), 2026-08-27
-location: eng/dependency_graph.py:441-446
-source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
-reason: summary: Apply whatever condition-awareness the required-property check gains to `assert_guarded_imports` as well. evidence: `eng/dependency_graph.py:441-446` performs the same `iter(prop_name)` lookup with no `Condition`/`Choose` handling and is exercised by the live `parties-catalog-v1` profile. It was untouched by this delta, and `tests/eng/test_dependency_graph.py:566-574` covers only an import-count mismatch. Reopen trigger: the required-property path becomes condition-aware, leaving this one inconsistent.
 status: done 2026-12-03
-resolution: Require guarded import properties to be statically available during evaluation and cover conditional, Choose, and execution-time declarations.
+origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-bundle-split (2026-08-01, catalog-policy promotion delta)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
+archived: 2026-12-03
 
 ### DW-1718: Distinguish cardinality failures from value failures in the required-property diagnostic, and handle namespaced catalogs.
 
@@ -7244,12 +7037,10 @@ status: open
 
 ### DW-1719: Collect semantic diagnostics instead of raising on the first offending edge.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-bundle-split (2026-08-01, catalog-policy promotion delta)"), 2026-08-27
-location: eng/dependency_graph.py:574
-source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
-reason: summary: Collect semantic diagnostics instead of raising on the first offending edge. evidence: `eng/dependency_graph.py:574` raises inside the per-edge loop, discarding diagnostics already accumulated, so a Builds bump invalidating several owners' expectations requires one full validate-fix-revalidate cycle per defect. The immediately preceding review pass applied the opposite principle to the action-group identity check ("collect instead of throw") in `ShellTypeOrganizationGovernanceTests`. Reopen trigger: a catalog bump that breaks more than one required property or selector at once.
 status: done 2026-12-03
-resolution: Aggregate bounded, single-line semantic diagnostics after provenance validation succeeds. Continue checking independent selectors after malformed input, and fail without projections or partial success evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-bundle-split (2026-08-01, catalog-policy promotion delta)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
+archived: 2026-12-03
 
 ### DW-1720: Restore a lane that exercises CI's own `dotnet test` invocation path, or record the reduction in guarantee.
 
@@ -7473,11 +7264,10 @@ status: open
 
 ### DW-1749: Historical done specs still cite the superseded Builds pin `a5316653…` and are not rewritten when the approved execution SHA advances.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: approve Builds execution SHA to current gitlink (2026-08-05)"), 2026-08-27
-location: spec-align-production-release-with-tenants.md
 source_spec: `_bmad-output/implementation-artifacts/spec-approve-builds-execution-sha-to-gitlink.md`
-reason: summary: Historical done specs still cite the superseded Builds pin `a5316653…` and are not rewritten when the approved execution SHA advances. evidence: Blind-hunter review; `spec-align-production-release-with-tenants.md` Always rules and `spec-build-rel-1-governed-nuget-release-contract.md` still mention `a5316653…`. Reopen only if those become active operator instructions again.
-status: open
+archived: 2026-12-03
 
 ### DW-1750: Online audit evidence is dated 2026-07-16 with no fresh re-baseline before done — discharged 2026-08-07: `dotnet list src/Hexalith.FrontComposer.AppHost/Hexalith.FrontComposer.AppHost.csproj package --include-transitive --vulnerable` reported no vulnerable packages against nuget.org at done transition.
 
@@ -7549,21 +7339,17 @@ archived: 2026-09-18
 
 ### DW-1759: Approved census counts 4,070 / 2,958 / 2,959 are hardcoded in the governance test, duplicating the ledger the test is meant to treat as authoritative.
 
-origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recommended-analyzer-policy-and-exception-ledger.md (2026-08-07)"), 2026-08-27
-location: n/a
-source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
-reason: summary: Approved census counts 4,070 / 2,958 / 2,959 are hardcoded in the governance test, duplicating the ledger the test is meant to treat as authoritative. evidence: The count-drift negative case mutates only the ledger and never the repository, so it proves internal self-consistency rather than drift against a real analyzer census.
 status: done 2026-12-03
-resolution: Derive approved and refreshed analyzer census counts from the ledger category, diagnostic and finding-row evidence and reject inconsistent or malformed inputs.
+origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recommended-analyzer-policy-and-exception-ledger.md (2026-08-07)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
+archived: 2026-12-03
 
 ### DW-1760: No `eng/` tooling regenerates the identifier seal; the reseal procedure exists only as prose in a story change log.
 
-origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recommended-analyzer-policy-and-exception-ledger.md (2026-08-07)"), 2026-08-27
-location: n/a
-source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
-reason: summary: No `eng/` tooling regenerates the identifier seal; the reseal procedure exists only as prose in a story change log. evidence: `eng/` contains no script or MSBuild target emitting `testUnderscoreIdentifierTokens`/`testInventorySha256`. Any contributor adding an underscore-named test hits a red blocking Governance lane with no discoverable remedy.
 status: done 2026-12-03
-resolution: Add a read-only contributor CLI sharing the governance census, document regeneration and review, reject incomplete inputs, and refresh the test seal after reconciling all three net declaration additions.
+origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recommended-analyzer-policy-and-exception-ledger.md (2026-08-07)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
+archived: 2026-12-03
 
 ### DW-1761: The three compile specimens omit `--no-restore`, carry no timeouts, and use inconsistent flag sets, although Gate 2b runs them inside a `--no-build` test job.
 
@@ -7590,21 +7376,17 @@ status: open
 
 ### DW-1764: The governance fact re-spawns `git ls-files` and re-reads/re-parses every tracked file several times per run, and builds `Regex` instances per invocation.
 
-origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recommended-analyzer-policy-and-exception-ledger.md (2026-08-07)"), 2026-08-27
-location: Regex
-source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
-reason: summary: The governance fact re-spawns `git ls-files` and re-reads/re-parses every tracked file several times per run, and builds `Regex` instances per invocation. evidence: `TrackedFiles` is called at least five times; `CanonicalSourceSummary` makes three full passes over tracked `.cs` files and `IdentifierInventory` a fourth. Cache the file list, contents and parsed documents; use `[GeneratedRegex]`.
 status: done 2026-12-03
-resolution: Share one tracked-file inventory and reusable test inputs while streaming one-use C# syntax trees.
+origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recommended-analyzer-policy-and-exception-ledger.md (2026-08-07)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
+archived: 2026-12-03
 
 ### DW-1765: Ledger review dates (2027-01-17 and 2027-07-17) turn the blocking Governance lane red on a calendar date with no advance-warning signal or owner notification path.
 
-origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recommended-analyzer-policy-and-exception-ledger.md (2026-08-07)"), 2026-08-27
-location: n/a
-source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
-reason: summary: Ledger review dates (2027-01-17 and 2027-07-17) turn the blocking Governance lane red on a calendar date with no advance-warning signal or owner notification path. evidence: Expiry is the intended fail-closed design, but there is no warn-before-expire step, so the first signal is a repository-wide red. A scheduled pre-expiry reminder or a warning window would preserve the intent without the cliff.
 status: done 2026-12-03
-resolution: Warn 30 UTC days before analyzer exception review dates through native xUnit and the GitHub step summary without weakening expiry checks.
+origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recommended-analyzer-policy-and-exception-ledger.md (2026-08-07)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
+archived: 2026-12-03
 
 ### DW-1766: The `[tests/.cs]` CA1707 scope silences the rule for every identifier in every test file, which is broader than the three-part-test-method-naming rationale recorded for it.
 
@@ -7679,48 +7461,38 @@ archived: 2026-09-18
 
 ### DW-1775: The Story 11.21 census records `totalWarnings: 1125` against `locatedDiagnostics: 1120`, and the five unlocated diagnostics are never dispositioned.
 
-origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recommended-analyzer-policy-and-exception-ledger.md (2026-08-07)"), 2026-08-27
-location: analyzer-policy-exception-ledger-v1.json
-source_spec: `_bmad-output/implementation-artifacts/11-21-recommended-analyzer-product-and-generator-burndown.md`
-reason: summary: The Story 11.21 census records `totalWarnings: 1125` against `locatedDiagnostics: 1120`, and the five unlocated diagnostics are never dispositioned. evidence: `story1121Census` in `analyzer-policy-exception-ledger-v1.json`; `ownedTotal` 778 + `deferredToStory1122` 342 reconciles to 1120 exactly. Story 11.21 Task 1 required escalating any unmatched finding, so the five should either be enumerated or the census should state that project-level MSBuild diagnostics without a file location are out of scope.
 status: done 2026-12-03
-resolution: Document the five unlocated historical warnings outside the file-based disposition scope without changing the historical counts.
+origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recommended-analyzer-policy-and-exception-ledger.md (2026-08-07)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/11-21-recommended-analyzer-product-and-generator-burndown.md`
+archived: 2026-12-03
 
 ### DW-1776: Annotate sprint-change-proposal-2026-08-03.md so every live-caller-freeze claim is marked historical/relocated.
 
-origin: migrated from legacy ledger ("Deferred from: REL-4 supersession token split [S] (2026-08-09)"), 2026-08-27
-location: sprint-change-proposal-2026-08-03.md
-source_spec: `_bmad-output/implementation-artifacts/rel-4-enforce-temporary-release-freeze.md`
-reason: summary: Annotate sprint-change-proposal-2026-08-03.md so every live-caller-freeze claim is marked historical/relocated. evidence: Split from REL-4 supersession closure to keep the implementable story under the token budget; proposal annotate is documentation-only and not required to land the Builds freeze pin.
 status: done 2026-12-03
-resolution: Mark the August 3 caller freeze record historical and link the currently pinned publisher without changing historical approval or evidence.
+origin: migrated from legacy ledger ("Deferred from: REL-4 supersession token split [S] (2026-08-09)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/rel-4-enforce-temporary-release-freeze.md`
+archived: 2026-12-03
 
 ### DW-1777: Align sprint-status.yaml REL-4 / REL-AI-1 release_control comments with Builds-hosted freeze supersession wording.
 
-origin: migrated from legacy ledger ("Deferred from: REL-4 supersession token split [S] (2026-08-09)"), 2026-08-27
-location: sprint-status.yaml
-source_spec: `_bmad-output/implementation-artifacts/rel-4-enforce-temporary-release-freeze.md`
-reason: summary: Align sprint-status.yaml REL-4 / REL-AI-1 release_control comments with Builds-hosted freeze supersession wording. evidence: Split from REL-4 supersession closure; tracking-comment honesty is secondary to the governance pin and deployment-guide operator contract.
 status: done 2026-12-03
-resolution: Align release-control tracking with exact CI and Quality authentication and the active Builds-hosted default-deny gate without changing any status or historical evidence.
+origin: migrated from legacy ledger ("Deferred from: REL-4 supersession token split [S] (2026-08-09)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/rel-4-enforce-temporary-release-freeze.md`
+archived: 2026-12-03
 
 ### DW-1778: Reconcile deployment-guide Builds execution SHA citations with the live release.yml pin (separate from freeze-row rewrite).
 
-origin: migrated from legacy ledger ("Deferred from: REL-4 supersession token split [S] (2026-08-09)"), 2026-08-27
-location: release.yml
-source_spec: `_bmad-output/implementation-artifacts/rel-4-enforce-temporary-release-freeze.md`
-reason: summary: Reconcile deployment-guide Builds execution SHA citations with the live release.yml pin (separate from freeze-row rewrite). evidence: Split from REL-4 supersession closure; SHA drift is adjacent docs hygiene, not the freeze-contract acceptance criterion.
 status: done 2026-12-03
-resolution: Reconcile the deployment guide with the active Builds execution pin and distinguish catalog defaults from candidate-evaluated MSBuild versions.
+origin: migrated from legacy ledger ("Deferred from: REL-4 supersession token split [S] (2026-08-09)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/rel-4-enforce-temporary-release-freeze.md`
+archived: 2026-12-03
 
 ### DW-1779: Restate Workflows_HaveNoPublishPathOutsideGatedReleaseWorkflow comment for Builds-hosted freeze supersession (still cites 2026-07-15 caller-freeze rationale).
 
-origin: migrated from legacy ledger ("Deferred from: REL-4 supersession token split [S] (2026-08-09)"), 2026-08-27
-location: n/a
-source_spec: `_bmad-output/implementation-artifacts/rel-4-enforce-temporary-release-freeze.md`
-reason: summary: Restate Workflows_HaveNoPublishPathOutsideGatedReleaseWorkflow comment for Builds-hosted freeze supersession (still cites 2026-07-15 caller-freeze rationale). evidence: Review patch triage 2026-08-09; comment-only drift does not weaken the executable no-publish-path pin.
 status: done 2026-12-03
-resolution: Describe delegated default-deny publication in the no-alternate-path fact without changing any executable code.
+origin: migrated from legacy ledger ("Deferred from: REL-4 supersession token split [S] (2026-08-09)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/rel-4-enforce-temporary-release-freeze.md`
+archived: 2026-12-03
 
 ### DW-1780: Rename artifact file away from caller-enforcement title if desired (`rel-4-enforce-temporary-release-freeze.md` vs Builds-pin supersession).
 
@@ -7906,13 +7678,10 @@ archived: 2026-09-18
 
 ### DW-1804: Restore or replace REL-5 `baseline_commit` `874fe13ba4d2a979898fc9b10451827bab94988c` so later reviews can diff against the declared baseline.
 
-origin: migrated from legacy ledger ("Deferred from: Story 11.24 owner decision (2026-08-10)"), 2026-08-27
-location: n/a
-source_spec: `_bmad-output/implementation-artifacts/rel-5-provision-signing-identity-and-first-governed-release.md`
-reason: summary: Restore or replace REL-5 `baseline_commit` `874fe13ba4d2a979898fc9b10451827bab94988c` so later reviews can diff against the declared baseline. evidence: `git diff` against that object fails with `bad object` in this clone; the 2026-08-14 review used a best-effort working-tree diff versus HEAD instead.
 status: done 2026-12-03
-resolution: Restore the rel-5 baseline from the direct parent that matches the original hash prefix and preserve the historical review outcome.
-decision: 2026-08-27 Implement change — Implement the behavior requested by DW-1804, update affected contracts and consumers, and add focused regression evidence.
+origin: migrated from legacy ledger ("Deferred from: Story 11.24 owner decision (2026-08-10)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/rel-5-provision-signing-identity-and-first-governed-release.md`
+archived: 2026-12-03
 
 ### DW-1805: Align reusable Release workflow pins with current Builds HEAD `606d9f1` (tests still expect `99d5a46`).
 
@@ -7966,30 +7735,24 @@ archived: 2026-09-18
 
 ### DW-1812: Harden Builds execution-coordinate extraction against commented, duplicated, misplaced, or mutable YAML values.
 
-origin: migrated from legacy ledger ("Deferred from: Story 11.24 owner decision (2026-08-10)"), 2026-08-27
-location: eng/release_contract.py
-source_spec: `_bmad-output/implementation-artifacts/spec-split-builds-catalog-gitlink-from-ci-cd-execution-sha.md`
-reason: summary: Harden Builds execution-coordinate extraction against commented, duplicated, misplaced, or mutable YAML values. evidence: `eng/release_contract.py` and `CiGovernanceTests.cs` still use unanchored raw-text regular expressions, so an approved literal in a comment can mask an active mutable or mismatched coordinate; this parser behavior predates the catalog/execution split.
 status: done 2026-12-03
-resolution: Validate active Builds coordinates at the expected caller mapping and publisher step, with focused structural pin regressions.
+origin: migrated from legacy ledger ("Deferred from: Story 11.24 owner decision (2026-08-10)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-split-builds-catalog-gitlink-from-ci-cd-execution-sha.md`
+archived: 2026-12-03
 
 ### DW-1813: Add JSDoc `@type` annotation to `commitlint.config.mjs` for IDE autocompletion and schema validation.
 
-origin: migrated from legacy ledger ("Deferred from: code review of set-commitlint-max-lines-to-200 (2026-08-16)"), 2026-08-27
-location: commitlint.config.mjs
-source_spec: `_bmad-output/implementation-artifacts/spec-set-commitlint-max-lines-to-200.md`
-reason: summary: Add JSDoc `@type` annotation to `commitlint.config.mjs` for IDE autocompletion and schema validation. evidence: Review of `commitlint.config.mjs` identified missing `@type {import('@commitlint/types').UserConfig}` JSDoc annotation.
 status: done 2026-12-03
-resolution: Annotated the configuration with the installed public UserConfig type without changing effective rules.
+origin: migrated from legacy ledger ("Deferred from: code review of set-commitlint-max-lines-to-200 (2026-08-16)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-set-commitlint-max-lines-to-200.md`
+archived: 2026-12-03
 
 ### DW-1814: Execute the Release prepublish `phase_tests` path in an automated regression instead of validating it only through source-text assertions.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
-location: eng/release_prepublish.py
-source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
-reason: summary: Execute the Release prepublish `phase_tests` path in an automated regression instead of validating it only through source-text assertions. evidence: `eng/release_prepublish.py` defines the blocking test phase, while the current governance coverage inspects its command text and cannot detect runtime orchestration failures.
 status: done 2026-12-03
-resolution: Replace a source-text assertion with executable phase tests for stale TRX cleanup, all seven MTP invocations, environment sanitization, real TRX aggregation, and fail-closed exit handling.
+origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
+archived: 2026-12-03
 
 ### DW-1815: Add executable commitlint boundary coverage proving 200-character header, body, and footer lines pass while 201-character lines fail.
 
@@ -8007,84 +7770,66 @@ archived: 2026-09-18
 
 ### DW-1817: Constrain setup-skill scaffold output and replacement paths to the intended skill root before deleting or replacing any directory.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
-location: .agents/skills/bmad-module-builder/scripts/scaffold-setup-skill.py
-source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
-reason: summary: Constrain setup-skill scaffold output and replacement paths to the intended skill root before deleting or replacing any directory. evidence: `.agents/skills/bmad-module-builder/scripts/scaffold-setup-skill.py` accepts derived target paths without a resolved-path containment gate, so traversal-shaped identifiers can escape the scaffold root.
 status: done 2026-12-03
-resolution: Validate setup-skill destinations before replacement and test all three supported mirrors.
+origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
+archived: 2026-12-03
 
 ### DW-1818: Make setup-skill scaffold replacement atomic so a generation or move failure cannot destroy the previously valid skill.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
-location: .agents/skills/bmad-module-builder/scripts/scaffold-setup-skill.py
-source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
-reason: summary: Make setup-skill scaffold replacement atomic so a generation or move failure cannot destroy the previously valid skill. evidence: `.agents/skills/bmad-module-builder/scripts/scaffold-setup-skill.py` removes the existing target before the replacement is durably installed.
 status: done 2026-12-03
-resolution: Stage setup skills before replacing the live directory and preserve the prior skill on generation, promotion or rollback failure.
+origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
+archived: 2026-12-03
 
 ### DW-1819: Constrain cleanup-legacy removal candidates to the configured BMad and skills roots before performing deletion.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
-location: .agents/skills/bmad-bmb-setup/scripts/cleanup-legacy.py
-source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
-reason: summary: Constrain cleanup-legacy removal candidates to the configured BMad and skills roots before performing deletion. evidence: `.agents/skills/bmad-bmb-setup/scripts/cleanup-legacy.py` derives deletion targets from caller-controlled path arguments without a resolved containment check.
 status: done 2026-12-03
-resolution: Preflight all candidate paths, preserve verified installed skills, and keep six cleanup mirrors synchronized.
+origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
+archived: 2026-12-03
 
 ### DW-1820: Identify legacy cleanup targets by validated module ownership rather than leaf-directory name alone.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
-location: .agents/skills/bmad-bmb-setup/scripts/cleanup-legacy.py
-source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
-reason: summary: Identify legacy cleanup targets by validated module ownership rather than leaf-directory name alone. evidence: `.agents/skills/bmad-bmb-setup/scripts/cleanup-legacy.py` can select unrelated directories whose final path component collides with a legacy module name.
 status: done 2026-12-03
-resolution: Require registered installer ownership and exact file evidence before cleanup, and preserve shared metadata and installed skills.
+origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
+archived: 2026-12-03
 
 ### DW-1821: Preserve and merge an existing standalone-module marketplace instead of overwriting unrelated registrations.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
-location: .agents/skills/bmad-module-builder/scripts/scaffold-standalone-module.py
-source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
-reason: summary: Preserve and merge an existing standalone-module marketplace instead of overwriting unrelated registrations. evidence: `.agents/skills/bmad-module-builder/scripts/scaffold-standalone-module.py` writes the marketplace artifact as a replacement, so pre-existing entries can be lost.
 status: done 2026-12-03
-resolution: Merge the standalone module registration without rewriting unrelated entries or marketplace metadata. Validate before scaffolding, replace changed manifests atomically, and leave an unchanged manifest byte-identical.
+origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
+archived: 2026-12-03
 
 ### DW-1822: Repair or fail an incomplete existing agent sanctum instead of reporting initialization success based on directory existence alone.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
-location: .agents/skills/bmad-agent-builder/assets/init-sanctum-template.py
-source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
-reason: summary: Repair or fail an incomplete existing agent sanctum instead of reporting initialization success based on directory existence alone. evidence: `.agents/skills/bmad-agent-builder/assets/init-sanctum-template.py` treats an existing sanctum directory as initialized without verifying all required memory files.
 status: done 2026-12-03
-resolution: Reject incomplete or unreadable existing sanctums without touching saved memory. Require seed assets and claim new sanctum directories exclusively.
+origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
+archived: 2026-12-03
 
 ### DW-1823: Reject eval fixture paths that resolve outside the selected skill or evaluation root.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
-location: .agents/skills/bmad-eval-runner/scripts/run_evals.py
-source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
-reason: summary: Reject eval fixture paths that resolve outside the selected skill or evaluation root. evidence: `.agents/skills/bmad-eval-runner/scripts/run_evals.py` resolves fixture values without enforcing containment, allowing traversal or absolute-path escape.
 status: done 2026-12-03
-resolution: Confine fixture sources and destinations, reject redirects and collisions, and finish staging all selected cases before executing adapters.
+origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
+archived: 2026-12-03
 
 ### DW-1824: Constrain eval adapter `skill_dir` values to the selected skill root before loading files or invoking adapters.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
-location: .agents/skills/bmad-eval-runner/scripts/run_evals.py
-source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
-reason: summary: Constrain eval adapter `skill_dir` values to the selected skill root before loading files or invoking adapters. evidence: `.agents/skills/bmad-eval-runner/scripts/run_evals.py` trusts adapter-provided skill directories without a resolved-path containment gate.
 status: done 2026-12-03
-resolution: Reject invalid adapter skill directories and collisions before invocation. Stage isolated copies in fresh case workspaces without exposing the selected skill to adapter writes.
+origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
+archived: 2026-12-03
 
 ### DW-1825: Require unique, path-safe evaluation case identifiers before using them in result or artifact paths.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
-location: .agents/skills/bmad-eval-runner/scripts/run_evals.py
-source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
-reason: summary: Require unique, path-safe evaluation case identifiers before using them in result or artifact paths. evidence: `.agents/skills/bmad-eval-runner/scripts/run_evals.py` does not reject duplicate or traversal-shaped case IDs, allowing result collisions or path escape.
 status: done 2026-12-03
-resolution: Reject missing, unsafe, or duplicate case IDs before output creation and require explicit selectors to match the validated manifest.
+origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
+archived: 2026-12-03
 
 ### DW-1826: Replace substring-based trigger detection with exact structured matching so incidental prose cannot satisfy trigger expectations.
 
@@ -8095,41 +7840,31 @@ archived: 2026-09-18
 
 ### DW-1827: Constrain trigger adapter `skill_dir` and cleanup targets to the selected skill root.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
-location: .agents/skills/bmad-eval-runner/scripts/run_triggers.py
-source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
-reason: summary: Constrain trigger adapter `skill_dir` and cleanup targets to the selected skill root. evidence: `.agents/skills/bmad-eval-runner/scripts/run_triggers.py` trusts adapter-provided directories and later cleanup paths without a resolved containment gate.
 status: done 2026-12-03
-resolution: Confine trigger skill staging to fresh workspaces and remove only the unchanged synthetic manifest the runner owns.
+origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
+archived: 2026-12-03
 
 ### DW-1828: Fail trigger evaluation when execution fails, produces zero runs, or supplies incomplete evidence, including negative-query cases.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
-location: .agents/skills/bmad-eval-runner/scripts/run_triggers.py
-source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
-reason: summary: Fail trigger evaluation when execution fails, produces zero runs, or supplies incomplete evidence, including negative-query cases. evidence: `.agents/skills/bmad-eval-runner/scripts/run_triggers.py` can score a negative query as passing without proving a successful evaluator run.
 status: done 2026-12-03
-resolution: Require successful and complete evidence for every trigger attempt. Report incomplete queries as failures without scoring their partial observations.
+origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
+archived: 2026-12-03
 
 ### DW-1829: Validate trigger score thresholds are finite values within the closed interval from zero to one.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
-location: .agents/skills/bmad-eval-runner/scripts/run_triggers.py
-source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
-reason: summary: Validate trigger score thresholds are finite values within the closed interval from zero to one. evidence: `.agents/skills/bmad-eval-runner/scripts/run_triggers.py` accepts out-of-range threshold values, making pass/fail semantics nonsensical.
 status: done 2026-12-03
-resolution: Validate threshold literals in the finite closed interval before running queries, while preserving the original default and inclusive comparison.
+origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
+archived: 2026-12-03
 
 ### DW-1830: Align nested-projection generated grid identity with the configured view key and entity projection type.
 
-origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
-location: n/a
-source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
-reason: summary: Align nested-projection generated grid identity with the configured view key and entity projection type. evidence: Review of generated nested-projection output found the grid lookup identity and target snapshot view key can diverge; the behavior predates Story 9.4 and needs a dedicated generator contract change.
 status: done 2026-12-03
-resolution: Use the generated nested-grid canonical key and CLR type for command targets, row snapshots and reconciliation.
-decision: 2026-09-06 Implement the change — Implement the behavior described by DW-1830 at its recorded touchpoint, update affected contracts and consumers, and add focused regression evidence.
-decision: 2026-09-06 Implement the change — Implement the behavior described by DW-1830 at its recorded touchpoint, update affected contracts and consumers, and add focused regression evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge-terminal-outcomes-on-one-producer-boundary (2026-08-16)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
+archived: 2026-12-03
 
 ### DW-1831: Add capacity bounds or TTL eviction to `PendingCommandOutcomeResolver._indicatorDecisions`.
 
@@ -8160,41 +7895,31 @@ status: open
 
 ### DW-1834: Create the new-item indicator TTL timer only after the per-row occupancy test instead of speculatively before it.
 
-origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enforce-atomic-per-row-first-wins.md (2026-08-18)"), 2026-08-27
-location: Add
-source_spec: `_bmad-output/implementation-artifacts/spec-9-6-enforce-atomic-per-row-first-wins.md`
-reason: summary: Create the new-item indicator TTL timer only after the per-row occupancy test instead of speculatively before it. evidence: Every suppressed `Add` on an active row allocates an `ITimer` plus `TimerState`, burns a generation, and disposes the timer again under `_gate`. Lazy creation would remove the allocation, the `installed` flag, and the whole speculative try/finally, and would also make the armed-stale-timer path unreachable by construction. Not fixed in Story 9.6 because the approved spec's frozen I/O matrix explicitly expects a speculative timer to be created and disposed, so changing it requires renegotiating frozen intent.
 status: done 2026-12-03
-resolution: Check row occupancy after scope reconciliation and before allocating a TTL timer. Verified first-wins, expiry, rollover, late callbacks and failure cleanup.
-decision: 2026-08-27 Implement requested change — Implement the behavior requested by DW-1834, update affected contracts and consumers, and add focused regression evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enforce-atomic-per-row-first-wins.md (2026-08-18)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-6-enforce-atomic-per-row-first-wins.md`
+archived: 2026-12-03
 
 ### DW-1835: Reconcile the stale last-wins prose in the FC-NIP row-identity producer contract with shipped first-wins behavior.
 
-origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enforce-atomic-per-row-first-wins.md (2026-08-18)"), 2026-08-27
-location: _bmad-output/contracts/fc-nip-row-identity-producer-contract-2026-07-04.md:99
-source_spec: `_bmad-output/implementation-artifacts/spec-9-6-enforce-atomic-per-row-first-wins.md`
-reason: summary: Reconcile the stale last-wins prose in the FC-NIP row-identity producer contract with shipped first-wins behavior. evidence: `_bmad-output/contracts/fc-nip-row-identity-producer-contract-2026-07-04.md:99,108-110` still states in the present tense that "a repeat `Add(...)` for the same row ... resets the 10s auto-dismiss timer", which is false as of Story 9.6, while its successor-requirements section already states the first-wins rule. The doc guard at `tests/Hexalith.FrontComposer.SourceTools.Tests/Docs/FcNipRowIdentityProducerContractTests.cs:69` only checks that the string `first-wins` appears, so the contradiction survives. Left untouched because that section is a dated point-in-time seam verification inside a historical Story 9.1 decision record; a human should decide whether to annotate or supersede it rather than rewrite history.
 status: done 2026-12-03
-resolution: Separate the historical last-wins seam from the shipped first-wins and message replay rules, with shared contract guards.
-decision: 2026-08-27 Implement requested change — Implement the behavior requested by DW-1835, update affected contracts and consumers, and add focused regression evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enforce-atomic-per-row-first-wins.md (2026-08-18)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-6-enforce-atomic-per-row-first-wins.md`
+archived: 2026-12-03
 
 ### DW-1836: Document per-row first-wins, indicator suppression, and the re-open conditions on the published DataGrid reference page.
 
-origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enforce-atomic-per-row-first-wins.md (2026-08-18)"), 2026-08-27
-location: docs/reference/components/datagrid.md:83-99
-source_spec: `_bmad-output/implementation-artifacts/spec-9-6-enforce-atomic-per-row-first-wins.md`
-reason: summary: Document per-row first-wins, indicator suppression, and the re-open conditions on the published DataGrid reference page. evidence: `docs/reference/components/datagrid.md:83-99` describes the indicator producer rules including "at most once per accepted `MessageId`" but says nothing about per-row first-wins, the suppression event, or when a row re-opens. The page is not incorrect, only incomplete, so it was not a Story 9.6 blocker; adopters who relied on last-wins get a silent semantic change with no documented note.
 status: done 2026-12-03
-resolution: Document the first-wins row key, the suppression event and digests, the five entry removal triggers, and resolver-specific no-replay behavior. Extend the shared FC-NIP documentation contract fixture.
+origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enforce-atomic-per-row-first-wins.md (2026-08-18)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-6-enforce-atomic-per-row-first-wins.md`
+archived: 2026-12-03
 
 ### DW-1837: Add lane- or component-level coverage that a suppressed publication produces no re-render and no second aria-live announcement.
 
-origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enforce-atomic-per-row-first-wins.md (2026-08-18)"), 2026-08-27
-location: FcNewItemIndicatorLaneIntegrationTests
-source_spec: `_bmad-output/implementation-artifacts/spec-9-6-enforce-atomic-per-row-first-wins.md`
-reason: summary: Add lane- or component-level coverage that a suppressed publication produces no re-render and no second aria-live announcement. evidence: `FcNewItemIndicatorLaneIntegrationTests` and `CounterStoryVerificationTests` drive the real service through a generated grid but only ever use distinct entity keys, so the user-visible consequence of first-wins is proven only at the service and resolver level, never end to end through the rendered grid.
 status: done 2026-12-03
-resolution: Add a generated-grid integration test proving a same-row second publication preserves the first entry without a grid render, polite live-region update, or repeated speech.
+origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enforce-atomic-per-row-first-wins.md (2026-08-18)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-6-enforce-atomic-per-row-first-wins.md`
+archived: 2026-12-03
 
 ### DW-1838: Bind package-audit provenance to the catalog commit it claims to describe and distinguish incremental family refreshes from complete live snapshots.
 
@@ -8216,11 +7941,10 @@ archived: 2026-09-18
 
 ### DW-1840: Restore a passing full transitive Release AppHost build with the Parties and Tenants UI package graph enabled.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enforce-atomic-per-row-first-wins.md (2026-08-18)"), 2026-08-27
-location: CS0234
 source_spec: `_bmad-output/implementation-artifacts/spec-bump-eventstore-to-3-97-0.md`
-reason: summary: Restore a passing full transitive Release AppHost build with the Parties and Tenants UI package graph enabled. evidence: The focused package-mode AppHost compile passes, but the full transitive build fails with 23 pre-existing `CS0234` and `CS0103` errors for unavailable Parties and Tenants namespaces and symbols.
-status: open
+archived: 2026-12-03
 
 ### DW-1841: Add package-mode coverage that constructs and verifies the FrontComposer Aspire application model.
 
@@ -8239,21 +7963,17 @@ status: open
 
 ### DW-1843: Add executable coverage for agent-builder template conditional evaluation and variable substitution.
 
-origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enforce-atomic-per-row-first-wins.md (2026-08-18)"), 2026-08-27
-location: process-template.py
-source_spec: `_bmad-output/implementation-artifacts/spec-bump-latest-hexalith-nuget-packages-2.md`
-reason: summary: Add executable coverage for agent-builder template conditional evaluation and variable substitution. evidence: The post-baseline `process-template.py` implementation controls all emitted template content, but repository test searches found no fixtures for true, false, nested, malformed-marker, or unresolved-variable behavior.
 status: done 2026-12-03
-resolution: Covered conditionals, nesting, variable substitution, malformed marker reporting and both CLI output modes.
+origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enforce-atomic-per-row-first-wins.md (2026-08-18)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-bump-latest-hexalith-nuget-packages-2.md`
+archived: 2026-12-03
 
 ### DW-1844: Add table-driven coverage for agent-builder stateless, memory, and autonomous classification.
 
-origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enforce-atomic-per-row-first-wins.md (2026-08-18)"), 2026-08-27
-location: prepass.py
-source_spec: `_bmad-output/implementation-artifacts/spec-bump-latest-hexalith-nuget-packages-2.md`
-reason: summary: Add table-driven coverage for agent-builder stateless, memory, and autonomous classification. evidence: The post-baseline `prepass.py` classification selects analysis lenses through `is_memory_agent`, but repository test searches found no boundary fixtures that would detect a wrong classification.
 status: done 2026-12-03
-resolution: Added executable fixtures for stateless, memory and autonomous classification and the sanctum lens flag.
+origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enforce-atomic-per-row-first-wins.md (2026-08-18)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-bump-latest-hexalith-nuget-packages-2.md`
+archived: 2026-12-03
 
 ### DW-1845: Run the shipped module-builder validator tests in a blocking CI lane.
 
@@ -8265,13 +7985,10 @@ status: open
 
 ### DW-1846: Make the compatibility baseline lifecycle protect patch releases after the first publication on a minor line.
 
-origin: migrated from legacy ledger ("Deferred from: code review of spec-fix-current-release-compatibility-gates (2026-08-25)"), 2026-08-27
-location: n/a
-source_spec: `_bmad-output/implementation-artifacts/spec-fix-current-release-compatibility-gates.md`
-reason: summary: Make the compatibility baseline lifecycle protect patch releases after the first publication on a minor line. evidence: The release policy intentionally compares candidates by major/minor line, so a later `4.2.1` can still validate against `4.1.1` and would not detect removal of API first added in `4.2.0`.
 status: done 2026-12-03
-resolution: Required an earlier stable same-line baseline for nonzero-minor patches, including flagless packaging.
-decision: 2026-08-27 Implement change — Implement the behavior requested by DW-1846, update affected contracts and consumers, and add focused regression evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of spec-fix-current-release-compatibility-gates (2026-08-25)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-fix-current-release-compatibility-gates.md`
+archived: 2026-12-03
 
 ### DW-1847: Reconcile the checked-in Fluent UI rc.5 catalog with stale Shell/UI expectations and generated rendering tests.
 
@@ -8282,22 +7999,17 @@ archived: 2026-09-18
 
 ### DW-1848: Reconcile paths introduced only by merge resolution in the strict story-scope gate.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add-story-id-and-commit-scope-evidence (2026-08-25)"), 2026-08-27
-location: n/a
 source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
-reason: summary: Reconcile paths introduced only by merge resolution in the strict story-scope gate. evidence: Already recorded by this story; re-confirmed in review. `collect_commit_scope_evidence` returns before collecting paths when `len(parents) > 1`, so the in-range merge `f3552343` prints as a bare subject with no paths and the frozen "report all unlisted paths" sentence overstates what the report delivers.
-status: open
+archived: 2026-12-03
 
 ### DW-1849: Reconcile accepted SemVer build metadata with the package filenames emitted by dotnet pack.
 
-origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add-story-id-and-commit-scope-evidence (2026-08-25)"), 2026-08-27
-location: 4.2.0-review.fixture+build.7
-source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
-reason: summary: Reconcile accepted SemVer build metadata with the package filenames emitted by dotnet pack. evidence: A real pack of version `4.2.0-review.fixture+build.7` emitted a filename without `+build.7`, while preparation and candidate verification search for the raw version in the filename, so an accepted version cannot complete the production preparation path.
 status: done 2026-12-03
-resolution: Use NuGet-normalized archive names but verify and seal the exact local version. Preserve the AD-19 publication boundary.
-decision: 2026-09-06 Implement the change — Implement the behavior described by DW-1849 at its recorded touchpoint, update affected contracts and consumers, and add focused regression evidence.
-decision: 2026-09-06 Implement the change — Implement the behavior described by DW-1849 at its recorded touchpoint, update affected contracts and consumers, and add focused regression evidence.
+origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add-story-id-and-commit-scope-evidence (2026-08-25)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
+archived: 2026-12-03
 
 ### DW-1850: Apply `--exclude` patterns to committed paths, not only workspace paths.
 
@@ -8370,12 +8082,10 @@ archived: 2026-09-18
 
 ### DW-1859: Bind intentional-major-break compatibility suppressions to an actual major-version transition.
 
-origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add-story-id-and-commit-scope-evidence (2026-08-25)"), 2026-08-27
-location: eng/release_compatibility.py
-source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
-reason: summary: Bind intentional-major-break compatibility suppressions to an actual major-version transition. evidence: `eng/release_compatibility.py` validates the `intentional-major-break` reason and target/expiry ordering but never proves the candidate crosses a major boundary, so a minor release can suppress a breaking ApiCompat diagnostic under the major-break policy.
 status: done 2026-12-03
-resolution: Require intentional-major-break assertions to target the candidate's next major-opening line relative to the validated published baseline. Retain expiry, baseline, and ledger/XML parity requirements.
+origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add-story-id-and-commit-scope-evidence (2026-08-25)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
+archived: 2026-12-03
 
 ### DW-1860: Remove stale non-package files before sealing a release candidate directory.
 
@@ -8400,12 +8110,10 @@ archived: 2026-11-23
 
 ### DW-1863: Reconcile projection-grid header styling with the Fluent UI rc.5 rendered markup.
 
-origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add-story-id-and-commit-scope-evidence (2026-08-25)"), 2026-08-27
-location: fc-projection.cs
-source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
-reason: summary: Reconcile projection-grid header styling with the Fluent UI rc.5 rendered markup. evidence: The rc.5 verified snapshot no longer emits `class="column-header"`, while `fc-projection.css` still applies header padding only through `th.column-header`; the intended projection-header padding therefore has no matching element.
 status: done 2026-12-03
-resolution: Restore density and overflow styles on actual generated Fluent headers without styling nested headers. Verified in Chromium, Firefox, and WebKit.
+origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add-story-id-and-commit-scope-evidence (2026-08-25)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
+archived: 2026-12-03
 
 ### DW-1864: Refresh authoritative FrontComposer context documents to the selected Fluent UI rc.5 pin.
 
@@ -8416,21 +8124,17 @@ archived: 2026-09-18
 
 ### DW-1865: Make skip-link tests prove same-document fragment targets.
 
-origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add-story-id-and-commit-scope-evidence (2026-08-25)"), 2026-08-27
-location: n/a
-source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
-reason: summary: Make skip-link tests prove same-document fragment targets. evidence: The current bUnit selectors accept any href ending in `#fc-main-content` or `#fc-nav`, including an off-origin or wrong-path URL. Tests claiming to prove shell skip targets should assert the target URI remains on the current document.
 status: done 2026-12-03
-resolution: Resolve both rendered skip links against the application base and check their unique, focusable targets before and after navigation.
+origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add-story-id-and-commit-scope-evidence (2026-08-25)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
+archived: 2026-12-03
 
 ### DW-1866: Assert generated grids settle their loading state instead of removing it from snapshots.
 
-origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add-story-id-and-commit-scope-evidence (2026-08-25)"), 2026-08-27
-location: CounterStoryVerificationTests
-source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
-reason: summary: Assert generated grids settle their loading state instead of removing it from snapshots. evidence: `CounterStoryVerificationTests` deletes `loading="true"` before snapshot verification, so a grid permanently stuck in loading produces the same snapshot as a settled grid. The test should wait for and assert the settled state before normalization.
 status: done 2026-12-03
-resolution: Verify the rendered grid has settled before snapshotting the same render. Existing golden markup is unchanged.
+origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add-story-id-and-commit-scope-evidence (2026-08-25)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
+archived: 2026-12-03
 
 ### DW-1867: Give the `4.1.1` package-validation baseline a single source of truth.
 
@@ -8442,12 +8146,10 @@ status: open
 
 ### DW-1868: Bound the cost and volume of the strict commit-scope report.
 
-origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add-story-id-and-commit-scope-evidence (2026-08-25, loop 5)"), 2026-08-27
-location: baseline..candidate
-source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
-reason: summary: Bound the cost and volume of the strict commit-scope report. evidence: `collect_commit_scope_evidence` runs one `git diff-tree` subprocess per non-merge commit in `baseline..candidate` with no cap on range size, and `main` prints the entire commit-scope notice to stdout on every run including failures. A long-lived baseline yields hundreds of subprocesses and a report longer than the failure it explains; there is no `--quiet` or `--limit`.
 status: done 2026-12-03
-resolution: Batch strict commit path collection in one Git process. Bound text previews while retaining complete JSON and fail-closed classification.
+origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add-story-id-and-commit-scope-evidence (2026-08-25, loop 5)"), 2026-08-27
+source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
+archived: 2026-12-03
 
 ### DW-1869: Verify that each candidate package's primary DLL has the expected assembly identity.
 
@@ -8613,17 +8315,15 @@ status: open
 
 ### DW-1892: `collect_commit_scope_evidence` returns at `len(parents) > 1` before path collection, so merges print bare subjects and never report their paths. The frozen Boundaries sentence "report all unlisted paths" therefore overstates delivered behaviour. Disclosed and filed twice already; coupled to merge reconciliation.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add-story-id-and-commit-scope-evidence (2026-08-26)"), 2026-08-27
-location: n/a
-reason: `collect_commit_scope_evidence` returns at `len(parents) > 1` before path collection, so merges print bare subjects and never report their paths. The frozen Boundaries sentence "report all unlisted paths" therefore overstates delivered behaviour. Disclosed and filed twice already; coupled to merge reconciliation.
-status: open
+archived: 2026-12-03
 
 ### DW-1893: `ReviewVerifierTests` (`eng/tests/test_validate_story_artifacts.py:3406`) is the only place asserting that a validator failure blocks story completion, and both its tests are gated on `.agents/skills/bmad-story-automator/story_automator/core/success_verifiers.py`, which does not exist in this repository. They therefore skip unconditionally, including in the new blocking Gate 2b lane, where they are the "2 optional skips" reported in every iteration's Test Evidence. The completion-blocking behaviour is verified nowhere that runs.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add-story-id-and-commit-scope-evidence (2026-08-26)"), 2026-08-27
-location: eng/tests/test_validate_story_artifacts.py:3406
-reason: `ReviewVerifierTests` (`eng/tests/test_validate_story_artifacts.py:3406`) is the only place asserting that a validator failure blocks story completion, and both its tests are gated on `.agents/skills/bmad-story-automator/story_automator/core/success_verifiers.py`, which does not exist in this repository. They therefore skip unconditionally, including in the new blocking Gate 2b lane, where they are the "2 optional skips" reported in every iteration's Test Evidence. The completion-blocking behaviour is verified nowhere that runs.
-status: open
+archived: 2026-12-03
 
 ### DW-1894: The permissive direction of `is_accepted_extra_reason` (`eng/validate-story-artifacts.py:2040`) is unpinned: forcing it to `return False` leaves all 175 tests green, so no test exercises a listed path exempted by a reason containing `unrelated`, `pre-existing`, `exception` or `blocker`. Only the strict direction is covered. Pre-existing.
 
@@ -8932,12 +8632,10 @@ archived: 2026-09-18
 
 ### DW-1930: No automated FrontComposer test pins Release AppHost MSBuild graph to EventStore Aspire 3.102.0 with zero EventStore project edges.
 
-origin: migrated from legacy ledger (""), 2026-09-05
-location: tests/Hexalith.FrontComposer.Shell.Tests/Governance/CiGovernanceTests.cs
-source_spec: `_bmad-output/implementation-artifacts/spec-bump-latest-submodules-and-hexalith-packages.md`
-reason: `CiGovernanceTests` asserts the catalog `HexalithEventStoreVersion` and project condition shape only; prior EventStore bumps relied on the manual `msbuild -getItem` evaluation recorded in the spec. Add a governance fact that pins the Release AppHost graph to the EventStore Aspire 3.102.0 package with zero EventStore project edges.
 status: done 2026-12-03
-resolution: Pin the package-only Release EventStore graph to the selected catalog version and verify there are no direct or transitive EventStore project references.
+origin: migrated from legacy ledger (""), 2026-09-05
+source_spec: `_bmad-output/implementation-artifacts/spec-bump-latest-submodules-and-hexalith-packages.md`
+archived: 2026-12-03
 
 ### DW-1931: AppHost smoke reuses the first EventStore base that answers `/health` for later command and query calls.
 
@@ -8949,37 +8647,31 @@ status: open
 
 ### DW-1932: Drop-published `StaticWebAssetEndpoint` matching may miss items whose Identity is a route rather than a nuget path.
 
-origin: migrated from legacy ledger (""), 2026-09-05
-location: src/Hexalith.FrontComposer.UI/DropPublishedFrontComposerAssemblies.targets
-source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-pact-provider-reconciliation-2.md`
-reason: This unverified issue would be medium severity if confirmed. Settle it by inspecting a failing `GenerateStaticWebAssetsDevelopmentManifest` item Identity on Windows or in a nested portal and verify that route-shaped identities are matched correctly.
 status: done 2026-12-03
-resolution: Join packaged endpoint files to published asset metadata without deleting same-route source endpoints. Verified with MSBuild regression and the Debug UI manifest.
+origin: migrated from legacy ledger (""), 2026-09-05
+source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-pact-provider-reconciliation-2.md`
+archived: 2026-12-03
 
 ### DW-1933: The analyzer-policy exception ledger 1.0→1.1 identifier-algorithm rewrite is mixed into the DW-671-675 since-baseline diff.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger (""), 2026-09-05
-location: _bmad-output/contracts/analyzer-policy-exception-ledger-v1.json
 source_spec: `_bmad-output/implementation-artifacts/spec-dw-671-675-harden-fc-nip-command-target-contract.md`
-reason: The DW spec required only an alternate-index rename reseal, but the since-baseline diff also contains the `schemaVersion` change, CA1707 public-declaration hashing, and `propertyValue` MSBuild scalars from Stories 11.23 and later. Separate or explicitly account for that analyzer-policy exception-ledger work because it is not part of this bundle's contract scope.
-status: open
+archived: 2026-12-03
 
 ### DW-1934: `tests/e2e/package.json` accumulated Playwright, TypeScript, Node engines, axe-core, faker, and extra scripts besides retargeting `test:fc-nip`.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger (""), 2026-09-05
-location: tests/e2e/package.json
 source_spec: `_bmad-output/implementation-artifacts/spec-dw-671-675-harden-fc-nip-command-target-contract.md`
-reason: The dependency and script hunks came from other stories since baseline `e5423273`; this bundle's file list required only retargeting `test:fc-nip` to the renamed spec. Separate or explicitly account for the unrelated package manifest changes on this review surface.
-status: open
+archived: 2026-12-03
 
 ### DW-1935: `CommandFormEmitterTests` also contains HFC1016 parse-time rejection and DW-683 syntax-tree admission pins on the same review surface.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger (""), 2026-09-05
-location: tests/Hexalith.FrontComposer.SourceTools.Tests/Emitters/CommandFormEmitterTests.cs
 source_spec: `_bmad-output/implementation-artifacts/spec-dw-671-675-harden-fc-nip-command-target-contract.md`
-reason: The HFC1016 parse-time rejection and DW-683 syntax-tree admission assertions came from other stories in the same emitter test class since baseline. Separate or explicitly account for them because they are not the 5912/5913 closed-set or redaction pins owned by this bundle.
-status: open
-decision: 2026-11-29 Skipped. The HFC1016 and DW-683 assertions are attributable to separate commits 106f0392 and 8b38d7bb. The FC-NIP commit d254ecf5 modifies different assertions in the same file.
+archived: 2026-12-03
 
 ### DW-1936: AssignLiteralsOrFail can miss runtime sequence increments that exist only in a disabled conditional branch.
 
@@ -10588,14 +10280,10 @@ closure: Record a bounded, owner-approved disposition of the unused alias and it
 
 ### DW-1987: Reconcile Story 13.6 and UX alias tracker drift
 
-status: done
+status: done 2026-10-22
 origin: Story 13.9 Product Owner + Architect decision, 2026-10-21, residual (c)
 source_spec: `_bmad-output/implementation-artifacts/spec-13-9-decide-the-exact-fluent-ui-v5-posture.md#product-decision-receipt`
-owner: Sprint tracking owner
-reason: The Story 13.6 primary spec remains `in-review` while its development_status row says `done`; the UX-A..UX-F alias rows still say `proposed`. Story 13.9 must preserve those existing rows and the 13.2–13.8 evidence/statuses, so neither implementation completion nor accessibility/Fluent approval can be inferred from the drift.
-closure: Reconcile each tracker against its owning story's actual reviewed evidence and completion policy in separately authorized tracking work, recording the dated rationale and any remaining verification or approval gap. Preserve immutable evidence and distinguish story delivery, OI-16 human accessibility approval, FLUENT-APP-1 and G-4; a row correction alone closes none of those approval gates.
-
-resolution (2026-10-22): The approved Epic 13 follow-through decision supersedes only the 2026-10-21 storage amendment's status-preservation instruction. Historical delivery remains recorded; the primary 13.6 spec stays `in-review`, the sprint acceptance row is `review`, and UX-A/B/C/D/F reflect their owning delivered stories while UX-E stays `review`. The [dated reconciliation](spec-13-6-verify-responsive-and-assistive-accessibility.md#retrospective-tracking-reconciliation--2026-10-22) links each historical verification and its limits. OI-16, FLUENT-APP-1, G-4 and current identity revalidation remain open; no acceptance, baseline or historical evidence changed.
+archived: 2026-12-03
 
 ## Deferred from: Story 13.9 review (2026-10-21)
 
@@ -11547,11 +11235,10 @@ November 28 disposition for Story 17.2 (observed `2026-11-28T07:29:30Z`). `jpiqu
 
 ### DW-1991: Record an incident when verification of a restored release manifest fails.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger (Deferred from review of release evidence outputs — 2026-11-23)
 source_spec: `spec-five-deferred-release-evidence-followups.md`
-reason: The existing `cmd_verify_prepared` passes `post-restore-verification` to `_record_incident`, and `_PARTIAL_PUBLISH_PHASES` rejects that value. Align the producer with the release evidence phase contract and verify that the failure path preserves the resulting incident.
-status: done 2026-12-03
-resolution: Use the existing post-seal-verification incident phase, preserving the forensic file and a bounded seal identifier in the durable log.
+archived: 2026-12-03
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-dw-1980.md`
   summary: Verify that generated command routes expose the main landmark name before route focus lands.
@@ -11683,11 +11370,10 @@ decision: 2026-11-29 Skipped. The pinned .NET 11.0.100 watcher still reproduces 
 
 ### DW-1992: Preserve unowned legacy help CSVs during the earlier merge-help migration.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger (Deferred from: DW-1820 review (2026-12-03))
 source_spec: `_bmad-output/implementation-artifacts/spec-dw-1820-verify-legacy-installer-ownership.md`
-reason: A scratch run of the existing merge-help-csv.py step removed an unregistered legacy CSV without migrating its custom row, before recursive cleanup could reject missing installer ownership. This separate merge step predates DW-1820.
-status: done 2026-12-03
-resolution: Keep unverified legacy help files untouched by registry merge and let the existing ownership guard control cleanup.
+archived: 2026-12-03
 
 ## Deferred from: DW-1822 review (2026-12-03)
 
@@ -11697,11 +11383,10 @@ resolution: Keep unverified legacy help files untouched by registry merge and le
 
 ### DW-1995: Publish fresh sanctum scaffolding after all copies and writes succeed.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger (Deferred from: DW-1822 review (2026-12-03))
 source_spec: `_bmad-output/implementation-artifacts/spec-dw-1822-validate-existing-sanctum.md`
-reason: The initializer already populated the final directory incrementally. A later source or I/O error can leave a partial directory requiring manual repair.
-status: done 2026-12-03
-resolution: Build a complete private tree before atomic publication, index staged references, and preserve existing populated memory on collisions.
+archived: 2026-12-03
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-dw-1822-validate-existing-sanctum.md`
   summary: Verify autonomous agent generation always declares its required Pulse template.
@@ -11711,18 +11396,16 @@ resolution: Build a complete private tree before atomic publication, index stage
 
 ### DW-1993: Reject ambiguous duplicate case ID properties in raw eval manifests.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger (Deferred from: DW-1825 review (2026-12-03))
 source_spec: `_bmad-output/implementation-artifacts/spec-dw-1825-validate-eval-case-ids.md`
-reason: The existing JSON decoder silently keeps the last id member of one object before row-level policy runs. A separate raw decoding change needs a deliberate duplicate-property contract.
-status: done 2026-12-03
-resolution: Reject duplicate decoded case id and top-level wrapper cases members before selection or adapter work, without changing unrelated JSON field decoding.
+archived: 2026-12-03
 
 ## Deferred from: DW-1828 review (2026-12-03)
 
 ### DW-1994: Require Read-based trigger evidence to identify a file in the exact synthetic skill directory.
 
+status: done 2026-12-03
 origin: migrated from legacy ledger (Deferred from: DW-1828 review (2026-12-03))
 source_spec: `_bmad-output/implementation-artifacts/spec-dw-1828-require-complete-trigger-evidence.md`
-reason: The existing trigger detector checks whether the generated name occurs anywhere in a Read path. A separate detection-precision fix should resolve adapter-relative paths against the current query workspace.
-status: done 2026-12-03
-resolution: Score Read evidence only for the staged manifest in the original query workspace, while preserving explicit skill-tool evidence.
+archived: 2026-12-03

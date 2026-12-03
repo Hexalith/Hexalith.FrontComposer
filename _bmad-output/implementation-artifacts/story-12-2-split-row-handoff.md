@@ -36,9 +36,8 @@ The original 142 IDs come from the Story 12.2 Release Owner Summary at
 Their preserved `Reconciliation: Row:` markers connect them to the new IDs.
 Look for the marker with the original ID inside the current entry's heading or
 `reason:` text. For an archive stub, inspect the matching archived body.
-The live ledger showed **38 open** and **104 done**.
-This is a dated mapping, not a second status register. The live ledger determines
-current status.
+The ledger at [the snapshot before the December 3 cleanup](https://github.com/Hexalith/Hexalith.FrontComposer/blob/e06263ba313739a781f2ccee61abb260892e474f/_bmad-output/implementation-artifacts/deferred-work.md) showed **38 open** and **104 done**.
+The table preserves that snapshot. Use the live ledger for current status.
 
 | Historical route | Total | Open | Done |
 | --- | ---: | ---: | ---: |
