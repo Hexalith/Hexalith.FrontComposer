@@ -686,10 +686,12 @@
       "name": "attested-without-bundle",
       "override": {
         "manifest": {
-          "attestation_bundle": false,
+          "attestation_bundle": {
+            "$delete": true
+          },
           "seal": {
             "algorithm": "sha256",
-            "hash": "63921c3c76bcd49ee47f7c057f5f6ef6c32b439cd5601762050b6a9059de4ced",
+            "hash": "e877d7e86731cbcd88edd71b31863337ceb0ff1c4dce209d5c9856a979abcb13",
             "sealed_at": "2026-05-19T00:00:00+00:00"
           }
         }

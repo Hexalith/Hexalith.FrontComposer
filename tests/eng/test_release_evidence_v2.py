@@ -1164,6 +1164,26 @@ class ReleaseEvidenceCliInputTests(unittest.TestCase):
             [1, 2], [None, {"$delete": True}, 3],
         ))
 
+    def test_attested_without_bundle_omits_the_member_and_blocks_only_for_that(self) -> None:
+        fixtures = HELPER.read_json(REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json")
+        case = next(row for row in fixtures["cases"] if row["name"] == "attested-without-bundle")
+        base = fixtures["base_evidence"]
+        bundle = base["manifest"]["attestation_bundle"]
+        self.assertIsInstance(bundle, dict)
+        self.assertTrue(bundle.get("path"))
+        self.assertTrue(bundle.get("sha256"))
+        evidence = HELPER.deep_merge(base, case["override"])
+        self.assertNotIn("attestation_bundle", evidence["manifest"].keys())
+
+        # Static fixture manifests deliberately skip live release-definition drift checks.
+        decision = HELPER.classify_release_payload(evidence, self.root, verify_drift=False)
+        self.assertEqual("blocked", decision["classification"])
+        self.assertIs(decision["publish_authorized"], False)
+        self.assertEqual(
+            ["attested release missing manifest.attestation_bundle evidence"],
+            decision["grouped_reasons"]["blocking"],
+        )
+
     def test_classify_fixtures_exposes_deleted_and_empty_object_diagnostics(self) -> None:
         fixtures = REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json"
         result = self.run_cli("classify-fixtures", "--fixtures", str(fixtures), "--output", str(self.output))

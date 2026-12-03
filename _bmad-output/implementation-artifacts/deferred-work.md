@@ -5655,7 +5655,8 @@ archived: 2026-11-29
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-19, round 9)"), 2026-08-27
 location: tests/ci-governance/fixtures/release-readiness-cases.json:2862-2877
 reason: **CR-12-4-Def69 — `attested-without-bundle` fixture uses `attestation_bundle: false` instead of `null`/`{}`:** Blind Hunter BH-038 + Edge Case Hunter EC-31 — fixture hygiene. Pick up alongside fixture-shape audit. Owner: governance-tests maintainer. Evidence: `tests/ci-governance/fixtures/release-readiness-cases.json:2862-2877`.
-status: open
+status: done 2026-12-03
+resolution: Delete the inherited attestation bundle member and reseal only the missing-bundle fixture. The Quality Python regression proves the base is populated, the merged member is absent, and the sole blocker is missing bundle evidence. The readiness fixture corpus passed all 58 cases.
 
 ### DW-1529: `RELEASE_ATTESTATION_FALLBACK_*` env vars `${{ vars.X || '' }}` swallow typos: Blind Hunter BH-043 — diagnostic clarity regression. Pick up alongside CI input validation. Owner: workflow maintainer. Evidence: `.github/workflows/release.yml:19-22`.
 
