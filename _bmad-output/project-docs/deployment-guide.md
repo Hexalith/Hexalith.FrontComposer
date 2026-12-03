@@ -2,9 +2,8 @@
 
 > Updated 2026-08-16 for the operator-controlled, exact-source production release model.
 > FrontComposer ships NuGet packages, not a deployed service or container image.
-> Approved Builds execution identity is `3f0e3595be693fce56a37648c0bd0f89390f5fd3` and is independent
-> of the catalog gitlink (`7867d8fc7bcc3c906b16f0867f6555d8bec5432d`, EventStore 3.95.0 /
-> Memories 2.21.3 / Tenants 5.4.1).
+> The Builds execution revision and the package-catalog gitlink are independent.
+> See [CI and release architecture](#ci-and-release-architecture) for their sources of truth.
 
 ## Published package set
 
@@ -30,7 +29,7 @@ shared release workflow.
 |---|---|---|
 | CI | push and pull request to `main` | build/test plus fail-closed dependency graph/catalog governance |
 | Quality | push and pull request to `main` | FrontComposer-specific governance, contracts, docs, telemetry, a11y, and visual checks |
-| Release | operator `workflow_dispatch` from `refs/heads/main` | exact-source authentication, semantic release planning, protected preparation, and the pinned Builds publisher |
+| Release | operator `workflow_dispatch` from `refs/heads/main` | exact-source authentication, semantic release planning, protected preparation, and the FrontComposer publisher using pinned Builds actions |
 | Release Evidence | completion of every Release run | explicit no-release/rejected disposition or independent verification of immutable GitHub/NuGet publication |
 
 Normal pushes and pull requests never publish. An operator starts Release only from the current
@@ -40,13 +39,23 @@ Malformed, truncated, paginated, missing, failed, or ambiguous API evidence fail
 advances, the operator must wait for successful push CI on the new tip and dispatch again.
 
 Release concurrency is the repository-wide `release-production` group with cancellation disabled. The
-protected jobs use the `production` environment. The reusable publisher is selected at the exact
-Hexalith.Builds commit `3f0e3595be693fce56a37648c0bd0f89390f5fd3`; the identical value is passed as
-`builds-execution-sha`. The candidate's `references/Hexalith.Builds` gitlink is an independent catalog
-identity: it must be a real `160000` lowercase 40-hex SHA and need not equal the execution pin.
-Mutable workflow references are not accepted at the release boundary. The working-tree catalog gitlink
-is `7867d8fc7bcc3c906b16f0867f6555d8bec5432d`; catalog companions there are EventStore `3.95.0`,
-Memories `2.21.3`, and Tenants `5.4.1`.
+protected jobs use the `production` environment. The
+[Release caller](../../.github/workflows/release.yml) delegates to the
+[FrontComposer publisher](../../.github/workflows/release-publish.yml) in the same repository.
+The checked-in Builds execution pin is `360a2b9c4e96809365a7de785be9a68152d5ac28`. The caller's
+`BUILDS_EXECUTION_SHA`, Builds checkout ref, `HEXALITH_BUILDS_EXECUTION_SHA` preparation environment
+value, and delegated `builds-execution-sha` input agree with the publisher's
+`Hexalith/Hexalith.Builds/Github/prepare-domain-release@` revision. The workflows at the dispatched
+candidate and the [executable pin check](../../eng/release_contract.py) are authoritative for a run.
+
+The candidate's `references/Hexalith.Builds` gitlink identifies the package catalog and its defaults.
+Read it with `git ls-tree <candidate-sha> references/Hexalith.Builds`. The gitlink must be a `160000`
+entry with a lowercase 40-hex SHA, but need not equal the execution pin. A checkout's working-tree
+pointer is not a substitute for the candidate's committed gitlink. For effective package versions,
+evaluate the candidate's MSBuild configuration, including its
+[`Directory.Packages.props`](../../Directory.Packages.props) and imports. Candidate overrides can
+differ from the catalog defaults. The [dependency policy](../../eng/dependency-graph-policy.json)
+governs the selected catalog and consumer inputs.
 
 ## Operator procedure
 
@@ -55,7 +64,7 @@ Memories `2.21.3`, and Tenants `5.4.1`.
 3. Review the exact SHA and planned version in the unprotected job summary.
 4. If a release is required, approve the pending `production` environment job according to the
    repository's environment protection policy.
-5. Wait for the protected reusable release and `verify-publication` jobs to finish.
+5. Wait for the protected publisher and `verify-publication` jobs to finish.
 6. Wait for Release Evidence to verify the immutable release, exact GitHub checksums, NuGet.org
    repository signatures and package content, symbols, SBOM, and sealed manifest. Retain any incident
    artifact for reconciliation.
@@ -71,7 +80,7 @@ SBOM, records benchmark and checksum evidence over the exact unsigned candidates
 manifest, and requires a publish-authorized readiness result.
 
 The resulting bytes and evidence are sealed into a run/attempt-bound prepared-candidate artifact. Inside
-the pinned reusable publisher, Semantic Release restores and authenticates that exact artifact, verifies
+the FrontComposer publisher, Semantic Release restores and authenticates that exact artifact, verifies
 it again, and publishes only manifest-authorized `.nupkg` and matching `.snupkg` bytes. It does not
 repack. `--skip-duplicate` is prohibited because it can hide partial publication.
 
@@ -94,8 +103,8 @@ Push CI emits `hexalith.dependency-release-source.v1`, binding the CI run/attemp
 exact candidate dependency graph. This replaces the unrealized AD-16 handoff without pretending that the
 shared mutable CI implementation has an immutable evaluator closure. Release authenticates the artifact
 against the exact successful CI run and recomputes the graph before sealing
-`hexalith.release-evidence.v3`. The v3 workflow provenance binds the exact Release caller bytes, the exact
-Builds reusable workflow bytes, and the Builds execution SHA.
+`hexalith.release-evidence.v3`. For the currently wired publisher, v3 workflow provenance binds the exact
+Release caller and FrontComposer publisher workflow bytes plus the separate Builds execution SHA.
 
 ## Required external configuration
 

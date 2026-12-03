@@ -7701,7 +7701,8 @@ origin: migrated from legacy ledger ("Deferred from: REL-4 supersession token sp
 location: release.yml
 source_spec: `_bmad-output/implementation-artifacts/rel-4-enforce-temporary-release-freeze.md`
 reason: summary: Reconcile deployment-guide Builds execution SHA citations with the live release.yml pin (separate from freeze-row rewrite). evidence: Split from REL-4 supersession closure; SHA drift is adjacent docs hygiene, not the freeze-contract acceptance criterion.
-status: open
+status: done 2026-12-03
+resolution: Reconcile the deployment guide with the active Builds execution pin and distinguish catalog defaults from candidate-evaluated MSBuild versions.
 
 ### DW-1779: Restate Workflows_HaveNoPublishPathOutsideGatedReleaseWorkflow comment for Builds-hosted freeze supersession (still cites 2026-07-15 caller-freeze rationale).
 
