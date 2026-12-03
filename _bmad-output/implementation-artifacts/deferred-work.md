@@ -11680,9 +11680,13 @@ resolution: Keep unverified legacy help files untouched by registry merge and le
   summary: Make wake consistently reject an incomplete runtime sanctum.
   evidence: The existing wake template checks only CREED.md and MEMORY.md and can report successful waking without the full identity inventory that the initializer now checks.
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1822-validate-existing-sanctum.md`
-  summary: Publish fresh sanctum scaffolding after all copies and writes succeed.
-  evidence: The initializer already populated the final directory incrementally. A later source or I/O error can leave a partial directory requiring manual repair.
+### DW-1995: Publish fresh sanctum scaffolding after all copies and writes succeed.
+
+origin: migrated from legacy ledger (Deferred from: DW-1822 review (2026-12-03))
+source_spec: `_bmad-output/implementation-artifacts/spec-dw-1822-validate-existing-sanctum.md`
+reason: The initializer already populated the final directory incrementally. A later source or I/O error can leave a partial directory requiring manual repair.
+status: done 2026-12-03
+resolution: Build a complete private tree before atomic publication, index staged references, and preserve existing populated memory on collisions.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-dw-1822-validate-existing-sanctum.md`
   summary: Verify autonomous agent generation always declares its required Pulse template.

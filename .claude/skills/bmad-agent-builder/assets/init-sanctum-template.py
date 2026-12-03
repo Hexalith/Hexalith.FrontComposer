@@ -26,6 +26,7 @@ Usage:
 import sys
 import re
 import shutil
+import tempfile
 from datetime import date
 from pathlib import Path
 
@@ -216,13 +217,6 @@ def main():
     references_dir = skill_path / "references"
     scripts_dir = skill_path / "scripts"
 
-    # Sanctum subdirectories
-    sanctum_refs = sanctum_path / "references"
-    sanctum_scripts = sanctum_path / "scripts"
-
-    # Relative path for CAPABILITIES.md references (agent loads from within sanctum)
-    sanctum_refs_path = "references"
-
     template_outputs = {name: template_output_name(name) for name in TEMPLATE_FILES}
     required_files = set(IDENTITY_FILES).union(template_outputs.values())
     if sanctum_path.exists() or sanctum_path.is_symlink():
@@ -284,45 +278,59 @@ def main():
         "sanctum_path": str(sanctum_path),
     }
 
-    # Create sanctum structure
+    published = False
     try:
-        sanctum_path.mkdir(parents=True)
-    except FileExistsError:
-        print(f"Error: a sanctum appeared at {sanctum_path} during initialization. "
-              "Retry to validate it. Existing memory has not been modified.",
-              file=sys.stderr)
-        sys.exit(1)
-    (sanctum_path / "capabilities").mkdir(exist_ok=True)
-    (sanctum_path / "sessions").mkdir(exist_ok=True)
-    print(f"Created sanctum at {sanctum_path}")
+        memory_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".sanctum-", dir=memory_dir) as temporary:
+            # The private parent isolates partial writes. The inner directory
+            # gets the same default permissions as the former final directory.
+            staged = Path(temporary) / "sanctum"
+            (staged / "capabilities").mkdir(parents=True)
+            (staged / "sessions").mkdir()
+            copied_refs = copy_references(references_dir, staged / "references")
+            copied_scripts = copy_scripts(scripts_dir, staged / "scripts")
+            for template_name, output_name in template_outputs.items():
+                content = (assets_dir / template_name).read_text()
+                (staged / output_name).write_text(substitute_vars(content, variables))
 
-    # Copy reference files (capabilities + techniques + guidance) into sanctum
-    copied_refs = copy_references(references_dir, sanctum_refs)
+            # Index the copied snapshot and keep paths relative to the published tree.
+            capabilities = discover_capabilities(staged / "references", "references")
+            capabilities_content = generate_capabilities_md(capabilities, evolvable=EVOLVABLE)
+            (staged / "CAPABILITIES.md").write_text(capabilities_content)
+
+            try:
+                if sanctum_path.exists() or sanctum_path.is_symlink():
+                    raise FileExistsError(sanctum_path)
+                # Atomic for a fresh target and never overwrites a populated
+                # directory. POSIX rename can replace a foreign empty directory
+                # created after the presence check.
+                staged.rename(sanctum_path)
+                published = True
+            except OSError:
+                if not (sanctum_path.exists() or sanctum_path.is_symlink()):
+                    raise
+                print(f"Error: a sanctum appeared at {sanctum_path} during initialization. "
+                      "Retry to validate it. Existing memory has not been modified.",
+                      file=sys.stderr)
+                sys.exit(1)
+    except (OSError, UnicodeError) as error:
+        if not published:
+            print(f"Error: could not initialize sanctum at {sanctum_path}: {error}",
+                  file=sys.stderr)
+            sys.exit(1)
+        print(f"Warning: sanctum was published, but staging cleanup failed: {error}",
+              file=sys.stderr)
+
+    print(f"Created sanctum at {sanctum_path}")
     print(f"  Copied {len(copied_refs)} reference files to sanctum/references/")
     for name in copied_refs:
         print(f"    - {name}")
-
-    # Copy any supporting scripts into sanctum
-    copied_scripts = copy_scripts(scripts_dir, sanctum_scripts)
     if copied_scripts:
         print(f"  Copied {len(copied_scripts)} scripts to sanctum/scripts/")
         for name in copied_scripts:
             print(f"    - {name}")
-
-    # Copy and substitute template files
-    for template_name, output_name in template_outputs.items():
-        template_path = assets_dir / template_name
-        content = template_path.read_text()
-        content = substitute_vars(content, variables)
-
-        output_path = sanctum_path / output_name
-        output_path.write_text(content)
+    for output_name in template_outputs.values():
         print(f"  Created {output_name}")
-
-    # Auto-generate CAPABILITIES.md from references/ frontmatter
-    capabilities = discover_capabilities(references_dir, sanctum_refs_path)
-    capabilities_content = generate_capabilities_md(capabilities, evolvable=EVOLVABLE)
-    (sanctum_path / "CAPABILITIES.md").write_text(capabilities_content)
     print(f"  Created CAPABILITIES.md ({len(capabilities)} built-in capabilities discovered)")
 
     print()
