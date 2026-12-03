@@ -67,7 +67,9 @@ As with the merge scripts, replace `{project-root}` in the `--bmad-dir` and `--s
 uv run ./scripts/cleanup-legacy.py --bmad-dir "{project-root}/_bmad" --module-code {module-code} --also-remove _config --skills-dir "{project-root}/.claude/skills"
 ```
 
-The script verifies that every skill in the legacy directories exists at `.claude/skills/` before removing anything. Directories without skills (like `_config/`) are removed directly. If the script exits non-zero, surface the error and stop. Missing directories (already cleaned by a prior run) are not errors — the script is idempotent.
+The earlier merge steps migrate and remove the selected config and help files. The recursive cleanup script separately checks the installer's registered module, exact paths, and content hashes before removing the remaining trees. It also checks for installed skill copies at the registered skill IDs. Packaged templates are not separate installed skills. If the installer metadata is missing, or a target contains unrecorded or changed files, the script stops without removing any target. Surface the error so the user can inspect the files. Missing directories are not errors, and files removed by the earlier merge steps do not need to be restored.
+
+When another registered legacy module remains, `directories_retained` identifies the shared `_config` metadata kept for that module's cleanup. The last module cleanup can remove this metadata.
 
 Check `directories_removed` and `files_removed_count` in the JSON output for the confirmation step. Run `./scripts/cleanup-legacy.py --help` for full usage.
 

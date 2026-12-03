@@ -11,9 +11,9 @@ directory trees. These directories contain skill files that are already
 installed at .claude/skills/ (or equivalent) — only the config files at
 _bmad/ root need to persist.
 
-When --skills-dir is provided, the script verifies that every skill found
-in the legacy directories exists at the installed location before removing
-anything. Directories without skills (like _config/) are removed directly.
+The installer file manifest must attest to every legacy file and directory
+before anything is removed. When --skills-dir is provided, the script also
+verifies that every legacy skill has an installed copy.
 
 Run only while this setup process has exclusive ownership of the cleanup and
 installation trees. Path and directory checks detect redirects and replacements
@@ -23,18 +23,22 @@ Exit codes: 0=success (including nothing to remove), 1=validation error, 2=runti
 """
 
 import argparse
+import codecs
+import csv
+import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import sys
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Optional
 
 
 class PathValidationError(ValueError):
-    """The cleanup plan cannot be confined to its configured roots."""
+    """The cleanup plan cannot be confined to its configured roots or verified."""
 
 
 @dataclass(frozen=True)
@@ -42,6 +46,16 @@ class CleanupTarget:
     name: str
     path: Path
     identity: Optional[tuple[int, int]]
+
+
+FILES_MANIFEST = "_config/files-manifest.csv"
+INSTALLER_MANIFEST = "_config/manifest.yaml"
+SKILL_MANIFEST = "_config/skill-manifest.csv"
+METADATA_CSV_HEADERS = {
+    "_config/bmad-help.csv": {"module", "skill", "display-name", "menu-code"},
+}
+IDENTIFIER = r"[A-Za-z0-9][A-Za-z0-9_-]*"
+INSTALLER_TEXT_SUFFIXES = {".cjs", ".csv", ".groovy", ".html", ".json", ".md", ".py", ".toml", ".txt", ".yaml", ".yml"}
 
 
 def parse_args():
@@ -62,7 +76,7 @@ def parse_args():
         "--also-remove",
         action="append",
         default=[],
-        help="Additional directory names under _bmad/ to remove (repeatable)",
+        help="Additional installer-owned directories under _bmad/ to remove (repeatable)",
     )
     parser.add_argument(
         "--skills-dir",
@@ -146,28 +160,222 @@ def raise_scan_error(error: OSError) -> None:
     raise error
 
 
-def scan_target(root: Path, target: CleanupTarget) -> tuple[int, set[str]]:
+def regular_file(path: Path) -> None:
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise PathValidationError(f"Legacy path is not a regular file: {path}")
+
+
+def load_ownership(root: Path) -> dict[str, str]:
+    path = contained_path(root, FILES_MANIFEST, "ownership")
+    try:
+        regular_file(path)
+    except FileNotFoundError as error:
+        raise PathValidationError(f"Missing legacy installer ownership manifest: {path}") from error
+
+    owned = {}
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = csv.DictReader(stream, strict=True)
+        if rows.fieldnames != ["type", "name", "module", "path", "hash"]:
+            raise PathValidationError(f"Invalid legacy installer ownership manifest header: {path}")
+        for row in rows:
+            relative = row["path"]
+            if (
+                None in row or not all(isinstance(value, str) for value in row.values())
+                or not relative or re.search(r"[\\:\x00-\x1f]", relative)
+                or any(part in {"", ".", ".."} for part in relative.split("/"))
+                or row["module"] != relative.split("/")[0]
+                or not re.fullmatch(r"[a-f0-9]{64}", row["hash"])
+            ):
+                raise PathValidationError(f"Invalid legacy installer ownership row {rows.line_num}: {path}")
+            if relative in owned:
+                raise PathValidationError(f"Ambiguous legacy installer ownership for {relative!r}")
+            owned[relative] = row["hash"]
+    return owned
+
+
+def verify_hash(path: Path, relative: str, expected: str) -> None:
+    regular_file(path)
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(65536), b""):
+            digest.update(block)
+        if digest.hexdigest() == expected:
+            return
+        # A Git CRLF checkout can transport inventoried LF text. Never
+        # normalize binaries, invalid UTF-8 or standalone carriage returns.
+        if path.suffix.lower() in INSTALLER_TEXT_SUFFIXES:
+            stream.seek(0)
+            if normalized_text_hash(stream) == expected:
+                return
+    raise PathValidationError(f"Legacy installer file has changed: {relative}")
+
+
+def normalized_text_hash(stream) -> Optional[str]:
+    decoder = codecs.getincrementaldecoder("utf-8")()
+    digest = hashlib.sha256()
+    pending = b""
+    try:
+        for block in iter(lambda: stream.read(65536), b""):
+            if re.search(rb"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", block):
+                return None
+            decoder.decode(block)
+            buffer = pending + block
+            # Preserve a CR at the boundary until its successor is known.
+            pending = b"\r" if buffer.endswith(b"\r") else b""
+            digest.update((buffer[:-1] if pending else buffer).replace(b"\r\n", b"\n"))
+        decoder.decode(b"", final=True)
+    except UnicodeError:
+        return None
+    digest.update(pending)
+    return digest.hexdigest()
+
+
+def load_installer_modules(root: Path, owned: dict[str, str]) -> set[str]:
+    path = contained_path(root, INSTALLER_MANIFEST, "ownership")
+    if INSTALLER_MANIFEST not in owned or not path.exists():
+        raise PathValidationError(f"Missing legacy installer module manifest: {path}")
+    verify_hash(path, INSTALLER_MANIFEST, owned[INSTALLER_MANIFEST])
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    starts = [index for index, line in enumerate(lines) if line.rstrip() == "modules:"]
+    if len(starts) != 1:
+        raise PathValidationError(f"Invalid legacy installer modules list: {path}")
+    modules = set()
+    # Read only the bounded shape emitted by the legacy installer's YAML writer.
+    # Reject alternate YAML representations rather than guessing ownership.
+    for line in lines[starts[0] + 1:]:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if re.match(r"^[A-Za-z][A-Za-z0-9_-]*:", line):
+            break
+        match = re.fullmatch(rf"  - name: (\"|')?({IDENTIFIER})(?(1)\1)[ \t]*", line)
+        if match:
+            name = match[2]
+            if name in modules:
+                raise PathValidationError(f"Ambiguous legacy installer module {name!r}")
+            modules.add(name)
+        elif not modules or not re.fullmatch(r"    [A-Za-z][A-Za-z0-9_-]*:.*", line):
+            raise PathValidationError(f"Unsupported legacy installer module record: {path}")
+    if not modules:
+        raise PathValidationError(f"Missing names in legacy installer modules list: {path}")
+    return modules
+
+
+def load_installed_skills(root: Path, owned: dict[str, str],
+                          modules: set[str]) -> dict[str, tuple[str, str]]:
+    path = contained_path(root, SKILL_MANIFEST, "ownership")
+    try:
+        regular_file(path)
+    except FileNotFoundError:
+        return {}
+    skills = {}
+    ids = set()
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = csv.DictReader(stream, strict=True)
+        if rows.fieldnames != ["canonicalId", "name", "description", "module", "path"]:
+            raise PathValidationError(f"Invalid legacy installer skill manifest header: {path}")
+        for row in rows:
+            if None in row or not all(isinstance(value, str) for value in row.values()):
+                raise PathValidationError(f"Invalid legacy installer skill row {rows.line_num}: {path}")
+            qualified = row["path"]
+            relative = qualified.removeprefix("_bmad/")
+            canonical_id = row["canonicalId"]
+            name = row["name"]
+            if (
+                qualified == relative or relative not in owned or not relative.endswith("/SKILL.md")
+                or relative.split("/")[0] != row["module"] or row["module"] not in modules
+                or not re.fullmatch(IDENTIFIER, canonical_id) or not re.fullmatch(IDENTIFIER, name)
+                or relative in skills or canonical_id.casefold() in ids
+            ):
+                raise PathValidationError(f"Invalid or ambiguous legacy installer skill row {rows.line_num}: {path}")
+            skills[relative] = (canonical_id, name)
+            ids.add(canonical_id.casefold())
+    return skills
+
+
+def verify_owned_file(root: Path, path: Path, owned: dict[str, str],
+                      installed_skills: dict[str, tuple[str, str]]) -> None:
+    relative = path.relative_to(root).as_posix()
+    if relative in owned:
+        verify_hash(path, relative, owned[relative])
+        return
+    if relative not in {FILES_MANIFEST, SKILL_MANIFEST} and relative not in METADATA_CSV_HEADERS:
+        raise PathValidationError(f"No legacy installer ownership for file {relative!r}")
+    # These three generated registries are not inventoried (the file manifest
+    # cannot contain its own hash). Authorize only their actual reserved paths
+    # in an intact installer metadata directory.
+    # The file inventory, module manifest and skill registry were verified before
+    # scanning. The help catalogue must also agree with the registry.
+    regular_file(path)
+    if relative in METADATA_CSV_HEADERS:
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            rows = csv.DictReader(stream, strict=True)
+            header = rows.fieldnames or []
+            if (not METADATA_CSV_HEADERS[relative].issubset(header)
+                    or len(header) != len(set(header))):
+                raise PathValidationError(f"Invalid legacy installer metadata: {relative}")
+            names = {name for skill in installed_skills.values() for name in skill}
+            has_rows = False
+            for row in rows:
+                has_rows = True
+                if None in row or not all(isinstance(value, str) for value in row.values()) or not row["module"]:
+                    raise PathValidationError(f"Invalid legacy installer metadata row {rows.line_num}: {relative}")
+                if row["skill"] == "_meta":
+                    valid = not (row["display-name"] or row["menu-code"] or row.get("action"))
+                else:
+                    valid = row["skill"] in names and bool(row["display-name"] and row["menu-code"])
+                if not valid:
+                    raise PathValidationError(f"Unverified legacy installer help row {rows.line_num}: {relative}")
+            if names and not has_rows:
+                raise PathValidationError(f"No help rows for registered installer skills: {relative}")
+
+
+def scan_target(root: Path, target: CleanupTarget, owned: dict[str, str],
+                owned_directories: set[str],
+                installed_skills: dict[str, tuple[str, str]]) -> tuple[int, set[str]]:
     path = current_directory(root, target)
     if path is None:
         return 0, set()
+    if os.path.ismount(path):
+        raise PathValidationError(f"Legacy installer directory crosses a mount: {path}")
 
     file_count = 0
-    skill_names = set()
+    skill_files = set()
     for directory, subdirectories, files in os.walk(path, onerror=raise_scan_error, followlinks=False):
         base = Path(directory)
-        if "SKILL.md" in files or "SKILL.md" in subdirectories:
-            skill_names.add(base.name)
-        file_count += sum((base / name).is_file() for name in files)
-        # Directory symlinks and junctions are removed as entries, never traversed.
-        subdirectories[:] = [
-            name for name in subdirectories
-            if not (base / name).is_symlink() and resolve_path(base / name, "cleanup scan") == base / name
-        ]
-    return file_count, skill_names
+        if base.relative_to(root).as_posix() not in owned_directories:
+            raise PathValidationError(f"No legacy installer ownership for directory {base.relative_to(root)}")
+        if "SKILL.md" in files:
+            skill_files.add((base / "SKILL.md").relative_to(root).as_posix())
+        for name in subdirectories:
+            child = base / name
+            if child.is_symlink() or resolve_path(child, "cleanup scan") != child or os.path.ismount(child):
+                raise PathValidationError(f"Legacy installer directory redirects or crosses a mount: {child}")
+        for name in files:
+            verify_owned_file(root, base / name, owned, installed_skills)
+            file_count += 1
+    return file_count, skill_files
+
+
+def remaining_legacy_modules(root: Path, modules: set[str], targets: list[CleanupTarget]) -> list[str]:
+    """Find registered module trees still needing the shared installer evidence."""
+    removals = [target.path for target in targets if target.identity is not None]
+    remaining = set()
+    for module in modules:
+        path = root / module
+        if any(path.is_relative_to(target) for target in removals):
+            continue
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        if stat.S_ISDIR(mode) or stat.S_ISLNK(mode):
+            remaining.add(module)
+    return sorted(remaining)
 
 
 def verify_skills_installed(
-    scanned: list[tuple[CleanupTarget, int, set[str]]], skills_dir: Path, verbose: bool = False
+    scanned: list[tuple[CleanupTarget, int, set[str]]], skills_dir: Path,
+    installed_skills: dict[str, tuple[str, str]], verbose: bool = False
 ) -> list:
     """Verify installed skill paths without accepting anything that will be deleted."""
     targets = [target.path for target, _, _ in scanned]
@@ -177,7 +385,15 @@ def verify_skills_installed(
     all_verified = []
     missing = []
 
-    for target, _, skill_names in scanned:
+    for target, _, skill_files in scanned:
+        skill_names = set()
+        for skill_file in sorted(skill_files):
+            if skill_file in installed_skills:
+                skill_names.add(installed_skills[skill_file][0])
+            elif "assets" not in skill_file.split("/")[1:-1]:
+                raise PathValidationError(f"Legacy skill is not registered at its installer path: {skill_file}")
+            # A packaged asset such as a setup-skill template is not
+            # independently installed unless the registry declares it.
         if not skill_names:
             if verbose:
                 print(
@@ -190,7 +406,16 @@ def verify_skills_installed(
             installed_path = contained_path(skills_dir, skill_name, "--skills-dir", allow_alias=True)
             if any(installed_path.is_relative_to(path) or path.is_relative_to(installed_path) for path in targets):
                 raise PathValidationError(f"Installed skill {skill_name!r} overlaps a cleanup target")
-            if directory_identity(installed_path) is not None:
+            marker = contained_path(skills_dir, f"{skill_name}/SKILL.md", "--skills-dir", allow_alias=True)
+            try:
+                regular_file(marker)
+            except FileNotFoundError:
+                marker_present = False
+            else:
+                marker_present = True
+            if marker_present and not marker.is_relative_to(installed_path):
+                raise PathValidationError(f"Installed skill marker redirects outside its skill: {skill_name}")
+            if marker_present:
                 all_verified.append(skill_name)
                 if verbose:
                     print(
@@ -300,6 +525,7 @@ def main():
 
     verified_skills = None
     skills_dir = None
+    retained = []
     try:
         if not args.bmad_dir or args.skills_dir == "":
             raise PathValidationError("Configured root paths must not be empty")
@@ -310,14 +536,42 @@ def main():
         targets = []
         for name in dirs_to_remove:
             path = contained_path(bmad_dir, name, "cleanup")
+            if name == args.module_code and path.parent != bmad_dir:
+                raise PathValidationError("The module code must name a direct installer module directory")
             targets.append(CleanupTarget(name, path, directory_identity(path)))
 
-        scanned = [(target, *scan_target(bmad_dir, target)) for target in targets]
+        owned = {}
+        modules = set()
+        installed_skills = {}
+        if any(target.identity is not None for target in targets):
+            owned = load_ownership(bmad_dir)
+            modules = load_installer_modules(bmad_dir, owned)
+            if args.module_code not in modules:
+                raise PathValidationError(f"Legacy installer module is not registered: {args.module_code!r}")
+            for target in targets:
+                relative = target.path.relative_to(bmad_dir)
+                if (relative.parts[0] not in {args.module_code, "core", "_config"}
+                        or relative.parts[0] == "_config" and len(relative.parts) > 1
+                        or target.identity is not None and relative.parts[0] == "core" and "core" not in modules):
+                    raise PathValidationError(f"Cleanup target is outside the selected legacy module, core, or installer metadata: {target.name!r}")
+            installed_skills = load_installed_skills(bmad_dir, owned, modules)
+        if any(target.path == bmad_dir / "_config" and target.identity is not None for target in targets):
+            remaining = remaining_legacy_modules(bmad_dir, modules, targets)
+            if remaining:
+                retained = [{"directory": "_config", "reason": "legacy-modules-remain", "modules": remaining}]
+                targets = [target for target in targets if target.path != bmad_dir / "_config"]
+        owned_directories = {
+            parent.as_posix() for relative in owned for parent in PurePosixPath(relative).parents
+        }
+        scanned = [
+            (target, *scan_target(bmad_dir, target, owned, owned_directories, installed_skills))
+            for target in targets
+        ]
         if skills_dir is not None:
             if args.verbose:
                 print(f"Verifying skills installed at {skills_dir}", file=sys.stderr)
-            verified_skills = verify_skills_installed(scanned, skills_dir, args.verbose)
-    except (OSError, PathValidationError) as error:
+            verified_skills = verify_skills_installed(scanned, skills_dir, installed_skills, args.verbose)
+    except (OSError, PathValidationError, csv.Error, UnicodeError) as error:
         print(json.dumps({"status": "error", "error": str(error)}, indent=2))
         sys.exit(1)
 
@@ -340,6 +594,8 @@ def main():
         }
     else:
         result["safety_checks"] = None
+    if retained:
+        result["directories_retained"] = retained
 
     print(json.dumps(result, indent=2))
 

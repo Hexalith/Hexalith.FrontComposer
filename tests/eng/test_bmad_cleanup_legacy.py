@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import contextlib
+import csv
+import hashlib
 import io
 import json
 import os
@@ -40,11 +42,41 @@ class CleanupLegacyContainmentTests(unittest.TestCase):
         self.write_marker(self.bmad, "config.yaml")
         self.write_marker(self.outside, "unrelated.txt")
         self.skills.mkdir()
+        self.write_ownership(self.bmad, "bmb/alpha/SKILL.md", "core/note.txt")
 
     @staticmethod
     def write_marker(directory: Path, name: str) -> None:
         directory.mkdir(parents=True, exist_ok=True)
         (directory / name).write_text("keep until verified\n", encoding="utf-8")
+
+    @staticmethod
+    def write_ownership(bmad: Path, *relative_paths: str, skill_ids: dict[str, str] | None = None,
+                        registered_modules: tuple[str, ...] | None = None) -> None:
+        manifest = bmad / "_config" / "files-manifest.csv"
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        if registered_modules is None:
+            registered_modules = tuple(sorted({name.split("/")[0] for name in relative_paths
+                                                if "/" in name and not name.startswith("_config/")}))
+        module_rows = "".join(f"  - name: {name}\n    version: 6.12.4\n" for name in registered_modules)
+        manifest.with_name("manifest.yaml").write_text(
+            f"installation:\n  version: 6.12.4\nmodules:\n{module_rows}ides: []\n", encoding="utf-8",
+        )
+        entries = tuple(dict.fromkeys((*relative_paths, "_config/manifest.yaml")))
+        with manifest.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(("type", "name", "module", "path", "hash"))
+            for relative in entries:
+                file = bmad / relative
+                digest = hashlib.sha256(file.read_bytes()).hexdigest()
+                writer.writerow(("fixture", file.stem, relative.split("/")[0], relative, digest))
+        if skill_ids is None:
+            skill_ids = {relative: Path(relative).parent.name for relative in relative_paths
+                         if relative.endswith("/SKILL.md")}
+        with manifest.with_name("skill-manifest.csv").open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(("canonicalId", "name", "description", "module", "path"))
+            for path, canonical_id in skill_ids.items():
+                writer.writerow((canonical_id, Path(path).parent.name, "", path.split("/")[0], f"_bmad/{path}"))
 
     def link(self, path: Path, target: Path) -> None:
         try:
@@ -78,15 +110,21 @@ class CleanupLegacyContainmentTests(unittest.TestCase):
                 bmad = self.root / str(index) / "_bmad"
                 self.write_marker(bmad / "bmb" / "alpha", "SKILL.md")
                 self.write_marker(bmad / "core", "note.txt")
-                self.write_marker(bmad / "_config", "config.yaml")
-                self.write_marker(bmad / "extra" / "nested", "note.txt")
+                (bmad / "_config").mkdir()
+                (bmad / "_config" / "bmad-help.csv").write_text(
+                    "module,skill,display-name,menu-code\nBMad Builder,alpha,Fixture action,AL\n", encoding="utf-8",
+                )
+                self.write_marker(bmad / "bmb" / "nested", "note.txt")
                 self.write_marker(bmad, "config.yaml")
+                self.write_ownership(
+                    bmad, "bmb/alpha/SKILL.md", "core/note.txt", "bmb/nested/note.txt",
+                )
                 options = ("--skills-dir", str(self.skills), "--also-remove", "_config",
-                           "--also-remove", "extra/nested", "--also-remove", "core")
+                           "--also-remove", "bmb/nested", "--also-remove", "core")
                 exit_code, output = self.run_cleanup(*options, script=script, bmad=bmad)
                 self.assertEqual(0, exit_code, output)
-                self.assertEqual(["bmb", "core", "_config", "extra/nested"], output["directories_removed"])
-                self.assertEqual(4, output["files_removed_count"])
+                self.assertEqual(["bmb", "core", "_config"], output["directories_removed"])
+                self.assertEqual(7, output["files_removed_count"])
                 self.assertEqual(["alpha"], output["safety_checks"]["verified_skills"])
                 self.assertTrue((bmad / "config.yaml").is_file())
                 self.assertTrue((self.skills / "alpha" / "SKILL.md").is_file())
@@ -94,7 +132,13 @@ class CleanupLegacyContainmentTests(unittest.TestCase):
                 exit_code, output = self.run_cleanup(*options, script=script, bmad=bmad)
                 self.assertEqual(0, exit_code, output)
                 self.assertEqual([], output["directories_removed"])
-                self.assertEqual(["bmb", "core", "_config", "extra/nested"], output["directories_not_found"])
+                self.assertEqual(["bmb", "core", "_config", "bmb/nested"], output["directories_not_found"])
+
+    def test_installed_and_template_cleanup_implementations_are_identical(self) -> None:
+        expected = SCRIPT.read_text(encoding="utf-8")
+        for script in SCRIPTS:
+            with self.subTest(script=script.relative_to(ROOT)):
+                self.assertEqual(expected, script.read_text(encoding="utf-8"))
 
     def test_invalid_module_or_later_addition_does_not_remove_any_target(self) -> None:
         for name in (".", "", "..", "../outside", "missing/../../outside",
@@ -116,6 +160,10 @@ class CleanupLegacyContainmentTests(unittest.TestCase):
                 self.assert_no_cleanup(self.run_cleanup("--also-remove", name), diagnostic)
 
     def test_missing_installed_skill_still_prevents_all_cleanup(self) -> None:
+        self.assert_no_cleanup(
+            self.run_cleanup("--skills-dir", str(self.skills)), "Skills not found at installed location",
+        )
+        (self.skills / "alpha").mkdir()
         self.assert_no_cleanup(
             self.run_cleanup("--skills-dir", str(self.skills)), "Skills not found at installed location",
         )
@@ -171,11 +219,15 @@ class CleanupLegacyContainmentTests(unittest.TestCase):
         self.assert_no_cleanup((failure.exception.code, json.loads(output.getvalue())), "cannot scan")
 
     def test_explicit_nested_removal_does_not_double_count_files(self) -> None:
-        self.write_marker(self.bmad / "extra" / "nested", "child.txt")
-        self.write_marker(self.bmad / "extra", "parent.txt")
-        exit_code, output = self.run_cleanup("--also-remove", "extra/nested", "--also-remove", "extra")
+        self.write_marker(self.bmad / "bmb" / "nested", "child.txt")
+        self.write_marker(self.bmad / "bmb", "parent.txt")
+        self.write_ownership(
+            self.bmad, "bmb/alpha/SKILL.md", "core/note.txt", "bmb/nested/child.txt", "bmb/parent.txt",
+        )
+        exit_code, output = self.run_cleanup("--also-remove", "bmb/nested")
         self.assertEqual(0, exit_code, output)
-        self.assertEqual(["bmb", "core", "extra/nested", "extra"], output["directories_removed"])
+        self.assertEqual(["bmb", "core"], output["directories_removed"])
+        self.assertEqual(["bmb/nested"], output["directories_not_found"])
         self.assertEqual(4, output["files_removed_count"])
 
     def test_explicit_root_aliases_and_contained_installed_alias_preserve_verification(self) -> None:
@@ -191,6 +243,154 @@ class CleanupLegacyContainmentTests(unittest.TestCase):
         self.assertEqual(str(self.skills.resolve()), output["safety_checks"]["skills_dir"])
         self.assertEqual(["alpha"], output["safety_checks"]["verified_skills"])
         self.assertEqual(["bmb", "core"], output["directories_removed"])
+
+    def test_unrelated_same_leaf_directory_is_not_authorized_by_a_manifest_entry_elsewhere(self) -> None:
+        self.write_marker(self.bmad / "recreated" / "bmb", "unrelated.txt")
+        self.assert_no_cleanup(
+            self.run_cleanup("--also-remove", "recreated/bmb"), "outside the selected legacy module",
+        )
+        self.assertTrue((self.bmad / "recreated" / "bmb" / "unrelated.txt").is_file())
+
+    def test_unknown_files_and_even_empty_unowned_directories_block_the_entire_plan(self) -> None:
+        other_file = self.bmad / "core" / "unrelated.txt"
+        self.write_marker(other_file.parent, other_file.name)
+        self.assert_no_cleanup(
+            self.run_cleanup(), "No legacy installer ownership for file 'core/unrelated.txt'",
+        )
+        self.assertTrue(other_file.exists())
+        other_file.unlink()
+        extra_directory = self.bmad / "core" / "empty-user-directory"
+        extra_directory.mkdir()
+        self.assert_no_cleanup(self.run_cleanup(), "No legacy installer ownership for directory")
+        self.assertTrue(extra_directory.is_dir())
+
+    def test_replaced_file_with_the_same_path_is_not_installer_owned(self) -> None:
+        file = self.bmad / "core" / "note.txt"
+        file.write_text("changed by the user\n", encoding="utf-8")
+        self.assert_no_cleanup(self.run_cleanup(), "Legacy installer file has changed: core/note.txt")
+        self.assertEqual("changed by the user\n", file.read_text(encoding="utf-8"))
+
+    def test_crlf_checkout_of_known_utf8_text_uses_exact_installer_digest(self) -> None:
+        note = self.bmad / "core" / "note.txt"
+        stream_boundary = b"x" * 65535
+        note.write_bytes(stream_boundary + "\né\n".encode())
+        self.write_ownership(self.bmad, "bmb/alpha/SKILL.md", "core/note.txt")
+        note.write_bytes(stream_boundary + "\r\né\r\n".encode())
+        exit_code, output = self.run_cleanup()
+        self.assertEqual(0, exit_code, output)
+        self.assertEqual(["bmb", "core"], output["directories_removed"])
+
+    def test_do_not_normalize_binary_invalid_utf8_or_bare_carriage_returns(self) -> None:
+        for relative, original, changed in (
+            ("core/blob.pyc", b"raw\n", b"raw\r\n"),
+            ("core/invalid.txt", b"\xff\n", b"\xff\r\n"),
+            ("core/lone-cr.txt", b"raw\n", b"raw\r"),
+        ):
+            with self.subTest(relative=relative):
+                path = self.bmad / relative
+                path.write_bytes(original)
+                self.write_ownership(self.bmad, "bmb/alpha/SKILL.md", "core/note.txt", relative)
+                path.write_bytes(changed)
+                self.assert_no_cleanup(self.run_cleanup(), f"Legacy installer file has changed: {relative}")
+                path.unlink()
+
+    def test_installer_skill_registry_identifies_canonical_copy_not_packaged_templates(self) -> None:
+        module = "bmb/bmad-module-builder"
+        template = module + "/assets/setup-skill-template/SKILL.md"
+        self.write_marker(self.bmad / module, "SKILL.md")
+        self.write_marker(self.bmad / Path(template).parent, "SKILL.md")
+        self.write_ownership(self.bmad, "core/note.txt", module + "/SKILL.md", template, "bmb/alpha/SKILL.md",
+                             skill_ids={module + "/SKILL.md": "builder-id",
+                                        "bmb/alpha/SKILL.md": "alpha"})
+        self.write_marker(self.skills / "bmad-module-builder", "SKILL.md")
+        self.write_marker(self.skills / "alpha", "SKILL.md")
+        self.assert_no_cleanup(self.run_cleanup("--skills-dir", str(self.skills)),
+                               "Skills not found at installed location")
+        self.write_marker(self.skills / "builder-id", "SKILL.md")
+        exit_code, output = self.run_cleanup("--skills-dir", str(self.skills))
+        self.assertEqual(0, exit_code, output)
+        self.assertEqual(["alpha", "builder-id"], output["safety_checks"]["verified_skills"])
+        self.assertTrue((self.skills / "builder-id" / "SKILL.md").is_file())
+        self.assertFalse((self.bmad / template).exists())
+
+    def test_missing_malformed_conflicting_and_duplicate_manifest_rows_stop_all_removals(self) -> None:
+        path = self.bmad / "_config" / "files-manifest.csv"
+        contents = path.read_text(encoding="utf-8")
+        path.unlink()
+        self.assert_no_cleanup(self.run_cleanup(), "Missing legacy installer ownership manifest")
+        for contents_to_write, message in (
+            (contents.replace("type,name,module,path,hash", "type,name,owner,path,hash"),
+             "Invalid legacy installer ownership manifest header"),
+            (contents.replace(",core,core/note.txt,", ",bmb,core/note.txt,"),
+             "Invalid legacy installer ownership row"),
+            (contents + contents.splitlines()[-1] + "\n", "Ambiguous legacy installer ownership"),
+            (contents + '"unterminated', "unexpected end of data"),
+        ):
+            with self.subTest(diagnostic=message):
+                path.write_text(contents_to_write, encoding="utf-8")
+                self.assert_no_cleanup(self.run_cleanup(), message)
+
+    def test_merged_files_may_already_be_absent_and_shared_evidence_persists_until_final_module(self) -> None:
+        self.write_marker(self.bmad / "tea", "standalone-data.txt")
+        self.write_ownership(self.bmad, "bmb/alpha/SKILL.md", "core/note.txt",
+                             "tea/standalone-data.txt")
+        # A foreign file under metadata is harmless while the directory is retained.
+        note = self.bmad / "_config" / "user-note.txt"
+        self.write_marker(note.parent, note.name)
+        # Simulate the config/help merge having already removed prior files.
+        (self.bmad / "core" / "note.txt").unlink()
+        exit_code, output = self.run_cleanup("--also-remove", "_config")
+        self.assertEqual(0, exit_code, output)
+        self.assertEqual(["bmb", "core"], output["directories_removed"])
+        self.assertEqual(
+            [{"directory": "_config", "reason": "legacy-modules-remain", "modules": ["tea"]}],
+            output["directories_retained"],
+        )
+        self.assertTrue((self.bmad / "_config" / "files-manifest.csv").is_file())
+        self.assertTrue(note.is_file())
+        exit_code, output = self.run_cleanup("--also-remove", "_config", module="tea")
+        self.assertEqual(1, exit_code, output)
+        self.assertIn("No legacy installer ownership", output["error"])
+        self.assertTrue((self.bmad / "tea" / "standalone-data.txt").is_file())
+        note.unlink()
+        exit_code, output = self.run_cleanup("--also-remove", "_config", module="tea")
+        self.assertEqual(0, exit_code, output)
+        self.assertEqual(["tea", "_config"], output["directories_removed"])
+        self.assertFalse((self.bmad / "_config").exists())
+
+    def test_unrelated_or_malformed_metadata_never_uses_the_generated_registry_exception(self) -> None:
+        other_file = self.bmad / "_config" / "notes.txt"
+        self.write_marker(other_file.parent, other_file.name)
+        self.assert_no_cleanup(self.run_cleanup("--also-remove", "_config"), "No legacy installer ownership")
+        self.assertTrue(other_file.exists())
+        other_file.unlink()
+        other_file.with_name("bmad-help.csv").write_text(
+            "module,skill,display-name,menu-code\nUser,unrelated,My personal notes,US\n", encoding="utf-8",
+        )
+        self.assert_no_cleanup(self.run_cleanup("--also-remove", "_config"), "Unverified legacy installer help row")
+        other_file.with_name("skill-manifest.csv").write_text(
+            "canonicalId,name,description,module,path\nbogus,bogus,,bmb,_bmad/bmb/bogus/SKILL.md\n",
+            encoding="utf-8",
+        )
+        self.assert_no_cleanup(self.run_cleanup("--also-remove", "_config"), "Invalid or ambiguous legacy installer skill row")
+
+    def test_registered_module_inventory_excludes_scaffolding_and_other_modules(self) -> None:
+        self.write_marker(self.bmad / "scripts", "render_skill.py")
+        self.write_marker(self.bmad / "tea", "config.yaml")
+        self.write_ownership(
+            self.bmad, "bmb/alpha/SKILL.md", "core/note.txt", "scripts/render_skill.py", "tea/config.yaml",
+            registered_modules=("bmb", "core", "tea"),
+        )
+        self.assert_no_cleanup(self.run_cleanup(module="scripts"), "Legacy installer module is not registered")
+        for target in ("tea", "scripts"):
+            self.assert_no_cleanup(self.run_cleanup("--also-remove", target), "outside the selected legacy module")
+        self.assertTrue((self.bmad / "scripts" / "render_skill.py").is_file())
+        self.assertTrue((self.bmad / "tea" / "config.yaml").is_file())
+
+    def test_ambiguous_installer_module_registry_stops_all_removals(self) -> None:
+        self.write_ownership(self.bmad, "bmb/alpha/SKILL.md", "core/note.txt",
+                             registered_modules=("bmb", "core", "bmb"))
+        self.assert_no_cleanup(self.run_cleanup(), "Ambiguous legacy installer module")
 
 
 if __name__ == "__main__":

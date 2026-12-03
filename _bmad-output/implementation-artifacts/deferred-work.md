@@ -8018,7 +8018,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge
 location: .agents/skills/bmad-bmb-setup/scripts/cleanup-legacy.py
 source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
 reason: summary: Identify legacy cleanup targets by validated module ownership rather than leaf-directory name alone. evidence: `.agents/skills/bmad-bmb-setup/scripts/cleanup-legacy.py` can select unrelated directories whose final path component collides with a legacy module name.
-status: open
+status: done 2026-12-03
+resolution: Require registered installer ownership and exact file evidence before cleanup, and preserve shared metadata and installed skills.
 
 ### DW-1821: Preserve and merge an existing standalone-module marketplace instead of overwriting unrelated registrations.
 
@@ -11643,3 +11644,9 @@ decision: 2026-11-29 Skipped. The pinned .NET 11.0.100 watcher still reproduces 
 - source_spec: `_bmad-output/implementation-artifacts/spec-16-3-approve-or-reject-the-exact-runtime-migration.md`
   summary: Continue the November 28 hash-distribution follow-up under its reviewed December native IDs. FrontComposer maintainer `jpiquot` owns collision-distribution follow-up for the eight reviewed `Survived` literals in both cohorts: `14068`, `14069`, `15396`, `15397`, `15721`, `15722`, `16043`, and `16044`.
   evidence: The [owner disposition](spec-16-3-approve-or-reject-the-exact-runtime-migration.md#mutation-dispositions-and-workflow-delivery-route-approval--2026-12-01) binds both archived cohorts and the exact literal controls. The collection test passed for all eight literals. The [November disposition](spec-source-tools-fresh-mutation-controls.md#owner-approved-deferrals) assigned the same expressions under earlier native IDs. The exact predecessor-to-successor pairs are `13760` → `14068`, `13761` → `14069`, `15088` → `15396`, `15089` → `15397`, `15413` → `15721`, `15414` → `15722`, `15735` → `16043`, and `15736` → `16044`. Compare equality-probe counts for a representative corpus of nested identities across DomainModel, FluxorModel, RazorModel and RegistrationModel, varying model fields alongside nested identity. Tie any regression threshold to collection cost and allow ordinary hash collisions. Retain the measured result and owner disposition with the exact identities when closing the follow-up.
+
+## Deferred from: DW-1820 review (2026-12-03)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1820-verify-legacy-installer-ownership.md`
+  summary: Preserve unowned legacy help CSVs during the earlier merge-help migration.
+  evidence: A scratch run of the existing merge-help-csv.py step removed an unregistered legacy CSV without migrating its custom row, before recursive cleanup could reject missing installer ownership. This separate merge step predates DW-1820.
