@@ -5641,7 +5641,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-19, round 9)"), 2026-08-27
 location: decisionJson.Sh
 reason: **CR-12-4-Def67 — `decisionJson.ShouldContain(...)` substring assertion weakness in CiGovernanceTests:** Blind Hunter BH-035 — passes if blocking text appears anywhere in the JSON. Pick up alongside test-assertion strengthening batch. Owner: governance-tests maintainer. Evidence: `tests/Hexalith.FrontComposer.Shell.Tests/Governance/CiGovernanceTests.cs:2592-2647`.
-status: open
+status: done 2026-12-03
+resolution: Asserted exact malformed-evidence reasons in the blocking array and proved fallback copies and substring look-alikes cannot satisfy the guard.
 
 ### DW-1527: `ReleaseBudgetUsesManifestTagWhenAppending` test doesn't exercise manifest-tag-missing fallback: Blind Hunter BH-036 + Edge Case Hunter EC-29 — coverage gap. Pick up alongside Def67. Owner: governance-tests maintainer. Evidence: `tests/Hexalith.FrontComposer.Shell.Tests/Governance/CiGovernanceTests.cs:2649-2680`.
 

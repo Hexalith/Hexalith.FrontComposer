@@ -3211,12 +3211,47 @@ public sealed class CiGovernanceTests {
         ]);
 
         result.ExitCode.ShouldBe(0, result.Error);
-        string decisionJson = File.ReadAllText(output);
-        using var decision = JsonDocument.Parse(decisionJson);
+        using var decision = JsonDocument.Parse(File.ReadAllText(output));
         decision.RootElement.GetProperty("classification").GetString().ShouldBe("blocked");
-        decisionJson.ShouldContain("approval section must be an object");
-        decisionJson.ShouldContain("attestation section must be an object");
-        decisionJson.ShouldContain("test_count must be numeric");
+        decision.RootElement.GetProperty("publish_authorized").GetBoolean().ShouldBeFalse();
+        AssertMalformedSectionBlockingReasons(decision.RootElement);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void MalformedSectionReasonsOutsideBlockingAreRejected(int misplaced)
+    {
+        string[] required =
+        [
+            "evidence: approval section must be an object",
+            "evidence: attestation section must be an object",
+            "evidence: test_count must be numeric; actual=unknown",
+        ];
+
+        AssertMalformedSectionBlockingReasons(Decision(required, []));
+        JsonElement withoutOneBlocker = Decision(
+            [.. required.Select((reason, index) => index == misplaced ? reason + " (advisory copy)" : reason)],
+            [required[misplaced]]);
+
+        Should.Throw<ShouldAssertException>(() => AssertMalformedSectionBlockingReasons(withoutOneBlocker))
+            .Message.ShouldContain(required[misplaced]);
+
+        static JsonElement Decision(string[] blocking, string[] fallback)
+            => JsonSerializer.SerializeToElement(new Dictionary<string, Dictionary<string, string[]>>
+            {
+                ["grouped_reasons"] = new() { ["blocking"] = blocking, ["fallback"] = fallback },
+            });
+    }
+
+    private static void AssertMalformedSectionBlockingReasons(JsonElement decision)
+    {
+        string?[] blocking = [.. decision.GetProperty("grouped_reasons").GetProperty("blocking")
+            .EnumerateArray().Select(static reason => reason.GetString())];
+        blocking.ShouldContain("evidence: approval section must be an object");
+        blocking.ShouldContain("evidence: attestation section must be an object");
+        blocking.ShouldContain("evidence: test_count must be numeric; actual=unknown");
     }
 
     [Fact]
