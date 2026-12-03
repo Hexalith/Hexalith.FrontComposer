@@ -590,6 +590,21 @@
             "scope": "v1 release candidate"
           },
           "status": "approved-unsupported"
+        },
+        "manifest": {
+          "attestation_bundle": {
+            "$delete": true
+          },
+          "packages": [
+            {
+              "attestation_status": "approved-unsupported"
+            }
+          ],
+          "seal": {
+            "algorithm": "sha256",
+            "hash": "90a5696d90da94317743a47975d0565720f12620c209714b72a32c084594b97e",
+            "sealed_at": "2026-05-19T00:00:00+00:00"
+          }
         }
       }
     },
@@ -611,6 +626,21 @@
             "scope": "v1 release candidate"
           },
           "status": "approved-unsupported"
+        },
+        "manifest": {
+          "attestation_bundle": {
+            "$delete": true
+          },
+          "packages": [
+            {
+              "attestation_status": "approved-unsupported"
+            }
+          ],
+          "seal": {
+            "algorithm": "sha256",
+            "hash": "90a5696d90da94317743a47975d0565720f12620c209714b72a32c084594b97e",
+            "sealed_at": "2026-05-19T00:00:00+00:00"
+          }
         }
       }
     },
@@ -676,6 +706,21 @@
             "scope": "v1 release candidate"
           },
           "status": "approved-unsupported"
+        },
+        "manifest": {
+          "attestation_bundle": {
+            "$delete": true
+          },
+          "packages": [
+            {
+              "attestation_status": "approved-unsupported"
+            }
+          ],
+          "seal": {
+            "algorithm": "sha256",
+            "hash": "90a5696d90da94317743a47975d0565720f12620c209714b72a32c084594b97e",
+            "sealed_at": "2026-05-19T00:00:00+00:00"
+          }
         }
       }
     },
@@ -719,6 +764,9 @@
           "status": "approved-unsupported"
         },
         "manifest": {
+          "attestation_bundle": {
+            "$delete": true
+          },
           "packages": [
             {
               "attestation_status": "approved-unsupported"
@@ -726,7 +774,7 @@
           ],
           "seal": {
             "algorithm": "sha256",
-            "hash": "5b0628fd20a4c7ff3181f40ef922d3663ec6c2f9197c01741047c4de370d3fa8",
+            "hash": "90a5696d90da94317743a47975d0565720f12620c209714b72a32c084594b97e",
             "sealed_at": "2026-05-19T00:00:00+00:00"
           }
         }
@@ -755,7 +803,10 @@
         },
         "manifest": {
           "attestation_bundle": {
-            "path": "attestations/attestation-bundle.json"
+            "path": "attestations/attestation-bundle.json",
+            "sha256": {
+              "$delete": true
+            }
           },
           "packages": [
             {
@@ -764,7 +815,7 @@
           ],
           "seal": {
             "algorithm": "sha256",
-            "hash": "5b0628fd20a4c7ff3181f40ef922d3663ec6c2f9197c01741047c4de370d3fa8",
+            "hash": "d7ab9893ad1d37d4a22ec638ba47d433a82d97f751c8c76e0cf68d100bf00a35",
             "sealed_at": "2026-05-19T00:00:00+00:00"
           }
         }
@@ -939,6 +990,21 @@
             "scope": "v1 release candidate"
           },
           "status": "approved-unsupported"
+        },
+        "manifest": {
+          "attestation_bundle": {
+            "$delete": true
+          },
+          "packages": [
+            {
+              "attestation_status": "approved-unsupported"
+            }
+          ],
+          "seal": {
+            "algorithm": "sha256",
+            "hash": "90a5696d90da94317743a47975d0565720f12620c209714b72a32c084594b97e",
+            "sealed_at": "2026-05-19T00:00:00+00:00"
+          }
         }
       }
     },
@@ -962,6 +1028,21 @@
             "scope": "v1 release candidate"
           },
           "status": "approved-unsupported"
+        },
+        "manifest": {
+          "attestation_bundle": {
+            "$delete": true
+          },
+          "packages": [
+            {
+              "attestation_status": "approved-unsupported"
+            }
+          ],
+          "seal": {
+            "algorithm": "sha256",
+            "hash": "90a5696d90da94317743a47975d0565720f12620c209714b72a32c084594b97e",
+            "sealed_at": "2026-05-19T00:00:00+00:00"
+          }
         }
       }
     },

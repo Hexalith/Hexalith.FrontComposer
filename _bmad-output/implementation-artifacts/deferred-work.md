@@ -5800,7 +5800,8 @@ archived: 2026-11-23
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-19, round 10)"), 2026-08-27
 location: tests/ci-governance/fixtures/release-readiness-cases.json:base
 reason: **CR-12-4-Def92 — P219 inverse `attestation_bundle` check fixture inheritance: any `approved-unsupported` fixture that doesn't explicitly override `attestation_bundle` inherits the populated bundle from base:** Blind Hunter BH-F23 — tests only assert `classification=blocked` (still expected), so the new reason hides until reason-specific assertions land. Pick up alongside Def69 fixture-shape audit and Def67 exact-reasons-set strengthening. Owner: governance-tests maintainer. Evidence: `tests/ci-governance/fixtures/release-readiness-cases.json:base + per-case`.
-status: open
+status: done 2026-12-03
+resolution: Remove the unintentionally inherited bundle from six fallback-negative cases, align their package statuses, and reseal. Preserve both deliberate inverse violations, deleting only the inherited digest from the intended no-digest bundle. Fixed-clock Quality tests pin the exact blockers and non-authorization; all 58 readiness cases passed.
 
 ### DW-1552: `release_budget` crashes on malformed `sealed-manifest.json` because `read_json` raises SystemExit; budget step exits opaquely instead of writing a typed budget-skipped marker: Edge Case Hunter EC-11 — P228 guards `packages` shape but not JSON parse. Pick up alongside P239's broader budget-skip taxonomy. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:2007-2009` + `.github/workflows/release.yml:609-630`.
 

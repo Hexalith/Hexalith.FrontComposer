@@ -1184,6 +1184,78 @@ class ReleaseEvidenceCliInputTests(unittest.TestCase):
             decision["grouped_reasons"]["blocking"],
         )
 
+    def test_non_bundle_fallback_fixtures_block_only_for_the_named_reason(self) -> None:
+        fixtures = HELPER.read_json(REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json")
+        cases = {case["name"]: case.get("override", {}) for case in fixtures["cases"]}
+        ordinary_now = dt.datetime(2026, 12, 3, 12, tzinfo=dt.timezone.utc)
+        # 2024 was a leap year: December 31 is exactly 365 days after January 1.
+        age_boundary = dt.datetime(2024, 12, 31, tzinfo=dt.timezone.utc)
+        digest_drift = "fallback approved against drifted release definition or package set"
+        for name, now, blocker in (
+            ("stale-fallback-approval", ordinary_now, "fallback expired on 2026-01-01T00:00:00+00:00"),
+            ("fallback-approved-against-drifted-definition", ordinary_now, digest_drift),
+            (
+                "fallback-malformed-digest",
+                ordinary_now,
+                "fallback approved_against_fingerprints_sha256 must be a 64-char hex sha256; actual=not-a-hex-sha256",
+            ),
+            ("fallback-zero-digest-mismatch", ordinary_now, digest_drift),
+            (
+                "fallback-approved-at-equals-expires-at",
+                ordinary_now,
+                "approved_at (2026-01-01T00:00:00+00:00) must be before expires_at (2026-01-01T00:00:00+00:00)",
+            ),
+            (
+                "fallback-approved-at-365-day-boundary",
+                age_boundary,
+                "approved_at is 365+ days old (2024-01-01T00:00:00+00:00); re-approve the fallback",
+            ),
+        ):
+            with self.subTest(case=name):
+                evidence = HELPER.deep_merge(fixtures["base_evidence"], cases[name])
+                self.assertNotIn("attestation_bundle", evidence["manifest"].keys())
+                with unittest.mock.patch.object(HELPER.dt, "datetime", wraps=dt.datetime) as clock:
+                    clock.now.return_value = now
+                    decision = HELPER.classify_release_payload(evidence, self.root, verify_drift=False)
+                self.assertEqual("blocked", decision["classification"])
+                self.assertIs(decision["publish_authorized"], False)
+                self.assertEqual([blocker], decision["grouped_reasons"]["blocking"])
+
+    def test_intentional_fallback_bundle_violations_keep_their_shapes_and_blockers(self) -> None:
+        fixtures = HELPER.read_json(REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json")
+        cases = {case["name"]: case.get("override", {}) for case in fixtures["cases"]}
+        now = dt.datetime(2026, 12, 3, 12, tzinfo=dt.timezone.utc)
+        bundle_path = "attestations/attestation-bundle.json"
+        inverse_blocker = "approved-unsupported fallback must not carry attestation_bundle evidence"
+        for name, bundle, blockers in (
+            (
+                "fallback-with-bundle-dict-no-sha256",
+                {"path": bundle_path},
+                [
+                    "manifest: attestation_bundle missing member(s): sha256",
+                    "manifest: attestation_bundle.sha256 must be a lowercase 64-hex SHA-256",
+                    inverse_blocker,
+                ],
+            ),
+            (
+                "fallback-with-bundle-truthy-non-dict",
+                bundle_path,
+                [
+                    "manifest: attestation_bundle must be an object",
+                    f"{inverse_blocker} (non-dict value)",
+                ],
+            ),
+        ):
+            with self.subTest(case=name):
+                evidence = HELPER.deep_merge(fixtures["base_evidence"], cases[name])
+                self.assertEqual(bundle, evidence["manifest"]["attestation_bundle"])
+                with unittest.mock.patch.object(HELPER.dt, "datetime", wraps=dt.datetime) as clock:
+                    clock.now.return_value = now
+                    decision = HELPER.classify_release_payload(evidence, self.root, verify_drift=False)
+                self.assertEqual("blocked", decision["classification"])
+                self.assertIs(decision["publish_authorized"], False)
+                self.assertEqual(blockers, decision["grouped_reasons"]["blocking"])
+
     def test_classify_fixtures_exposes_deleted_and_empty_object_diagnostics(self) -> None:
         fixtures = REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json"
         result = self.run_cli("classify-fixtures", "--fixtures", str(fixtures), "--output", str(self.output))
