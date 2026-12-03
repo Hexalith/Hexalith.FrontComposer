@@ -5496,7 +5496,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 12-5-accessibility-and-stakeholder-acceptance-evidence-pack (2026-05-19)"), 2026-08-27
 location: docs/accessibility-verification/manual-log-template.md
 reason: **CR-12-5-Def03 — `evidence_id` distinct from `gate_id` in manual-log template:** Edge Case Hunter EC-68 — Evidence Status Contract requires `evidence_id` for `completed` rows; template has only `Stable gate id`. Pick up alongside the first manual `completed` row when the field's necessity is concretely tested. Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/manual-log-template.md`, contract at `_bmad-output/implementation-artifacts/12-5-accessibility-and-stakeholder-acceptance-evidence-pack.md:55`.
-status: open
+status: done 2026-12-03
+resolution: Required candidate-scoped evidence IDs for completed manual runs and linked the canonical gate to the selected run while preserving prior runs in the manifest.
 
 ### DW-1505: `environment` object aggregation in manual evidence rows: Edge Case Hunter EC-69 — OS/Browser/AT/AT-version are scattered across template fields and matrix columns; a structured `environment: { os, browser, at, at_version }` object would simplify schema validation. Pick up when first `completed` row is recorded. Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:63-67`.
 

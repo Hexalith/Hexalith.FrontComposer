@@ -6,7 +6,7 @@ Use this matrix to identify which fields are required for the canonical status s
 
 | Canonical status | Required fields beyond core identity |
 | --- | --- |
-| `completed` | Date; Tester (human only; see Tester field note); Operating system; Browser and version; Screen reader and version; Specimen route or flow; UX baseline or responsive tier; Result: Pass or Fail; Issue links (required when Result=Fail); Reviewer or sign-off owner; Approval references (one per required approver); Sanitization status; Evidence attachment paths or links |
+| `completed` | Evidence id (`evidence_id`); Date; Tester (human only; see Tester field note); Operating system; Browser and version; Screen reader and version; Specimen route or flow; UX baseline or responsive tier; Result: Pass or Fail; Issue links (required when Result=Fail); Reviewer or sign-off owner; Approval references (one per required approver); Sanitization status; Evidence attachment paths or links |
 | `not performed` | Owner; Release impact; Reason; Next action (Decision needed); Reopen event or revalidation trigger |
 | `blocked` | Owner; Release impact; Blocker ref; Decision needed; Reopen event or revalidation trigger |
 | `accepted v1 constraint` | Owner; Release impact; Downstream consumer impact; Adopter communication need; Evidence reference; Expiry or revalidation trigger; Reopen event; Approval references (one per canonical role: Product, Quality/Test, Accessibility/Stakeholder, Release Owner) |
@@ -14,7 +14,8 @@ Use this matrix to identify which fields are required for the canonical status s
 
 ## Log Fields
 
-- Stable gate id:
+- Stable gate id (`gate_id`):
+- Evidence id (`evidence_id`, required for `completed`):
 - Task ids:
 - Acceptance criteria ids:
 - Release branch or tag:
@@ -56,6 +57,10 @@ If any approval recorded in this log is provided through a delegate or proxy, th
 - Approving role:
 
 ## Notes
+
+The gate ID identifies what is checked and stays the same when the gate is rerun. The evidence ID identifies a dated verification record and must be unique within the bound release candidate. Give a rerun its own ID, even when it covers the same gate. For example, `AT-NVDA-FIREFOX` is a gate ID and `EV-NVDA-FIREFOX-YYYY-MM-DD-01` is an illustrative evidence ID. When referring to the record outside its pack, include both its evidence ID and the immutable candidate reference. Keep attachment paths or links separate.
+
+In the pack, cite the chosen `evidence_id` from the single canonical gate row. Keep earlier records in the evidence manifest without adding another canonical row for the same gate.
 
 Record observed announcement quality, keyboard reachability, focus visibility, and unresolved issues. Do not mark a combination as passed unless it was manually exercised.
 

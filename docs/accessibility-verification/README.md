@@ -26,11 +26,13 @@ Create one dated log per release branch or package-promotion candidate. Do not r
 
 Use the per-status matrix to determine which additional fields are required for each row. The full matrix lives in [`manual-log-template.md`](./manual-log-template.md). Summary:
 
-- `completed` requires Date; Tester; OS; Browser and version; Screen reader and version; Specimen route or flow; UX baseline or responsive tier; Result (Pass / Fail); Issue links (when Result=Fail); Approval reference; Sanitization status; Evidence attachment paths or links. The tester for a manual AT or device `completed` row must be a human; AI-agent identifiers are valid as `Prepared by` on a pack but never as the tester of a manual `completed` row.
+- `completed` requires Evidence id (`evidence_id`); Date; Tester; OS; Browser and version; Screen reader and version; Specimen route or flow; UX baseline or responsive tier; Result (Pass / Fail); Issue links (when Result=Fail); Approval reference; Sanitization status; Evidence attachment paths or links. The tester for a manual AT or device `completed` row must be a human; AI-agent identifiers are valid as `Prepared by` on a pack but never as the tester of a manual `completed` row.
 - `not performed` requires Owner; Release impact; Reason; Next action; Reopen event or revalidation trigger.
 - `blocked` requires Owner; Release impact; Blocker ref; Decision needed; Reopen event or revalidation trigger.
 - `accepted v1 constraint` requires Owner; Release impact; Downstream consumer impact; Adopter communication need; Evidence reference; Expiry or revalidation trigger; Reopen event; Approval references for the four canonical roles (Product, Quality/Test, Accessibility/Stakeholder, Release Owner).
 - `post-v1 roadmap` requires Owner; Story or roadmap reference; Target release or non-planning rationale; Release impact; Reopen event.
+
+The stable gate ID identifies the check. The evidence ID identifies a dated verification record and is unique within the bound release candidate. A rerun gets a new `evidence_id`. Cite the chosen ID from the single canonical gate row and retain earlier records in the evidence manifest. Outside the pack, cite the evidence ID together with the immutable candidate reference.
 
 Sanitization/redaction status applies to every evidence path or retained artifact, regardless of canonical status.
 
