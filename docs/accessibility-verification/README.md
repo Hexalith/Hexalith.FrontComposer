@@ -99,6 +99,118 @@ Final classification is fail-closed:
 - `ready-with-accepted-constraints` requires every incomplete gate to be either an approved `accepted v1 constraint` (with the four-role approval references per `accepted v1 constraint` rules above) or a named `post-v1 roadmap` item with the per-row roadmap approval references.
 - `blocked` is required when a required gate is `not performed`, `blocked`, missing required fields, missing an owner, missing sanitization proof, or missing required stakeholder approval.
 
+### Examples of non-blocked YAML summaries
+
+These examples show the shape of the Machine-Readable Classification section, not release evidence. All commit IDs, dates, and evidence references are fictional. Use the actual candidate commit and verified evidence from the matching tables and manifest. If the evidence does not meet the classification rules above, keep the pack `blocked`. Both examples assume the completed rows have no unresolved release-blocking results.
+
+#### Ready
+
+In this example every required gate is completed with sanitized evidence. There are no remaining gates, blockers, accepted constraints, or roadmap rows. The four `sign_off_refs` mirror the structured sign-offs in canonical gate order.
+
+```yaml
+evidence_pack_version: "example-ready.v1"
+owner_story: "EXAMPLE-ACCESSIBILITY-REVIEW"
+final_classification: "ready"
+classification_reason: "Every required gate is completed and all four stakeholders signed for this candidate."
+release_candidate:
+  branch_or_tag: "example-ready"
+  commit: "0000000000000000000000000000000000000000"
+  freshness_rule: "Revalidate affected rows if candidate identity or row-specific evidence conditions change, including browser, OS, AT, device, route or flow, UX baseline, or responsive tier. Revalidate each sign-off for any new candidate commit, or mark it pending."
+residual_gates: []
+blockers: []
+accepted_constraints: []
+post_v1_roadmap_refs: []
+sign_off_refs:
+  - "example-evidence/ready/product.md"
+  - "example-evidence/ready/quality.md"
+  - "example-evidence/ready/release-owner.md"
+  - "example-evidence/ready/accessibility.md"
+stakeholder_sign_offs:
+  STAKEHOLDER-PRODUCT:
+    role: "Product"
+    status: "signed"
+    date: "2026-05-20"
+    scope: "Release readiness for this candidate"
+    evidence_ref: "example-evidence/ready/product.md"
+  STAKEHOLDER-QUALITY:
+    role: "Quality/Test"
+    status: "signed"
+    date: "2026-05-20"
+    scope: "Release readiness for this candidate"
+    evidence_ref: "example-evidence/ready/quality.md"
+  STAKEHOLDER-RELEASE-OWNER:
+    role: "Release Owner"
+    status: "signed"
+    date: "2026-05-20"
+    scope: "Release readiness for this candidate"
+    evidence_ref: "example-evidence/ready/release-owner.md"
+  STAKEHOLDER-ACCESSIBILITY:
+    role: "Accessibility/Stakeholder"
+    status: "signed"
+    date: "2026-05-20"
+    scope: "Release readiness for this candidate"
+    evidence_ref: "example-evidence/ready/accessibility.md"
+sanitization_status: "Passed redaction review for the attachments in the Evidence Manifest."
+```
+
+#### Ready with accepted constraints
+
+The summary refers to these two incomplete rows in the example pack. Neither row claims a manual check was performed.
+
+| Canonical gate | Status | Summary reference | Scope and approvals |
+| --- | --- | --- | --- |
+| `DEVICE-PHONE-FALLBACK` | `accepted v1 constraint` | `accepted_constraints` contains constraint ID `EXAMPLE-C01` from the Accepted Constraints Register. | This is an incomplete required gate, so it remains in `residual_gates`. All four roles approved this constraint separately from their overall stakeholder sign-offs, so it is not in `blockers`. |
+| `ROADMAP-EXAMPLE-ADDITIONAL-AT-PAIRINGS` | `post-v1 roadmap` | `post_v1_roadmap_refs` contains the `story_or_roadmap_ref` value `EXAMPLE-CROSS-AT-EXPANSION-STORY` from the Post-v1 Roadmap Register. | This is optional expansion beyond the required cross-AT pairings, not an incomplete required gate. Product, Accessibility/Stakeholder, and Release Owner approved its roadmap disposition. |
+
+```yaml
+evidence_pack_version: "example-with-constraints.v1"
+owner_story: "EXAMPLE-ACCESSIBILITY-REVIEW"
+final_classification: "ready-with-accepted-constraints"
+classification_reason: "The only incomplete required gate has an approved constraint. There are no unresolved blockers."
+release_candidate:
+  branch_or_tag: "example-with-constraints"
+  commit: "1111111111111111111111111111111111111111"
+  freshness_rule: "Revalidate affected rows if candidate identity or row-specific evidence conditions change, including browser, OS, AT, device, route or flow, UX baseline, or responsive tier. Revalidate each sign-off for any new candidate commit, or mark it pending."
+residual_gates:
+  - "DEVICE-PHONE-FALLBACK"
+blockers: []
+accepted_constraints:
+  - "EXAMPLE-C01"
+post_v1_roadmap_refs:
+  - "EXAMPLE-CROSS-AT-EXPANSION-STORY"
+sign_off_refs:
+  - "example-evidence/with-constraints/product.md"
+  - "example-evidence/with-constraints/quality.md"
+  - "example-evidence/with-constraints/release-owner.md"
+  - "example-evidence/with-constraints/accessibility.md"
+stakeholder_sign_offs:
+  STAKEHOLDER-PRODUCT:
+    role: "Product"
+    status: "signed"
+    date: "2026-05-21"
+    scope: "Release readiness for this candidate with EXAMPLE-C01"
+    evidence_ref: "example-evidence/with-constraints/product.md"
+  STAKEHOLDER-QUALITY:
+    role: "Quality/Test"
+    status: "signed"
+    date: "2026-05-21"
+    scope: "Release readiness for this candidate with EXAMPLE-C01"
+    evidence_ref: "example-evidence/with-constraints/quality.md"
+  STAKEHOLDER-RELEASE-OWNER:
+    role: "Release Owner"
+    status: "signed"
+    date: "2026-05-21"
+    scope: "Release readiness for this candidate with EXAMPLE-C01"
+    evidence_ref: "example-evidence/with-constraints/release-owner.md"
+  STAKEHOLDER-ACCESSIBILITY:
+    role: "Accessibility/Stakeholder"
+    status: "signed"
+    date: "2026-05-21"
+    scope: "Release readiness for this candidate with EXAMPLE-C01"
+    evidence_ref: "example-evidence/with-constraints/accessibility.md"
+sanitization_status: "Passed redaction review for the attachments in the Evidence Manifest."
+```
+
 ## Automated Evidence
 
 Playwright keeps the HTML report, JUnit output, screenshots, visual diffs, traces/videos on failure, and bounded axe summaries under `tests/e2e/playwright-report/` and `tests/e2e/test-results/`.

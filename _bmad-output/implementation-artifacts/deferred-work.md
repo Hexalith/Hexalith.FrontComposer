@@ -5540,7 +5540,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-5-accessibility-and-stakeholder-acceptance-evidence-pack (2026-05-19)"), 2026-08-27
 location: docs/accessibility-verification/README.md:69-73
 reason: **CR-12-5-Def09 — Schema example for `ready` / `ready-with-accepted-constraints` packs:** Edge Case Hunter EC-53 — README only shows the `blocked` shape; no exemplar YAML for the more restrictive classifications. A future operator producing a `ready` pack has no schema to validate against. Pick up when the first non-blocked pack is required. Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/README.md:69-73`.
-status: open
+status: done 2026-12-03
+resolution: Added fictional ready and ready-with-accepted-constraints YAML examples with canonical gate mapping, sign-offs and freshness rules.
 
 ### DW-1511: `sanitization_status` free-form value validator absent: Edge Case Hunter EC-38 — README requires `blocked` when "missing sanitization proof" but no automated check enforces the YAML `sanitization_status:` value matches a canonical pattern (e.g., must start with "Passed"). An operator could write "pending review" and pass the YAML check. Pick up when sanitization automation is added. Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:43`.
 
