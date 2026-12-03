@@ -1,7 +1,7 @@
 ---
 created: 2026-07-15
 updated: 2026-08-14
-baseline_commit: 874fe13ba4d2a979898fc9b10451827bab94988c
+baseline_commit: 874fe13bbecc0bbebdbe765b081782381c93b3fa
 owner: Release Owner (executes) + Developer (verification tooling/evidence assistance)
 sourceProposal: _bmad-output/planning-artifacts/sprint-change-proposal-2026-07-15-governed-release-upstream-contract.md
 correctionProposal: _bmad-output/planning-artifacts/sprint-change-proposal-2026-08-03.md
@@ -497,5 +497,6 @@ push CI succeeds. No signing certificate or timestamp authority is required.
 - Sprint trigger evidence now includes the `v4.1.1` run coordinates.
   [`sprint-status.yaml:376`](sprint-status.yaml#L376)
 
-- Declared `baseline_commit` is missing from this clone.
-  [`deferred-work.md:2402`](deferred-work.md#L2402)
+- The 2026-08-14 review could not resolve the original `baseline_commit`. The
+  [DW-1804 correction](spec-dw-1804-restore-rel-5-review-baseline.md) restores the
+  verified Git baseline for future diffs without changing that review or its conclusions.
