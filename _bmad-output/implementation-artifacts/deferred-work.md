@@ -8235,7 +8235,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enf
 location: prepass.py
 source_spec: `_bmad-output/implementation-artifacts/spec-bump-latest-hexalith-nuget-packages-2.md`
 reason: summary: Add table-driven coverage for agent-builder stateless, memory, and autonomous classification. evidence: The post-baseline `prepass.py` classification selects analysis lenses through `is_memory_agent`, but repository test searches found no boundary fixtures that would detect a wrong classification.
-status: open
+status: done 2026-12-03
+resolution: Added executable fixtures for stateless, memory and autonomous classification and the sanctum lens flag.
 
 ### DW-1845: Run the shipped module-builder validator tests in a blocking CI lane.
 
