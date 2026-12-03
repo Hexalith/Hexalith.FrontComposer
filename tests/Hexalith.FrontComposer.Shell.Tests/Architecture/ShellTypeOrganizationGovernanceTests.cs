@@ -189,8 +189,12 @@ public sealed class ShellTypeOrganizationGovernanceTests
             File.WriteAllText(Path.Combine(sourceDirectory.FullName, sourceName), bundledDeclarations);
             File.WriteAllText(Path.Combine(intermediateOutput.FullName, "Intermediate.cs"), bundledDeclarations);
             File.WriteAllText(Path.Combine(binaryOutput.FullName, "BuildOutput.g.cs"), bundledDeclarations);
-            File.WriteAllText(Path.Combine(nestedBinary.FullName, "NestedBinary.cs"), "namespace Example; public class NestedBinary {}");
-            File.WriteAllText(Path.Combine(nestedIntermediate.FullName, "NestedIntermediate.cs"), "namespace Example; public class NestedIntermediate {}");
+            File.WriteAllText(
+                Path.Combine(nestedBinary.FullName, "NestedBinary.cs"),
+                "namespace Hexalith.FrontComposer.Shell.Services.bin; public class NestedBinary {}");
+            File.WriteAllText(
+                Path.Combine(nestedIntermediate.FullName, "NestedIntermediate.cs"),
+                "namespace Hexalith.FrontComposer.Shell.Services.obj; public class NestedIntermediate {}");
 
             SourceFile[] sources = LoadShellSources(shellRoot.FullName);
 
@@ -408,6 +412,33 @@ public sealed class ShellTypeOrganizationGovernanceTests
         AssertSyntheticViolation(sources, "Services/ExpectedOwner.cs", "must match direct declaration OtherOwner");
     }
 
+    /// <summary>Verifies that filename parity does not hide a misplaced declaration.</summary>
+    [Theory]
+    [InlineData("namespace Hexalith.FrontComposer.Shell.services;", "Hexalith.FrontComposer.Shell.services")]
+    [InlineData("", "<global>")]
+    public void OrganizationGuardReportsMismatchedFolderNamespace(string declarationPrefix, string actualNamespace)
+    {
+        const string path = "Services/Owner.cs";
+        SourceFile source = new(path, $"{declarationPrefix} public sealed class Owner {{ }}");
+
+        string violation = FindOrganizationViolations([source], new Dictionary<string, string[]>(StringComparer.Ordinal))
+            .ShouldHaveSingleItem();
+        violation.ShouldBe($"{path}: declaration namespace {actualNamespace} must match folder namespace Hexalith.FrontComposer.Shell.Services");
+    }
+
+    /// <summary>Verifies namespace parity for Shell root types and nested Razor code-behind.</summary>
+    [Theory]
+    [InlineData("Owner.cs", "namespace Hexalith.FrontComposer.Shell; public sealed class Owner { }")]
+    [InlineData(
+        "Components/DataGrid/Owner.razor.cs",
+        "namespace Hexalith.FrontComposer.Shell.Components { namespace DataGrid { public sealed partial class Owner { } } }")]
+    public void OrganizationGuardAcceptsMatchingRootAndRazorNamespaces(string path, string content)
+    {
+        SourceFile source = new(path, content);
+
+        FindOrganizationViolations([source], new Dictionary<string, string[]>(StringComparer.Ordinal)).ShouldBeEmpty();
+    }
+
     [Fact]
     public void OrganizationGuard_UnallowlistedActionGroup_IsReported()
     {
@@ -520,7 +551,7 @@ public sealed class ShellTypeOrganizationGovernanceTests
         SourceFile[] sources =
         [
             new("Services/PartialOwner.cs", $"namespace Hexalith.FrontComposer.Shell.Services;\n{declaration}"),
-            new("Services/Companions/PartialOwner.cs", $"namespace {secondNamespace};\n{declaration}"),
+            new("Services/PartialOwner.razor.cs", $"namespace {secondNamespace};\n{declaration}"),
         ];
 
         List<string> violations = FindOrganizationViolations(
@@ -530,7 +561,7 @@ public sealed class ShellTypeOrganizationGovernanceTests
         string violation = violations.ShouldHaveSingleItem();
         violation.ShouldContain("must be declared in one handwritten file");
         violation.ShouldContain("Services/PartialOwner.cs");
-        violation.ShouldContain("Services/Companions/PartialOwner.cs");
+        violation.ShouldContain("Services/PartialOwner.razor.cs");
     }
 
     [Fact]
@@ -540,7 +571,7 @@ public sealed class ShellTypeOrganizationGovernanceTests
         SourceFile[] sources =
         [
             new("Services/LocalOwner.cs", declaration),
-            new("Services/Companions/LocalOwner.cs", declaration),
+            new("Services/LocalOwner.razor.cs", declaration),
         ];
 
         FindOrganizationViolations(sources, new Dictionary<string, string[]>(StringComparer.Ordinal))
@@ -957,11 +988,20 @@ public sealed class ShellTypeOrganizationGovernanceTests
 
             if (declarations.Length == 1)
             {
+                DirectDeclaration declaration = declarations[0];
                 string ownerName = NormalizeOwnerName(source.Path);
-                if (!string.Equals(ownerName, declarations[0].Name, StringComparison.Ordinal))
+                if (!string.Equals(ownerName, declaration.Name, StringComparison.Ordinal))
                 {
                     violations.Add(
-                        $"{reportPath}: normalized file owner {ownerName} must match direct declaration {declarations[0].Name}");
+                        $"{reportPath}: normalized file owner {ownerName} must match direct declaration {declaration.Name}");
+                }
+
+                string expectedNamespace = NamespaceFromPath(source.Path);
+                if (!string.Equals(expectedNamespace, declaration.Namespace, StringComparison.Ordinal))
+                {
+                    string actualNamespace = declaration.Namespace.Length == 0 ? "<global>" : declaration.Namespace;
+                    violations.Add(
+                        $"{reportPath}: declaration namespace {actualNamespace} must match folder namespace {expectedNamespace}");
                 }
             }
         }

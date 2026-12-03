@@ -7021,7 +7021,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-
 location: ShellTypeOrganizationGovernanceTests.FindOrganizationViolations
 source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
 reason: summary: `ShellTypeOrganizationGovernanceTests.FindOrganizationViolations` does not enforce namespace==folder for unpinned single-type Shell files — the organization guard checks filename==typename only, so a future file placed under a folder whose namespace it does not match would slip the guard. evidence: `ShellTypeOrganizationGovernanceTests.FindOrganizationViolations` compares `NormalizeOwnerName(path)` to the declaration name but never compares the declaration namespace to `NamespaceFromPath(path)` for non-exception files; that namespace check exists only in the exact action-group exception validation loop. The 111 current targets are namespace-pinned via the manifest, so this is a durability gap beyond AC4's declaration/file-parity scope, not a current defect. Citations are symbol-based because earlier line coordinates in this ledger went stale within days. Reopen trigger: a Shell namespace=folder guard is scoped, or a namespace-drift regression is observed.
-status: open
+status: done 2026-12-03
+resolution: Enforce folder-matched namespaces for handwritten single-declaration Shell files, including Razor companions.
 
 ### DW-1690: `IsGeneratedPath` excludes source files by `.g.cs`/`.g.i.cs`/`.generated.cs`/`.designer.cs`/`.AssemblyInfo.cs`/`.AssemblyAttributes.cs` filename suffix, so a handwritten multi-type file given one of those suffixes would be dropped from the census and bypass the one-declaration-per-file guard entirely.
 
