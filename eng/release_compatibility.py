@@ -126,6 +126,11 @@ def candidate_release_line(value: str, field: str = "--version") -> tuple[int, i
     return int(match.group("major")), int(match.group("minor"))
 
 
+def package_filename_version(version: str) -> str:
+    """Return the version dotnet pack uses in NuGet archive names, not the embedded version."""
+    return version.partition("+")[0]
+
+
 def lifecycle_line(value: str, field: str) -> tuple[int, int]:
     """Parse an exact vMAJOR.MINOR compatibility lifecycle token."""
     match = LIFECYCLE_TOKEN.fullmatch(value) if isinstance(value, str) else None

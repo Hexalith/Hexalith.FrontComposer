@@ -8261,7 +8261,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add
 location: 4.2.0-review.fixture+build.7
 source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
 reason: summary: Reconcile accepted SemVer build metadata with the package filenames emitted by dotnet pack. evidence: A real pack of version `4.2.0-review.fixture+build.7` emitted a filename without `+build.7`, while preparation and candidate verification search for the raw version in the filename, so an accepted version cannot complete the production preparation path.
-status: open
+status: done 2026-12-03
+resolution: Use NuGet-normalized archive names but verify and seal the exact local version. Preserve the AD-19 publication boundary.
 decision: 2026-09-06 Implement the change — Implement the behavior described by DW-1849 at its recorded touchpoint, update affected contracts and consumers, and add focused regression evidence.
 decision: 2026-09-06 Implement the change — Implement the behavior described by DW-1849 at its recorded touchpoint, update affected contracts and consumers, and add focused regression evidence.
 

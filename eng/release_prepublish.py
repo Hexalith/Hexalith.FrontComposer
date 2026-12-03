@@ -61,6 +61,7 @@ import release_contract
 from release_compatibility import (
     PUBLISHED_BASELINE_VERSION,
     ReleaseCompatibilityError,
+    package_filename_version,
     release_properties,
     validate_release_policy,
 )
@@ -215,13 +216,11 @@ def phase_pack(version: str) -> None:
         "python3", "scripts/pack-release-packages.py", str(NUPKGS_DIR), version,
         "--release-policy",
     ])
-    # semantic-release version contract: every packable candidate must exist at the
-    # supplied version before anything downstream consumes it (semantic_release_state=matches).
-    missing = [
-        f"{row['package_id']}.{version}.nupkg"
-        for row in packable_rows()
-        if not (REPO_ROOT / NUPKGS_DIR / f"{row['package_id']}.{version}.nupkg").is_file()
-    ]
+    # The archive name loses build metadata, but the verifier below receives the full
+    # version to check the embedded identity (semantic_release_state=matches).
+    filename_version = package_filename_version(version)
+    expected_names = [f"{row['package_id']}.{filename_version}.nupkg" for row in packable_rows()]
+    missing = [name for name in expected_names if not (REPO_ROOT / NUPKGS_DIR / name).is_file()]
     if missing:
         raise PhaseFailure("pack-once", f"candidates missing for semantic-release version {version}: {missing}")
     run("package-version", [
@@ -329,12 +328,13 @@ def phase_sbom_and_symbols(version: str) -> None:
         "dotnet", "CycloneDX", SOLUTION,
         "-o", str(EVIDENCE_DIR), "-fn", "sbom.json", "-j",
     ])
-    missing_symbols = [
-        f"{row['package_id']}.{version}.snupkg"
+    filename_version = package_filename_version(version)
+    expected_names = [
+        f"{row['package_id']}.{filename_version}.snupkg"
         for row in packable_rows()
         if row.get("symbol_required")
-        and not (REPO_ROOT / NUPKGS_DIR / f"{row['package_id']}.{version}.snupkg").is_file()
     ]
+    missing_symbols = [name for name in expected_names if not (REPO_ROOT / NUPKGS_DIR / name).is_file()]
     if missing_symbols:
         raise PhaseFailure("sbom", f"required symbol packages missing: {missing_symbols}")
 
@@ -555,7 +555,14 @@ def _stage_dependency_source_evidence() -> None:
     shutil.copyfile(source_path, REPO_ROOT / EVIDENCE_DIR / "dependency-release-source.json")
 
 
+def _require_publishable_version(phase: str, version: str) -> None:
+    if package_filename_version(version) != version:
+        raise PhaseFailure(phase, "AD-19 publication forbids SemVer build metadata; use a version without '+'")
+
+
 def cmd_prepare(args: argparse.Namespace) -> int:
+    if not args.non_publishing:
+        _require_publishable_version("compatibility-policy", args.version)
     phase_release_policy(args.version)
     run("manifest-contract", [
         "python3", "eng/release_contract.py", "manifest",
@@ -768,6 +775,7 @@ def _confine_to_repo(package_id: str, raw_path: str, base: pathlib.Path | None =
 
 
 def cmd_publish(args: argparse.Namespace) -> int:
+    _require_publishable_version("publish-verify", args.version)
     # --work-root exists so the pre-push audit is runtime-testable against a staged
     # evidence set (review VG-2); production publishCmd never passes it and audits the
     # repository root exactly as before.

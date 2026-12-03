@@ -36,6 +36,22 @@ On 2026-11-19 GitHub confirmed the variable was set to literal `false`.
 The [nonconformance register](../_bmad-output/planning-artifacts/architecture/architecture-gov-1-2026-07-19/nonconformance-register-2026-09-08.md#nc-35-stop-observation-on-2026-11-19)
 preserves that receipt and the earlier post-halt publication observations.
 
+## Local package version checks
+
+To inspect NuGet's filename behavior without any release authority, run
+`dotnet pack` on a disposable SDK project with
+`-p:PackageVersion=6.4.0-fixture+build.7 --include-symbols -p:SymbolPackageFormat=snupkg`.
+The archive filenames end in `6.4.0-fixture.nupkg` and `6.4.0-fixture.snupkg`,
+but both nuspecs retain the full version.
+
+The legacy `eng/release_prepublish.py prepare --non-publishing` orchestrator
+uses those filenames and keeps the full version in the verified package metadata
+and sealed manifest. The orchestrator still requires authenticated exact-source
+inputs, including CI handoff and Release evaluator evidence (or the supported
+exact-source proof) and the Builds execution revision. The flag does not
+supply that proof or grant publish authority. Production preparation and
+publication reject versions containing `+`, as required by AD-19.
+
 ## Legacy attestation fallback records
 
 The legacy release-evidence helper requires explicit timezone offsets (or `Z`)

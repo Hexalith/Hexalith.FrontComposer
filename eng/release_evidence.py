@@ -18,6 +18,7 @@ import secrets
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+import zipfile
 from typing import Any
 
 
@@ -40,7 +41,8 @@ from typing import Any
 # 4.3.2: preserve incident evidence and distinguish budget and local retry outcomes.
 # 4.3.3: bound the unsupported-attestation fallback expiry relative to its approval.
 # 4.4.0: expose the required fallback-record fields in the readiness approval matrix.
-__version__ = "4.4.0"
+# 4.4.1: record the actual archive filenames for non-publishing versions with build metadata.
+__version__ = "4.4.1"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -3265,6 +3267,36 @@ def seal_manifest(args: argparse.Namespace) -> int:
     return 0
 
 
+def _verify_build_metadata_archive(
+    root: pathlib.Path, relative: str, package_id: str, version: str, checksum: str
+) -> None:
+    """Check exact embedded identity when multiple local versions share an archive name."""
+    path = normalize_under_root(root, relative)
+    if sha256_file(path) != checksum:
+        raise ValueError(f"{relative}: archive bytes do not match the candidate checksum")
+    with zipfile.ZipFile(path) as archive:
+        nuspecs = [entry for entry in archive.infolist() if entry.filename.lower().endswith(".nuspec")]
+        if len(nuspecs) != 1 or nuspecs[0].filename != f"{package_id}.nuspec":
+            raise ValueError(f"{relative}: expected exactly one root nuspec")
+        with archive.open(nuspecs[0]) as stream:
+            raw = stream.read(1024 * 1024 + 1)
+    if len(raw) > 1024 * 1024:
+        raise ValueError(f"{relative}: nuspec exceeds 1 MiB")
+    text = raw.decode("utf-8-sig")
+    if "\0" in text:
+        raise ValueError(f"{relative}: nuspec must be UTF-8 XML")
+    if "<!DOCTYPE" in text:
+        raise ValueError(f"{relative}: nuspec DTD declarations are forbidden")
+    document = ET.fromstring(text)
+    namespace = document.tag[:document.tag.index("}") + 1] if document.tag.startswith("{") else ""
+    metadata = document.findall(f"{namespace}metadata") if document.tag == f"{namespace}package" else []
+    ids = metadata[0].findall(f"{namespace}id") if len(metadata) == 1 else []
+    versions = metadata[0].findall(f"{namespace}version") if len(metadata) == 1 else []
+    if (len(ids) != 1 or len(ids[0]) or ids[0].text != package_id
+            or len(versions) != 1 or len(versions[0]) or versions[0].text != version):
+        raise ValueError(f"{relative}: nuspec id/version does not match the exact manifest version")
+
+
 def prepare_manifest(args: argparse.Namespace) -> int:
     inventory_payload = read_json(args.inventory)
     checksums_payload = read_json(args.checksums)
@@ -3416,12 +3448,15 @@ def prepare_manifest(args: argparse.Namespace) -> int:
                     "path": bundle_path_str,
                     "sha256": sha256_file(bundle_path),
                 }
+    # NuGet omits build metadata from the archive filenames; the sealed version below
+    # still records the exact release coordinate, including any local build metadata.
+    filename_version = args.version.partition("+")[0]
     for row in inventory_payload.get("rows", []):
         if not row.get("packable"):
             continue
         package_id = row["package_id"]
-        nupkg = f"nupkgs/{package_id}.{args.version}.nupkg"
-        snupkg = f"nupkgs/{package_id}.{args.version}.snupkg"
+        nupkg = f"nupkgs/{package_id}.{filename_version}.nupkg"
+        snupkg = f"nupkgs/{package_id}.{filename_version}.snupkg"
         checksum = checksums_by_path.get(nupkg, "")
         if not looks_like_sha256(checksum):
             diagnostics.append(f"{package_id}: sealed package checksum is missing")
@@ -3433,6 +3468,19 @@ def prepare_manifest(args: argparse.Namespace) -> int:
         symbol_checksum = checksums_by_path.get(snupkg, "") if row.get("symbol_required") else "not-required"
         if row.get("symbol_required") and not looks_like_sha256(symbol_checksum):
             diagnostics.append(f"{package_id}: symbol package checksum is missing")
+        if filename_version != args.version:
+            # Standalone evidence preparation cannot assume that the C# verifier
+            # already checked both archives against the full, non-filename version.
+            artifacts = [(nupkg, checksum)]
+            if row.get("symbol_required"):
+                artifacts.append((snupkg, symbol_checksum))
+            for artifact, artifact_checksum in artifacts:
+                if not looks_like_sha256(artifact_checksum):
+                    continue
+                try:
+                    _verify_build_metadata_archive(prepare_root, artifact, package_id, args.version, artifact_checksum)
+                except (SystemExit, OSError, ValueError, RuntimeError, zipfile.BadZipFile, ET.ParseError) as error:
+                    diagnostics.append(f"build metadata archive validation failed: {sanitize(error)}")
         packages.append({
             "package_id": package_id,
             "version": args.version,

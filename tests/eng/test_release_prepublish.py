@@ -163,6 +163,39 @@ class ReleasePrepublishTests(unittest.TestCase):
         run.assert_not_called()
         self.assertEqual(b"preserve", sentinel.read_bytes())
 
+    def test_publish_capable_commands_reject_build_metadata_before_work(self) -> None:
+        version = self.version + "+build.7"
+        sentinel = self.root / "release-evidence/release-readiness.json"
+        with (
+            mock.patch.object(prepublish, "phase_release_policy") as policy,
+            mock.patch.object(prepublish, "run") as run,
+        ):
+            with self.assertRaisesRegex(prepublish.PhaseFailure, "AD-19 publication forbids"):
+                prepublish.cmd_prepare(types.SimpleNamespace(version=version, non_publishing=False))
+            with self.assertRaisesRegex(prepublish.PhaseFailure, "AD-19 publication forbids"):
+                prepublish.cmd_publish(types.SimpleNamespace(version=version))
+        policy.assert_not_called()
+        run.assert_not_called()
+        self.assertTrue(sentinel.is_file())
+
+    def test_pack_and_symbol_phases_use_actual_filenames_but_verify_full_version(self) -> None:
+        version = self.version + "+build.7"
+        inventory = [
+            {"package_id": package_id, "symbol_required": True}
+            for package_id, _ in release_contract.EXPECTED_PACKAGES
+        ]
+        with (
+            mock.patch.object(prepublish, "packable_rows", return_value=inventory),
+            mock.patch.object(prepublish, "run", return_value=subprocess.CompletedProcess([], 0)) as run,
+        ):
+            prepublish.phase_pack(version)
+            prepublish.phase_sbom_and_symbols(version)
+        self.assertEqual(["pack-once", "package-version", "sbom", "sbom"], [
+            call.args[0] for call in run.call_args_list
+        ])
+        self.assertEqual(version, run.call_args_list[0].args[1][3])
+        self.assertEqual(version, run.call_args_list[1].args[1][-1])
+
     def test_ci_handoff_bytes_are_staged_for_v3_live_verification(self) -> None:
         handoff = self.root / "artifacts/release-source/dependency-release-handoff.json"
         source_proof = self.root / "artifacts/release-source/dependency-release-source.json"
@@ -452,13 +485,18 @@ class CandidatePackageVersionVerifierTests(unittest.TestCase):
                 ("AssemblyVersion=4.2.0.1", "assembly version"),
                 ("FileVersion=4.2.0.1", "file version"),
                 ("InformationalVersion=4.2.0-wrong", "informational version"),
+                (f"InformationalVersion={self.version}.not-a-git-revision", "informational version"),
             ):
                 with self.subTest(property=property_override):
                     wrong_assembly = self.build_assembly(project, root / diagnostic, property_override)
                     self.write_candidate(packages, package_id, assembly, assembly_overrides={paths[-1]: wrong_assembly})
                     self.assert_rejected(command, f"{paths[-1]}: {diagnostic}")
 
+            filename_version = self.version.partition("+")[0]
             for scenario, overrides, diagnostic in (
+                ("normalized nuspec loses metadata", {"nuspec_version": filename_version}, "nuspec id/version"),
+                ("normalized symbol nuspec loses metadata", {"symbol_version": filename_version},
+                 "symbol package: nuspec id/version"),
                 ("wrong nuspec", {"nuspec_version": "4.2.0-wrong"}, "nuspec id/version"),
                 ("missing target", {"assembly_paths": paths[:1]}, "primary assembly paths"),
                 ("extra target", {"assembly_paths": [*paths, f"lib/net10.0/{package_id}.dll"]},
@@ -508,6 +546,7 @@ class CandidatePackageVersionVerifierTests(unittest.TestCase):
             [
                 "dotnet", "build", str(project), "--configuration", "Release", "--output", str(output),
                 f"-p:Version={self.version}", f"-p:PackageVersion={self.version}",
+                "-p:SourceRevisionId=0123456789abcdef0123456789abcdef01234567",
                 "-p:ContinuousIntegrationBuild=true", "--nologo", *(f"-p:{value}" for value in properties),
             ],
             cwd=ROOT,
@@ -547,7 +586,8 @@ class CandidatePackageVersionVerifierTests(unittest.TestCase):
     ) -> None:
         primary_paths = self.primary_assembly_paths(package_id)
         assembly_overrides = assembly_overrides or {}
-        package = package_directory / f"{package_id}.{self.version}.nupkg"
+        filename_version = self.version.partition("+")[0]
+        package = package_directory / f"{package_id}.{filename_version}.nupkg"
 
         def nuspec(version: str, extra: str = "") -> str:
             return (

@@ -20,6 +20,9 @@ internal static partial class CandidatePackageVerifier
         "(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$")]
     private static partial Regex CandidateVersionRegex();
 
+    [GeneratedRegex(@"\A[0-9a-f]{40}\z")]
+    private static partial Regex GitRevisionRegex();
+
     public static int Run(string[] arguments)
     {
         try
@@ -45,6 +48,9 @@ internal static partial class CandidatePackageVerifier
                 int.Parse(versionMatch.Groups["minor"].Value, System.Globalization.CultureInfo.InvariantCulture),
                 int.Parse(versionMatch.Groups["patch"].Value, System.Globalization.CultureInfo.InvariantCulture),
                 0);
+            // NuGet removes SemVer build metadata from the archive names but
+            // retains it in the nuspec and assembly informational version.
+            string filenameVersion = candidateVersion.Split('+', 2)[0];
             string[] packageIds = ReadPackageIds(inventoryPath);
             string[] packageFiles = Directory
                 .EnumerateFiles(packageDirectory, "*.nupkg", SearchOption.TopDirectoryOnly)
@@ -66,7 +72,7 @@ internal static partial class CandidatePackageVerifier
             int assemblyCount = 0;
             foreach (string packageId in packageIds)
             {
-                string packagePath = Path.Combine(packageDirectory, $"{packageId}.{candidateVersion}.nupkg");
+                string packagePath = Path.Combine(packageDirectory, $"{packageId}.{filenameVersion}.nupkg");
                 if (!File.Exists(packagePath))
                 {
                     throw new InvalidOperationException($"{packageId}: expected candidate package is missing");
@@ -354,7 +360,8 @@ internal static partial class CandidatePackageVerifier
             || (!candidateVersion.Contains('+')
                 && informationalVersion?.StartsWith(candidateVersion + "+", StringComparison.Ordinal) is true)
             || (candidateVersion.Contains('+')
-                && informationalVersion?.StartsWith(candidateVersion + ".", StringComparison.Ordinal) is true);
+                && informationalVersion?.StartsWith(candidateVersion + ".", StringComparison.Ordinal) is true
+                && GitRevisionRegex().IsMatch(informationalVersion.AsSpan(candidateVersion.Length + 1)));
         if (!aligned)
         {
             throw new InvalidOperationException(

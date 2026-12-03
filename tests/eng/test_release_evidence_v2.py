@@ -404,17 +404,27 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         ).stdout.encode("utf-8")
         self.assertNotEqual(execution_bytes, catalog_workflow_bytes)
         package_id = "Hexalith.FrontComposer.Contracts"
-        version = "2.0.0"
-        package = self.root / f"nupkgs/{package_id}.{version}.nupkg"
-        symbol = self.root / f"nupkgs/{package_id}.{version}.snupkg"
+        filename_version = "2.0.0"
+        version = "2.0.0+build.7"
+        package = self.root / f"nupkgs/{package_id}.{filename_version}.nupkg"
+        symbol = self.root / f"nupkgs/{package_id}.{filename_version}.snupkg"
         sbom = self.root / "release-evidence/sbom.json"
         package.parent.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            archive.writestr(f"{package_id}.nuspec", b"<package />")
-            archive.writestr(f"lib/net10.0/{package_id}.dll", b"unsigned candidate")
-        for path, content in ((symbol, b"symbols"), (sbom, b"{}")):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(content)
+
+        def write_archive(path: pathlib.Path, archive_version: str) -> None:
+            with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr(
+                    f"{package_id}.nuspec",
+                    '<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">'
+                    f"<metadata><id>{package_id}</id><version>{archive_version}</version></metadata></package>",
+                )
+                if path == package:
+                    archive.writestr(f"lib/net10.0/{package_id}.dll", b"unsigned candidate")
+
+        write_archive(package, version)
+        write_archive(symbol, version)
+        sbom.parent.mkdir(parents=True, exist_ok=True)
+        sbom.write_bytes(b"{}")
         inventory = self.root / "release-evidence/package-inventory.json"
         checksums = self.root / "release-evidence/checksums.json"
         output = self.root / "release-evidence/current-pre-manifest.json"
@@ -447,7 +457,7 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
             "dependency_graph": self.graph,
         })
 
-        result = _run(
+        prepare_command = (
             "python3",
             str(REPOSITORY_ROOT / "eng/release_evidence.py"),
             "prepare-manifest",
@@ -466,8 +476,8 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
             "--workflow-ref", "Hexalith/Hexalith.FrontComposer/.github/workflows/release.yml@refs/heads/main",
             "--sbom-hash", hashlib.sha256(sbom.read_bytes()).hexdigest(),
             "--benchmark-summary-hash", "f" * 64,
-            cwd=REPOSITORY_ROOT,
         )
+        result = _run(*prepare_command, cwd=REPOSITORY_ROOT)
 
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         payload = json.loads(output.read_text(encoding="utf-8"))
@@ -486,7 +496,11 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         )
         self.assertNotEqual(catalog_sha, execution_sha)
         self.assertEqual(HELPER.CURRENT_MANIFEST_SCHEMA, payload["manifest_schema"])
-        self.assertEqual(f"nupkgs/{package_id}.{version}.nupkg", payload["packages"][0]["artifact_path"])
+        self.assertEqual(version, payload["packages"][0]["version"])
+        self.assertEqual(f"v{version}", payload["tag"])
+        self.assertEqual(f"nupkgs/{package_id}.{filename_version}.nupkg", payload["packages"][0]["artifact_path"])
+        self.assertEqual(f"nupkgs/{package_id}.{filename_version}.snupkg", payload["packages"][0]["symbol_artifact"])
+        self.assertEqual(hashlib.sha256(symbol.read_bytes()).hexdigest(), payload["packages"][0]["symbol_checksum"])
         self.assertNotIn("signing_status", payload["packages"][0])
         self.assertNotIn("timestamp_status", payload["packages"][0])
         self.assertEqual(hashlib.sha256(package.read_bytes()).hexdigest(), payload["packages"][0]["checksum"])
@@ -522,6 +536,23 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         )
         self.assertEqual(0, live.returncode, live.stdout + live.stderr)
         self.assertNotIn("cannot resolve the candidate Builds gitlink", live.stdout + live.stderr)
+
+        for artifact in (package, symbol):
+            with self.subTest(artifact=artifact.name):
+                write_archive(artifact, filename_version + "+wrong.9")
+                rows = json.loads(checksums.read_text(encoding="utf-8"))
+                artifact_path = artifact.relative_to(self.root).as_posix()
+                row = next(item for item in rows["files"] if item["path"] == artifact_path)
+                row["sha256"] = hashlib.sha256(artifact.read_bytes()).hexdigest()
+                _write_json(checksums, rows)
+                rejected = _run(*prepare_command, cwd=REPOSITORY_ROOT)
+                self.assertNotEqual(0, rejected.returncode, rejected.stdout + rejected.stderr)
+                messages = diagnostics.read_text(encoding="utf-8")
+                self.assertIn(f"{artifact_path}: nuspec id/version does not match the exact manifest version",
+                              messages)
+                write_archive(artifact, version)
+                row["sha256"] = hashlib.sha256(artifact.read_bytes()).hexdigest()
+                _write_json(checksums, rows)
 
     def test_offline_accepts_structural_graph_but_live_rejects_exact_graph_drift(self) -> None:
         _, sealed = self._prepare()

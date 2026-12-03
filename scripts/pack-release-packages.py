@@ -32,7 +32,7 @@ SOLUTION_PATH = REPO_ROOT / "Hexalith.FrontComposer.slnx"
 sys.path.insert(0, str(REPO_ROOT / "eng"))
 
 from release_compatibility import PUBLISHED_BASELINE_VERSION  # noqa: E402
-from release_compatibility import packable_packages  # noqa: E402
+from release_compatibility import packable_packages, package_filename_version  # noqa: E402
 from release_compatibility import packable_projects as inventory_packable_projects  # noqa: E402
 from release_compatibility import release_properties, validate_release_policy  # noqa: E402
 
@@ -101,8 +101,7 @@ def restore_command(version: str) -> list[str]:
 
 
 def validate_output_inventory(output_directory: Path, version: str) -> None:
-    # NuGet drops SemVer build metadata from package filenames.
-    package_version = version.partition("+")[0]
+    package_version = package_filename_version(version)
     expected = {
         f"{package_id}.{package_version}{suffix}"
         for package_id, _ in packable_packages(REPO_ROOT, INVENTORY_PATH)
