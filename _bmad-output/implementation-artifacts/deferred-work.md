@@ -835,7 +835,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 9-1-build-time-drift-detection chunk A (2026-05-07)"), 2026-08-27
 location: src/Hexalith.FrontComposer.SourceTools/Drift/DriftDetection.cs:1055-1058
 reason: **DEF-9-1A-8 — Dictionary allocation cost in `CompareContract`** [`src/Hexalith.FrontComposer.SourceTools/Drift/DriftDetection.cs:1055-1058`] — Builds two dictionaries plus enumerates both lists per contract; sorted-merge walk would avoid four allocations per contract. Source: blind. Reconciliation: Row: DW-0062; Accepted constraint 2026-05-12; Evidence: performance lane passed after enabling real drift options; Risk: likelihood low, impact low for bounded fixture sizes; Decision owner: Story 11.4; Reopen trigger: perf benchmark median/p95 exceeds the NFR budget or baseline max sizes are raised.
-status: open
+status: done 2026-12-03
+resolution: Replaced two property dictionaries and eagerly allocated difference lists with one ordinal lookup and lazy removal tracking, preserving rename and diagnostic order.
 
 ### DW-794: `DriftBaselineInput.GetHashCode` uses randomized `string.GetHashCode` [`src/Hexalith.FrontComposer.SourceTools/Drift/DriftDetection.cs:470-474`] — Hash is not stable across processes; Roslyn's incremental pipeline uses `Equals` so impact is minor, but `StringComparer.Ordinal.GetHashCode` would be deterministic. Source: auditor. Reconciliation: Row: DW-0063; Resolved 2026-05-12; Evidence: `DriftBaselineInput.GetHashCode` now uses `StringComparer.Ordinal.GetHashCode`.
 

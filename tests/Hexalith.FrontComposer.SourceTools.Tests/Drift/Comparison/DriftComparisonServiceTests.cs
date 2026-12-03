@@ -90,6 +90,81 @@ public sealed class DriftComparisonServiceTests {
         AssertSameFacts(forward, reverse, "AC18 baseline file enumeration order must not change drift output.");
     }
 
+    /// <summary>
+    /// Matching property sets need not arrive in the same or ordinal order.
+    /// </summary>
+    [Fact]
+    public void MatchedPropertiesInDifferentOrders_EmitNoDiagnostics() {
+        DriftComparisonResult result = CompareProperties(
+            baseline: [("Zulu", "String"), ("Alpha", "Boolean"), ("Middle", "String")],
+            current: [("Middle", "String"), ("Zulu", "String"), ("Alpha", "Boolean")]);
+
+        result.Diagnostics.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// Matched changes and unmatched members are sorted together before truncation.
+    /// </summary>
+    [Fact]
+    public void MatchedChangesAndUnmatchedProperties_KeepOrdinalOrderAtCap() {
+        DriftComparisonResult result = CompareProperties(
+            baseline: [("ZuluRemoved", "String"), ("Middle", "String"), ("Shared", "String"), ("Removed", "String")],
+            current: [("ZAdded", "String"), ("Shared", "String"), ("Middle", "Boolean"), ("aAdded", "String")],
+            maxDiagnostics: 3);
+
+        result.Diagnostics.Select(static fact => (fact.MemberName, fact.DriftKind)).ToArray().ShouldBe(
+            [
+                ("Middle", "TypeCategoryChanged"),
+                ("Removed", "RemovedProperty"),
+                ("ZAdded", "AddedProperty"),
+                ("<summary>", "Truncation"),
+            ]);
+        result.Diagnostics[^1].Message.ShouldContain("2 omitted diagnostics");
+    }
+
+    /// <summary>
+    /// A case-only rename and a matched property type change both produce diagnostics.
+    /// </summary>
+    [Fact]
+    public void CaseOnlyRenameAndMatchedTypeChange_BothProduceDiagnostics() {
+        DriftComparisonResult result = CompareProperties(
+            baseline: [("UnchangedName", "String"), ("Code", "String")],
+            current: [("code", "String"), ("UnchangedName", "Boolean")]);
+
+        result.Diagnostics.Select(static fact => (fact.MemberName, fact.DriftKind)).ToArray().ShouldBe(
+            [
+                ("UnchangedName", "TypeCategoryChanged"),
+                ("code", "Rename"),
+            ]);
+    }
+
+    private static DriftComparisonResult CompareProperties(
+        (string Name, string Category)[] baseline,
+        (string Name, string Category)[] current,
+        int maxDiagnostics = DriftConstants.DefaultMaxDiagnostics) {
+        DriftBaselineContract baselineContract = new(
+            "frontcomposer.drift-baseline.json", "projection", "TestDomain.Projection", "Orders",
+            displayName: null, displayGroupName: null, role: null, icon: null, destructive: null,
+            requiresPolicy: null, emptyStateCtaCommandTypeName: null,
+            [.. baseline.Select(static p => new DriftBaselineProperty(
+                p.Name, p.Category, nullable: false, derivable: null, displayName: null, description: null,
+                columnPriority: null, fieldGroup: null, displayFormat: null, relativeTimeWindowDays: null, badgeSignature: null))]);
+        DriftCurrentContract currentContract = new(
+            "projection", "TestDomain.Projection", "Orders",
+            displayName: null, displayGroupName: null, role: null, icon: null, destructive: null,
+            requiresPolicy: null, emptyStateCtaCommandTypeName: null,
+            [.. current.Select(static p => new DriftCurrentProperty(
+                p.Name, p.Category, nullable: false, derivable: null, displayName: null, description: null,
+                columnPriority: null, fieldGroup: null, displayFormat: null, relativeTimeWindowDays: null, badgeSignature: null))],
+            sourcePath: string.Empty, sourceLine: -1, sourceColumn: -1);
+
+        return DriftComparisonService.Compare(
+            new DriftCurrentSnapshot([currentContract]),
+            new DriftBaselineSet([baselineContract]),
+            maxDiagnostics,
+            Microsoft.CodeAnalysis.DiagnosticSeverity.Warning);
+    }
+
     private static void AssertSameFacts(DriftComparisonResult a, DriftComparisonResult b, string reason) {
         // Sort by Id+Message so we compare set equality. The comparison service guarantees
         // ordering, but the goal here is to assert that order independence holds at the *fact*

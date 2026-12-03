@@ -83,19 +83,32 @@ internal sealed class DriftComparisonService {
 
         CompareContractMetadata(baseline, current, severity, facts);
 
-        var baselineProperties = baseline.Properties.ToDictionary(static p => p.Name, StringComparer.Ordinal);
-        var currentProperties = current.Properties.ToDictionary(static p => p.Name, StringComparer.Ordinal);
-        List<DriftBaselineProperty> removed = [.. baseline.Properties.Where(p => !currentProperties.ContainsKey(p.Name))];
-        List<DriftCurrentProperty> added = [.. current.Properties.Where(p => !baselineProperties.ContainsKey(p.Name))];
-
-        if (removed.Count == 1
-            && added.Count == 1
-            && string.Equals(removed[0].Category, added[0].Category, StringComparison.Ordinal)) {
-            string id = DriftConstants.StructuralDriftId;
-            string message = "Property '" + DriftSanitizer.Safe(removed[0].Name) + "' was expected on " + DriftSanitizer.Safe(baseline.Type) + " but not found. '" + DriftSanitizer.Safe(added[0].Name) + "' was added. If this is a rename, update the generated output. See " + id + ". Expected: " + DriftSanitizer.Safe(removed[0].Category) + ". Got: " + DriftSanitizer.Safe(added[0].Category) + ". Fix: update the checked-in generated UI baseline. DocsLink: " + Docs(id);
-            facts.Add(DriftDiagnosticFact.Structural("Rename", baseline, current, added[0].Name, message, severity));
+        // Both property arrays retain input order. The baseline loader has already
+        // rejected duplicate names; consume ordinal matches from one current lookup.
+        var unmatchedCurrent = current.Properties.ToDictionary(static p => p.Name, StringComparer.Ordinal);
+        List<DriftBaselineProperty>? removed = null;
+        foreach (DriftBaselineProperty property in baseline.Properties) {
+            if (unmatchedCurrent.TryGetValue(property.Name, out DriftCurrentProperty? currentProperty)) {
+                _ = unmatchedCurrent.Remove(property.Name);
+                CompareProperty(baseline, current, property, currentProperty, severity, facts);
+            }
+            else {
+                (removed ??= []).Add(property);
+            }
         }
-        else {
+
+        if (removed is { Count: 1 } && unmatchedCurrent.Count == 1) {
+            DriftBaselineProperty oldProperty = removed[0];
+            DriftCurrentProperty newProperty = unmatchedCurrent.Values.First();
+            if (string.Equals(oldProperty.Category, newProperty.Category, StringComparison.Ordinal)) {
+                string id = DriftConstants.StructuralDriftId;
+                string message = "Property '" + DriftSanitizer.Safe(oldProperty.Name) + "' was expected on " + DriftSanitizer.Safe(baseline.Type) + " but not found. '" + DriftSanitizer.Safe(newProperty.Name) + "' was added. If this is a rename, update the generated output. See " + id + ". Expected: " + DriftSanitizer.Safe(oldProperty.Category) + ". Got: " + DriftSanitizer.Safe(newProperty.Category) + ". Fix: update the checked-in generated UI baseline. DocsLink: " + Docs(id);
+                facts.Add(DriftDiagnosticFact.Structural("Rename", baseline, current, newProperty.Name, message, severity));
+                return;
+            }
+        }
+
+        if (removed is not null) {
             foreach (DriftBaselineProperty property in removed) {
                 facts.Add(DriftDiagnosticFact.Structural(
                     "RemovedProperty",
@@ -105,24 +118,24 @@ internal sealed class DriftComparisonService {
                     "What: structural drift removed property. Expected: property '" + DriftSanitizer.Safe(property.Name) + "' on " + DriftSanitizer.Safe(baseline.Type) + ". Got: property not found. Fix: restore the member or update the checked-in generated UI baseline. Affected surface: " + SurfaceFor(baseline.Family, property.Category) + ". DocsLink: " + Docs(DriftConstants.StructuralDriftId),
                     severity));
             }
-
-            foreach (DriftCurrentProperty property in added) {
-                facts.Add(DriftDiagnosticFact.Structural(
-                    "AddedProperty",
-                    baseline,
-                    current,
-                    property.Name,
-                    "What: structural drift added property. Expected: no property '" + DriftSanitizer.Safe(property.Name) + "' in baseline. Got: property added on " + DriftSanitizer.Safe(current.Type) + ". Fix: update the checked-in generated UI baseline if intentional. Affected surface: " + SurfaceFor(current.Family, property.Category) + ". DocsLink: " + Docs(DriftConstants.StructuralDriftId),
-                    severity));
-            }
         }
 
-        foreach (KeyValuePair<string, DriftBaselineProperty> kvp in baselineProperties.OrderBy(static p => p.Key, StringComparer.Ordinal)) {
-            if (!currentProperties.TryGetValue(kvp.Key, out DriftCurrentProperty? currentProperty)) {
+        if (unmatchedCurrent.Count == 0) {
+            return;
+        }
+
+        foreach (DriftCurrentProperty property in current.Properties) {
+            if (!unmatchedCurrent.ContainsKey(property.Name)) {
                 continue;
             }
 
-            CompareProperty(baseline, current, kvp.Value, currentProperty, severity, facts);
+            facts.Add(DriftDiagnosticFact.Structural(
+                "AddedProperty",
+                baseline,
+                current,
+                property.Name,
+                "What: structural drift added property. Expected: no property '" + DriftSanitizer.Safe(property.Name) + "' in baseline. Got: property added on " + DriftSanitizer.Safe(current.Type) + ". Fix: update the checked-in generated UI baseline if intentional. Affected surface: " + SurfaceFor(current.Family, property.Category) + ". DocsLink: " + Docs(DriftConstants.StructuralDriftId),
+                severity));
         }
     }
 
