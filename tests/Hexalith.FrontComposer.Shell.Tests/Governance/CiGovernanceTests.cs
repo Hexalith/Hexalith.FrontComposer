@@ -2639,9 +2639,9 @@ public sealed class CiGovernanceTests {
 
     [Fact]
     public void Workflows_HaveNoPublishPathOutsideGatedReleaseWorkflow() {
-        // REL-4 (2026-07-15): the freeze gate is only meaningful if release.yml is the ONLY
-        // publish path. Scan both workflow extensions so publication remains confined
-        // to the repository-owned reusable job and its protected environment.
+        // The former REL-4 caller-side freeze is historical. The pinned Builds preparation
+        // action now gates publication in release-publish.yml. Scan both workflow extensions
+        // to ensure release.yml remains the only caller of that protected publisher.
         string root = RepositoryRoot();
         string workflowsDir = Path.Combine(root, ".github/workflows");
         foreach (string workflowPath in Directory.EnumerateFiles(workflowsDir, "*.yml")

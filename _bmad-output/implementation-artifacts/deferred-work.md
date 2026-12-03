@@ -7719,7 +7719,8 @@ origin: migrated from legacy ledger ("Deferred from: REL-4 supersession token sp
 location: n/a
 source_spec: `_bmad-output/implementation-artifacts/rel-4-enforce-temporary-release-freeze.md`
 reason: summary: Restate Workflows_HaveNoPublishPathOutsideGatedReleaseWorkflow comment for Builds-hosted freeze supersession (still cites 2026-07-15 caller-freeze rationale). evidence: Review patch triage 2026-08-09; comment-only drift does not weaken the executable no-publish-path pin.
-status: open
+status: done 2026-12-03
+resolution: Describe delegated default-deny publication in the no-alternate-path fact without changing any executable code.
 
 ### DW-1780: Rename artifact file away from caller-enforcement title if desired (`rel-4-enforce-temporary-release-freeze.md` vs Builds-pin supersession).
 
