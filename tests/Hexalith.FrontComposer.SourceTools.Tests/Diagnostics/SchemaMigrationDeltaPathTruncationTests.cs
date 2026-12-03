@@ -131,6 +131,74 @@ public sealed class SchemaMigrationDeltaPathTruncationTests {
         result.Deltas.ShouldAllBe(delta => delta.Kind == SchemaDeltaKind.RemovedField);
     }
 
+    [Theory]
+    [InlineData(true, false, 4, false)]
+    [InlineData(false, true, 6, false)]
+    [InlineData(false, true, 4, true)]
+    [InlineData(false, false, 4, true)] // The guide marker alone exceeds the budget.
+    public void OrderingPreservesEncounterOrderForDistinctFindingsWithEqualBoundedPaths(
+        bool requiresGuide,
+        bool includeWarning,
+        int maxDeltaCount,
+        bool isTruncated)
+    {
+        string prefix = new('X', _maxPathLength - PathPrefix.Length);
+        string boundedPath = PathPrefix + prefix + TruncationMarker;
+        List<SchemaFieldContract> baselineFields = [
+            new(prefix + "Removed", "String", "string", true, false),
+            new(prefix + "Changed", "String", "string", true, false),
+        ];
+        List<SchemaFieldContract> currentFields = [
+            new(prefix + "Changed", "Int32", "number", true, false),
+            new(prefix + "Added", "String", "string", true, false),
+            new("AOptional", "String", "string", false, true),
+        ];
+        if (includeWarning)
+        {
+            var status = new SchemaFieldContract("BStatus", "Status", "string", true, false, EnumValues: ["Ready"]);
+            baselineFields.Add(status);
+            currentFields.Add(status with { EnumValues = ["Ready", "Blocked"] });
+        }
+
+        SchemaBaselineSnapshot baseline = Snapshot(baselineFields);
+        baseline = baseline with { Provenance = baseline.Provenance with { RequiresMigrationGuide = requiresGuide } };
+        SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, Snapshot(currentFields), maxDeltaCount);
+
+        // Removals are emitted before additions and changes, even when their original
+        // field names sort later. The rank also takes precedence over shorter paths.
+        List<(SchemaDeltaKind Kind, string Path)> expected = [
+            (SchemaDeltaKind.RemovedField, boundedPath),
+            (SchemaDeltaKind.AddedRequiredField, boundedPath),
+        ];
+        if (!isTruncated)
+        {
+            expected.Add((SchemaDeltaKind.TypeChanged, boundedPath));
+        }
+
+        if (!requiresGuide)
+        {
+            expected.Add((SchemaDeltaKind.MissingMigrationGuide, "$.Provenance.RequiresMigrationGuide"));
+        }
+
+        if (isTruncated)
+        {
+            expected.Add((SchemaDeltaKind.Truncated, "$.Deltas"));
+        }
+        else
+        {
+            if (includeWarning)
+            {
+                expected.Add((SchemaDeltaKind.EnumChanged, "$.Fields.BStatus.EnumValues"));
+            }
+
+            expected.Add((SchemaDeltaKind.AddedOptionalField, "$.Fields.AOptional"));
+        }
+
+        result.Decision.ShouldBe(SchemaCompatibilityDecision.Breaking);
+        result.IsTruncated.ShouldBe(isTruncated);
+        result.Deltas.Select(delta => (delta.Kind, delta.Path)).ShouldBe(expected);
+    }
+
     private static bool HasUnpairedSurrogate(string value) {
         for (int i = 0; i < value.Length; i++) {
             char c = value[i];

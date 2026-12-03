@@ -9,6 +9,10 @@ public static class SchemaMigrationDeltaAnalyzer {
     // SchemaMigrationDeltaTruncationTests covers the default count and how findings and markers share it.
     private const int _maxDeltaCount = 25;
 
+    // Limit the allocation-free stable sort to tiny lists; preserve cached keys and
+    // partial sorting for larger inputs.
+    private const int _maxInPlaceSortCount = 4;
+
     // SchemaMigrationDeltaPathTruncationTests covers the retained prefix, marker, and surrogate boundary.
     private const int _maxPathLength = 256;
 
@@ -164,57 +168,96 @@ public static class SchemaMigrationDeltaAnalyzer {
         //   negotiator fails closed instead of granting AllowsSideEffects.
         SchemaCompatibilityDecision aggregate = ComputeAggregate(deltas);
 
-        // P-18: a Breaking delta against shipped public material requires a migration guide
-        // declared on the baseline provenance; if absent, append a MissingMigrationGuide delta
-        // so the build fails closed on un-documented breakage. This marker cannot change the
-        // aggregate because it is only added to an already Breaking result.
-        if (aggregate == SchemaCompatibilityDecision.Breaking && !baseline.Provenance.RequiresMigrationGuide) {
-            deltas.Add(Delta(
-                SchemaDeltaKind.MissingMigrationGuide,
-                SchemaCompatibilityDecision.Breaking,
-                "$.Provenance.RequiresMigrationGuide",
-                "schema.delta.missing-migration-guide"));
-        }
-
-        bool truncated = deltas.Count > maxDeltaCount;
+        // P-18: breaking changes without a declared migration guide require a marker.
+        // Count it in the budget, but leave it out of the partial sort rather than
+        // allocating a filtered copy of all concrete findings.
+        bool needsGuideMarker = aggregate == SchemaCompatibilityDecision.Breaking && !baseline.Provenance.RequiresMigrationGuide;
+        bool truncated = deltas.Count > maxDeltaCount || (needsGuideMarker && deltas.Count == maxDeltaCount);
 
         if (truncated) {
             // Reserve at least one slot for a concrete finding. The result's IsTruncated
             // flag carries the overflow signal when the explicit marker does not fit.
             // Prefer the migration-guide marker when there is room for only one marker.
-            SchemaDelta? migrationGuideMarker = maxDeltaCount > 1
-                ? deltas.Find(d => d.Kind == SchemaDeltaKind.MissingMigrationGuide)
-                : null;
-            int slotsAfterGuide = maxDeltaCount - (migrationGuideMarker is null ? 0 : 1);
+            bool keepGuideMarker = needsGuideMarker && maxDeltaCount > 1;
+            int slotsAfterGuide = maxDeltaCount - (keepGuideMarker ? 1 : 0);
             bool keepTruncationMarker = slotsAfterGuide > 1;
             int concreteFindingLimit = slotsAfterGuide - (keepTruncationMarker ? 1 : 0);
 
-            deltas = [.. deltas
-                .Where(d => d.Kind != SchemaDeltaKind.MissingMigrationGuide)
-                .OrderBy(d => DecisionRank(d.Decision))
-                .ThenBy(d => d.Path, StringComparer.Ordinal)
-                .Take(concreteFindingLimit)];
-            if (migrationGuideMarker is not null)
+            List<SchemaDelta> selected = new(maxDeltaCount);
+            selected.AddRange(OrderForOutput(deltas).Take(concreteFindingLimit));
+            if (keepGuideMarker)
             {
-                deltas.Add(migrationGuideMarker);
+                selected.Add(MigrationGuideMarker());
             }
 
             if (keepTruncationMarker)
             {
-                deltas.Add(Delta(
+                selected.Add(Delta(
                     SchemaDeltaKind.Truncated,
                     aggregate,
                     "$.Deltas",
                     "schema.delta.truncated"));
             }
+
+            deltas = selected;
         }
         else {
-            deltas = [.. deltas
-                .OrderBy(d => DecisionRank(d.Decision))
-                .ThenBy(d => d.Path, StringComparer.Ordinal)];
+            if (needsGuideMarker)
+            {
+                deltas.Add(MigrationGuideMarker());
+            }
+
+            if (deltas.Count <= _maxInPlaceSortCount)
+            {
+                SortSmallForOutput(deltas);
+            }
+            else
+            {
+                deltas = OrderForOutput(deltas).ToList();
+            }
         }
 
         return Result(aggregate, deltas, truncated);
+    }
+
+    private static SchemaDelta MigrationGuideMarker()
+        => Delta(
+            SchemaDeltaKind.MissingMigrationGuide,
+            SchemaCompatibilityDecision.Breaking,
+            "$.Provenance.RequiresMigrationGuide",
+            "schema.delta.missing-migration-guide");
+
+    private static IOrderedEnumerable<SchemaDelta> OrderForOutput(List<SchemaDelta> deltas)
+        => deltas.OrderBy(static delta => DecisionRank(delta.Decision))
+            .ThenBy(static delta => delta.Path, StringComparer.Ordinal);
+
+    private static void SortSmallForOutput(List<SchemaDelta> deltas)
+    {
+        for (int i = 1; i < deltas.Count; i++)
+        {
+            SchemaDelta delta = deltas[i];
+            int rank = DecisionRank(delta.Decision);
+            int j = i;
+            while (j > 0)
+            {
+                SchemaDelta previous = deltas[j - 1];
+                int previousRank = DecisionRank(previous.Decision);
+                // Keep encounter order for equal keys, including distinct findings
+                // whose paths become equal after the diagnostic length bound.
+                if (previousRank < rank
+                    || (previousRank == rank && StringComparer.Ordinal.Compare(previous.Path, delta.Path) <= 0))
+                {
+                    break;
+                }
+
+                deltas[j--] = previous;
+            }
+
+            if (j != i)
+            {
+                deltas[j] = delta;
+            }
+        }
     }
 
     private static void AddMetadataDelta(string key, List<SchemaDelta> deltas) {
