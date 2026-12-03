@@ -4047,16 +4047,22 @@ def classify_release(args: argparse.Namespace) -> int:
     # when the blocking trail originated from concurrency_probe_diagnostics. The full
     # diagnostic detail is already in `checks.diagnostics`.
     if concurrency_probe_diagnostics:
-        blocking = decision.get("grouped_reasons", {}).get("blocking", [])
-        decision["grouped_reasons"]["blocking"] = [
-            (
-                "concurrency-probe-degraded: same-version probe failed (see checks.diagnostics) "
-                "and cannot rule out concurrent release run"
-                if "same-version concurrent or stale release attempt" in b
-                else b
-            )
-            for b in blocking
-        ]
+        grouped_reasons = decision["grouped_reasons"]
+        decision = {
+            **decision,
+            "grouped_reasons": {
+                **grouped_reasons,
+                "blocking": [
+                    (
+                        "concurrency-probe-degraded: same-version probe failed (see checks.diagnostics) "
+                        "and cannot rule out concurrent release run"
+                        if "same-version concurrent or stale release attempt" in reason
+                        else reason
+                    )
+                    for reason in grouped_reasons.get("blocking", [])
+                ],
+            },
+        }
     # If the caller omitted --output but CLI parse errors occurred, still write a typed
     # readiness JSON to a default path so downstream tooling can distinguish CLI-parse
     # exit 2 from "helper crashed" exit 2 by reading the typed contract.

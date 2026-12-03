@@ -5832,7 +5832,8 @@ archived: 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-20, round 11)"), 2026-08-27
 location: eng/release_evidence.py:2502-2512
 reason: **CR-12-4-Def97 — P246's immutable-spread refactor still mutates `decision["grouped_reasons"]["blocking"]` in place after `classify_release_payload` returns:** Blind Hunter MEDIUM-3 — internal-only mutation; not externally observable today. Inconsistent with P246's "treat evidence as read-only" goal. Pick up alongside the next typed-contract refactor. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:2502-2512`.
-status: open
+status: done 2026-12-03
+resolution: Degraded concurrency probes now replace the decision, grouped reasons, and blocker list without mutating the classifier result. Regression coverage preserves diagnostic order, the normal concurrent-run reason, and the CLI exit behavior.
 
 ### DW-1557: P247 carve-out tightly coupled to upstream diagnostic emission order in `classify_context`: Edge Case Hunter EH-R10-8 — a future refactor that defers the `dry_run` diagnostic in `classify_context` would create a window where the carve-out fires on missing `dry_run`. Defense intact via fail-closed today; fragile if upstream is reordered. Pick up alongside a typed-context refactor. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:1238` + carve-out at `:1713-1722`.
 

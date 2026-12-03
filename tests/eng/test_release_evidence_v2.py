@@ -1129,6 +1129,60 @@ class ReleaseEvidenceCliInputTests(unittest.TestCase):
                         for reason in decision["grouped_reasons"]["blocking"]),
                 )
 
+    def test_degraded_concurrency_probe_rewrites_a_copy_of_the_classified_decision(self) -> None:
+        generic = "same-version concurrent or stale release attempt requires owner review"
+        degraded = (
+            "concurrency-probe-degraded: same-version probe failed (see checks.diagnostics) "
+            "and cannot rule out concurrent release run"
+        )
+        evidence = self.root / "evidence.json"
+        guard = self.root / "concurrency-guard.json"
+        decision = {
+            "classification": "blocked",
+            "publish_authorized": False,
+            "grouped_reasons": {"blocking": ["earlier blocker", generic, "later blocker"], "fallback": ["fallback note"]},
+        }
+        original = copy.deepcopy(decision)
+        args = argparse.Namespace(
+            evidence=str(evidence), evidence_root=None, concurrency_guard=str(guard),
+            root=str(self.root), output=str(self.output), require_publishable=True,
+        )
+        for diagnostics, expected in (([], generic), (["probe unavailable"], degraded)):
+            with self.subTest(diagnostics=diagnostics):
+                original_checks = {
+                    "concurrent_same_version": not diagnostics,
+                    "helper_state": "success",
+                    "diagnostics": ["existing check"],
+                }
+                _write_json(evidence, {"checks": original_checks})
+                _write_json(guard, {"probe_diagnostics": diagnostics})
+                with (
+                    unittest.mock.patch.object(HELPER, "classify_release_payload", return_value=decision) as classify,
+                    unittest.mock.patch.object(HELPER, "write_json", wraps=HELPER.write_json) as write,
+                    unittest.mock.patch.object(HELPER, "print", create=True) as emit,
+                ):
+                    self.assertEqual(1, HELPER.classify_release(args))
+
+                self.assertEqual(original, decision)
+                checks = classify.call_args.args[0]["checks"]
+                self.assertIs(True, checks["concurrent_same_version"])
+                expected_reasons = ["earlier blocker", expected, "later blocker"]
+                written = write.call_args.args[1]
+                persisted = json.loads(self.output.read_text(encoding="utf-8"))
+                self.assertEqual({**original, "grouped_reasons": {
+                    **original["grouped_reasons"], "blocking": expected_reasons,
+                }}, persisted)
+                emit.assert_called_once_with("; ".join(expected_reasons), file=HELPER.sys.stderr)
+                if diagnostics:
+                    self.assertEqual("partial", checks["helper_state"])
+                    self.assertEqual(["existing check", "concurrency-probe: probe unavailable"], checks["diagnostics"])
+                    self.assertIsNot(written, decision)
+                    self.assertIsNot(written["grouped_reasons"], decision["grouped_reasons"])
+                    self.assertIsNot(written["grouped_reasons"]["blocking"], decision["grouped_reasons"]["blocking"])
+                else:
+                    self.assertEqual(original_checks, checks)
+                    self.assertIs(written, decision)
+
     def test_fixture_overlay_distinguishes_clear_delete_and_inherit(self) -> None:
         base = {
             "clear": {"inherited": True},
