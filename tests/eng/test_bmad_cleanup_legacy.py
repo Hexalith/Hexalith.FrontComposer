@@ -1,4 +1,4 @@
-"""Filesystem-boundary regressions for installed and scaffolded BMAD cleanup scripts."""
+"""Regressions for installed and scaffolded BMAD merge and cleanup boundaries."""
 
 from __future__ import annotations
 
@@ -27,6 +27,16 @@ SCRIPTS = tuple(
     )
 )
 SCRIPT = SCRIPTS[2]
+MERGE_HELP_SCRIPTS = tuple(
+    ROOT / mirror / "skills" / path
+    for mirror in (".agent", ".agents", ".claude")
+    for path in (
+        "bmad-bmb-setup/scripts/merge-help-csv.py",
+        "bmad-module-builder/assets/setup-skill-template/scripts/merge-help-csv.py",
+        "bmad-module-builder/assets/standalone-module-template/merge-help-csv.py",
+    )
+)
+HELP_HEADER = "module,skill,display-name,menu-code\n"
 
 
 class CleanupLegacyContainmentTests(unittest.TestCase):
@@ -139,6 +149,118 @@ class CleanupLegacyContainmentTests(unittest.TestCase):
         for script in SCRIPTS:
             with self.subTest(script=script.relative_to(ROOT)):
                 self.assertEqual(expected, script.read_text(encoding="utf-8"))
+
+    def run_help_merge(self, script: Path, bmad: Path, source: Path,
+                       *legacy_flags: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, str(script), "--target", str(bmad / "module-help.csv"),
+             "--source", str(source), *legacy_flags],
+            cwd=self.root, capture_output=True, text=True, check=False,
+        )
+
+    def test_help_merge_preserves_unregistered_csvs_in_all_installed_and_template_copies(self) -> None:
+        fresh = self.root / "source.csv"
+        fresh.write_text(HELP_HEADER + "bmb,fresh,New row,NW\n", encoding="utf-8")
+        for index, script in enumerate(MERGE_HELP_SCRIPTS):
+            with self.subTest(script=script.relative_to(ROOT)):
+                bmad = self.root / str(index) / "_bmad"
+                legacy_csvs = (bmad / "bmb/module-help.csv", bmad / "core/module-help.csv")
+                custom_rows = (b"bmb,custom-bmb,Custom module row,CB\n",
+                               b"core,custom-core,Custom core row,CC\n")
+                for legacy, custom in zip(legacy_csvs, custom_rows):
+                    legacy.parent.mkdir(parents=True)
+                    legacy.write_bytes(HELP_HEADER.encode("utf-8") + custom)
+                target = bmad / "module-help.csv"
+                target.write_text(
+                    HELP_HEADER + "bmb,old,Old row,OL\ncore,current,Current core row,CO\n", encoding="utf-8",
+                )
+
+                result = self.run_help_merge(
+                    script, bmad, fresh, "--legacy-dir", str(bmad), "--module-code", "bmb",
+                )
+
+                self.assertEqual(0, result.returncode, result.stderr)
+                summary = json.loads(result.stdout)
+                self.assertEqual([], summary["legacy_csvs_deleted"])
+                self.assertEqual(1, summary["rows_removed"])
+                self.assertEqual(1, summary["rows_added"])
+                self.assertEqual(
+                    HELP_HEADER + "core,current,Current core row,CO\nbmb,fresh,New row,NW\n",
+                    target.read_text(encoding="utf-8"),
+                )
+                for legacy, custom in zip(legacy_csvs, custom_rows):
+                    self.assertEqual(HELP_HEADER.encode("utf-8") + custom, legacy.read_bytes())
+
+    def test_only_guarded_cleanup_removes_installer_owned_help_after_merge(self) -> None:
+        self.write_marker(self.skills / "alpha", "SKILL.md")
+        fresh = self.root / "source.csv"
+        fresh.write_text(HELP_HEADER + "bmb,fresh,New row,NW\n", encoding="utf-8")
+        help_paths = ("bmb/module-help.csv", "core/module-help.csv")
+        for module, relative in zip(("bmb", "core"), help_paths):
+            (self.bmad / relative).write_text(
+                HELP_HEADER + f"{module},old,Installer row,OL\n", encoding="utf-8",
+            )
+        self.write_ownership(self.bmad, "bmb/alpha/SKILL.md", "core/note.txt", *help_paths)
+        legacy_before = {name: (self.bmad / name).read_bytes() for name in help_paths}
+
+        result = self.run_help_merge(MERGE_HELP_SCRIPTS[3], self.bmad, fresh)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(legacy_before, {name: (self.bmad / name).read_bytes() for name in help_paths})
+
+        changed = self.bmad / help_paths[0]
+        changed.write_bytes(legacy_before[help_paths[0]] + b"bmb,custom,Custom row,CU\n")
+        exit_code, output = self.run_cleanup("--skills-dir", str(self.skills))
+        self.assertEqual(1, exit_code, output)
+        self.assertIn("Legacy installer file has changed: bmb/module-help.csv", output["error"])
+        self.assertTrue(changed.read_bytes().endswith(b"bmb,custom,Custom row,CU\n"))
+        self.assertEqual(legacy_before[help_paths[1]], (self.bmad / help_paths[1]).read_bytes())
+
+        changed.write_bytes(legacy_before[help_paths[0]])
+        exit_code, output = self.run_cleanup("--skills-dir", str(self.skills))
+        self.assertEqual(0, exit_code, output)
+        self.assertEqual(["bmb", "core"], output["directories_removed"])
+        for name in help_paths:
+            self.assertFalse((self.bmad / name).exists())
+        self.assertEqual(fresh.read_text(encoding="utf-8"), (self.bmad / "module-help.csv").read_text(encoding="utf-8"))
+
+    def test_help_merge_rejects_target_links_to_legacy_csvs(self) -> None:
+        fresh = self.root / "source.csv"
+        fresh.write_text(HELP_HEADER + "bmb,fresh,New row,NW\n", encoding="utf-8")
+        original = (HELP_HEADER + "bmb,custom,Custom row,CU\n").encode("utf-8")
+        for kind in ("symlink", "hard link"):
+            with self.subTest(kind=kind):
+                bmad = self.root / kind / "_bmad"
+                legacy = bmad / "bmb/module-help.csv"
+                legacy.parent.mkdir(parents=True)
+                legacy.write_bytes(original)
+                target = bmad / "module-help.csv"
+                try:
+                    if kind == "symlink":
+                        target.symlink_to(legacy)
+                    else:
+                        os.link(legacy, target)
+                except (OSError, NotImplementedError) as error:
+                    self.skipTest(f"{kind} unavailable: {error}")
+
+                result = self.run_help_merge(MERGE_HELP_SCRIPTS[3], bmad, fresh)
+
+                self.assertEqual(1, result.returncode)
+                self.assertIn("without symbolic links or extra hard links", result.stderr)
+                self.assertTrue(target.samefile(legacy))
+                self.assertEqual(original, legacy.read_bytes())
+
+    def test_incomplete_legacy_merge_options_do_not_change_target(self) -> None:
+        fresh = self.root / "source.csv"
+        fresh.write_text(HELP_HEADER + "bmb,fresh,New row,NW\n", encoding="utf-8")
+        target = self.bmad / "module-help.csv"
+        original = HELP_HEADER + "bmb,old,Old row,OL\n"
+        target.write_text(original, encoding="utf-8")
+
+        result = self.run_help_merge(MERGE_HELP_SCRIPTS[3], self.bmad, fresh, "--legacy-dir", str(self.bmad))
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("--module-code is required when --legacy-dir is provided", result.stderr)
+        self.assertEqual(original, target.read_text(encoding="utf-8"))
 
     def test_invalid_module_or_later_addition_does_not_remove_any_target(self) -> None:
         for name in (".", "", "..", "../outside", "missing/../../outside",

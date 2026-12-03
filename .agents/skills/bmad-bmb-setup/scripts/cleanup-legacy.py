@@ -5,11 +5,11 @@
 # ///
 """Remove legacy module directories from _bmad/ after config migration.
 
-After merge-config.py and merge-help-csv.py have migrated config data and
-deleted individual legacy files, this script removes the now-redundant
-directory trees. These directories contain skill files that are already
-installed at .claude/skills/ (or equivalent) — only the config files at
-_bmad/ root need to persist.
+After the merge scripts have updated shared config and help, this script
+removes the verified installer directory trees. The config merge may have
+deleted migrated config files, but legacy help CSVs stay in place until
+this cleanup verifies their ownership. Installed skill copies and the
+shared config and help at _bmad/ root are not cleanup targets.
 
 The installer file manifest must attest to every legacy file and directory
 before anything is removed. When --skills-dir is provided, the script also

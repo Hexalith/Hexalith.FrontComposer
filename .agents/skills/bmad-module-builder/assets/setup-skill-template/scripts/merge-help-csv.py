@@ -9,9 +9,8 @@ Reads a source CSV with module help entries and merges them into a target CSV.
 Uses an anti-zombie pattern: all existing rows matching the source module code
 are removed before appending fresh rows.
 
-Legacy cleanup: when --legacy-dir and --module-code are provided, deletes old
-per-module module-help.csv files from {legacy-dir}/{module-code}/ and
-{legacy-dir}/core/. Only the current module and core are touched.
+Legacy per-module help files are not changed here. The setup workflow's
+cleanup-legacy.py checks installer ownership and removes verified files.
 
 Exit codes: 0=success, 1=validation error, 2=runtime error
 """
@@ -19,6 +18,7 @@ Exit codes: 0=success, 1=validation error, 2=runtime error
 import argparse
 import csv
 import json
+import stat
 import sys
 from io import StringIO
 from pathlib import Path
@@ -57,11 +57,11 @@ def parse_args():
     )
     parser.add_argument(
         "--legacy-dir",
-        help="Path to _bmad/ directory to check for legacy per-module CSV files.",
+        help="Compatibility option; legacy files are left untouched.",
     )
     parser.add_argument(
         "--module-code",
-        help="Module code (required with --legacy-dir for scoping cleanup).",
+        help="Compatibility option; required when --legacy-dir is supplied.",
     )
     parser.add_argument(
         "--verbose",
@@ -106,6 +106,22 @@ def filter_rows(rows: list[list[str]], module_code: str) -> list[list[str]]:
     return [row for row in rows if not row or row[0].strip() != module_code]
 
 
+def validate_target(path: Path) -> bool:
+    """Reject aliases that would let a shared-registry write modify another file."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+        print(
+            f"Error: --target must be a regular file without symbolic links or extra hard links: {path}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return True
+
+
 def write_csv(path: str, header: list[str], rows: list[list[str]], verbose: bool = False) -> None:
     """Write header + rows to CSV file, creating parent dirs as needed."""
     file_path = Path(path)
@@ -114,29 +130,13 @@ def write_csv(path: str, header: list[str], rows: list[list[str]], verbose: bool
     if verbose:
         print(f"Writing {len(rows)} data rows to {path}", file=sys.stderr)
 
+    validate_target(file_path)
+
     with open(file_path, "w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(header)
         for row in rows:
             writer.writerow(row)
-
-
-def cleanup_legacy_csvs(
-    legacy_dir: str, module_code: str, verbose: bool = False
-) -> list:
-    """Delete legacy per-module module-help.csv files for this module and core only.
-
-    Returns list of deleted file paths.
-    """
-    deleted = []
-    for subdir in (module_code, "core"):
-        legacy_path = Path(legacy_dir) / subdir / "module-help.csv"
-        if legacy_path.exists():
-            if verbose:
-                print(f"Deleting legacy CSV: {legacy_path}", file=sys.stderr)
-            legacy_path.unlink()
-            deleted.append(str(legacy_path))
-    return deleted
 
 
 def reject_unresolved_paths(named_paths: list[tuple[str, str]]) -> None:
@@ -170,6 +170,10 @@ def main():
         [("--target", args.target), ("--legacy-dir", args.legacy_dir)]
     )
 
+    if args.legacy_dir and not args.module_code:
+        print("Error: --module-code is required when --legacy-dir is provided", file=sys.stderr)
+        sys.exit(1)
+
     # Read source entries
     source_header, source_rows = read_csv_rows(args.source)
     if not source_rows:
@@ -187,8 +191,8 @@ def main():
         print(f"Source rows: {len(source_rows)}", file=sys.stderr)
 
     # Read existing target (may not exist)
+    target_existed = validate_target(Path(args.target))
     target_header, target_rows = read_csv_rows(args.target)
-    target_existed = Path(args.target).exists()
 
     if args.verbose:
         print(f"Target exists: {target_existed}", file=sys.stderr)
@@ -215,19 +219,6 @@ def main():
     # Write result
     write_csv(args.target, header, merged_rows, args.verbose)
 
-    # Legacy cleanup: delete old per-module CSV files
-    legacy_deleted = []
-    if args.legacy_dir:
-        if not args.module_code:
-            print(
-                "Error: --module-code is required when --legacy-dir is provided",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-        legacy_deleted = cleanup_legacy_csvs(
-            args.legacy_dir, args.module_code, args.verbose
-        )
-
     # Output result summary as JSON
     result = {
         "status": "success",
@@ -237,7 +228,8 @@ def main():
         "rows_removed": removed_count,
         "rows_added": len(source_rows),
         "total_rows": len(merged_rows),
-        "legacy_csvs_deleted": legacy_deleted,
+        # Preserve the output field for callers of older setup scripts.
+        "legacy_csvs_deleted": [],
     }
     print(json.dumps(result, indent=2))
 

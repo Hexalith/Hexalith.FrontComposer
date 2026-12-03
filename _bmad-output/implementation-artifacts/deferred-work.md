@@ -11666,9 +11666,13 @@ decision: 2026-11-29 Skipped. The pinned .NET 11.0.100 watcher still reproduces 
 
 ## Deferred from: DW-1820 review (2026-12-03)
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1820-verify-legacy-installer-ownership.md`
-  summary: Preserve unowned legacy help CSVs during the earlier merge-help migration.
-  evidence: A scratch run of the existing merge-help-csv.py step removed an unregistered legacy CSV without migrating its custom row, before recursive cleanup could reject missing installer ownership. This separate merge step predates DW-1820.
+### DW-1992: Preserve unowned legacy help CSVs during the earlier merge-help migration.
+
+origin: migrated from legacy ledger (Deferred from: DW-1820 review (2026-12-03))
+source_spec: `_bmad-output/implementation-artifacts/spec-dw-1820-verify-legacy-installer-ownership.md`
+reason: A scratch run of the existing merge-help-csv.py step removed an unregistered legacy CSV without migrating its custom row, before recursive cleanup could reject missing installer ownership. This separate merge step predates DW-1820.
+status: done 2026-12-03
+resolution: Keep unverified legacy help files untouched by registry merge and let the existing ownership guard control cleanup.
 
 ## Deferred from: DW-1822 review (2026-12-03)
 

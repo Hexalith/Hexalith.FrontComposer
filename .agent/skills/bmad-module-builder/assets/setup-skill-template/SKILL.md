@@ -46,10 +46,10 @@ In the commands below, replace `{project-root}` in every path argument with the 
 
 ```bash
 uv run ./scripts/merge-config.py --config-path "{project-root}/_bmad/config.yaml" --user-config-path "{project-root}/_bmad/config.user.yaml" --module-yaml ./assets/module.yaml --answers {temp-file} --legacy-dir "{project-root}/_bmad"
-uv run ./scripts/merge-help-csv.py --target "{project-root}/_bmad/module-help.csv" --source ./assets/module-help.csv --legacy-dir "{project-root}/_bmad" --module-code {module-code}
+uv run ./scripts/merge-help-csv.py --target "{project-root}/_bmad/module-help.csv" --source ./assets/module-help.csv
 ```
 
-Both scripts output JSON to stdout with results. If either exits non-zero, surface the error and stop. The scripts automatically read legacy config values as fallback defaults, then delete the legacy files after a successful merge. Check `legacy_configs_deleted` and `legacy_csvs_deleted` in the output to confirm cleanup.
+Both scripts output JSON to stdout with results. If either exits non-zero, surface the error and stop. The config script reads legacy config values as fallback defaults, then deletes the migrated config files after a successful merge. Check `legacy_configs_deleted` for the config migration. The help script updates only the shared registry. It leaves per-module help CSVs for the installer ownership check below.
 
 Run `./scripts/merge-config.py --help` or `./scripts/merge-help-csv.py --help` for full usage.
 
@@ -67,7 +67,9 @@ As with the merge scripts, replace `{project-root}` in the `--bmad-dir` and `--s
 uv run ./scripts/cleanup-legacy.py --bmad-dir "{project-root}/_bmad" --module-code {module-code} --also-remove _config --skills-dir "{project-root}/.claude/skills"
 ```
 
-The earlier merge steps migrate and remove the selected config and help files. The recursive cleanup script separately checks the installer's registered module, exact paths, and content hashes before removing the remaining trees. It also checks for installed skill copies at the registered skill IDs. Packaged templates are not separate installed skills. If the installer metadata is missing, or a target contains unrecorded or changed files, the script stops without removing any target. Surface the error so the user can inspect the files. Missing directories are not errors, and files removed by the earlier merge steps do not need to be restored.
+The earlier merge steps update the shared configuration and help registry. The recursive cleanup script checks the installer's registered module, exact paths, and content hashes before removing the remaining trees. It also checks for installed skill copies at the registered skill IDs. Packaged templates are not separate installed skills. If the installer metadata is missing, or a target contains unrecorded or changed files, the script stops without removing any target. Surface the error so the user can inspect the files. Missing directories are not errors, and config files removed by the earlier merge do not need to be restored.
+
+The help merge does not import custom rows from a per-module CSV. If cleanup stops on a custom help CSV, preserve that file outside the installer directories before retrying. After the shared registry has been rebuilt, deliberately migrate the custom rows that should remain, preferably through the module's source help CSV so a later merge retains them.
 
 When another registered legacy module remains, `directories_retained` identifies the shared `_config` metadata kept for that module's cleanup. The last module cleanup can remove this metadata.
 
