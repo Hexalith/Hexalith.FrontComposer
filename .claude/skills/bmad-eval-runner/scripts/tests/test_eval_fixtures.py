@@ -205,10 +205,17 @@ def test_late_job_staging_failure_prevents_all_adapter_jobs(tmp_path, monkeypatc
     run_dir = output / "fixed-run"
     outside = write_file(tmp_path / "outside" / "note.md", "existing data")
     last_cwd = run_dir / "skill" / "last" / "cwd"
-    last_cwd.mkdir(parents=True)
-    symlink(last_cwd / "note.md", outside)
     monkeypatch.setattr(run_evals, "new_run_id", lambda _: "fixed-run")
     monkeypatch.setattr(run_evals, "find_adapter", lambda *_: None)
+    write_json = run_evals.write_json
+
+    def plant_redirect(path, data):
+        write_json(path, data)
+        if path == run_dir / "run.json":
+            last_cwd.mkdir(parents=True)
+            symlink(last_cwd / "note.md", outside)
+
+    monkeypatch.setattr(run_evals, "write_json", plant_redirect)
 
     def unexpected_executor(*args, **kwargs):
         pytest.fail("adapter jobs started before staging finished")

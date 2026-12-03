@@ -8054,7 +8054,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge
 location: .agents/skills/bmad-eval-runner/scripts/run_evals.py
 source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
 reason: summary: Constrain eval adapter `skill_dir` values to the selected skill root before loading files or invoking adapters. evidence: `.agents/skills/bmad-eval-runner/scripts/run_evals.py` trusts adapter-provided skill directories without a resolved-path containment gate.
-status: open
+status: done 2026-12-03
+resolution: Reject invalid adapter skill directories and collisions before invocation. Stage isolated copies in fresh case workspaces without exposing the selected skill to adapter writes.
 
 ### DW-1825: Require unique, path-safe evaluation case identifiers before using them in result or artifact paths.
 

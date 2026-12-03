@@ -28,10 +28,10 @@ Run layout: <run-dir>/<config>/<case-id>/ (plus /run-N/ when --runs > 1),
 so `aggregate_benchmark.py --baseline <run-dir>/bare --variant
 <run-dir>/skill` compares configs directly from the timing.json files.
 
-Skill staging: the skill directory is copied (symlink where possible) into
+Skill staging: the skill directory is copied into
 <case-cwd>/<skill_dir>/<skill-name>/ before the adapter is invoked, where
-skill_dir comes from the adapter (default ".claude/skills"). Without this
-every config would measure the bare model.
+skill_dir is a contained relative path from the adapter (default
+".claude/skills"). Without this every config would measure the bare model.
 
 Fixtures: each path in a case's `files` list is staged into the case cwd at
 its own relative path. Sources resolve against --project-root, then the cases
@@ -86,11 +86,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import ntpath
 import os
 import shutil
 import subprocess
 import sys
 import time
+import uuid
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
@@ -104,7 +106,7 @@ def utc_now_iso() -> str:
 
 
 def new_run_id(label: str) -> str:
-    return f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{label}"
+    return f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{label}-{uuid.uuid4().hex[:8]}"
 
 
 def write_json(path: Path, data: object) -> None:
@@ -185,34 +187,83 @@ def build_case_env(adapter: Mapping | None, home_dir: Path,
 
 # --- staging: skill under test + fixtures ------------------------------------
 
-def stage_skill(skill_path: Path, cwd: Path, skills_subdir: str) -> Path:
-    """Place the skill where the runtime discovers skills inside the cwd.
-
-    Symlink when possible (cheap, and the skill is read-only to the run);
-    copy as the fallback.
-    """
-    dest_root = cwd / skills_subdir
-    dest_root.mkdir(parents=True, exist_ok=True)
-    dest = dest_root / skill_path.name
-    if not dest.exists():
-        try:
-            os.symlink(skill_path, dest)
-        except OSError:
-            shutil.copytree(skill_path, dest, dirs_exist_ok=True)
-    return dest
-
-
-def fixture_relative_path(entry: str) -> Path:
-    """Return a fixture path that can be joined safely on every host."""
-    if not isinstance(entry, str) or not entry.strip():
-        raise ValueError("fixture paths must be nonempty strings")
+def workspace_relative_path(entry: str, field: str) -> Path:
+    """Return a path that can be joined safely on every host."""
+    if not isinstance(entry, str) or not entry.strip() or "\0" in entry:
+        raise ValueError(f"{field} must be a nonempty string without NUL")
     path = Path(entry)
     windows_path = PureWindowsPath(entry)
     if (not path.parts or path.anchor or windows_path.anchor
             or ".." in path.parts or ".." in windows_path.parts):
         raise ValueError(
-            f"fixture path must be relative without parent traversal: {entry!r}")
+            f"{field} must be relative without parent traversal: {entry!r}")
     return path
+
+
+def adapter_skill_path(entry: str) -> Path:
+    """Use one unambiguous directory spelling across host platforms."""
+    relative = workspace_relative_path(entry, "adapter skill_dir")
+    is_reserved = getattr(ntpath, "isreserved", None)
+    for part in entry.split("/"):
+        if (not part or part.endswith((" ", "."))
+                or any(char in '\\<>:"|?*' or ord(char) < 32 for char in part)
+                or (is_reserved(part) if is_reserved
+                    else PureWindowsPath(part).is_reserved())):
+            raise ValueError(f"adapter skill_dir must be a portable slash-separated path: {entry!r}")
+    return relative
+
+
+def skill_staging_root(cwd: Path, skills_subdir: str) -> Path:
+    """Locate a non-redirected staging directory beneath the case workspace."""
+    relative = adapter_skill_path(skills_subdir)
+    root = cwd.resolve()
+    if root != cwd.absolute():
+        raise ValueError("skill staging workspace must not redirect through a symlink")
+    dest_root = root / relative
+    if dest_root.resolve() != dest_root:
+        raise ValueError("adapter skill_dir must not redirect through a symlink")
+    for directory in (dest_root, *dest_root.parents):
+        if directory.exists() and not directory.is_dir():
+            raise ValueError(f"adapter skill_dir requires a directory: {directory}")
+        if directory == root:
+            break
+    return dest_root
+
+
+def vacant_skill_entry(skill_path: Path, cwd: Path, skills_subdir: str) -> Path:
+    """Require the selected name to be unoccupied in any configuration."""
+    dest = skill_staging_root(cwd, skills_subdir) / skill_path.name
+    if dest.exists() or dest.is_symlink():
+        raise FileExistsError(f"skill staging entry already exists: {dest}")
+    return dest
+
+
+def stage_skill(skill_path: Path, cwd: Path, skills_subdir: str) -> Path:
+    """Copy the selected skill to a new entry local to the case workspace."""
+    dest = vacant_skill_entry(skill_path, cwd, skills_subdir)
+    source = skill_path.resolve(strict=True)
+    if dest.is_relative_to(source):
+        raise ValueError("skill staging entry must not be inside the source skill")
+
+    def validate_source_entries(directory: str, names: list[str]) -> list[str]:
+        for name in names:
+            entry = Path(directory) / name
+            try:
+                target = entry.resolve(strict=True)
+            except (OSError, RuntimeError) as e:
+                raise ValueError(f"cannot resolve skill source entry: {entry}") from e
+            if not target.is_relative_to(source):
+                raise ValueError(f"skill source entry resolves outside the selected skill: {entry}")
+            if (target != entry and target.is_dir()
+                    and any(parent.resolve() == target for parent in entry.parents
+                            if parent.is_relative_to(source))):
+                raise ValueError(f"skill source entry creates a directory cycle: {entry}")
+        return []
+
+    # A copy keeps adapter writes in the case workspace. copytree rejects a
+    # collision rather than merging with fixture files or a stale skill.
+    shutil.copytree(source, dest, ignore=validate_source_entries)
+    return dest
 
 
 def resolve_fixtures(files: list | None, project_root: Path, cases_dir: Path,
@@ -233,7 +284,7 @@ def resolve_fixtures(files: list | None, project_root: Path, cases_dir: Path,
     destinations: set[Path] = set()
     directories: set[Path] = set()
     for entry in files:
-        relative = fixture_relative_path(entry)
+        relative = workspace_relative_path(entry, "fixture path")
         for root in roots:
             candidate = (root / relative).resolve()
             if not any(candidate.is_relative_to(allowed) for allowed in roots):
@@ -263,7 +314,7 @@ def stage_fixtures(fixtures: list[tuple[Path, str]], cwd: Path) -> None:
         # A redirect added since then cannot silently change the staged input.
         if src.resolve() != src or not src.is_file():
             raise ValueError(f"fixture source changed after validation: {dest_rel!r}")
-        dest = root / fixture_relative_path(dest_rel)
+        dest = root / workspace_relative_path(dest_rel, "fixture path")
         resolved = dest.resolve()
         if resolved == root or not resolved.is_relative_to(root):
             raise ValueError(
@@ -366,15 +417,9 @@ def account_transcript(transcript_text: str) -> dict:
 # --- per-case execution -----------------------------------------------------
 
 def run_case(case: dict, case_dir: Path, run_dir: Path,
-             adapter: dict | None, timeout: int, config: str,
-             skill_path: Path | None) -> dict:
+             adapter: dict | None, timeout: int, config: str) -> dict:
     case_id = str(case.get("id", "unnamed"))
     cwd = case_dir / "cwd"
-    cwd.mkdir(parents=True, exist_ok=True)
-
-    if skill_path is not None:
-        skills_subdir = (adapter or {}).get("skill_dir", ".claude/skills")
-        stage_skill(skill_path, cwd, skills_subdir)
 
     prompt = compose_prompt(case)
     (case_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
@@ -590,9 +635,28 @@ def main(argv: list[str] | None = None) -> int:
             adapter = None
             adapter_note = f"invalid: {e}"
 
+    skills_subdir = (adapter or {}).get("skill_dir", ".claude/skills")
+    try:
+        adapter_skill_path(skills_subdir)
+    except ValueError as e:
+        print(f"adapter config invalid: {e}", file=sys.stderr)
+        return 2
+
     run_id = new_run_id(args.label)
-    run_dir = (args.output_dir / run_id).resolve()
-    run_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        run_dir = args.output_dir.resolve() / run_id
+        if run_dir.resolve() != run_dir:
+            raise ValueError("run workspace must not redirect through a symlink or parent path")
+        if any(source is not None and run_dir.is_relative_to(source)
+               for source in (skill_path, variant_path)):
+            raise ValueError("run workspace must be outside the selected skill sources")
+        run_dir.mkdir(parents=True)
+    except FileExistsError as e:
+        print(f"run workspace already exists: {e.filename}", file=sys.stderr)
+        return 2
+    except (ValueError, OSError, RuntimeError) as e:
+        print(f"invalid run workspace: {e}", file=sys.stderr)
+        return 2
 
     write_json(run_dir / "run.json", {
         "run_id": run_id,
@@ -627,20 +691,38 @@ def main(argv: list[str] | None = None) -> int:
 
     # Finish staging every job before starting any adapter. That also keeps one
     # configuration's runtime from changing inputs for another configuration.
-    for _, case, case_dir, _, fixtures in jobs:
+    for _, case, case_dir, config_skill, _ in jobs:
         try:
-            stage_fixtures(fixtures, case_dir / "cwd")
+            vacant_skill_entry(config_skill or skill_path,
+                               case_dir / "cwd", skills_subdir)
+        except (ValueError, OSError, RuntimeError) as e:
+            print(f"invalid skill staging for case {case.get('id')!r}: {e}",
+                  file=sys.stderr)
+            return 2
+    for _, case, case_dir, config_skill, fixtures in jobs:
+        cwd = case_dir / "cwd"
+        try:
+            stage_fixtures(fixtures, cwd)
         except (ValueError, OSError, RuntimeError) as e:
             print(f"invalid fixture staging for case {case.get('id')!r}: {e}",
+                  file=sys.stderr)
+            return 2
+        try:
+            if config_skill is not None:
+                stage_skill(config_skill, cwd, skills_subdir)
+            else:
+                vacant_skill_entry(skill_path, cwd, skills_subdir)
+                cwd.mkdir(parents=True, exist_ok=True)
+        except (ValueError, OSError, RuntimeError) as e:
+            print(f"invalid skill staging for case {case.get('id')!r}: {e}",
                   file=sys.stderr)
             return 2
 
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
         fut_to_case = {
             pool.submit(run_case, c, case_dir, run_dir, adapter,
-                        int(c.get("timeout", args.timeout)), config_name,
-                        config_skill): c
-            for config_name, c, case_dir, config_skill, _ in jobs
+                        int(c.get("timeout", args.timeout)), config_name): c
+            for config_name, c, case_dir, _, _ in jobs
         }
         for fut in as_completed(fut_to_case):
             c = fut_to_case[fut]

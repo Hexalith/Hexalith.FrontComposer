@@ -42,9 +42,11 @@ Nothing found means the run degrades to staging-only (cases prepared, results re
 
 The runner fills the invocation template with the input (any `state_prefix` already prepended) and the clean working directory, runs the command from that directory, and waits for completion. Before invoking, it stages into the cwd: the skill under test at `<cwd>/<skill_dir>/<skill-name>/`, and any case fixtures.
 
+For quality, variant, and baseline evaluation, the runner creates a new run directory outside all selected skill sources. Run IDs have a random suffix, and a collision still fails rather than reusing an existing workspace. The adapter's `skill_dir` is a nonempty relative path with forward-slash separators, such as `.claude/skills`. Empty, dot and parent components, platform-reserved names or characters, trailing spaces or periods, and symlink redirections are not allowed. The runner copies the selected skill into a new entry rather than linking back to the original. Links within the selected skill are copied as file or directory contents, not as links. External, dangling, and cyclic links are rejected. A fixture or preexisting entry cannot substitute for the skill copy. Invalid staging prevents every adapter invocation in the evaluation, including its bare baseline runs.
+
 The subprocess environment is built from scratch, never inherited, so host shell config, memories, and tokens cannot bias the result. It contains exactly: `PATH`, a fresh empty `HOME` at `<case>/.home`, `CLAUDE_CONFIG_DIR` inside that HOME, the `auth_env` var when set non-empty on the host, and any `env_passthrough` keys present on the host. There is no container, no terminal emulation, and no credential file staging.
 
-For a baseline run the runner issues the same command twice from the same input: once with the skill staged in the working directory and once with nothing staged, so the bare-model floor is measured under identical conditions. For a variant run it stages the full skill in one config and the `--variant-path` skill in the other.
+For a baseline run the runner issues the same command twice from the same input: once with the selected skill staged in the working directory and once without that skill. Both configurations receive the same configured fixtures. For a variant run it stages the full skill in one config and the `--variant-path` skill in the other.
 
 ## Transcript schema
 
