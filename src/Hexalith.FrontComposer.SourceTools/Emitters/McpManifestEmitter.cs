@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using System.Text;
 
+using Hexalith.FrontComposer.Contracts.Mcp;
+using Hexalith.FrontComposer.Contracts.Schema;
 using Hexalith.FrontComposer.SourceTools.Parsing;
 using Hexalith.FrontComposer.SourceTools.Transforms;
 
@@ -89,12 +91,16 @@ public static class McpManifestEmitter {
         _ = sb.AppendLine("internal static class FrontComposerMcpGeneratedManifest");
         _ = sb.AppendLine("{");
         _ = sb.AppendLine("    public static McpManifest Manifest { get; } = new McpManifest(");
-        _ = sb.AppendLine("        \"" + Escape(McpManifestTransform.SchemaVersion) + "\",");
+        const string manifestIndent = "        ";
+        _ = AppendArgument(sb, manifestIndent, nameof(McpManifest.SchemaVersion))
+            .AppendLine(QuotedLiteral(McpManifestTransform.SchemaVersion) + ",");
+        _ = AppendArgument(sb, manifestIndent, nameof(McpManifest.Commands));
         EmitCommands(sb, commandDescriptors);
         _ = sb.AppendLine(",");
+        _ = AppendArgument(sb, manifestIndent, nameof(McpManifest.Resources));
         EmitResources(sb, resourceDescriptors);
         _ = sb.AppendLine(",");
-        _ = sb.Append("        ");
+        _ = AppendArgument(sb, manifestIndent, nameof(McpManifest.Fingerprint));
         EmitFingerprint(sb, aggregateFingerprint);
         _ = sb.AppendLine(");");
         _ = sb.AppendLine("}");
@@ -124,22 +130,24 @@ public static class McpManifestEmitter {
     }
 
     private static void EmitCommands(StringBuilder sb, IReadOnlyList<McpCommandDescriptorModel> commands) {
-        _ = sb.AppendLine("        new List<McpCommandDescriptor>");
+        const string argumentIndent = "                ";
+        _ = sb.AppendLine("new List<McpCommandDescriptor>");
         _ = sb.AppendLine("        {");
         foreach (McpCommandDescriptorModel command in commands) {
             _ = sb.AppendLine("            new McpCommandDescriptor(");
-            _ = sb.AppendLine("                \"" + Escape(command.ProtocolName) + "\",");
-            _ = sb.AppendLine("                \"" + Escape(command.CommandTypeName) + "\",");
-            _ = sb.AppendLine("                \"" + Escape(command.BoundedContext) + "\",");
-            _ = sb.AppendLine("                \"" + Escape(command.Title) + "\",");
-            _ = sb.AppendLine("                " + Literal(command.Description) + ",");
-            _ = sb.AppendLine("                " + Literal(command.AuthorizationPolicyName) + ",");
-            EmitParameters(sb, command.Parameters, 16);
+            _ = AppendArgument(sb, argumentIndent, nameof(McpCommandDescriptor.ProtocolName)).AppendLine(QuotedLiteral(command.ProtocolName) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpCommandDescriptor.CommandTypeName)).AppendLine(QuotedLiteral(command.CommandTypeName) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpCommandDescriptor.BoundedContext)).AppendLine(QuotedLiteral(command.BoundedContext) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpCommandDescriptor.Title)).AppendLine(QuotedLiteral(command.Title) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpCommandDescriptor.Description)).AppendLine(Literal(command.Description) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpCommandDescriptor.AuthorizationPolicyName)).AppendLine(Literal(command.AuthorizationPolicyName) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpCommandDescriptor.Parameters));
+            EmitParameters(sb, command.Parameters, argumentIndent.Length);
             _ = sb.AppendLine(",");
-            _ = sb.Append("                ");
-            EmitStrings(sb, command.DerivablePropertyNames, 16);
+            _ = AppendArgument(sb, argumentIndent, nameof(McpCommandDescriptor.DerivablePropertyNames));
+            EmitStrings(sb, command.DerivablePropertyNames, argumentIndent.Length);
             _ = sb.AppendLine(",");
-            _ = sb.Append("                ");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpCommandDescriptor.Fingerprint));
             EmitFingerprint(sb, SchemaFingerprintTransform.CreateCommandPayload(command).Fingerprint);
             _ = sb.AppendLine("),");
         }
@@ -148,28 +156,27 @@ public static class McpManifestEmitter {
     }
 
     private static void EmitResources(StringBuilder sb, IReadOnlyList<McpResourceDescriptorModel> resources) {
-        _ = sb.AppendLine("        new List<McpResourceDescriptor>");
+        const string argumentIndent = "                ";
+        _ = sb.AppendLine("new List<McpResourceDescriptor>");
         _ = sb.AppendLine("        {");
         foreach (McpResourceDescriptorModel resource in resources) {
             _ = sb.AppendLine("            new McpResourceDescriptor(");
-            _ = sb.AppendLine("                \"" + Escape(resource.ProtocolUri) + "\",");
-            _ = sb.AppendLine("                \"" + Escape(resource.Name) + "\",");
-            _ = sb.AppendLine("                \"" + Escape(resource.ProjectionTypeName) + "\",");
-            _ = sb.AppendLine("                \"" + Escape(resource.BoundedContext) + "\",");
-            _ = sb.AppendLine("                \"" + Escape(resource.Title) + "\",");
-            _ = sb.AppendLine("                " + Literal(resource.Description) + ",");
-            EmitParameters(sb, resource.Fields, 16);
+            _ = AppendArgument(sb, argumentIndent, nameof(McpResourceDescriptor.ProtocolUri)).AppendLine(QuotedLiteral(resource.ProtocolUri) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpResourceDescriptor.Name)).AppendLine(QuotedLiteral(resource.Name) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpResourceDescriptor.ProjectionTypeName)).AppendLine(QuotedLiteral(resource.ProjectionTypeName) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpResourceDescriptor.BoundedContext)).AppendLine(QuotedLiteral(resource.BoundedContext) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpResourceDescriptor.Title)).AppendLine(QuotedLiteral(resource.Title) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpResourceDescriptor.Description)).AppendLine(Literal(resource.Description) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpResourceDescriptor.Fields));
+            EmitParameters(sb, resource.Fields, argumentIndent.Length);
             _ = sb.AppendLine(",");
-            // P-18: validate the strategy identifier matches a defined McpProjectionRenderStrategy
-            // member before interpolating it into generated source. Anything else falls back to
-            // Default rather than producing a non-compiling (or worse, attacker-influenced)
-            // generated file. Today the upstream transform already passes enum.ToString(), but
-            // the constructor accepts any string, so the constraint is enforced at the emit edge.
+            // P-18: keep generated enum member syntax tied to a known render strategy.
             string strategy = SanitizeRenderStrategy(resource.RenderStrategy);
-            _ = sb.AppendLine("                McpProjectionRenderStrategy." + strategy + ",");
-            _ = sb.AppendLine("                " + Literal(resource.EntityPluralLabel) + ",");
-            _ = sb.AppendLine("                " + Literal(resource.EmptyStateCtaCommandName) + ",");
-            _ = sb.Append("                ");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpResourceDescriptor.RenderStrategy))
+                .AppendLine("McpProjectionRenderStrategy." + strategy + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpResourceDescriptor.EntityPluralLabel)).AppendLine(Literal(resource.EntityPluralLabel) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpResourceDescriptor.EmptyStateCtaCommandName)).AppendLine(Literal(resource.EmptyStateCtaCommandName) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpResourceDescriptor.Fingerprint));
             EmitFingerprint(sb, SchemaFingerprintTransform.CreateResourcePayload(resource).Fingerprint);
             _ = sb.AppendLine("),");
         }
@@ -179,29 +186,35 @@ public static class McpManifestEmitter {
 
     private static void EmitParameters(StringBuilder sb, IReadOnlyList<McpParameterDescriptorModel> parameters, int indent) {
         string pad = new(' ', indent);
-        _ = sb.AppendLine(pad + "new List<McpParameterDescriptor>");
+        string argumentIndent = pad + "        ";
+        _ = sb.AppendLine("new List<McpParameterDescriptor>");
         _ = sb.AppendLine(pad + "{");
         foreach (McpParameterDescriptorModel parameter in parameters) {
             _ = sb.AppendLine(pad + "    new McpParameterDescriptor(");
-            _ = sb.AppendLine(pad + "        \"" + Escape(parameter.Name) + "\",");
-            _ = sb.AppendLine(pad + "        \"" + Escape(parameter.TypeName) + "\",");
-            _ = sb.AppendLine(pad + "        \"" + Escape(parameter.JsonType) + "\",");
-            _ = sb.AppendLine(pad + "        " + Bool(parameter.IsRequired) + ",");
-            _ = sb.AppendLine(pad + "        " + Bool(parameter.IsNullable) + ",");
-            _ = sb.AppendLine(pad + "        \"" + Escape(parameter.Title) + "\",");
-            _ = sb.AppendLine(pad + "        " + Literal(parameter.Description) + ",");
-            _ = sb.Append(pad + "        ");
-            EmitStrings(sb, parameter.EnumValues, indent + 8);
+            _ = AppendArgument(sb, argumentIndent, nameof(McpParameterDescriptor.Name)).AppendLine(QuotedLiteral(parameter.Name) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpParameterDescriptor.TypeName)).AppendLine(QuotedLiteral(parameter.TypeName) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpParameterDescriptor.JsonType)).AppendLine(QuotedLiteral(parameter.JsonType) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpParameterDescriptor.IsRequired)).AppendLine(Bool(parameter.IsRequired) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpParameterDescriptor.IsNullable)).AppendLine(Bool(parameter.IsNullable) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpParameterDescriptor.Title)).AppendLine(QuotedLiteral(parameter.Title) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpParameterDescriptor.Description)).AppendLine(Literal(parameter.Description) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpParameterDescriptor.EnumValues));
+            EmitStrings(sb, parameter.EnumValues, argumentIndent.Length);
             _ = sb.AppendLine(",");
-            _ = sb.AppendLine(pad + "        " + Bool(parameter.IsUnsupported) + ",");
-            _ = sb.Append(pad + "        ");
-            EmitStringDictionary(sb, parameter.BadgeMappings, indent + 8);
+            _ = AppendArgument(sb, argumentIndent, nameof(McpParameterDescriptor.IsUnsupported)).AppendLine(Bool(parameter.IsUnsupported) + ",");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpParameterDescriptor.BadgeMappings));
+            EmitStringDictionary(sb, parameter.BadgeMappings, argumentIndent.Length);
             _ = sb.AppendLine(",");
-            _ = sb.AppendLine(pad + "        \"" + Escape(parameter.DisplayFormat) + "\"),");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpParameterDescriptor.DisplayFormat)).AppendLine(QuotedLiteral(parameter.DisplayFormat) + "),");
         }
 
         _ = sb.Append(pad + "}");
     }
+
+    // These constructors follow their records' positional property names. nameof ties the generated
+    // argument labels to those contracts, and the compiler binds the labels in the emitted source.
+    private static StringBuilder AppendArgument(StringBuilder sb, string padding, string parameter)
+        => sb.Append(padding).Append(parameter).Append(": ");
 
     private static void EmitStrings(StringBuilder sb, IReadOnlyList<string> values, int indent) {
         string pad = new(' ', indent);
@@ -237,18 +250,17 @@ public static class McpManifestEmitter {
     }
 
     private static void EmitFingerprint(StringBuilder sb, GeneratedSchemaFingerprint fingerprint)
-        => sb.Append("new SchemaFingerprint(\"")
-            .Append(Escape(fingerprint.AlgorithmId))
-            .Append("\", \"")
-            .Append(Escape(fingerprint.Value))
-            .Append("\", \"")
-            .Append(Escape(fingerprint.CanonicalizerVersion))
-            .Append("\", \"")
-            .Append(Escape(fingerprint.TestVectorId))
-            .Append("\")");
+        => sb.Append("new SchemaFingerprint(")
+            .Append(nameof(SchemaFingerprint.AlgorithmId)).Append(": ").Append(QuotedLiteral(fingerprint.AlgorithmId))
+            .Append(", ").Append(nameof(SchemaFingerprint.Value)).Append(": ").Append(QuotedLiteral(fingerprint.Value))
+            .Append(", ").Append(nameof(SchemaFingerprint.CanonicalizerVersion)).Append(": ").Append(QuotedLiteral(fingerprint.CanonicalizerVersion))
+            .Append(", ").Append(nameof(SchemaFingerprint.TestVectorId)).Append(": ").Append(QuotedLiteral(fingerprint.TestVectorId))
+            .Append(")");
 
     private static string Literal(string? value)
-        => value is null ? "null" : "\"" + Escape(value) + "\"";
+        => value is null ? "null" : QuotedLiteral(value);
+
+    private static string QuotedLiteral(string value) => "\"" + Escape(value) + "\"";
 
     private static string Bool(bool value) => value ? "true" : "false";
 
