@@ -35,6 +35,8 @@ lifecycle bridges, last-used subscribers, Fluxor features, actions, reducers, an
 Text and JSON share ordinal file ordering by related type, family name, then path. Diagnostics
 are ordered ordinally by ID, then path. Counts reflect the filtered report. `--type` accepts an
 exact metadata name or an unambiguous simple name; unknown or ambiguous names fail with code 2.
+For unknown names, the closest-type suggestions are advisory. Their distance calculation compares
+only the first 256 UTF-16 code units of each name, but exact and simple-name matching use full names.
 Global MCP/template manifests and diagnostics remain in type-filtered output. Global diagnostics,
 including the `HFCM0002` warning, report a null `relatedType` in JSON.
 `--severity` filters diagnostics by minimum severity: `hidden` keeps all, `info` (or `information`)

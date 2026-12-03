@@ -559,7 +559,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 9-2-cli-inspection-and-migration-tools — third pass (2026-05-09)"), 2026-08-27
 location: src/Hexalith.FrontComposer.Cli/InspectCommand.cs
 reason: **DEF-9-2-20 — `Distance` Levenshtein silent cap at 256 chars** [`src/Hexalith.FrontComposer.Cli/InspectCommand.cs`] — Already accepted as DoS guard during second-pass; no caller-side comment. Sources: blind. Reconciliation: Row: DW-0019; Accepted constraint 2026-05-12; Evidence: InspectCommand.cs comment; User-visible behavior: closest-type suggestions are bounded hints; Risk: likelihood low, impact low because exact lookup still fails closed; Follow-up story: none.
-status: open
+status: done 2026-12-03
+resolution: Documented the advisory 256 UTF-16 code unit ranking bound at the CLI call site and in the reference, without changing exact matching.
 
 ### DW-751: `UnifiedDiff.DiffOps` 32-line lookahead degrades to delete-all/insert-all on widely-separated changes [`src/Hexalith.FrontComposer.Cli/MigrationCommand.cs` (`UnifiedDiff.DiffOps`)] — Documented limitation; bounded by Story 9-2 scope (small migration diffs only). Sources: blind+edge. Reconciliation: Row: DW-0020; Accepted constraint 2026-05-12; Evidence: src/Hexalith.FrontComposer.Cli/README.md and docs/reference/cli.md; User-visible behavior: diff is informational and may be coarse for widely separated edits; Risk: likelihood low, impact low because migration edits are small and writes use Roslyn text changes; Follow-up story: none unless patch-applicable diffs become a product requirement.
 

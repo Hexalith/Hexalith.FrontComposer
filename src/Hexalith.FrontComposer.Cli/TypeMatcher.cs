@@ -17,6 +17,7 @@ internal static class TypeMatcher {
 
         string[] matches = exact.Length > 0 ? exact : simple;
         if (matches.Length == 0) {
+            // Rank advisory suggestions with a bounded distance. The exact and simple-name checks above use full names.
             string closest = string.Join(", ", known.OrderBy(x => Distance(x, requestedType)).ThenBy(x => x, StringComparer.Ordinal).Take(5).Select(x => OutputSanitizer.Sanitize(x)));
             return TypeMatchResult.Fail(
                 $"Generated output for type '{sanitized}' was not found. Closest known generated type names: {closest}.",
