@@ -20,7 +20,7 @@ Use this matrix to identify which fields are required for the canonical status s
 - Acceptance criteria ids:
 - Release branch or tag:
 - Commit or immutable artifact reference:
-- Date:
+- Date (`date`, use `YYYY-MM-DD`):
 - Tester (human only for manual AT/device `completed` rows; AI-agent identifiers such as model names are valid as `Prepared by` on a pack, never as the tester of a manual `completed` row):
 - Environment (`environment`, use the mapping below):
 - Specimen route or flow:
@@ -43,26 +43,32 @@ Use this matrix to identify which fields are required for the canonical status s
 - Sanitization status:
 - Evidence attachment paths or links:
 
-## Environment mapping
+## Date and environment
 
-For each `completed` row, keep `evidence_id` and the structured `environment` as sibling fields in the evidence record. The canonical gate row cites that candidate-scoped `evidence_id`. Replace the placeholders with the values from the actual test.
+Record the local calendar date at the test environment when the check was performed, not the date the report was written or signed. Use a zero-padded calendar date in `YYYY-MM-DD` form and quote it in YAML.
+
+Use the exact version and build reported by the OS, browser and assistive technology where those builds are available. Include the OS and browser product names and the OS release label when shown. Keep the product-reported version string. For example, do not shorten `155.0.1` to `155` or pad `2026.2` to `2026.2.0`. For bundled assistive technology with no separately reported version, set `at_version` to `bundled with <exact os field>`, copying the complete `os` value including the observed OS version and build. For example, if `os` is `macOS 26.1 (build 25B78)`, use `at_version: "bundled with macOS 26.1 (build 25B78)"`. Use the actual environment values, not the example values. Do not guess a version or use `null` for AT that was exercised.
+
+For each `completed` row, keep `evidence_id` and the structured `environment` as sibling fields in the evidence record. The canonical gate row cites that candidate-scoped `evidence_id`. Use the values from the actual test. For example:
 
 ```yaml
+date: "2026-11-14"
 evidence_id: "<evidence ID>"
 environment:
-  os: "<operating system>"
-  browser: "<browser name and version>"
-  at: "<assistive technology name>"
-  at_version: "<assistive technology version>"
+  os: "Windows 11 26H2 (build 10.0.26300.9974)"
+  browser: "Firefox 155.0.1"
+  at: "NVDA"
+  at_version: "2026.2"
 ```
 
 Keep all four environment keys. When the check uses assistive technology, populate both `at` and `at_version`. A manual screen-reader check requires both values and cannot use `null`. For a real-device check that did not use assistive technology, set both `at` and `at_version` to YAML `null`, as in this example.
 
 ```yaml
+date: "2026-11-14"
 evidence_id: "<evidence ID>"
 environment:
-  os: "<device operating system>"
-  browser: "<browser name and version>"
+  os: "<device OS name, exact version and build>"
+  browser: "<browser name, exact version and build>"
   at: null
   at_version: null
 ```

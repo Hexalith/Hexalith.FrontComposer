@@ -5512,7 +5512,8 @@ resolution: Added a structured environment object keyed to each evidence record,
 origin: migrated from legacy ledger ("Deferred from: code review of 12-5-accessibility-and-stakeholder-acceptance-evidence-pack (2026-05-19)"), 2026-08-27
 location: docs/accessibility-verification/manual-log-template.md:7
 reason: **CR-12-5-Def05 — Browser/OS/AT version format and date format constraints undefined:** Edge Case Hunter EC-27, EC-28 — template fields are free-form; "NVDA 2025" vs "NVDA 2025.3.1" both pass, dates can be ISO or locale. AC32 freshness checks can't reliably compare versions/dates across rows. Pick up when first manual evidence row is recorded. Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/manual-log-template.md:7,10-12`.
-status: open
+status: done 2026-12-03
+resolution: Specified the local observation date and exact reported OS, browser and assistive-technology versions and builds, including bundled AT.
 
 ### DW-1507: External-link rot detection and trusted-domain rule for evidence references undefined: Edge Case Hunter EC-31 — AC14 allows "trusted artifact links" without enumerating trust criteria; recorded external links can become dangling pointers when external systems retire. Pick up when first external evidence link is recorded. Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/README.md:29`, AC14 / AC31.
 
