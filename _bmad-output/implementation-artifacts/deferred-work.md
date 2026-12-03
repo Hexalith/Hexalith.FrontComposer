@@ -7594,7 +7594,8 @@ origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recom
 location: Regex
 source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
 reason: summary: The governance fact re-spawns `git ls-files` and re-reads/re-parses every tracked file several times per run, and builds `Regex` instances per invocation. evidence: `TrackedFiles` is called at least five times; `CanonicalSourceSummary` makes three full passes over tracked `.cs` files and `IdentifierInventory` a fourth. Cache the file list, contents and parsed documents; use `[GeneratedRegex]`.
-status: open
+status: done 2026-12-03
+resolution: Share one tracked-file inventory and reusable test inputs while streaming one-use C# syntax trees.
 
 ### DW-1765: Ledger review dates (2027-01-17 and 2027-07-17) turn the blocking Governance lane red on a calendar date with no advance-warning signal or owner notification path.
 

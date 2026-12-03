@@ -17,7 +17,7 @@ namespace Hexalith.FrontComposer.Shell.Tests.Governance;
 
 [Collection(AnalyzerPolicyGovernanceTestGroup.Name)]
 [Trait("Category", "Governance")]
-public sealed class AnalyzerPolicyGovernanceTests
+public sealed partial class AnalyzerPolicyGovernanceTests
 {
     private const string LedgerPath = "_bmad-output/contracts/analyzer-policy-exception-ledger-v1.json";
     private const string ContractsProject = "src/Hexalith.FrontComposer.Contracts/Hexalith.FrontComposer.Contracts.csproj";
@@ -121,22 +121,28 @@ public sealed class AnalyzerPolicyGovernanceTests
     {
         string root = CiGovernanceTests.RepositoryRoot();
         JsonObject ledger = LoadLedger(root);
-        HashSet<string> trackedFiles = new(TrackedFiles(root), StringComparer.Ordinal);
-        string[] Validate(JsonObject document) => ValidateDocument(document, root, trackedFiles);
+        AnalyzerPolicyRepositoryInputs inputs = ReadRepositoryInputs(root);
+        string[] Validate(JsonObject document) => ValidateDocument(document, inputs);
         List<string> reviewWarnings = [];
+
+        // Retain syntax only for the targeted checks. The census reuses these roots and
+        // streams all other syntax, without retaining a repository-wide set of trees.
+        string[] documentErrors = ValidateDocument(ledger, inputs, reviewWarnings.Add);
+        string[] fixtureScopeErrors = ValidateStory1122FixtureSourceScopes(inputs);
+        string[] configuredKeys = ConfiguredControlKeys(inputs);
 
         // Accumulate every positive lane before asserting so a single failing lane cannot
         // mask the others. The identifier seal and the executable proofs are separate facts
         // so that seal drift - historically the common failure - never skips them.
         List<string> errors =
         [
-            .. ValidateDocument(ledger, root, trackedFiles, reviewWarnings.Add),
-            .. ValidateControlParity(root, ledger),
-            .. ValidateRepositoryPolicy(root, ledger),
-            .. ValidateConfigurationClosure(root),
+            .. documentErrors,
+            .. ValidateControlParity(ledger, configuredKeys),
+            .. ValidateRepositoryPolicy(inputs, ledger),
+            .. ValidateConfigurationClosure(inputs.TrackedPaths),
             .. ValidateStory1122Evidence(ledger),
             .. ValidateStory1123Activation(ledger),
-            .. ValidateStory1122FixtureSourceScopes(root),
+            .. fixtureScopeErrors,
         ];
         PublishReviewWarnings(reviewWarnings);
         errors.ShouldBeEmpty();
@@ -234,7 +240,6 @@ public sealed class AnalyzerPolicyGovernanceTests
         Validate(contradictoryEditorConfigDiagnostic)
             .ShouldContain(static error => error.Contains("diagnosticIds/property mismatch", StringComparison.Ordinal));
 
-        string[] configuredKeys = ConfiguredControlKeys(root);
         ValidateParity(configuredKeys.Skip(1), configuredKeys)
             .ShouldContain(static error => error.Contains("unledgered", StringComparison.Ordinal));
         ValidateParity(configuredKeys.Append("stale-control"), configuredKeys)
@@ -505,6 +510,33 @@ public sealed class AnalyzerPolicyGovernanceTests
             .ShouldContain(static error => error.Contains("missing disposition testing-ca2007-audit", StringComparison.Ordinal));
     }
 
+    /// <summary>Proves repeated operations reuse text, syntax, XML and the file list only within one fact.</summary>
+    [Fact]
+    public void AnalyzerPolicyReusesRepositoryInputsOnlyWithinOneFact()
+    {
+        string root = CiGovernanceTests.RepositoryRoot();
+        AnalyzerPolicyRepositoryInputs inputs = ReadRepositoryInputs(root);
+        AnalyzerPolicyRepositoryInputs separate = ReadRepositoryInputs(root);
+        const string relativeSource = "src/Hexalith.FrontComposer.Contracts/Communication/QueryResult.cs";
+
+        inputs.TrackedPaths.ShouldContain(relativeSource);
+        ReferenceEquals(inputs.TrackedPaths, separate.TrackedPaths).ShouldBeFalse();
+
+        string source = inputs.ReadText(relativeSource);
+        inputs.ReadText(relativeSource).ShouldBeSameAs(source);
+        SyntaxNode streamed = inputs.ReadSourceRootForScan(relativeSource);
+        streamed.ToFullString().ShouldBe(source);
+        ReferenceEquals(streamed, inputs.ReadSourceRootForScan(relativeSource)).ShouldBeFalse();
+        SyntaxNode retained = inputs.ReadSourceRoot(relativeSource);
+        inputs.ReadSourceRoot(relativeSource).ShouldBeSameAs(retained);
+        inputs.ReadSourceRootForScan(relativeSource).ShouldBeSameAs(retained);
+        ReferenceEquals(retained, separate.ReadSourceRoot(relativeSource)).ShouldBeFalse();
+
+        inputs.ReadXml(ContractsProject).Root.ShouldNotBeNull().Name.LocalName.ShouldBe("Project");
+        inputs.ReadXml(ContractsProject).ShouldBeSameAs(inputs.ReadXml(ContractsProject));
+        ReferenceEquals(inputs.ReadXml(ContractsProject), separate.ReadXml(ContractsProject)).ShouldBeFalse();
+    }
+
     /// <summary>
     /// Seals only underscore-bearing public or protected declarations within the two approved
     /// CA1707 scopes. Local tokens and source line numbers deliberately do not affect the seal.
@@ -711,7 +743,7 @@ public sealed class AnalyzerPolicyGovernanceTests
         JsonObject ledger = LoadLedger(root);
         RequiredArray(ledger, "dispositions")[0]!["exactScope"] = JsonNode.Parse(scopeJson);
 
-        ValidateDocument(ledger, root, new HashSet<string>(TrackedFiles(root), StringComparer.Ordinal))
+        ValidateDocument(ledger, ReadRepositoryInputs(root))
             .ShouldContain(error => error.Contains(reason, StringComparison.Ordinal));
     }
 
@@ -727,7 +759,7 @@ public sealed class AnalyzerPolicyGovernanceTests
             .Single(candidate => StringValue(candidate, "key") == key);
         disposition["exactScope"] = new JsonObject { ["locations"] = new JsonArray("Directory.Build.props") };
 
-        ValidateDocument(ledger, root, new HashSet<string>(TrackedFiles(root), StringComparer.Ordinal))
+        ValidateDocument(ledger, ReadRepositoryInputs(root))
             .ShouldContain(error => error == $"approved suppression exact scope drift for {key}");
     }
 
@@ -791,8 +823,7 @@ public sealed class AnalyzerPolicyGovernanceTests
 
         string[] errors = ValidateDocument(
             ledger,
-            root,
-            new HashSet<string>(TrackedFiles(root), StringComparer.Ordinal),
+            ReadRepositoryInputs(root),
             warnings.Add,
             new DateOnly(2027, 1, 1));
 
@@ -1014,11 +1045,11 @@ public sealed class AnalyzerPolicyGovernanceTests
 
     private static string[] ValidateDocument(
         JsonObject ledger,
-        string root,
-        HashSet<string> trackedFiles,
+        AnalyzerPolicyRepositoryInputs inputs,
         Action<string>? reportReviewWarning = null,
         DateOnly? utcDate = null)
     {
+        IReadOnlySet<string> trackedFiles = inputs.TrackedFiles;
         List<string> errors = [];
         RequireValue(ledger, "schemaVersion", errors);
         RequireValue(ledger, "contractId", errors);
@@ -1340,10 +1371,10 @@ public sealed class AnalyzerPolicyGovernanceTests
             }
         }
 
-        errors.AddRange(ValidateDispositionScopes(dispositions, controlOwners, root, trackedFiles));
+        errors.AddRange(ValidateDispositionScopes(dispositions, controlOwners, inputs));
         ValidateSourceSuppressionDisposition(
             ledger,
-            root,
+            inputs,
             "design-ca1000-generic-static-compatibility",
             "CA1000",
             [
@@ -1354,7 +1385,7 @@ public sealed class AnalyzerPolicyGovernanceTests
             errors);
         ValidateSourceSuppressionDisposition(
             ledger,
-            root,
+            inputs,
             "hfc1002-fixture-narrowing",
             "HFC1002",
             [
@@ -1394,8 +1425,7 @@ public sealed class AnalyzerPolicyGovernanceTests
     private static string[] ValidateDispositionScopes(
         JsonArray dispositions,
         Dictionary<string, string> controlOwners,
-        string root,
-        HashSet<string> trackedFiles)
+        AnalyzerPolicyRepositoryInputs inputs)
     {
         List<string> errors = [];
         HashSet<string> unreferencedControls = new(controlOwners.Keys, StringComparer.Ordinal);
@@ -1422,7 +1452,7 @@ public sealed class AnalyzerPolicyGovernanceTests
                     {
                         errors.Add($"wildcard production scope for {key}: {location}");
                     }
-                    else if (!seen.Add(location) || !IsExactLocation(location, root, trackedFiles))
+                    else if (!seen.Add(location) || !IsExactLocation(location, inputs))
                     {
                         errors.Add($"invalid exactScope location for {key}: {location}");
                     }
@@ -1451,11 +1481,11 @@ public sealed class AnalyzerPolicyGovernanceTests
     private static string? ReadScopeValue(JsonNode? node)
         => node is JsonValue value && value.TryGetValue<string>(out string? text) ? text : null;
 
-    private static bool IsExactLocation(string location, string root, HashSet<string> trackedFiles)
+    private static bool IsExactLocation(string location, AnalyzerPolicyRepositoryInputs inputs)
     {
         string[] parts = location.Split('#', 2);
         string path = parts[0];
-        if (!trackedFiles.Contains(path)
+        if (!inputs.TrackedFiles.Contains(path)
             || ContainsGlob(path)
             || path.Contains('\\')
             || path.Contains(':')
@@ -1475,12 +1505,15 @@ public sealed class AnalyzerPolicyGovernanceTests
             return false;
         }
 
-        return FindScopeMember(root, path, member) is not null;
+        return FindScopeMember(inputs, path, member) is not null;
     }
 
-    private static MemberDeclarationSyntax? FindScopeMember(string root, string path, string member)
+    private static MemberDeclarationSyntax? FindScopeMember(
+        AnalyzerPolicyRepositoryInputs inputs,
+        string path,
+        string member)
     {
-        SyntaxNode syntax = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root, path))).GetRoot();
+        SyntaxNode syntax = inputs.ReadSourceRoot(path);
         MemberDeclarationSyntax[] matches = syntax.DescendantNodes().OfType<MemberDeclarationSyntax>()
             .Where(node => node switch
             {
@@ -1495,7 +1528,7 @@ public sealed class AnalyzerPolicyGovernanceTests
 
     private static void ValidateSourceSuppressionDisposition(
         JsonObject ledger,
-        string root,
+        AnalyzerPolicyRepositoryInputs inputs,
         string key,
         string diagnosticId,
         string[] exactLocations,
@@ -1515,7 +1548,7 @@ public sealed class AnalyzerPolicyGovernanceTests
         foreach (string location in exactLocations)
         {
             string[] parts = location.Split('#', 2);
-            MemberDeclarationSyntax? member = FindScopeMember(root, parts[0], parts[1]);
+            MemberDeclarationSyntax? member = FindScopeMember(inputs, parts[0], parts[1]);
             if (member is null || member.AttributeLists.SelectMany(static list => list.Attributes)
                     .Count(attribute => SuppressionDiagnosticId(attribute) == diagnosticId) != 1)
             {
@@ -1531,7 +1564,7 @@ public sealed class AnalyzerPolicyGovernanceTests
         string section,
         string property,
         string value,
-        HashSet<string> trackedFiles)
+        IReadOnlySet<string> trackedFiles)
     {
         if (section.Length < 3 || section[0] != '[' || section[^1] != ']')
         {
@@ -1560,13 +1593,13 @@ public sealed class AnalyzerPolicyGovernanceTests
         };
     }
 
-    private static string[] ValidateControlParity(string root, JsonObject ledger)
+    private static string[] ValidateControlParity(JsonObject ledger, string[] configuredKeys)
     {
         string[] ledgerKeys = RequiredArray(ledger, "warningControls")
             .Select(static item => CanonicalLedgerControl(RequiredObject(item, "control")))
             .Order(StringComparer.Ordinal)
             .ToArray();
-        return ValidateParity(ledgerKeys, ConfiguredControlKeys(root));
+        return ValidateParity(ledgerKeys, configuredKeys);
     }
 
     private static string[] ValidateStory1122Evidence(JsonObject ledger)
@@ -1907,7 +1940,7 @@ public sealed class AnalyzerPolicyGovernanceTests
         return [.. errors];
     }
 
-    private static string[] ValidateStory1122FixtureSourceScopes(string root)
+    private static string[] ValidateStory1122FixtureSourceScopes(AnalyzerPolicyRepositoryInputs inputs)
     {
         List<string> errors = [];
         string[] expected = Story1122FixturePragmaSpans
@@ -1919,11 +1952,10 @@ public sealed class AnalyzerPolicyGovernanceTests
         // Closed-world: every tracked root-owned .cs CA2012/CA2201 pragma span must equal the sealed
         // allow-list. Scanning only the allow-listed files would let a new fixture suppression land
         // after a routine source-pragmas reseal without a Story 11.22 disposition/digest update.
-        foreach (string relativePath in TrackedFiles(root)
+        foreach (string relativePath in inputs.TrackedPaths
             .Where(static path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)))
         {
-            string absolutePath = Path.Combine(root, relativePath);
-            string source = File.ReadAllText(absolutePath);
+            string source = inputs.ReadText(relativePath);
             if (!source.Contains("#pragma warning disable CA2012", StringComparison.Ordinal)
                 && !source.Contains("#pragma warning disable CA2201", StringComparison.Ordinal))
             {
@@ -1931,8 +1963,7 @@ public sealed class AnalyzerPolicyGovernanceTests
             }
 
             string[] lines = source.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-            MethodDeclarationSyntax[] methods = CSharpSyntaxTree.ParseText(source)
-                .GetRoot()
+            MethodDeclarationSyntax[] methods = inputs.ReadSourceRoot(relativePath)
                 .DescendantNodes()
                 .OfType<MethodDeclarationSyntax>()
                 .ToArray();
@@ -2273,13 +2304,12 @@ public sealed class AnalyzerPolicyGovernanceTests
         return [.. errors];
     }
 
-    private static string[] ConfiguredControlKeys(string root)
+    private static string[] ConfiguredControlKeys(AnalyzerPolicyRepositoryInputs inputs)
     {
-        string[] trackedFiles = TrackedFiles(root);
         List<string> controls = [];
-        foreach (string relativePath in trackedFiles.Where(IsMsBuildFile))
+        foreach (string relativePath in inputs.TrackedPaths.Where(IsMsBuildFile))
         {
-            XDocument document = XDocument.Load(Path.Combine(root, relativePath));
+            XDocument document = inputs.ReadXml(relativePath);
             foreach (XElement property in document.Descendants().Where(static element => IsWarningProperty(element.Name.LocalName)))
             {
                 string propertyName = property.Name.LocalName;
@@ -2290,14 +2320,14 @@ public sealed class AnalyzerPolicyGovernanceTests
             }
         }
 
-        string editorConfigPath = Path.Combine(root, ".editorconfig");
-        if (!File.Exists(editorConfigPath))
+        if (!inputs.Exists(".editorconfig"))
         {
             throw new InvalidDataException("missing root .editorconfig");
         }
 
         string section = string.Empty;
-        foreach (string rawLine in File.ReadLines(editorConfigPath))
+        using StringReader reader = new(inputs.ReadText(".editorconfig"));
+        while (reader.ReadLine() is { } rawLine)
         {
             string line = rawLine.Trim();
             if (line.StartsWith('[') && line.EndsWith(']'))
@@ -2319,13 +2349,10 @@ public sealed class AnalyzerPolicyGovernanceTests
 
         // Archived evidence preserves prior source snapshots; it is not compiled live source.
         // Keep active tooling (including eng/*.cs) and every other tracked source in the census.
-        string[] sourceFiles = trackedFiles
+        IEnumerable<string> sourceFiles = inputs.TrackedPaths
             .Where(static path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
-                && !Normalize(path).StartsWith("_bmad-output/implementation-artifacts/evidence/", StringComparison.Ordinal))
-            .ToArray();
-        controls.Add(CanonicalSourceSummary(root, sourceFiles, "pragma"));
-        controls.Add(CanonicalSourceSummary(root, sourceFiles, "suppression-attribute"));
-        controls.Add(CanonicalSourceSummary(root, sourceFiles, "emitter-pragma"));
+                && !Normalize(path).StartsWith("_bmad-output/implementation-artifacts/evidence/", StringComparison.Ordinal));
+        controls.AddRange(CanonicalSourceSummaries(inputs, sourceFiles));
         return [.. controls.Order(StringComparer.Ordinal)];
     }
 
@@ -2366,58 +2393,64 @@ public sealed class AnalyzerPolicyGovernanceTests
     private static string CanonicalEditorConfig(string section, string property, string value)
         => $"editorconfig|{section}|{property}|{value}";
 
-    private static string CanonicalSourceSummary(string root, IEnumerable<string> sourceFiles, string sourceKind)
+    private static string[] CanonicalSourceSummaries(
+        AnalyzerPolicyRepositoryInputs inputs,
+        IEnumerable<string> sourceFiles)
     {
-        List<string> paths = [];
-        List<string> ids = [];
-        int count = 0;
-        Regex pragma = new(@"^\s*#pragma\s+warning\s+disable\s+(?<ids>[^/\r\n]+)", RegexOptions.Multiline | RegexOptions.CultureInvariant);
-        Regex emitter = new(@"AppendLine\(""#pragma warning disable (?<ids>[^""/]+)", RegexOptions.CultureInvariant);
+        List<(string Path, string DiagnosticId)> pragmas = [];
+        List<(string Path, string DiagnosticId)> emitterPragmas = [];
+        List<(string Path, string DiagnosticId)> attributes = [];
 
         foreach (string relativePath in sourceFiles)
         {
-            string text = File.ReadAllText(Path.Combine(root, relativePath));
-            if (sourceKind == "suppression-attribute")
+            string path = Normalize(relativePath);
+            string text = inputs.ReadText(relativePath);
+            AddDirectiveMatches(pragmas, path, PragmaRegex().Matches(text));
+            AddDirectiveMatches(emitterPragmas, path, EmitterPragmaRegex().Matches(text));
+
+            foreach (AttributeSyntax attribute in inputs.ReadSourceRootForScan(relativePath).DescendantNodes().OfType<AttributeSyntax>())
             {
-                foreach (AttributeSyntax attribute in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<AttributeSyntax>())
+                if (SuppressionDiagnosticId(attribute) is { } diagnosticId)
                 {
-                    string? diagnosticId = SuppressionDiagnosticId(attribute);
-                    if (diagnosticId is null)
-                    {
-                        continue;
-                    }
-
-                    paths.Add(Normalize(relativePath));
-                    ids.Add(diagnosticId);
-                    count++;
+                    attributes.Add((path, diagnosticId));
                 }
-
-                continue;
-            }
-
-            Regex selected = sourceKind switch
-            {
-                "pragma" => pragma,
-                "emitter-pragma" => emitter,
-                _ => throw new InvalidOperationException($"Unknown source control kind {sourceKind}."),
-            };
-            MatchCollection matches = selected.Matches(text);
-            foreach (Match match in matches)
-            {
-                string[] matchIds = SplitDiagnosticIds(match.Groups["ids"].Value);
-                if (matchIds.Length == 0)
-                {
-                    continue;
-                }
-
-                paths.Add(Normalize(relativePath));
-                ids.AddRange(matchIds);
-                count += matchIds.Length;
             }
         }
 
-        return CanonicalSourceSummary(sourceKind, count, paths, ids);
+        return
+        [
+            SourceControlKey("pragma", pragmas),
+            SourceControlKey("suppression-attribute", attributes),
+            SourceControlKey("emitter-pragma", emitterPragmas),
+        ];
+
+        static string SourceControlKey(string kind, List<(string Path, string DiagnosticId)> entries)
+            => CanonicalSourceSummary(
+                kind,
+                entries.Count,
+                entries.Select(static entry => entry.Path),
+                entries.Select(static entry => entry.DiagnosticId));
     }
+
+    private static void AddDirectiveMatches(
+        List<(string Path, string DiagnosticId)> controls,
+        string path,
+        MatchCollection matches)
+    {
+        foreach (Match match in matches)
+        {
+            foreach (string diagnosticId in SplitDiagnosticIds(match.Groups["ids"].Value))
+            {
+                controls.Add((path, diagnosticId));
+            }
+        }
+    }
+
+    [GeneratedRegex(@"^\s*#pragma\s+warning\s+disable\s+(?<ids>[^/\r\n]+)", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex PragmaRegex();
+
+    [GeneratedRegex(@"AppendLine\(""#pragma warning disable (?<ids>[^""/]+)", RegexOptions.CultureInvariant)]
+    private static partial Regex EmitterPragmaRegex();
 
     private static string? SuppressionDiagnosticId(AttributeSyntax attribute)
     {
@@ -2456,10 +2489,10 @@ public sealed class AnalyzerPolicyGovernanceTests
         IEnumerable<string> diagnosticIds)
         => $"{sourceKind}|{count}|{string.Join(',', diagnosticIds.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase))}|{string.Join(',', paths.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))}";
 
-    private static string[] ValidateRepositoryPolicy(string root, JsonObject ledger)
+    private static string[] ValidateRepositoryPolicy(AnalyzerPolicyRepositoryInputs inputs, JsonObject ledger)
     {
         List<string> errors = [];
-        string editorConfig = File.ReadAllText(Path.Combine(root, ".editorconfig"));
+        string editorConfig = inputs.ReadText(".editorconfig");
         string testSection = EditorConfigSection(editorConfig, "[tests/**.cs]");
         string contractsSection = EditorConfigSection(
             editorConfig,
@@ -2481,8 +2514,8 @@ public sealed class AnalyzerPolicyGovernanceTests
                 + ca1707SeverityEntries.Count.ToString(CultureInfo.InvariantCulture));
         }
 
-        string counterFixture = File.ReadAllText(Path.Combine(root, "samples/Counter/Counter.Domain/CounterProjection.cs"));
-        string specimenFixture = File.ReadAllText(Path.Combine(root, "samples/Counter/Counter.Specimens.Domain/SpecimenFormattingProjection.cs"));
+        string counterFixture = inputs.ReadText("samples/Counter/Counter.Domain/CounterProjection.cs");
+        string specimenFixture = inputs.ReadText("samples/Counter/Counter.Specimens.Domain/SpecimenFormattingProjection.cs");
         if (Regex.Count(counterFixture, "Dictionary<string, string>", RegexOptions.CultureInvariant) != 1
             || Regex.Count(specimenFixture, "string\\[\\]|Dictionary<string, string>", RegexOptions.CultureInvariant) != 2)
         {
@@ -2500,7 +2533,7 @@ public sealed class AnalyzerPolicyGovernanceTests
             errors.Add("CA1707 is disabled at repository scope");
         }
 
-        string[] trackedTests = TrackedFiles(root)
+        string[] trackedTests = inputs.TrackedPaths
             .Where(static path => path.StartsWith("tests/", StringComparison.Ordinal) && path.EndsWith(".cs", StringComparison.Ordinal))
             .ToArray();
         if (trackedTests.Length == 0 || trackedTests.Any(static path => !path.StartsWith("tests/", StringComparison.Ordinal)))
@@ -2508,13 +2541,12 @@ public sealed class AnalyzerPolicyGovernanceTests
             errors.Add("the test CA1707 scope is vacuous or escapes tests");
         }
 
-        string diagnosticIdsPath = Path.Combine(root, "src/Hexalith.FrontComposer.Contracts/Diagnostics/FcDiagnosticIds.cs");
-        if (!File.Exists(diagnosticIdsPath))
+        if (!inputs.Exists("src/Hexalith.FrontComposer.Contracts/Diagnostics/FcDiagnosticIds.cs"))
         {
             errors.Add("the FcDiagnosticIds CA1707 scope is vacuous");
         }
 
-        XDocument rootProps = XDocument.Load(Path.Combine(root, "Directory.Build.props"));
+        XDocument rootProps = inputs.ReadXml("Directory.Build.props");
         XElement[] rootTreatWarningsAsErrors = rootProps
             .Descendants()
             .Where(static element => element.Name.LocalName == "TreatWarningsAsErrors")
@@ -2541,10 +2573,10 @@ public sealed class AnalyzerPolicyGovernanceTests
             errors.Add("root AnalysisMode must be exactly Recommended");
         }
 
-        string[] trackedProjects = TrackedFiles(root).Where(IsMsBuildFile).ToArray();
+        string[] trackedProjects = inputs.TrackedPaths.Where(IsMsBuildFile).ToArray();
         foreach (string relativePath in trackedProjects)
         {
-            XDocument project = XDocument.Load(Path.Combine(root, relativePath));
+            XDocument project = inputs.ReadXml(relativePath);
             foreach (XElement reference in project.Descendants().Where(static element => element.Name.LocalName == "PackageReference"))
             {
                 string package = reference.Attribute("Include")?.Value ?? string.Empty;
@@ -2569,7 +2601,7 @@ public sealed class AnalyzerPolicyGovernanceTests
         }
 
         int falseTreatWarningsAsErrors = trackedProjects
-            .Select(path => XDocument.Load(Path.Combine(root, path)))
+            .Select(inputs.ReadXml)
             .SelectMany(static document => document.Descendants())
             .Count(static element => element.Name.LocalName == "TreatWarningsAsErrors" && element.Value.Trim() == "false");
         if (falseTreatWarningsAsErrors != 0)
@@ -2593,9 +2625,9 @@ public sealed class AnalyzerPolicyGovernanceTests
     /// <c>references/Hexalith.Builds/Hexalith.globalconfig</c> stays excluded: it is external
     /// submodule configuration, not root FrontComposer analyzer policy.
     /// </summary>
-    private static string[] ValidateConfigurationClosure(string root)
+    private static string[] ValidateConfigurationClosure(IReadOnlyList<string> trackedPaths)
     {
-        string[] configurationFiles = TrackedFiles(root)
+        string[] configurationFiles = trackedPaths
             .Where(static path =>
                 path.EndsWith(".editorconfig", StringComparison.OrdinalIgnoreCase)
                 || path.EndsWith(".globalconfig", StringComparison.OrdinalIgnoreCase)
@@ -2980,8 +3012,8 @@ public sealed class AnalyzerPolicyGovernanceTests
         }
     }
 
-    private static string[] TrackedFiles(string root)
-        => AnalyzerIdentifierInventory.TrackedFiles(root, TestContext.Current.CancellationToken);
+    private static AnalyzerPolicyRepositoryInputs ReadRepositoryInputs(string root)
+        => new(root, TestContext.Current.CancellationToken);
 
     private static string[] SplitDiagnosticIds(string value)
         => value.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
