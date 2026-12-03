@@ -2241,13 +2241,13 @@ public sealed class CiGovernanceTests {
         untrustedApply.ExitCode.ShouldNotBe(0);
         untrustedApply.Error.ShouldContain("trusted release/main context required");
 
-        ProcessResult validManifest = RunPython(root, [
+        ProcessResult structureValidManifest = RunPython(root, [
             "eng/release_evidence.py",
             "verify-manifest",
-            "--manifest", "tests/ci-governance/fixtures/release-manifest-valid.json",
+            "--manifest", "tests/ci-governance/fixtures/release-manifest-structure-valid.json",
             "--no-root",
         ]);
-        validManifest.ExitCode.ShouldBe(0, validManifest.Error);
+        structureValidManifest.ExitCode.ShouldBe(0, structureValidManifest.Error);
 
         ProcessResult invalidManifest = RunPython(root, [
             "eng/release_evidence.py",
@@ -2513,7 +2513,7 @@ public sealed class CiGovernanceTests {
     [Fact]
     public void ReleaseEvidenceScript_WritesTypedOutputForMalformedCliBooleans() {
         string root = RepositoryRoot();
-        string manifest = Path.Combine(root, "tests/ci-governance/fixtures/release-manifest-valid.json");
+        string manifest = Path.Combine(root, "tests/ci-governance/fixtures/release-manifest-structure-valid.json");
         string output = Path.Combine(Path.GetTempPath(), $"fc-release-malformed-cli-{Guid.NewGuid():N}.json");
 
         ProcessResult result = RunPython(root, [

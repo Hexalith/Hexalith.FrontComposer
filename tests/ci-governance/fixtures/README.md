@@ -23,3 +23,16 @@ intact while removing one required check and replacing a separate object with `{
 
 This syntax is fixture-only. The ordinary `classify-release --evidence` command
 reads input JSON as-is and does not expand fixture overrides.
+
+## Sealed manifest fixtures
+
+`release-manifest-structure-valid.json` is a historical v2 fixture for
+`verify-manifest --no-root`. Its seal is valid, but its helper SHA-256 and other
+evidence values are synthetic. It cannot verify against a live repository or
+authorize publication.
+
+For live verification tests, `../stage_release_state.py publish` stages a
+self-contained repository with artifacts and re-seals the manifest with the
+running helper's actual version and byte digest. The v2 round-trip tests in
+`../../eng/test_release_evidence_v2.py` also construct and seal their own live
+fixture.

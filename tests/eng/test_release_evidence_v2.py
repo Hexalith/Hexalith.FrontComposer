@@ -331,6 +331,10 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
             },
         )
         sealed_manifest = self.root / "release-evidence/sealed-manifest.json"
+        self._seal_fixture(pre_manifest, sealed_manifest)
+        return pre_manifest, sealed_manifest
+
+    def _seal_fixture(self, pre_manifest: pathlib.Path, sealed_manifest: pathlib.Path) -> None:
         seal = _run(
             "python3",
             str(REPOSITORY_ROOT / "eng/release_evidence.py"),
@@ -342,7 +346,13 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
             cwd=REPOSITORY_ROOT,
         )
         self.assertEqual(0, seal.returncode, seal.stdout + seal.stderr)
-        return pre_manifest, sealed_manifest
+
+    def _assert_current_helper_record(self, payload: dict[str, object]) -> None:
+        helper_bytes = (REPOSITORY_ROOT / "eng/release_evidence.py").read_bytes()
+        self.assertEqual(
+            {"version": HELPER.__version__, "content_sha256": hashlib.sha256(helper_bytes).hexdigest()},
+            payload["helper_version"],
+        )
 
     def test_prepare_seal_and_offline_live_verify_round_trip(self) -> None:
         _, sealed = self._prepare()
@@ -350,6 +360,7 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         self.assertEqual(HELPER.MANIFEST_SCHEMA, payload["manifest_schema"])
         self.assertEqual(self.graph, payload["dependency_graph"])
         self.assertEqual(self.policy_projection, payload["dependency_policy"])
+        self._assert_current_helper_record(payload)
         handoff_hash = hashlib.sha256(
             (self.root / "release-evidence/dependency-release-handoff.json").read_bytes()
         ).hexdigest()
@@ -366,6 +377,35 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
                 cwd=REPOSITORY_ROOT,
             )
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def _assert_stale_helper_bytes_only_pass_offline(self, pre_manifest: pathlib.Path) -> None:
+        payload = json.loads(pre_manifest.read_text(encoding="utf-8"))
+        helper_path = REPOSITORY_ROOT / "eng/release_evidence.py"
+        # Model different helper bytes under the same semantic version. Use the
+        # real sealing command so the old content hash is the only live mismatch.
+        previous_helper_bytes = helper_path.read_bytes() + b"\n# Earlier fixture source.\n"
+        payload["helper_version"]["content_sha256"] = hashlib.sha256(previous_helper_bytes).hexdigest()
+        unsealed = pre_manifest.with_name("stale-helper-pre-manifest.json")
+        sealed = pre_manifest.with_name("stale-helper-sealed-manifest.json")
+        verification = pre_manifest.with_name("stale-helper-verification.json")
+        _write_json(unsealed, payload)
+        self._seal_fixture(unsealed, sealed)
+
+        verify = ("python3", str(helper_path), "verify-manifest", "--manifest", str(sealed), "--output", str(verification))
+        offline = _run(*verify, "--no-root", cwd=REPOSITORY_ROOT)
+        self.assertEqual(0, offline.returncode, offline.stdout + offline.stderr)
+        self.assertEqual({"status": "valid", "diagnostics": []}, json.loads(verification.read_text(encoding="utf-8")))
+
+        live = _run(*verify, "--root", str(self.root), "--graph-root", str(self.root), cwd=REPOSITORY_ROOT)
+        self.assertEqual(1, live.returncode, live.stdout + live.stderr)
+        report = json.loads(verification.read_text(encoding="utf-8"))
+        self.assertEqual("invalid", report["status"])
+        self.assertEqual(1, len(report["diagnostics"]))
+        self.assertIn("release-definition drift: helper_version.content_sha256 drift", report["diagnostics"][0])
+
+    def test_sealed_manifest_with_stale_helper_bytes_only_passes_offline_verification(self) -> None:
+        pre_manifest, _ = self._prepare()
+        self._assert_stale_helper_bytes_only_pass_offline(pre_manifest)
 
     def test_historical_v2_cannot_be_reinterpreted_as_unsigned_current_evidence(self) -> None:
         _, sealed = self._prepare()
@@ -496,6 +536,7 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         )
         self.assertNotEqual(catalog_sha, execution_sha)
         self.assertEqual(HELPER.CURRENT_MANIFEST_SCHEMA, payload["manifest_schema"])
+        self._assert_current_helper_record(payload)
         self.assertEqual(version, payload["packages"][0]["version"])
         self.assertEqual(f"v{version}", payload["tag"])
         self.assertEqual(f"nupkgs/{package_id}.{filename_version}.nupkg", payload["packages"][0]["artifact_path"])
@@ -536,6 +577,7 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         )
         self.assertEqual(0, live.returncode, live.stdout + live.stderr)
         self.assertNotIn("cannot resolve the candidate Builds gitlink", live.stdout + live.stderr)
+        self._assert_stale_helper_bytes_only_pass_offline(output)
 
         for artifact in (package, symbol):
             with self.subTest(artifact=artifact.name):

@@ -118,7 +118,8 @@ DiffEngine_Disabled=true dotnet test --project tests/Hexalith.FrontComposer.Shel
 
 # Dry-run package inventory and release evidence gates.
 python eng/release_evidence.py inventory --root . --expected eng/release-package-inventory.json --output artifacts/release/package-inventory.json
-python eng/release_evidence.py verify-manifest --manifest tests/ci-governance/fixtures/release-manifest-valid.json
+# Check the seal and shape of the offline fixture without using it as live evidence.
+python eng/release_evidence.py verify-manifest --manifest tests/ci-governance/fixtures/release-manifest-structure-valid.json --no-root
 python eng/release_evidence.py release-budget --evidence tests/ci-governance/fixtures/release-budget-three-breaches.json --output artifacts/release/release-budget-summary.json
 ```
 

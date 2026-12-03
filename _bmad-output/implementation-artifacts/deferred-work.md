@@ -5674,7 +5674,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-19, round 9)"), 2026-08-27
 location: release-manifest-valid.json
 reason: **CR-12-4-Def71 — `release-manifest-valid.json` fixture uses placeholder `helper_version.content_sha256 = "ffffff...ffff"`:** Blind Hunter BH-048 — name "valid" is misleading for a fixture that triggers the drift path. Pick up alongside fixture rename + helper-bytes-aware re-seal. Owner: governance-tests maintainer. Evidence: `tests/ci-governance/fixtures/release-manifest-valid.json:2695-2697`.
-status: open
+status: done 2026-12-03
+resolution: Renamed the offline structural fixture, checked the exact helper byte digest on production prepare output, and proved typed stale-hash rejection for both live manifest schemas.
 
 ### DW-1531: `helper_version.content_sha256` field has no SHA256 hex-format validation in `manifest_diagnostics`: Edge Case Hunter EC-5 — null/empty content_sha256 emits one drift message but no `malformed` typed reason. Pick up alongside fingerprint-shape validation. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:815-823`.
 

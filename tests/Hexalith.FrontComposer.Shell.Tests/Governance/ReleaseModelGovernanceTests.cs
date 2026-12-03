@@ -224,10 +224,11 @@ public sealed class ReleaseModelGovernanceTests {
         // AC18 (T5 "attestation-absent classification failure"): a manifest whose
         // attestation state is neither `attested` (with a bundle) nor a COMPLETE sealed
         // owner-approved fallback must classify blocked, unauthorized, and exit non-zero
-        // under --require-publishable. Runtime proof over the valid-shape manifest fixture
-        // (attestation_status=approved-unsupported with no sealed fallback record supplied).
+        // under --require-publishable. The historical fixture is only structure-valid, so
+        // other live checks also block. This test asserts the incomplete fallback reason
+        // is reported, not that it is the only blocker.
         string root = CiGovernanceTests.RepositoryRoot();
-        string manifest = Path.Combine(root, "tests/ci-governance/fixtures/release-manifest-valid.json");
+        string manifest = Path.Combine(root, "tests/ci-governance/fixtures/release-manifest-structure-valid.json");
         string output = Path.Combine(Path.GetTempPath(), $"fc-release-attestation-negative-{Guid.NewGuid():N}.json");
 
         CiGovernanceTests.ProcessResult result = CiGovernanceTests.RunPython(root, [
@@ -321,7 +322,7 @@ public sealed class ReleaseModelGovernanceTests {
         CiGovernanceTests.ProcessResult result = CiGovernanceTests.RunPython(root, [
             "eng/release_evidence.py",
             "partial-publish-incident",
-            "--manifest", Path.Combine(root, "tests/ci-governance/fixtures/release-manifest-valid.json"),
+            "--manifest", Path.Combine(root, "tests/ci-governance/fixtures/release-manifest-structure-valid.json"),
             "--output", output,
             "--phase", "package-push",
             "--tag", "v9.9.9-governance-probe",
