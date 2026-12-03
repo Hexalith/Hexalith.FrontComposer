@@ -1770,12 +1770,21 @@ public static class RazorEmitter {
                 _ = sb.AppendLine();
             }
         }
-        _ = sb.AppendLine("    private static string ProjectionTypeFromViewKey()");
-        _ = sb.AppendLine("    {");
-        _ = sb.AppendLine("        int separator = _viewKey.IndexOf(':');");
-        _ = sb.AppendLine("        return separator >= 0 && separator < _viewKey.Length - 1 ? _viewKey[(separator + 1)..] : _viewKey;");
-        _ = sb.AppendLine("    }");
-        _ = sb.AppendLine();
+        string projectionTypeExpression;
+        if (model.IsNestedProjection) {
+            // The context prefix may contain colons. A nested projection's CLR name
+            // comes from the model, not from interpreting the opaque view key.
+            projectionTypeExpression = "\"" + RoleBodyHelpers.EscapeString(model.ProjectionTypeName) + "\"";
+        }
+        else {
+            projectionTypeExpression = "ProjectionTypeFromViewKey()";
+            _ = sb.AppendLine("    private static string ProjectionTypeFromViewKey()");
+            _ = sb.AppendLine("    {");
+            _ = sb.AppendLine("        int separator = _viewKey.IndexOf(':');");
+            _ = sb.AppendLine("        return separator >= 0 && separator < _viewKey.Length - 1 ? _viewKey[(separator + 1)..] : _viewKey;");
+            _ = sb.AppendLine("    }");
+            _ = sb.AppendLine();
+        }
         bool hasStableRowKey = RoleBodyHelpers.ResolveItemKeyAccessorExpression(model) != "(object)x";
         _ = sb.AppendLine("    private static string? EntityKeyFromItem(" + model.TypeReference + " row)");
         _ = sb.AppendLine("    {");
@@ -1816,7 +1825,7 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        }");
         _ = sb.AppendLine();
         _ = sb.AppendLine("        return new global::Hexalith.FrontComposer.Shell.State.PendingCommands.PendingCommandRowIdentity(");
-        _ = sb.AppendLine("            ProjectionTypeFromViewKey(),");
+        _ = sb.AppendLine("            " + projectionTypeExpression + ",");
         _ = sb.AppendLine("            _viewKey,");
         _ = sb.AppendLine("            entityKey,");
         _ = sb.AppendLine("            ExpectedStatusSlotFromItem(row));");
@@ -1874,7 +1883,7 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        var searchQuery = SearchQuery(snapshot);");
         _ = sb.AppendLine("        int take = ShellOptions.Value.VirtualizationServerSideThreshold;");
         _ = sb.AppendLine("        long laneScopeGeneration = LoadedPageState.Value.ScopeGeneration;");
-        _ = sb.AppendLine("        string laneKey = string.Concat(new string?[] { laneScope.TenantId, laneScope.UserId, laneScopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture), ProjectionTypeFromViewKey(), \"0\", take.ToString(System.Globalization.CultureInfo.InvariantCulture), snapshot?.SortColumn, snapshot?.SortDescending == true ? \"1\" : \"0\", searchQuery }.Concat(filters.OrderBy(static kv => kv.Key, StringComparer.Ordinal).SelectMany(static kv => new string?[] { kv.Key, kv.Value })).Select(static part => part is null ? \"-1:\" : part.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + \":\" + part));");
+        _ = sb.AppendLine("        string laneKey = string.Concat(new string?[] { laneScope.TenantId, laneScope.UserId, laneScopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture), " + projectionTypeExpression + ", \"0\", take.ToString(System.Globalization.CultureInfo.InvariantCulture), snapshot?.SortColumn, snapshot?.SortDescending == true ? \"1\" : \"0\", searchQuery }.Concat(filters.OrderBy(static kv => kv.Key, StringComparer.Ordinal).SelectMany(static kv => new string?[] { kv.Key, kv.Value })).Select(static part => part is null ? \"-1:\" : part.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + \":\" + part));");
         _ = sb.AppendLine("        if (string.Equals(_registeredProjectionFallbackLaneKey, laneKey, StringComparison.Ordinal))");
         _ = sb.AppendLine("        {");
         _ = sb.AppendLine("            return;");
@@ -1888,7 +1897,7 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        _projectionFallbackLaneRegistration?.Dispose();");
         _ = sb.AppendLine("        _projectionFallbackLaneRegistration = ProjectionFallbackRefreshScheduler.RegisterReplacingLane(new global::Hexalith.FrontComposer.Shell.State.ProjectionConnection.ProjectionFallbackLane(");
         _ = sb.AppendLine("            _viewKey,");
-        _ = sb.AppendLine("            ProjectionTypeFromViewKey(),");
+        _ = sb.AppendLine("            " + projectionTypeExpression + ",");
         _ = sb.AppendLine("            laneScope.TenantId,");
         _ = sb.AppendLine("            0,");
         _ = sb.AppendLine("            take,");

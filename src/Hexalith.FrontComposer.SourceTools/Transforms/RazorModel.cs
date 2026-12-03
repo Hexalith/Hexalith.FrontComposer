@@ -122,4 +122,7 @@ public sealed class RazorModel : IEquatable<RazorModel> {
             return hash;
         }
     }
+
+    /// <summary>Gets whether the projection has a containing type.</summary>
+    internal bool IsNestedProjection => NestedProjection is not null;
 }

@@ -8096,7 +8096,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge
 location: n/a
 source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
 reason: summary: Align nested-projection generated grid identity with the configured view key and entity projection type. evidence: Review of generated nested-projection output found the grid lookup identity and target snapshot view key can diverge; the behavior predates Story 9.4 and needs a dedicated generator contract change.
-status: open
+status: done 2026-12-03
+resolution: Use the generated nested-grid canonical key and CLR type for command targets, row snapshots and reconciliation.
 decision: 2026-09-06 Implement the change — Implement the behavior described by DW-1830 at its recorded touchpoint, update affected contracts and consumers, and add focused regression evidence.
 decision: 2026-09-06 Implement the change — Implement the behavior described by DW-1830 at its recorded touchpoint, update affected contracts and consumers, and add focused regression evidence.
 

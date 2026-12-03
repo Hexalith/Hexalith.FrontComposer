@@ -14,18 +14,18 @@ internal sealed record NestedProjectionIdentity
         SourceName = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
         Stack<string> identifiers = new();
-        Stack<string> metadataIdentifiers = new();
         for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
         {
             identifiers.Push(current.Name.Replace("_", "_0"));
-            metadataIdentifiers.Push(current.MetadataName);
         }
 
         // An underscore in a source identifier cannot be mistaken for a nesting boundary.
         ArtifactName = string.Join("_1", identifiers);
-        string metadataNamespace = @namespace.Replace("@", string.Empty);
-        string nestedMetadataName = string.Join("+", metadataIdentifiers);
-        MetadataName = metadataNamespace.Length == 0 ? nestedMetadataName : metadataNamespace + "." + nestedMetadataName;
+
+        // CLR names use a separate representation from both the emitted C# reference
+        // and the artifact name. Command targets use the same representation as grids.
+        // This keeps runtime reflection and generated grid identity in agreement.
+        MetadataName = GetViewKeyTypeName(type, @namespace);
 
         // Hints and protocol identifiers are compared without case. Encode the full name
         // losslessly so case-distinct and non-ASCII identifiers stay distinct.
@@ -39,6 +39,25 @@ internal sealed record NestedProjectionIdentity
         }
 
         GeneratedNamespace = @namespace.Length == 0 ? generatedRoot : generatedRoot + "." + @namespace;
+    }
+
+    /// <summary>Gets the projection name used in the generated grid view key.</summary>
+    internal static string GetViewKeyTypeName(INamedTypeSymbol type, string @namespace)
+    {
+        if (type.ContainingType is null)
+        {
+            return @namespace.Length == 0 ? type.Name : @namespace + "." + type.Name;
+        }
+
+        Stack<string> metadataIdentifiers = new();
+        for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
+        {
+            metadataIdentifiers.Push(current.MetadataName);
+        }
+
+        string metadataNamespace = @namespace.Replace("@", string.Empty);
+        string nestedMetadataName = string.Join("+", metadataIdentifiers);
+        return metadataNamespace.Length == 0 ? nestedMetadataName : metadataNamespace + "." + nestedMetadataName;
     }
 
     /// <summary>Gets the qualified C# type reference.</summary>

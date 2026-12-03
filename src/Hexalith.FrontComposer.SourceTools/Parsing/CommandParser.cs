@@ -433,17 +433,17 @@ public static class CommandParser {
     }
 
     private static string ResolveProjectionViewKey(INamedTypeSymbol projectionType) {
-        string projectionName = projectionType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        const string GlobalPrefix = "global::";
-        if (projectionName.StartsWith(GlobalPrefix, StringComparison.Ordinal)) {
-            projectionName = projectionName.Substring(GlobalPrefix.Length);
-        }
+        // Match the generated grid: the projection declares its own bounded context.
+        // CLR metadata names distinguish a nested CLR type from dotted C# syntax.
+        string? boundedContext = ParseBoundedContext(
+            projectionType,
+            out _,
+            includeContainingTypes: false);
 
-        string? boundedContext = ParseBoundedContext(projectionType, out _);
         string namespaceName = projectionType.ContainingNamespace?.IsGlobalNamespace == false
             ? projectionType.ContainingNamespace.ToDisplayString()
             : string.Empty;
-        return (boundedContext ?? namespaceName) + ":" + projectionName;
+        return (boundedContext ?? namespaceName) + ":" + NestedProjectionIdentity.GetViewKeyTypeName(projectionType, namespaceName);
     }
 
     private static string? NormalizeNamedString(AttributeData attribute, string name) {
@@ -582,7 +582,7 @@ public static class CommandParser {
         }
     }
 
-    private static string? ParseBoundedContext(INamedTypeSymbol typeSymbol, out string? displayLabel) {
+    private static string? ParseBoundedContext(INamedTypeSymbol typeSymbol, out string? displayLabel, bool includeContainingTypes = true) {
         displayLabel = null;
         INamedTypeSymbol? current = typeSymbol;
         while (current is not null) {
@@ -606,7 +606,7 @@ public static class CommandParser {
                 }
             }
 
-            current = current.ContainingType;
+            current = includeContainingTypes ? current.ContainingType : null;
         }
 
         return null;

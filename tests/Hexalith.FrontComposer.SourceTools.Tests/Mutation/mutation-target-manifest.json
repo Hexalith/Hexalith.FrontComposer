@@ -71,7 +71,7 @@
       "owner": "Story10-4 SourceTools quality/release-automation role",
       "rationale": "Exact historical allowances carried forward for verified current native mutations.",
       "identityLedger": "tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-current-identities.json",
-      "identityLedgerSha256": "bdcf532b82dd546e89a752375d528a346a23ca803b2be710ad59d54a97f72e47",
+      "identityLedgerSha256": "28c560171bf2ff0032475188df711d341e1257877190734d6fe5603018b779a3",
       "mutationIds": [
         "12695",
         "12700",
@@ -208,7 +208,7 @@
       "owner": "Story10-4 SourceTools quality/release-automation role",
       "rationale": "Exact historical allowances carried forward for verified current native mutations.",
       "identityLedger": "tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-current-identities.json",
-      "identityLedgerSha256": "bdcf532b82dd546e89a752375d528a346a23ca803b2be710ad59d54a97f72e47",
+      "identityLedgerSha256": "28c560171bf2ff0032475188df711d341e1257877190734d6fe5603018b779a3",
       "mutationIds": [
         "13985",
         "13986",
@@ -240,7 +240,7 @@
       "owner": "Story10-4 SourceTools quality/release-automation role",
       "rationale": "Exact historical allowances carried forward for verified current native mutations. Includes eight reviewed arithmetic survivors with assigned collision-distribution follow-up.",
       "identityLedger": "tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-current-identities.json",
-      "identityLedgerSha256": "bdcf532b82dd546e89a752375d528a346a23ca803b2be710ad59d54a97f72e47",
+      "identityLedgerSha256": "28c560171bf2ff0032475188df711d341e1257877190734d6fe5603018b779a3",
       "mutationIds": [
         "12692",
         "12695",
@@ -653,7 +653,7 @@
       "owner": "Story10-4 SourceTools quality/release-automation role",
       "rationale": "Exact historical allowances carried forward for verified current native mutations.",
       "identityLedger": "tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-current-identities.json",
-      "identityLedgerSha256": "bdcf532b82dd546e89a752375d528a346a23ca803b2be710ad59d54a97f72e47",
+      "identityLedgerSha256": "28c560171bf2ff0032475188df711d341e1257877190734d6fe5603018b779a3",
       "mutationIds": [
         "13985",
         "13986",
@@ -993,7 +993,7 @@
       "owner": "Story10-4 SourceTools quality/release-automation role",
       "rationale": "Preserves the reviewed formatter timeout and adds the exact generated-root timeouts approved for this cohort.",
       "identityLedger": "tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-current-identities.json",
-      "identityLedgerSha256": "bdcf532b82dd546e89a752375d528a346a23ca803b2be710ad59d54a97f72e47",
+      "identityLedgerSha256": "28c560171bf2ff0032475188df711d341e1257877190734d6fe5603018b779a3",
       "mutationIds": [
         "14499",
         "14502",
@@ -1008,7 +1008,7 @@
       "owner": "Story10-4 SourceTools quality/release-automation role",
       "rationale": "Exact historical allowances carried forward for verified current native mutations.",
       "identityLedger": "tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-current-identities.json",
-      "identityLedgerSha256": "bdcf532b82dd546e89a752375d528a346a23ca803b2be710ad59d54a97f72e47",
+      "identityLedgerSha256": "28c560171bf2ff0032475188df711d341e1257877190734d6fe5603018b779a3",
       "mutationIds": [
         "12695",
         "12702",
@@ -1090,7 +1090,7 @@
       "owner": "Story10-4 SourceTools quality/release-automation role",
       "rationale": "Exact historical allowances carried forward for verified current native mutations.",
       "identityLedger": "tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-current-identities.json",
-      "identityLedgerSha256": "bdcf532b82dd546e89a752375d528a346a23ca803b2be710ad59d54a97f72e47",
+      "identityLedgerSha256": "28c560171bf2ff0032475188df711d341e1257877190734d6fe5603018b779a3",
       "mutationIds": [
         "13985",
         "13986",
@@ -1122,7 +1122,7 @@
       "owner": "Story10-4 SourceTools quality/release-automation role",
       "rationale": "Exact historical allowances carried forward for verified current native mutations. Includes eight reviewed arithmetic survivors with assigned collision-distribution follow-up.",
       "identityLedger": "tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-current-identities.json",
-      "identityLedgerSha256": "bdcf532b82dd546e89a752375d528a346a23ca803b2be710ad59d54a97f72e47",
+      "identityLedgerSha256": "28c560171bf2ff0032475188df711d341e1257877190734d6fe5603018b779a3",
       "mutationIds": [
         "12692",
         "12695",
@@ -1404,7 +1404,7 @@
       "owner": "Story10-4 SourceTools quality/release-automation role",
       "rationale": "Exact historical allowances carried forward for verified current native mutations.",
       "identityLedger": "tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-current-identities.json",
-      "identityLedgerSha256": "bdcf532b82dd546e89a752375d528a346a23ca803b2be710ad59d54a97f72e47",
+      "identityLedgerSha256": "28c560171bf2ff0032475188df711d341e1257877190734d6fe5603018b779a3",
       "mutationIds": [
         "13985",
         "13986",
@@ -1740,7 +1740,7 @@
       "owner": "Story10-4 SourceTools quality/release-automation role",
       "rationale": "Preserves the reviewed formatter timeout and adds the exact generated-root timeouts approved for this cohort.",
       "identityLedger": "tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-current-identities.json",
-      "identityLedgerSha256": "bdcf532b82dd546e89a752375d528a346a23ca803b2be710ad59d54a97f72e47",
+      "identityLedgerSha256": "28c560171bf2ff0032475188df711d341e1257877190734d6fe5603018b779a3",
       "mutationIds": [
         "14502",
         "14905"
@@ -1749,6 +1749,6 @@
   ],
   "currentIdentityLedger": {
     "path": "tests/Hexalith.FrontComposer.SourceTools.Tests/Mutation/mutation-current-identities.json",
-    "sha256": "bdcf532b82dd546e89a752375d528a346a23ca803b2be710ad59d54a97f72e47"
+    "sha256": "28c560171bf2ff0032475188df711d341e1257877190734d6fe5603018b779a3"
   }
 }

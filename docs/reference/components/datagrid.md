@@ -95,6 +95,11 @@ immediately before dispatch. `Provider` resolves create, cross-row update, statu
 identity through exactly one `ICommandTargetIdentityProvider<TCommand>`. A fixed declaration
 `ViewKey`, and every provider-returned view key, must equal the declared projection's canonical
 generated view key; mismatches fail closed with no fallback to a route or visible lane.
+For a nested projection, use its CLR name with `+` between containing types and the projection,
+for example `Sales:Example.OrderViews+DraftOrders`. The prefix is the projection's own
+`[BoundedContext]` name or, if omitted, its namespace (empty in the global namespace). The CLR name
+omits C# escapes such as `@` on keywords. A containing type's bounded context and C# syntax such
+as `Example.OrderViews.DraftOrders` are not alternate identities.
 
 Only a confirmed or idempotent-confirmed `Material` terminal observation can publish an indicator.
 Delete, rejection, `NoOp`, `Unknown`, invalid time/scope, or unresolved/conflicting identity suppresses
