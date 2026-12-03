@@ -8008,7 +8008,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge
 location: .agents/skills/bmad-bmb-setup/scripts/cleanup-legacy.py
 source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
 reason: summary: Constrain cleanup-legacy removal candidates to the configured BMad and skills roots before performing deletion. evidence: `.agents/skills/bmad-bmb-setup/scripts/cleanup-legacy.py` derives deletion targets from caller-controlled path arguments without a resolved containment check.
-status: open
+status: done 2026-12-03
+resolution: Preflight all candidate paths, preserve verified installed skills, and keep six cleanup mirrors synchronized.
 
 ### DW-1820: Identify legacy cleanup targets by validated module ownership rather than leaf-directory name alone.
 
