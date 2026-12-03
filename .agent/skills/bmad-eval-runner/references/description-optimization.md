@@ -25,7 +25,7 @@ The split is fixed once at the start of the loop and never reshuffled between ro
 
 ## Step 3: measure real triggering
 
-Run every query through the adapter with the current description in place, several times per query because firing is probabilistic. The trigger rate for a query is the fraction of runs that produced the skill-load event. Turn each rate into a verdict against a threshold (a query "triggers" when its rate clears the bar, for example more than half its runs loaded the skill), then score against the labels:
+Run every query through the adapter with the current description in place, several times per query because firing is probabilistic. The trigger rate for a query is the fraction of runs that produced the skill-load event. A query "triggers" when its rate meets or exceeds `--threshold`. The threshold defaults to 0.5 and accepts only finite values from 0 to 1 inclusive. Score the verdicts against the labels:
 
 - a should-trigger query that triggered is a true positive,
 - a should-trigger query that stayed quiet is a false negative (the description is too narrow here),

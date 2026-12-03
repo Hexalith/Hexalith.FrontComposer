@@ -8097,7 +8097,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge
 location: .agents/skills/bmad-eval-runner/scripts/run_triggers.py
 source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
 reason: summary: Validate trigger score thresholds are finite values within the closed interval from zero to one. evidence: `.agents/skills/bmad-eval-runner/scripts/run_triggers.py` accepts out-of-range threshold values, making pass/fail semantics nonsensical.
-status: open
+status: done 2026-12-03
+resolution: Validate threshold literals in the finite closed interval before running queries, while preserving the original default and inclusive comparison.
 
 ### DW-1830: Align nested-projection generated grid identity with the configured view key and entity projection type.
 

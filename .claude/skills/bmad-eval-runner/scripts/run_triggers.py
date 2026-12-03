@@ -66,6 +66,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path, PureWindowsPath
 
 
@@ -525,6 +526,18 @@ def run_query_once(query: str, skill_name: str, description: str,
 
 # --- main -------------------------------------------------------------------
 
+def parse_threshold(value: str) -> float:
+    """Validate the exact input before rounding it to a scoring float."""
+    message = "must be a finite number from 0 to 1 inclusive"
+    try:
+        threshold = Decimal(value)
+    except InvalidOperation as error:
+        raise argparse.ArgumentTypeError(message) from error
+    if not threshold.is_finite() or not 0 <= threshold <= 1:
+        raise argparse.ArgumentTypeError(message)
+    return float(threshold)
+
+
 def load_queries(path: Path) -> list[dict]:
     queries = read_json(path)
     if not isinstance(queries, list) or not queries:
@@ -548,7 +561,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--output-dir", required=True, type=Path)
     p.add_argument("--adapter", type=Path, default=None)
     p.add_argument("--runs-per-query", type=int, default=3)
-    p.add_argument("--threshold", type=float, default=0.5)
+    p.add_argument("--threshold", type=parse_threshold, default=0.5,
+                   help="finite trigger rate from 0 to 1 inclusive (default: 0.5)")
     p.add_argument("--timeout", type=int, default=60)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--quiet", action="store_true")

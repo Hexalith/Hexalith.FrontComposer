@@ -282,6 +282,67 @@ def test_at_least_one_repeat_is_required_before_creating_outputs(
     assert not output.exists()
 
 
+@pytest.mark.parametrize("threshold", [
+    "nan", "inf", "-inf", "-0.01", "1.01", "1e999", "not-a-number",
+    "-1e-999", "1.0000000000000000001",
+])
+def test_invalid_threshold_stops_before_discovery_or_outputs(
+        tmp_path, monkeypatch, capsys, threshold):
+    argv, output = setup_trigger(tmp_path)
+
+    def must_not_discover(*args, **kwargs):
+        pytest.fail("input discovery ran before threshold validation")
+
+    monkeypatch.setattr(run_triggers, "parse_skill_md", must_not_discover)
+    monkeypatch.setattr(run_triggers, "load_queries", must_not_discover)
+    monkeypatch.setattr(run_triggers, "find_adapter", must_not_discover)
+    with pytest.raises(SystemExit) as error:
+        run_triggers.main([*argv, f"--threshold={threshold}"])
+    assert error.value.code == 2
+    assert "--threshold: must be a finite number from 0 to 1 inclusive" in capsys.readouterr().err
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    ("threshold", "stored_threshold", "should_trigger", "repeats", "loads", "expected_pass"),
+    [
+        ("0", 0.0, False, 1, 0, False),
+        (None, 0.5, False, 1, 0, True),
+        ("1", 1.0, False, 1, 0, True),
+        (None, 0.5, True, 2, 1, True),
+        ("1", 1.0, True, 1, 1, True),
+    ],
+)
+def test_threshold_endpoints_and_default_preserve_scoring(
+        tmp_path, monkeypatch, capsys, threshold, stored_threshold,
+        should_trigger, repeats, loads, expected_pass):
+    argv, output = setup_trigger(tmp_path, repeats=repeats, queries=[
+        {"query": "example query", "should_trigger": should_trigger},
+    ])
+    if threshold is not None:
+        argv.extend(("--threshold", threshold))
+
+    def adapter(*args, cwd, **kwargs):
+        run_index = int(Path(cwd).name.rsplit("-r", 1)[1])
+        evidence = SUCCESS
+        if run_index < loads:
+            skill_file, = (Path(cwd) / ".claude/skills").glob("*/SKILL.md")
+            hit = {"type": "assistant", "message": {"content": [{
+                "type": "tool_use", "name": "Skill", "input": {"skill": skill_file.parent.name},
+            }]}}
+            evidence = json.dumps(hit).encode("utf-8") + b"\n" + RESULT
+        return subprocess.CompletedProcess([], 0, stdout=evidence)
+
+    monkeypatch.setattr(run_triggers.subprocess, "run", adapter)
+
+    assert run_triggers.main(argv) == 0
+    row, = read_result(output, capsys)["results"]
+    assert row["trigger_rate"] == loads / repeats
+    assert row["pass"] is expected_pass
+    manifest, = output.glob("*/run.json")
+    assert json.loads(manifest.read_text(encoding="utf-8"))["threshold"] == stored_threshold
+
+
 @pytest.mark.parametrize("queries", [[], {}, [None], [{"query": "  "}],
                                      [{"query": "test", "should_trigger": "false"}]])
 def test_invalid_query_manifest_is_not_scored(tmp_path, monkeypatch, capsys, queries):
