@@ -98,7 +98,7 @@ without guessing:
 | `CreatedAt` | yes | Use the terminal observation timestamp when supplied by the trusted producer; otherwise use the local `TimeProvider` at Add time. |
 | `TenantId` | scope assumption | The state service is circuit-local and clears on tenant/user transition when `IUserContextAccessor` is available; producers must not cross tenant scopes. |
 | `UserId` | scope assumption | User scope follows circuit/user context; producers must not share entries across users. |
-| Duplicate behavior | yes | `first-wins` is a producer requirement, not the consumer default. `NewItemIndicatorStateService.Add(...)` keys entries by `(ViewKey, EntityKey)` and is last-wins: a repeat `Add(...)` for the same row removes the existing entry, replaces its data, and resets the 10s auto-dismiss timer. So the Story 9.2 producer must deduplicate terminal outcomes by `MessageId` and call `Add(...)` exactly once per `(ViewKey, EntityKey)` row so the first terminal outcome wins; a duplicate `MessageId` observation must not re-`Add` (which would reset the TTL) or create additional visible indicators. |
+| Duplicate behavior | yes | The outcome resolver deduplicates terminal observations by `MessageId`. Independently, the state service enforces atomic first-wins for an active `(ViewKey, EntityKey)`. A later eligible attempt for the active row is suppressed without changing its provenance or expiry and still consumes that command's indicator decision. Removing the active entry allows a different eligible command to publish. A `MessageId` whose indicator decision was already made must not publish again, including after suppression. |
 
 `NewItemIndicatorEntry` currently persists only `ViewKey`, `EntityKey`, `MessageId`, and `CreatedAt`.
 `ProjectionTypeName` and status-slot metadata are producer-side matching requirements unless Story 9.2
@@ -107,9 +107,9 @@ extends the entry type intentionally.
 ## Existing FrontComposer Seam Verification
 
 - `INewItemIndicatorStateService.Add(...)` remains the consumer-side primitive and rejects empty
-  `ViewKey` and `EntityKey`. It keys entries by `(ViewKey, EntityKey)` and is last-wins: a repeat
-  `Add(...)` for the same row replaces the entry and resets the 10s auto-dismiss timer, so the
-  producer — not the consumer — is responsible for `first-wins` de-duplication by `MessageId`.
+  `ViewKey` and `EntityKey`. The 2026-07-05 seam check observed that a repeat call for the
+  same row replaced the entry and restarted its ten-second timer. Story 9.6 superseded that behavior
+  on 2026-08-18 with the atomic first-wins rule above.
 - `PendingCommandRegistration` already has optional `ProjectionTypeName`, `LaneKey`, `EntityKey`,
   `ExpectedStatusSlot`, and `PriorStatusSlot`. Story 9.2 must populate those fields only from the
   approved generated grid/command runtime context.

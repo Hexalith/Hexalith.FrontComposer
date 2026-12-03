@@ -29,12 +29,20 @@
         "CreatedAt",
         "TenantId",
         "UserId",
-        "first-wins",
+        "The outcome resolver deduplicates terminal observations by `MessageId`.",
+        "the state service enforces atomic first-wins for an active `(ViewKey, EntityKey)`.",
+        "A later eligible attempt for the active row is suppressed without changing its provenance or expiry and still consumes that command's indicator decision.",
+        "Removing the active entry allows a different eligible command to publish. A `MessageId` whose indicator decision was already made must not publish again, including after suppression.",
+        "The 2026-07-05 seam check observed that a repeat call for the same row replaced the entry and restarted its ten-second timer. Story 9.6 superseded that behavior on 2026-08-18 with the atomic first-wins rule above.",
         "FrontComposer Shell `TimeProvider` at indicator creation"
       ],
       "notContains": [
         "the 2026-07-05 row-context contract",
-        "the 2026-07-05 row-context decision"
+        "the 2026-07-05 row-context decision",
+        "not the consumer default",
+        "is last-wins: a repeat",
+        "resets the 10s auto-dismiss timer",
+        "call `Add(...)` exactly once per `(ViewKey, EntityKey)` row"
       ]
     },
     {
