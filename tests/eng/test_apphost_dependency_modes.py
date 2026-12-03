@@ -172,6 +172,36 @@ class AppHostDependencyModeTests(unittest.TestCase):
             selected = evaluate(APPHOST, "Release")["Properties"]["HexalithEventStoreVersion"]
             self.assertIn(f"FrontComposer requires EventStore {selected}. Selected version: '4.2.0'.", result.stdout + result.stderr)
 
+    def test_package_wrapper_delegates_versions_to_the_selected_catalog(self) -> None:
+        wrapper = ROOT / "Directory.Packages.props"
+        builds = ROOT / "references/Hexalith.Builds/Props/Directory.Packages.props"
+
+        def package_versions(project: Path, *properties: str) -> dict[str, str]:
+            result = subprocess.run(
+                ["dotnet", "msbuild", str(project), "-nologo", "-getItem:PackageVersion", *properties],
+                cwd=ROOT, capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return {item["Identity"]: item["Version"]
+                    for item in json.loads(result.stdout)["Items"]["PackageVersion"]}
+
+        # EventStore retains its independently qualified standalone cohort.
+        self.assertEqual(
+            package_versions(wrapper),
+            package_versions(builds, "-p:HexalithEventStoreVersion=5.8.0", "-p:HexalithCatalogEventStoreVersion=5.8.0"),
+        )
+
+        with tempfile.TemporaryDirectory(prefix="frontcomposer-umbrella-catalog-") as directory:
+            catalog = Path(directory) / "Directory.Packages.props"
+            source = ET.parse(builds)
+            for version in source.findall("./PropertyGroup/HexalithEventStoreVersion"):
+                version.text = "5.7.1"
+            source.write(catalog, encoding="utf-8")
+            self.assertEqual(
+                package_versions(wrapper, f"-p:Hexalith1BuildPackageProps={catalog}"),
+                package_versions(catalog),
+            )
+
     def test_eventstore_guard_checks_the_catalog_independently_of_forwarded_versions(self) -> None:
         with tempfile.TemporaryDirectory(prefix="frontcomposer-catalog-") as directory:
             workspace = Path(directory)
