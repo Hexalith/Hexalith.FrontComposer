@@ -7440,7 +7440,8 @@ origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recom
 location: SecurityLoggingGovernanceTests
 source_spec: `_bmad-output/implementation-artifacts/11-21-recommended-analyzer-product-and-generator-burndown.md`
 reason: summary: `SecurityLoggingGovernanceTests` lost its per-site, per-line inventory of the low-severity log calls when the remainder went from 73 to 0, so silently deleting a migrated diagnostic call now leaves the Governance lane green. evidence: `ExpectedIntentionalLowSeverityRemainderLocations` and `ExpectedDirectCallCounts` were removed and replaced by an empty-set assertion. An exact inventory over the `FrontComposerDiagnosticLog` wrapper call sites (path, member, event) would restore the deletion-detection the removed ledger provided.
-status: open
+status: done 2026-12-03
+resolution: Guarded the 73 migrated low-severity wrappers by Shell path, member and event, with a negative call-site deletion test.
 
 ### DW-1773: `ObjectDisposedException.ObjectName` and message changed from the short type name to the namespace-qualified name at five disposal sites, and two `ThrowIf` styles were introduced for the same fix.
 

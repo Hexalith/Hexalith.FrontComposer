@@ -34,6 +34,87 @@ public sealed class SecurityLoggingGovernanceTests
         "LogCritical",
     ];
 
+    private const string ShellSourceRoot = "src/Hexalith.FrontComposer.Shell";
+
+    // Story 11.21 migrated events 6000–6072. Keep the current call sites stable without
+    // freezing line numbers, the later 6073 addition, or new callers elsewhere.
+    private static readonly string[] ExpectedMigratedDiagnosticCallSites =
+    [
+        "Badges/BadgeCountService.cs:BadgeCountService.LogUnresolvedOnce:BadgeProjectionTypeUnresolved",
+        "Badges/ReflectionActionQueueProjectionCatalog.cs:ReflectionActionQueueProjectionCatalog.SafeGetTypes:ActionQueueCatalogAssemblySkipped",
+        "Badges/ReflectionActionQueueProjectionCatalog.cs:ReflectionActionQueueProjectionCatalog.SafeGetTypes:ActionQueueCatalogPartialTypeLoad",
+        "Components/Forms/FcFormAbandonmentGuard.razor.cs:FcFormAbandonmentGuard.HandleNavigationChangingAsync:AbandonmentGuardSuppressedWhileSubmitting",
+        "Components/Forms/FcFormAbandonmentGuard.razor.cs:FcFormAbandonmentGuard.HandleNavigationChangingAsync:AbandonmentGuardWrapperNavigationYielded",
+        "Components/Rendering/FcProjectionEmptyPlaceholder.razor.cs:FcProjectionEmptyPlaceholder.ResolveCommandType:EmptyStateCtaCommandTypeUnresolved",
+        "Extensions/AddFrontComposerDevModeExtensions.cs:AddFrontComposerDevModeExtensions.DevModeRegistrationLogger.StartAsync:DevModeOverlayRegistered",
+        "Extensions/AddFrontComposerDevModeExtensions.cs:AddFrontComposerDevModeExtensions.DevModeNonDevelopmentLogger.StartAsync:DevModeOverlaySkippedOutsideDevelopment",
+        "Registration/FrontComposerRegistry.cs:FrontComposerRegistry.MergeCommandPolicies:RegistryCommandPolicyEntrySkipped",
+        "Services/DevMode/ClipboardJSModule.cs:ClipboardJSModule.CopyToClipboardAsync:ClipboardCopyCompleted",
+        "Services/DevMode/ClipboardJSModule.cs:ClipboardJSModule.CopyToClipboardAsync:ClipboardCopyFailed",
+        "Services/DevMode/ClipboardJSModule.cs:ClipboardJSModule.CopyToClipboardAsync:ClipboardCopyTimedOut",
+        "Services/DevMode/ClipboardJSModule.cs:ClipboardJSModule.CopyToClipboardAsync:ClipboardPayloadRejected",
+        "Services/DevMode/RazorEmitter.cs:RazorEmitter.EmitStarterTemplate:StarterEmissionFailed",
+        "Services/DevMode/RazorEmitter.cs:RazorEmitter.EmitStarterTemplate:StarterEmissionLevelMismatch",
+        "Services/DevMode/RazorEmitter.cs:RazorEmitter.EmitStarterTemplate:StarterEmissionStaleMetadata",
+        "Services/ProjectionSlots/ProjectionSlotRegistry.cs:ProjectionSlotRegistry.Register:ProjectionSlotContractVersionDrift",
+        "Services/ProjectionTemplates/ProjectionTemplateRegistry.cs:ProjectionTemplateRegistry.Register:ProjectionTemplateContractVersionDrift",
+        "Services/ProjectionViewOverrides/ProjectionViewOverrideRegistry.cs:ProjectionViewOverrideRegistry.Register:ProjectionViewOverrideBuildDrift",
+        "Services/ProjectionViewOverrides/ProjectionViewOverrideRegistry.cs:ProjectionViewOverrideRegistry.Register:ProjectionViewOverrideContractVersionDrift",
+        "Shortcuts/ShortcutService.cs:ShortcutService.Register:ShortcutDuplicateRegistrationReplaced",
+        "State/CapabilityDiscovery/CapabilityDiscoveryEffects.cs:CapabilityDiscoveryEffects.HandleCapabilityVisited:CapabilitySeenPersistCancelled",
+        "State/CapabilityDiscovery/CapabilityDiscoveryEffects.cs:CapabilityDiscoveryEffects.HydrateSeenSetAsync:CapabilitySeenHydrateCancelled",
+        "State/CommandPalette/CommandPaletteEffects.cs:CommandPaletteEffects.CanSurfaceCommandAsync:PaletteCommandTypeUnresolved",
+        "State/CommandPalette/CommandPaletteEffects.cs:CommandPaletteEffects.HandlePaletteResultActivated:PaletteActivationRejectedByRouteFilter",
+        "State/CommandPalette/CommandPaletteEffects.cs:CommandPaletteEffects.HandlePaletteResultActivated:PaletteActivationWithoutTargetUrl",
+        "State/CommandPalette/CommandPaletteEffects.cs:CommandPaletteEffects.HandlePaletteResultActivated:PaletteCommandRouteMissing",
+        "State/CommandPalette/CommandPaletteEffects.cs:CommandPaletteEffects.HandleRecentRouteVisited:PaletteRecentRoutePersistCancelled",
+        "State/CommandPalette/CommandPaletteEffects.cs:CommandPaletteEffects.HandleRecentRouteVisited:PaletteRecentRoutePersistFailed",
+        "State/CommandPalette/CommandPaletteEffects.cs:CommandPaletteEffects.HandleRecentRouteVisited:PaletteRecentRoutePersistGateTimeout",
+        "State/CommandPalette/CommandPaletteEffects.cs:CommandPaletteEffects.HydrateRecentRoutesAsync:PaletteHydrationCancelled",
+        "State/CommandPalette/CommandPaletteEffects.cs:CommandPaletteEffects.HydrateRecentRoutesAsync:PaletteHydrationEmpty",
+        "State/CommandPalette/CommandPaletteEffects.cs:CommandPaletteEffects.HydrateRecentRoutesAsync:PaletteHydrationErrored",
+        "State/CommandPalette/CommandPaletteEffects.cs:CommandPaletteEffects.HydrateRecentRoutesAsync:PaletteRecentRouteEntriesRejected",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HandleCaptureGridState:DataGridPersistCancelled",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HandleCaptureGridState:DataGridPersistFailed",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HandleClearGridState:DataGridClearCancelled",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HandleClearGridState:DataGridClearFailed",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HandleRestoreGridState:DataGridOnDemandHydrateCancelled",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HandleRestoreGridState:DataGridOnDemandHydrateEmpty",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HandleRestoreGridState:DataGridOnDemandHydrateFailed",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HydrateAsync:DataGridHydrateCancelled",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HydrateAsync:DataGridHydrateKeyEnumerationFailed",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HydrateAsync:DataGridMalformedKeyPruneCancelled",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HydrateAsync:DataGridMalformedKeyPruneFailed",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HydrateAsync:DataGridMalformedStorageKeyRejected",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HydrateAsync:DataGridOutOfScopePruneCancelled",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HydrateAsync:DataGridOutOfScopePruneFailed",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HydrateAsync:DataGridOutOfScopeSnapshotPruned",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HydrateAsync:DataGridPerKeyHydrateCancelled",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HydrateAsync:DataGridPerKeyHydrateEmpty",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HydrateAsync:DataGridPerKeyHydrateFailed",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.HydrateAsync:DataGridPerKeySnapshotRejected",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.ResolveRegisteredBoundedContexts:DataGridRegistryEnumerationFailed",
+        "State/DataGridNavigation/DataGridNavigationEffects.cs:DataGridNavigationEffects.ResolveRegisteredBoundedContexts:DataGridRegistryUnavailable",
+        "State/DataGridNavigation/LoadedPageReducers.cs:LoadedPageReducers.ReduceLoadPageSucceeded:LoadedPageEvicted",
+        "State/Density/DensityEffects.cs:DensityEffects.HydrateAsync:DensityHydrationCancelled",
+        "State/Density/DensityEffects.cs:DensityEffects.HydrateAsync:DensityHydrationDeferred",
+        "State/Density/DensityEffects.cs:DensityEffects.HydrateAsync:DensityHydrationEmpty",
+        "State/Density/DensityEffects.cs:DensityEffects.HydrateAsync:DensityHydrationErrored",
+        "State/Density/DensityEffects.cs:DensityEffects.PersistAsync:DensityPersistCancelled",
+        "State/Density/DensityEffects.cs:DensityEffects.PersistAsync:DensityPersistFailed",
+        "State/Navigation/NavigationEffects.cs:NavigationEffects.HydrateAsync:NavigationHydrationCancelled",
+        "State/Navigation/NavigationEffects.cs:NavigationEffects.HydrateAsync:NavigationHydrationEmpty",
+        "State/Navigation/NavigationEffects.cs:NavigationEffects.HydrateAsync:NavigationHydrationErrored",
+        "State/Navigation/NavigationEffects.cs:NavigationEffects.HydrateAsync:NavigationRoutePrunedInvalid",
+        "State/Navigation/NavigationEffects.cs:NavigationEffects.HydrateAsync:NavigationRoutePrunedOutOfScope",
+        "State/Navigation/NavigationEffects.cs:NavigationEffects.IsUnregisteredBoundedContext:NavigationRegistryEnumerationFailed",
+        "State/Navigation/NavigationEffects.cs:NavigationEffects.WriteBlobAsync:NavigationPersistCancelled",
+        "State/Navigation/NavigationEffects.cs:NavigationEffects.WriteBlobAsync:NavigationPersistFailed",
+        "State/Navigation/ScopeReadinessGate.cs:ScopeReadinessGate.EvaluateAsync:ScopeReadinessStorageReadyDispatched",
+        "State/Theme/ThemeEffects.cs:ThemeEffects.HydrateAsync:ThemeHydrationCancelled",
+        "State/Theme/ThemeEffects.cs:ThemeEffects.HydrateAsync:ThemeHydrationEmpty",
+    ];
+
     private static readonly HashSet<string> LowSeverityMethodNames =
     [
         "LogTrace",
@@ -330,6 +411,15 @@ public sealed class SecurityLoggingGovernanceTests
             ParseLogLevel(entry.Level),
             entry.HasExceptionParameter,
             entry.Location)));
+        ExpectedMigratedDiagnosticCallSites
+            .Select(static site => site[(site.LastIndexOf(':') + 1)..])
+            .Order(StringComparer.Ordinal)
+            .ShouldBe(diagnosticEvents
+                .Where(static entry => entry.EventId is >= 6000 and <= 6072)
+                .Select(static entry => entry.EventName)
+                .OfType<string>()
+                .Order(StringComparer.Ordinal));
+        AssertMigratedDiagnosticCallSites(sources, ExpectedMigratedDiagnosticCallSites);
 
         int[] story11_18EventIds = [.. existingEvents
             .Concat(securityEvents)
@@ -543,6 +633,59 @@ public sealed class SecurityLoggingGovernanceTests
     }
 
     [Fact]
+    public void MigratedDiagnosticCallSiteDriftIsDetected()
+    {
+        const string requiredCall = """FrontComposerDiagnosticLog.ThemeHydrationEmpty(logger, "HFC2106");""";
+        const string requiredSite = "State/Theme/ThemeEffects.cs:ThemeEffects.Hydrate:ThemeHydrationEmpty";
+        SourceFile source = new(ShellSourceRoot + "/State/Theme/ThemeEffects.cs", """
+            using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
+            using Microsoft.Extensions.Logging;
+
+            internal static class ThemeEffects
+            {
+                static void Hydrate(ILogger logger)
+                {
+                    FrontComposerDiagnosticLog.ThemeHydrationEmpty(logger, "HFC2106");
+                    FrontComposerDiagnosticLog.ThemeHydrationCancelled(logger);
+                }
+
+                static void Unrelated(ILogger otherLogger) => FrontComposerDiagnosticLog.ThemeHydrationEmpty(otherLogger, "HFC2106");
+            }
+
+            internal static class UnrelatedThemeEffects
+            {
+                static void Hydrate(ILogger otherLogger) => FrontComposerDiagnosticLog.ThemeHydrationEmpty(otherLogger, "HFC2106");
+            }
+            """);
+
+        AssertMigratedDiagnosticCallSites([source], [requiredSite]);
+        SourceFile qualified = source with
+        {
+            Content = source.Content.Replace(
+                "FrontComposerDiagnosticLog.",
+                "global::Hexalith.FrontComposer.Shell.Infrastructure.Telemetry.FrontComposerDiagnosticLog.",
+                StringComparison.Ordinal),
+        };
+        AssertMigratedDiagnosticCallSites([qualified], [requiredSite]);
+
+        // Same event in another member or type cannot replace the original call.
+        AssertCountAfterEdit(string.Empty, 0);
+        AssertCountAfterEdit("Action notInvoked = () => " + requiredCall, 0);
+        AssertCountAfterEdit(requiredCall + requiredCall, 2);
+
+        void AssertCountAfterEdit(string replacement, int count)
+        {
+            SourceFile changed = source with
+            {
+                Content = source.Content.Replace(requiredCall, replacement, StringComparison.Ordinal),
+            };
+
+            Should.Throw<ShouldAssertException>(() => AssertMigratedDiagnosticCallSites([changed], [requiredSite]))
+                .Message.ShouldContain($"{requiredSite} (found {count})");
+        }
+    }
+
+    [Fact]
     public void ResidualWarningAndAboveLedger_DirectCalls_AreFullyMigrated()
     {
         SourceFile[] sources = LoadSources("src/Hexalith.FrontComposer.Shell");
@@ -592,23 +735,81 @@ public sealed class SecurityLoggingGovernanceTests
         }
     }
 
+    private static void AssertMigratedDiagnosticCallSites(IEnumerable<SourceFile> sources, string[] expectedSites)
+    {
+        string prefix = ShellSourceRoot + "/";
+        HashSet<string> expectedPaths = expectedSites
+            .Select(site => prefix + site[..site.IndexOf(':')])
+            .ToHashSet(StringComparer.Ordinal);
+        Dictionary<string, int> counts = sources
+            .Where(source => expectedPaths.Contains(source.Path))
+            .SelectMany(FindDiagnosticWrapperCallSites)
+            .GroupBy(site => $"{site.MemberKey[prefix.Length..]}:{site.MethodName}", StringComparer.Ordinal)
+            .ToDictionary(static group => group.Key, static group => group.Count(), StringComparer.Ordinal);
+
+        string[] differences = [.. expectedSites
+            .Select(site => (Site: site, Count: counts.GetValueOrDefault(site)))
+            .Where(static entry => entry.Count != 1)
+            .Select(static entry => $"{entry.Site} (found {entry.Count})")];
+        differences.ShouldBeEmpty("Each reviewed Story 11.21 call site must retain exactly one diagnostic invocation.");
+    }
+
     private static IEnumerable<GeneratedLogCallSite> FindWarningWrapperCallSites(SourceFile source)
     {
-        SyntaxTree tree = Parse(source);
-        foreach (InvocationExpressionSyntax invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+        foreach (InvocationExpressionSyntax invocation in FindInvocations(Parse(source)))
         {
-            if (invocation.Expression is not MemberAccessExpressionSyntax
+            if (invocation.Expression is MemberAccessExpressionSyntax
                 {
-                    Expression: IdentifierNameSyntax { Identifier.ValueText: "FrontComposerWarningLog" },
+                    Expression: IdentifierNameSyntax { Identifier.ValueText: nameof(FrontComposerWarningLog) },
                     Name: SimpleNameSyntax methodName,
                 })
+            {
+                yield return new(source.Path, FindContainingMember(invocation), methodName.Identifier.ValueText);
+            }
+        }
+    }
+
+    private static IEnumerable<GeneratedLogCallSite> FindDiagnosticWrapperCallSites(SourceFile source)
+    {
+        SemanticContext context = CreateSemanticContext(source);
+        INamedTypeSymbol? wrapper = context.Model.Compilation.GetTypeByMetadataName(typeof(FrontComposerDiagnosticLog).FullName!);
+        if (wrapper is null || wrapper.Locations.Any(static location => location.IsInSource))
+        {
+            yield break;
+        }
+
+        foreach (InvocationExpressionSyntax invocation in FindInvocations(context.Tree))
+        {
+            if (invocation.Expression is not MemberAccessExpressionSyntax access
+                || wrapper.GetMembers(access.Name.Identifier.ValueText).IsEmpty
+                || !SymbolEqualityComparer.Default.Equals(context.Model.GetSymbolInfo(access.Expression).Symbol, wrapper))
             {
                 continue;
             }
 
-            yield return new(source.Path, FindContainingMember(invocation), methodName.Identifier.ValueText);
+            // Inventory the production method body, not a local delegate or function
+            // that may never be called. This is a call-site check, not a reachability proof.
+            SyntaxNode? scope = invocation.Ancestors().FirstOrDefault(static ancestor => ancestor is
+                MethodDeclarationSyntax or ConstructorDeclarationSyntax or LocalFunctionStatementSyntax or AnonymousFunctionExpressionSyntax);
+            string? methodName = scope switch
+            {
+                MethodDeclarationSyntax method => method.Identifier.ValueText,
+                ConstructorDeclarationSyntax constructor => constructor.Identifier.ValueText,
+                _ => null,
+            };
+            if (methodName is null || scope is null)
+            {
+                continue;
+            }
+
+            IEnumerable<string> declaringTypes = scope.Ancestors().OfType<TypeDeclarationSyntax>().Reverse()
+                .Select(static type => type.Identifier.ValueText);
+            yield return new(source.Path, $"{string.Join('.', declaringTypes)}.{methodName}", access.Name.Identifier.ValueText);
         }
     }
+
+    private static IEnumerable<InvocationExpressionSyntax> FindInvocations(SyntaxTree tree)
+        => tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>();
 
     private static string FindContainingMember(InvocationExpressionSyntax invocation)
     {
