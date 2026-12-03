@@ -536,8 +536,31 @@ CASE_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 
 
 def load_cases(cases_file: Path) -> list[dict]:
-    data = read_json(cases_file)
+    # Mark only objects that repeat a tracked decoded key. When an unrelated
+    # field takes its last value, earlier object trees can be released normally.
+    class ObjectWithRepeatedFields(dict):
+        __slots__ = ("repeated_fields",)
+
+        def __init__(self, members: dict[str, object], repeated_fields: set[str]) -> None:
+            super().__init__(members)
+            self.repeated_fields = repeated_fields
+
+    def decode_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        members: dict[str, object] = {}
+        repeated: set[str] = set()
+        for key, value in pairs:
+            if key in {"id", "cases"} and key in members:
+                repeated.add(key)
+            members[key] = value
+        return ObjectWithRepeatedFields(members, repeated) if repeated else members
+
+    def repeats_member(members: dict[str, object], key: str) -> bool:
+        return isinstance(members, ObjectWithRepeatedFields) and key in members.repeated_fields
+
+    data = json.loads(cases_file.read_text(encoding="utf-8"), object_pairs_hook=decode_object)
     if isinstance(data, dict) and "cases" in data:
+        if repeats_member(data, "cases"):
+            raise ValueError("cases file wrapper has duplicate 'cases' properties")
         cases = data["cases"]
     elif isinstance(data, list):
         cases = data
@@ -549,6 +572,8 @@ def load_cases(cases_file: Path) -> list[dict]:
     for index, case in enumerate(cases, start=1):
         if not isinstance(case, dict):
             raise ValueError(f"case {index} must be an object with an id")
+        if repeats_member(case, "id"):
+            raise ValueError(f"case {index} has duplicate 'id' properties")
         if "id" not in case:
             raise ValueError(f"case {index} is missing the required id")
         case_id = case["id"]

@@ -11690,9 +11690,13 @@ resolution: Keep unverified legacy help files untouched by registry merge and le
 
 ## Deferred from: DW-1825 review (2026-12-03)
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1825-validate-eval-case-ids.md`
-  summary: Reject ambiguous duplicate case ID properties in raw eval manifests.
-  evidence: The existing JSON decoder silently keeps the last id member of one object before row-level policy runs. A separate raw decoding change needs a deliberate duplicate-property contract.
+### DW-1993: Reject ambiguous duplicate case ID properties in raw eval manifests.
+
+origin: migrated from legacy ledger (Deferred from: DW-1825 review (2026-12-03))
+source_spec: `_bmad-output/implementation-artifacts/spec-dw-1825-validate-eval-case-ids.md`
+reason: The existing JSON decoder silently keeps the last id member of one object before row-level policy runs. A separate raw decoding change needs a deliberate duplicate-property contract.
+status: done 2026-12-03
+resolution: Reject duplicate decoded case id and top-level wrapper cases members before selection or adapter work, without changing unrelated JSON field decoding.
 
 ## Deferred from: DW-1828 review (2026-12-03)
 

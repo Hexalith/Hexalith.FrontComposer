@@ -56,6 +56,69 @@ def test_duplicate_ids_fail_even_when_neither_case_is_selected(
     assert not output.exists()
 
 
+@pytest.mark.parametrize("wrapped", [False, True])
+@pytest.mark.parametrize("second_key", ['"id"', r'"\u0069\u0064"'])
+def test_duplicate_id_properties_fail_even_in_unselected_case(
+        tmp_path, monkeypatch, capsys, wrapped, second_key):
+    cases = (
+        '[{"id": "selected"}, {"id": "do-not-print-me", ' + second_key + ': "avoid-echoing-the-second-id"}]'
+    )
+    manifest = '{"cases": ' + cases + '}' if wrapped else cases
+    output, args = evaluation(tmp_path, [])
+    Path(args[1]).write_text(manifest, encoding="utf-8")
+
+    def unexpected_work(*args):
+        pytest.fail("fixture planning or adapter lookup started for an ambiguous manifest")
+
+    monkeypatch.setattr(run_evals, "find_adapter", unexpected_work)
+    monkeypatch.setattr(run_evals, "resolve_fixtures", unexpected_work)
+
+    assert run_evals.main(args + ["--case-ids", "selected"]) == 2
+    diagnostic = capsys.readouterr().err
+    assert "case 2 has duplicate 'id' properties" in diagnostic
+    assert "do-not-print-me" not in diagnostic
+    assert "avoid-echoing-the-second-id" not in diagnostic
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("second_key", ['"cases"', r'"ca\u0073es"'])
+def test_duplicate_wrapper_properties_cannot_hide_earlier_case_list(
+        tmp_path, monkeypatch, capsys, second_key):
+    output, args = evaluation(tmp_path, [])
+    Path(args[1]).write_text(
+        '{"cases": [{"id": "one", "id": "two"}], ' + second_key + ': [{"id": "selected"}]}',
+        encoding="utf-8",
+    )
+    def unexpected_work(*args):
+        pytest.fail("fixture planning or adapter lookup started for an ambiguous manifest")
+
+    monkeypatch.setattr(run_evals, "find_adapter", unexpected_work)
+    monkeypatch.setattr(run_evals, "resolve_fixtures", unexpected_work)
+
+    assert run_evals.main(args + ["--case-ids", "selected"]) == 2
+    assert "duplicate 'cases' properties" in capsys.readouterr().err
+    assert not output.exists()
+
+
+def test_single_escaped_identity_keys_are_accepted(tmp_path):
+    manifest = tmp_path / "cases.json"
+    manifest.write_text(r'{"ca\u0073es": [{"\u0069d": "Only-1"}]}', encoding="utf-8")
+    assert run_evals.load_cases(manifest) == [{"id": "Only-1"}]
+
+
+def test_unrelated_duplicate_properties_retain_existing_decoding(tmp_path):
+    manifest = tmp_path / "cases.json"
+    manifest.write_text(
+        '{"id": "first", "id": "second", "cases": ['
+        '{"id": "selected", "input": "first", "input": "last", '
+        '"metadata": {"id": "first", "id": "last", "cases": [], "cases": [1]}}]}',
+        encoding="utf-8",
+    )
+    assert run_evals.load_cases(manifest) == [
+        {"id": "selected", "input": "last", "metadata": {"id": "last", "cases": [1]}},
+    ]
+
+
 @pytest.mark.parametrize(("invalid", "rule"), [
     ({}, "missing the required id"),
     ({"id": {"nested": ["do-not-print-me"]}}, "must be a string"),

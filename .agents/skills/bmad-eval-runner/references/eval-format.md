@@ -20,11 +20,15 @@ A case is the unit of evaluation. Every case is `input + rubric + optional state
 
 Field semantics:
 
-- `id`: required stable string used as the case's folder name in the run. Use 1–255 ASCII letters, digits, hyphens, underscores, or dots. Start with a letter or digit, do not end with a dot, and avoid Windows device names such as `AUX` or `NUL.txt`. IDs must be unique regardless of letter case across the entire manifest. Their original spelling is preserved in paths and results. To run a subset, pass an exact, case-sensitive list such as `--case-ids A1,create-1`. Every comma-separated entry must be nonempty and match an ID in the manifest.
+- `id`: required stable string used as the case's folder name in the run. Use 1–255 ASCII letters, digits, hyphens, underscores, or dots. Start with a letter or digit, do not end with a dot, and avoid Windows device names such as `AUX` or `NUL.txt`. The case object must contain exactly one `id` property. JSON-escaped equivalents count as the same property. IDs must be unique regardless of letter case across the entire manifest. Their original spelling is preserved in paths and results. To run a subset, pass an exact, case-sensitive list such as `--case-ids A1,create-1`. Every comma-separated entry must be nonempty and match an ID in the manifest.
 - `input`: the realistic, messy user request. Use real file paths, company names, typos, and casual speech, because a polished input tests a situation the skill rarely meets. The runner sends this verbatim to the invocation, after prepending any `state_prefix`.
 - `rubric`: a list of named expectations, each gradeable to `{text, passed, evidence}` by the grader. The strong-versus-weak taxonomy below decides whether each one is worth keeping.
 - `state_prefix`: optional bracketed prime that places the skill mid-workflow (see below). Null or absent means the skill starts cold.
 - `files`: optional fixture paths staged into the case's clean working directory before the run. Use distinct, nonempty relative file paths without parent traversal. A bare filename lands at the workspace root, and a nested path keeps its directory structure. Sources resolve against `--project-root`, then the cases file's directory, then the primary `--skill-path` for every configuration. Resolved sources must stay inside those roots, and destinations must be new files inside the case workspace. All selected fixtures are staged before any adapter starts. An otherwise valid missing fixture still produces a warning.
+
+Supply the manifest as an array of cases or as an object with exactly one
+`cases` property containing that array. Repeated `cases` properties, including
+JSON-escaped equivalents, are rejected before selection.
 
 For trigger cases the shape is lighter: a `query` and a `should_trigger` boolean, because there is no artifact to grade, only whether the skill fired. Those cases are covered in `platform-adapter.md` and `description-optimization.md`.
 
