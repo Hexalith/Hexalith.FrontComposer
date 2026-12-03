@@ -43,11 +43,19 @@ on the fallback approval and expiry. Set the expiry no more than 365 days
 after its approval instant. The record is invalid on and after the expiry
 instant. The helper also rejects approvals that are 365 days old or older
 and verifies the recorded fingerprint. The fallback fingerprint includes
-the helper version. Upgrading to 4.3.3 requires evidence prepared and sealed
-with the new helper and fresh owner approval for the new fingerprint.
-Classification never rewrites an earlier approval to match. An invalid or
-expired record does not authorize publishing. These limits do not lift the
-release halt or replace the separate rules for GOV-1.
+the helper version. A helper upgrade, including 4.4.0, requires evidence
+prepared and sealed with the new helper and fresh owner approval for the new
+fingerprint. Classification never rewrites an earlier approval to match.
+An invalid or expired record does not authorize publishing. These limits do
+not lift the release halt or replace the separate rules for GOV-1.
+
+In `release-readiness.json`, the `approval_matrix` row for
+`attestation-fallback` lists the required `fallback_record` member names
+in `evidence_fields`. The existing `evidence` prose remains available for
+display. The `fallback_record.evidence` member points to the required file,
+which defaults to `attestation-unavailable.md`. The field list is descriptive
+metadata, not an approval or proof that evidence exists. It does not change
+earlier readiness decisions or confer publishing permission.
 
 ## Trusted publishing policy
 

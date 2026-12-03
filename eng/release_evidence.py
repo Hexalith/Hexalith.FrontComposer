@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as dt
 import fnmatch
 import hashlib
@@ -38,7 +39,8 @@ from typing import Any
 # 4.3.1: validate release evidence field types and inspect only unconditional project properties.
 # 4.3.2: preserve incident evidence and distinguish budget and local retry outcomes.
 # 4.3.3: bound the unsupported-attestation fallback expiry relative to its approval.
-__version__ = "4.3.3"
+# 4.4.0: expose the required fallback-record fields in the readiness approval matrix.
+__version__ = "4.4.0"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -176,6 +178,21 @@ FALLBACK_INVALIDATION_FILES = [
     "deps.nuget.props",
 ]
 
+# Required fallback-record keys, in validation and approval-matrix order.
+_REQUIRED_FALLBACK_RECORD_FIELDS = (
+    "affected_artifact",
+    "approved_at",
+    "approver",
+    "evidence",
+    "expires_at",
+    "reason",
+    "release_note_impact",
+    "reopen_event",
+    "scope",
+    "approved_against_fingerprints_sha256",
+)
+
+
 # CR-12-4-D7 (round-5): the AC26 approval matrix is now a machine-readable constant
 # emitted in `classify_release_payload` so consumers can enumerate the seven approval-
 # dependent action types without parsing prose. Each entry binds: the action, the
@@ -252,6 +269,7 @@ APPROVAL_MATRIX = [
             "fallback_record",
         ],
         "evidence": "attestation-unavailable.md plus sealed fallback_record (affected_artifact, approved_at, approver, evidence, expires_at, reason, release_note_impact, reopen_event, scope, live approved_against_fingerprints_sha256)",
+        "evidence_fields": list(_REQUIRED_FALLBACK_RECORD_FIELDS),
         "effect": "fallback",
         "fallback_action": None,
     },
@@ -2375,21 +2393,9 @@ def fallback_complete(
     Callers that omit `package_set` retain the prior behavior (compare against
     `fingerprints` only).
     """
-    required = [
-        "affected_artifact",
-        "approved_at",
-        "approver",
-        "evidence",
-        "expires_at",
-        "reason",
-        "release_note_impact",
-        "reopen_event",
-        "scope",
-        "approved_against_fingerprints_sha256",
-    ]
     missing = []
     invalid = []
-    for field in required:
+    for field in _REQUIRED_FALLBACK_RECORD_FIELDS:
         value = fallback.get(field)
         if value is None or (isinstance(value, str) and not value.strip()):
             missing.append(field)
@@ -2809,18 +2815,7 @@ def classify_release_payload(
                 fallback_reasons.append("GitHub artifact attestation unavailable; approved unsupported-attestation fallback is in force")
                 fallback_record = {
                     key: sanitize(fallback.get(key, ""))
-                    for key in [
-                        "affected_artifact",
-                        "approved_at",
-                        "approver",
-                        "evidence",
-                        "expires_at",
-                        "reason",
-                        "release_note_impact",
-                        "reopen_event",
-                        "scope",
-                        "approved_against_fingerprints_sha256",
-                    ]
+                    for key in _REQUIRED_FALLBACK_RECORD_FIELDS
                 }
             else:
                 blocking.append(fallback_diagnostic or "unsupported-attestation fallback is missing, stale, or incomplete")
@@ -2959,8 +2954,8 @@ def classify_release_payload(
         # CR-12-4-D7 (round-5): emit the AC26 approval matrix as a top-level field so
         # consumers can enumerate the seven approval-dependent action types without
         # parsing the story-doc prose. The matrix is the constant `APPROVAL_MATRIX`
-        # defined at module scope.
-        "approval_matrix": APPROVAL_MATRIX,
+        # defined at module scope. Each result gets its own copy of the metadata.
+        "approval_matrix": copy.deepcopy(APPROVAL_MATRIX),
         "advisory_artifacts": [
             "release-evidence/release-readiness.json",
             "release-evidence/test-results.json",

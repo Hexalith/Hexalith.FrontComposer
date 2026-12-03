@@ -906,13 +906,14 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         evidence = json.loads((REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json").read_text())["base_evidence"]
         evidence["manifest"] = manifest
         now = dt.datetime.now(dt.timezone.utc)
-        owner_digest = HELPER.fallback_v2_digest(
-            HELPER.fallback_invalidation_fingerprints(self.root),
-            package_set=manifest["package_set_fingerprint"],
-            dependency_graph_digest=manifest["dependency_graph"]["graph_digest"],
-            dependency_policy_sha256=manifest["dependency_policy"]["sha256"],
-            workflow_definition_digest=manifest["workflow_provenance"]["definition_digest"],
-        )
+        fingerprints = HELPER.fallback_invalidation_fingerprints(self.root)
+        digest_inputs = {
+            "package_set": manifest["package_set_fingerprint"],
+            "dependency_graph_digest": manifest["dependency_graph"]["graph_digest"],
+            "dependency_policy_sha256": manifest["dependency_policy"]["sha256"],
+            "workflow_definition_digest": manifest["workflow_provenance"]["definition_digest"],
+        }
+        owner_digest = HELPER.fallback_v2_digest(fingerprints, **digest_inputs)
         evidence["attestation"] = {
             "status": "approved-unsupported",
             "fallback": {
@@ -938,9 +939,11 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         decision = json.loads(output.read_text())
         self.assertTrue(decision["publish_authorized"])
         self.assertEqual(owner_digest, decision["fallback_record"]["approved_against_fingerprints_sha256"])
+        fallback_gate = next(row for row in decision["approval_matrix"] if row["action"] == "attestation-fallback")
+        self.assertCountEqual(fallback_gate["evidence_fields"], decision["fallback_record"].keys())
         for field in (
             "dependency_graph", "dependency_policy", "workflow_provenance",
-            "approval-missing", "approval-overlong", "approval-expiry-utc-range",
+            "approval-missing", "approval-overlong", "approval-expiry-utc-range", "approval-before-helper-upgrade",
         ):
             with self.subTest(field=field):
                 changed = copy.deepcopy(evidence)
@@ -953,6 +956,12 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
                 elif field == "approval-expiry-utc-range":
                     changed["attestation"]["fallback"]["expires_at"] = "0001-01-01T00:00:00+01:00"
                     expected_diagnostic = "expires_at is out of range when converted to UTC"
+                elif field == "approval-before-helper-upgrade":
+                    previous_fingerprints = {**fingerprints, "helper_version": hashlib.sha256(b"4.3.3").hexdigest()}
+                    changed["attestation"]["fallback"]["approved_against_fingerprints_sha256"] = (
+                        HELPER.fallback_v2_digest(previous_fingerprints, **digest_inputs)
+                    )
+                    expected_diagnostic = "drifted release definition"
                 else:
                     key = {"dependency_graph": "graph_digest", "dependency_policy": "sha256", "workflow_provenance": "definition_digest"}[field]
                     changed["manifest"][field][key] = "9" * 64
@@ -1122,6 +1131,53 @@ class ReleaseEvidenceCliInputTests(unittest.TestCase):
                     decision["grouped_reasons"]["blocking"],
                 )
 
+    def test_classify_release_exposes_fallback_evidence_fields_in_approval_matrix(self) -> None:
+        result = self.run_cli(
+            "classify-release", "--root", str(self.root), "--output", str(self.output),
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        decision = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual("frontcomposer.release-readiness.v1", decision["decision_contract"])
+        self.assertFalse(decision["publish_authorized"])
+        self.assertIsNone(decision["fallback_record"])
+
+        matrix = decision["approval_matrix"]
+        self.assertEqual([
+            "nuget-publish", "exact-source-tag-push", "github-release-create", "attestation-upload",
+            "attestation-fallback", "partial-publish-recovery", "rerun-after-failed-or-partial-release",
+        ], [row["action"] for row in matrix])
+        self.assertEqual(["attestation-fallback"], [row["action"] for row in matrix if "evidence_fields" in row])
+
+        gate = next(row for row in matrix if row["action"] == "attestation-fallback")
+        self.assertEqual(
+            "attestation-unavailable.md plus sealed fallback_record (affected_artifact, approved_at, "
+            "approver, evidence, expires_at, reason, release_note_impact, reopen_event, scope, "
+            "live approved_against_fingerprints_sha256)",
+            gate["evidence"],
+        )
+        self.assertEqual([
+            "affected_artifact",
+            "approved_at",
+            "approver",
+            "evidence",
+            "expires_at",
+            "reason",
+            "release_note_impact",
+            "reopen_event",
+            "scope",
+            "approved_against_fingerprints_sha256",
+        ], gate["evidence_fields"])
+
+    def test_classification_returns_independent_approval_evidence_fields(self) -> None:
+        first = HELPER.classify_release_payload({}, self.root, verify_drift=False)
+        gate = next(row for row in first["approval_matrix"] if row["action"] == "attestation-fallback")
+        original_fields = gate["evidence_fields"].copy()
+        gate["evidence_fields"].clear()
+
+        later = HELPER.classify_release_payload({}, self.root, verify_drift=False)
+        later_gate = next(row for row in later["approval_matrix"] if row["action"] == "attestation-fallback")
+        self.assertEqual(original_fields, later_gate["evidence_fields"])
+
     def test_fallback_accepts_nested_file_named_like_evidence_root(self) -> None:
         evidence_root = self.root / "release-evidence"
         nested = evidence_root / evidence_root.name / "approval.md"
@@ -1142,6 +1198,12 @@ class ReleaseEvidenceCliInputTests(unittest.TestCase):
         fallback = self.fallback_record()
         self.assertEqual((True, None), HELPER.fallback_complete(fallback))
         for field in fallback:
+            with self.subTest(field=field, state="missing"):
+                incomplete = {key: value for key, value in fallback.items() if key != field}
+                self.assertEqual(
+                    (False, f"fallback missing required field(s): {field}"),
+                    HELPER.fallback_complete(incomplete),
+                )
             for value in (42, False, ["approval"]):
                 with self.subTest(field=field, value=value):
                     complete, diagnostic = HELPER.fallback_complete({**fallback, field: value})
