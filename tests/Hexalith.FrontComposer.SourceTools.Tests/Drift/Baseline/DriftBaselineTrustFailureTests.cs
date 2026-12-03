@@ -150,29 +150,58 @@ public sealed class DriftBaselineTrustFailureTests {
             .ShouldBeTrue("P10 — oversize comparison must use UTF-8 byte count, not char count.");
     }
 
-    [Fact()]
-    public void Utf8Bom_OnValidBaseline_ParsesAsValid_NoTrustFailure() {
-        // Story 9-1 review P11: `JsonDocument.Parse` rejects UTF-8 BOM, so the loader strips it
-        // before parsing. Prefix a valid baseline with U+FEFF and assert no HFC1060 fires.
-        const string source = """
-            using Hexalith.FrontComposer.Contracts.Attributes;
-            namespace TestDomain;
-            [BoundedContext("Orders")]
-            [Projection]
-            public partial class OrderProjection { public string Id { get; set; } = string.Empty; }
-            """;
-        const string baselineBody = """
+    private const string BomComparisonSource = """
+        using Hexalith.FrontComposer.Contracts.Attributes;
+        namespace TestDomain;
+        [BoundedContext("Orders")]
+        [Projection]
+        public partial class OrderProjection { public string Id { get; set; } = string.Empty; }
+        """;
+    private const string BomComparisonBaseline = """
+        { "schemaVersion": "frontcomposer.generated-ui-baseline.v1",
+          "algorithm": "frontcomposer-structural-v1",
+          "contracts": [{ "family": "projection", "type": "TestDomain.OrderProjection", "boundedContext": "Orders",
+            "properties": [{ "name": "Id", "category": "String", "nullable": true }] }] }
+        """;
+
+    [Theory()]
+    [InlineData("\uFEFF")]
+    [InlineData("\u00EF\u00BB\u00BF")]
+    public void Utf8Bom_OnValidBaseline_ReportsExpectedNullabilityDrift(string bom) {
+        IReadOnlyList<Diagnostic> diagnostics = Run(BomComparisonSource, bom + BomComparisonBaseline);
+
+        diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error).ShouldBeFalse();
+        Diagnostic drift = diagnostics.Where(d => d.Id == "HFC1065").ShouldHaveSingleItem();
+        drift.Severity.ShouldBe(DiagnosticSeverity.Warning);
+        drift.GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldContain("changed nullability for 'Id'");
+    }
+
+    [Theory()]
+    [InlineData("\uFEFF", false)]
+    [InlineData("\uFEFF{", false)]
+    [InlineData("\u00EF", false)]
+    [InlineData("\u00EF\u00BB", false)]
+    [InlineData("\u00EF\u00BB\u00BF", false)]
+    [InlineData("\u01EF\u01BB\u01BF", true)]
+    public void MalformedBomBaseline_FailsClosed(string prefix, bool appendValidJson) {
+        // The last case shares low bytes with the compatibility form, but is not a BOM.
+        const string baseline = """
             { "schemaVersion": "frontcomposer.generated-ui-baseline.v1",
               "algorithm": "frontcomposer-structural-v1",
-              "contracts": [{ "family": "projection", "type": "TestDomain.OrderProjection", "boundedContext": "Orders",
-                "properties": [{ "name": "Id", "category": "String", "nullable": false }] }] }
+              "contracts": [] }
             """;
-        string bomBaseline = "﻿" + baselineBody;
 
-        IReadOnlyList<Diagnostic> diagnostics = Run(source, bomBaseline);
+        // The valid sibling would emit drift if comparison ran after the malformed input.
+        IReadOnlyList<Diagnostic> diagnostics = RunWithMultipleBaselines(
+            BomComparisonSource,
+            ("frontcomposer.drift-baseline-valid.json", BomComparisonBaseline),
+            ("frontcomposer.drift-baseline-malformed.json", appendValidJson ? prefix + baseline : prefix));
 
-        diagnostics.Any(d => d.Id is "HFC1060" or "HFC1061" or "HFC1062")
-            .ShouldBeFalse("P11 — UTF-8 BOM-prefixed valid baseline must parse cleanly (no malformed/schema/algorithm error).");
+        Diagnostic failure = diagnostics
+            .Where(d => d.Severity == DiagnosticSeverity.Error || d.Id is "HFC1065" or "HFC1066")
+            .ShouldHaveSingleItem();
+        failure.Id.ShouldBe("HFC1060");
+        failure.Severity.ShouldBe(DiagnosticSeverity.Error);
     }
 
     [Fact()]

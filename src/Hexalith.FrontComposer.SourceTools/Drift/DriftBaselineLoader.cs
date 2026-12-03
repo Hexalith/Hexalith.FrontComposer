@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace Hexalith.FrontComposer.SourceTools.Drift;
 
 internal static class DriftBaselineLoader {
-    private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
+    private const string Utf8BomAsLatin1 = "\u00EF\u00BB\u00BF";
 
     internal static DriftBaselineLoadResult Load(ImmutableArray<DriftBaselineInput> inputs, DriftOptions options) {
         ImmutableArray<DriftDiagnosticFact>.Builder diagnostics = ImmutableArray.CreateBuilder<DriftDiagnosticFact>();
@@ -202,16 +202,13 @@ internal static class DriftBaselineLoader {
     }
 
     private static string StripUtf8Bom(string text) {
-        if (text.Length > 0 && text[0] == '﻿') {
+        if (text.Length > 0 && text[0] == '\uFEFF') {
             return text.Substring(1);
         }
 
-        // Defensive: also strip the literal BOM byte sequence if it survived as UTF-8 chars.
-        if (text.Length >= Utf8Bom.Length
-            && (byte)text[0] == Utf8Bom[0]
-            && (byte)text[1] == Utf8Bom[1]
-            && (byte)text[2] == Utf8Bom[2]) {
-            return text.Substring(Utf8Bom.Length);
+        // Preserve the literal three-character compatibility form without narrowing Unicode.
+        if (text.StartsWith(Utf8BomAsLatin1, StringComparison.Ordinal)) {
+            return text.Substring(Utf8BomAsLatin1.Length);
         }
 
         return text;
