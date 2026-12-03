@@ -35,7 +35,8 @@ every config would measure the bare model.
 
 Fixtures: each path in a case's `files` list is staged into the case cwd at
 its own relative path. Sources resolve against --project-root, then the cases
-file's directory, then as absolute paths.
+file's directory, then the primary --skill-path. Sources and destinations
+must remain inside their respective roots.
 
 Isolation: the subprocess env is built from scratch, never inherited. It
 holds PATH, a fresh empty HOME at <case>/.home, CLAUDE_CONFIG_DIR inside
@@ -93,7 +94,7 @@ import time
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 
 # --- small self-contained helpers (no Docker/keychain imports) -------------
@@ -201,23 +202,49 @@ def stage_skill(skill_path: Path, cwd: Path, skills_subdir: str) -> Path:
     return dest
 
 
-def resolve_fixtures(files: list, project_root: Path,
-                     cases_dir: Path) -> list[tuple[Path, str]]:
+def fixture_relative_path(entry: str) -> Path:
+    """Return a fixture path that can be joined safely on every host."""
+    if not isinstance(entry, str) or not entry.strip():
+        raise ValueError("fixture paths must be nonempty strings")
+    path = Path(entry)
+    windows_path = PureWindowsPath(entry)
+    if (not path.parts or path.anchor or windows_path.anchor
+            or ".." in path.parts or ".." in windows_path.parts):
+        raise ValueError(
+            f"fixture path must be relative without parent traversal: {entry!r}")
+    return path
+
+
+def resolve_fixtures(files: list | None, project_root: Path, cases_dir: Path,
+                     skill_root: Path) -> list[tuple[Path, str]]:
     """Map each `files` entry to (source, dest-relative-path).
 
     The entry's own relative path is preserved inside the cwd, so a bare
     filename lands at the workspace root and a nested path keeps its
     directory structure — matching the path the case input references.
     """
+    if files is None:
+        return []
+    if not isinstance(files, list):
+        raise ValueError("fixture files must be a list of relative paths")
+    roots = tuple(dict.fromkeys(root.resolve() for root in
+                               (project_root, cases_dir, skill_root)))
     out: list[tuple[Path, str]] = []
-    for entry in files or []:
-        entry = str(entry)
-        for candidate in (
-            (project_root / entry).resolve(),
-            (cases_dir / entry).resolve(),
-            Path(entry).resolve(),
-        ):
+    destinations: set[Path] = set()
+    directories: set[Path] = set()
+    for entry in files:
+        relative = fixture_relative_path(entry)
+        for root in roots:
+            candidate = (root / relative).resolve()
+            if not any(candidate.is_relative_to(allowed) for allowed in roots):
+                raise ValueError(
+                    f"fixture source resolves outside the allowed roots: {entry!r}")
             if candidate.is_file():
+                if (relative in destinations or relative in directories
+                        or any(parent in destinations for parent in relative.parents)):
+                    raise ValueError(f"conflicting fixture destination: {entry!r}")
+                destinations.add(relative)
+                directories.update(relative.parents)
                 out.append((candidate, entry))
                 break
         else:
@@ -226,10 +253,28 @@ def resolve_fixtures(files: list, project_root: Path,
 
 
 def stage_fixtures(fixtures: list[tuple[Path, str]], cwd: Path) -> None:
+    if not fixtures:
+        return
+    root = cwd.resolve()
+    if root != cwd.absolute():
+        raise ValueError("fixture workspace must not redirect through a symlink")
     for src, dest_rel in fixtures:
-        dest = cwd / dest_rel
+        # Source paths were canonicalized under allowed roots during preflight.
+        # A redirect added since then cannot silently change the staged input.
+        if src.resolve() != src or not src.is_file():
+            raise ValueError(f"fixture source changed after validation: {dest_rel!r}")
+        dest = root / fixture_relative_path(dest_rel)
+        resolved = dest.resolve()
+        if resolved == root or not resolved.is_relative_to(root):
+            raise ValueError(
+                f"fixture destination resolves outside the case workspace: {dest_rel!r}")
+        if resolved != dest:
+            raise ValueError(f"fixture destination must not redirect: {dest_rel!r}")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dest)
+        # Exclusive creation also rejects existing hard links and regular files.
+        with src.open("rb") as source, dest.open("xb") as target:
+            shutil.copyfileobj(source, target)
+        shutil.copystat(src, dest)
 
 
 # --- case composition -------------------------------------------------------
@@ -322,13 +367,11 @@ def account_transcript(transcript_text: str) -> dict:
 
 def run_case(case: dict, case_dir: Path, run_dir: Path,
              adapter: dict | None, timeout: int, config: str,
-             skill_path: Path | None,
-             fixtures: list[tuple[Path, str]]) -> dict:
+             skill_path: Path | None) -> dict:
     case_id = str(case.get("id", "unnamed"))
     cwd = case_dir / "cwd"
     cwd.mkdir(parents=True, exist_ok=True)
 
-    stage_fixtures(fixtures, cwd)
     if skill_path is not None:
         skills_subdir = (adapter or {}).get("skill_dir", ".claude/skills")
         stage_skill(skill_path, cwd, skills_subdir)
@@ -523,6 +566,17 @@ def main(argv: list[str] | None = None) -> int:
         wanted = {x.strip() for x in args.case_ids.split(",") if x.strip()}
         cases = [c for c in cases if str(c.get("id")) in wanted]
 
+    # Validate selected fixtures before any adapter job or output directory.
+    # All configurations must see the same inputs for a fair comparison.
+    fixture_plans: list[list[tuple[Path, str]]] = []
+    for case in cases:
+        try:
+            fixture_plans.append(resolve_fixtures(
+                case.get("files", []), project_root, cases_file.parent, skill_path))
+        except (ValueError, OSError, RuntimeError) as e:
+            print(f"invalid fixtures for case {case.get('id')!r}: {e}", file=sys.stderr)
+            return 2
+
     adapter_path = find_adapter(args.adapter, cases_file)
     adapter: dict | None = None
     adapter_note = "none"
@@ -563,22 +617,30 @@ def main(argv: list[str] | None = None) -> int:
               f"{args.runs} runs, mode={args.mode}, run_dir={run_dir}",
               file=sys.stderr)
 
-    jobs: list[tuple[str, dict, Path, Path | None]] = []
+    jobs: list[tuple[str, dict, Path, Path | None, list[tuple[Path, str]]]] = []
     for config_name, config_skill in configs:
-        for c in cases:
+        for c, fixtures in zip(cases, fixture_plans):
             base = run_dir / config_name / str(c.get("id", "unnamed"))
             for i in range(max(1, args.runs)):
                 case_dir = base / f"run-{i + 1}" if args.runs > 1 else base
-                jobs.append((config_name, c, case_dir, config_skill))
+                jobs.append((config_name, c, case_dir, config_skill, fixtures))
+
+    # Finish staging every job before starting any adapter. That also keeps one
+    # configuration's runtime from changing inputs for another configuration.
+    for _, case, case_dir, _, fixtures in jobs:
+        try:
+            stage_fixtures(fixtures, case_dir / "cwd")
+        except (ValueError, OSError, RuntimeError) as e:
+            print(f"invalid fixture staging for case {case.get('id')!r}: {e}",
+                  file=sys.stderr)
+            return 2
 
     with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
         fut_to_case = {
             pool.submit(run_case, c, case_dir, run_dir, adapter,
                         int(c.get("timeout", args.timeout)), config_name,
-                        config_skill,
-                        resolve_fixtures(c.get("files", []), project_root,
-                                         cases_file.parent)): c
-            for config_name, c, case_dir, config_skill in jobs
+                        config_skill): c
+            for config_name, c, case_dir, config_skill, _ in jobs
         }
         for fut in as_completed(fut_to_case):
             c = fut_to_case[fut]

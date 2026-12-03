@@ -8045,7 +8045,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge
 location: .agents/skills/bmad-eval-runner/scripts/run_evals.py
 source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
 reason: summary: Reject eval fixture paths that resolve outside the selected skill or evaluation root. evidence: `.agents/skills/bmad-eval-runner/scripts/run_evals.py` resolves fixture values without enforcing containment, allowing traversal or absolute-path escape.
-status: open
+status: done 2026-12-03
+resolution: Confine fixture sources and destinations, reject redirects and collisions, and finish staging all selected cases before executing adapters.
 
 ### DW-1824: Constrain eval adapter `skill_dir` values to the selected skill root before loading files or invoking adapters.
 
