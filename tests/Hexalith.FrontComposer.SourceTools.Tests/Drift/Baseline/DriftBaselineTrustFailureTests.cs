@@ -46,11 +46,11 @@ public sealed class DriftBaselineTrustFailureTests {
         // small value so the cap fires deterministically without checking in a multi-MB
         // fixture (the previous implementation cheated by looking for a `_oversizedHint`
         // sentinel substring in production code, which leaked test fixtures into the loader).
-        int? maxBytesOverride = string.Equals(fixtureFileName, "baseline-oversized.json", StringComparison.Ordinal)
+        int? maxBaselineBytesOverride = string.Equals(fixtureFileName, "baseline-oversized.json", StringComparison.Ordinal)
             ? 100
             : null;
 
-        IReadOnlyList<Diagnostic> diagnostics = Run(source, fixtureContent, maxBytesOverride);
+        IReadOnlyList<Diagnostic> diagnostics = Run(source, fixtureContent, maxBaselineBytesOverride);
 
         Diagnostic? trustFailure = diagnostics.FirstOrDefault(d =>
             d.Severity == DiagnosticSeverity.Error
@@ -403,10 +403,10 @@ public sealed class DriftBaselineTrustFailureTests {
         return driver.GetRunResult().Diagnostics;
     }
 
-    private static AnalyzerConfigOptionsProvider EnabledOptions(int? maxBaselineBytes = null) {
+    private static AnalyzerConfigOptionsProvider EnabledOptions(int? maxBaselineBytesOverride = null) {
         // Story 9-1 review CB-28: delegate to the canonical helper instead of duplicating the
         // provider/options classes inline.
-        Dictionary<string, string>? extra = maxBaselineBytes is int max
+        Dictionary<string, string>? extra = maxBaselineBytesOverride is int max
             ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                 ["build_property.HfcDriftMaxBaselineBytes"] = max.ToString(System.Globalization.CultureInfo.InvariantCulture),
             }

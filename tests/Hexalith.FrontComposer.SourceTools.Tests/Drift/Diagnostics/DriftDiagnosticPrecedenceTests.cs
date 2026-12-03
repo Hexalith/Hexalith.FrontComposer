@@ -45,10 +45,10 @@ public sealed class DriftDiagnosticPrecedenceTests {
         // does not exceed the default 256 KB cap. Tighten MaxBaselineBytes for that one case
         // so the cap fires deterministically. (Production code no longer cheats via a
         // `_oversizedHint` sentinel substring.)
-        int? maxBytes = string.Equals(fixtureFile, "baseline-oversized.json", StringComparison.Ordinal)
+        int? maxBaselineBytesOverride = string.Equals(fixtureFile, "baseline-oversized.json", StringComparison.Ordinal)
             ? 100
             : null;
-        IReadOnlyList<Diagnostic> diagnostics = Run(source, baseline, maxBytes);
+        IReadOnlyList<Diagnostic> diagnostics = Run(source, baseline, maxBaselineBytesOverride);
 
         diagnostics.Any(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains(trustToken, StringComparison.OrdinalIgnoreCase)
                           && d.Severity == DiagnosticSeverity.Error)
