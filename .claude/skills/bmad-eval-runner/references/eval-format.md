@@ -20,7 +20,7 @@ A case is the unit of evaluation. Every case is `input + rubric + optional state
 
 Field semantics:
 
-- `id`: stable identifier; used as the case's folder name in the run.
+- `id`: required stable string used as the case's folder name in the run. Use 1–255 ASCII letters, digits, hyphens, underscores, or dots. Start with a letter or digit, do not end with a dot, and avoid Windows device names such as `AUX` or `NUL.txt`. IDs must be unique regardless of letter case across the entire manifest. Their original spelling is preserved in paths and results. To run a subset, pass an exact, case-sensitive list such as `--case-ids A1,create-1`. Every comma-separated entry must be nonempty and match an ID in the manifest.
 - `input`: the realistic, messy user request. Use real file paths, company names, typos, and casual speech, because a polished input tests a situation the skill rarely meets. The runner sends this verbatim to the invocation, after prepending any `state_prefix`.
 - `rubric`: a list of named expectations, each gradeable to `{text, passed, evidence}` by the grader. The strong-versus-weak taxonomy below decides whether each one is worth keeping.
 - `state_prefix`: optional bracketed prime that places the skill mid-workflow (see below). Null or absent means the skill starts cold.

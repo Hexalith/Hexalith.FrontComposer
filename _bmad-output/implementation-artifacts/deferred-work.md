@@ -8063,7 +8063,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge
 location: .agents/skills/bmad-eval-runner/scripts/run_evals.py
 source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
 reason: summary: Require unique, path-safe evaluation case identifiers before using them in result or artifact paths. evidence: `.agents/skills/bmad-eval-runner/scripts/run_evals.py` does not reject duplicate or traversal-shaped case IDs, allowing result collisions or path escape.
-status: open
+status: done 2026-12-03
+resolution: Reject missing, unsafe, or duplicate case IDs before output creation and require explicit selectors to match the validated manifest.
 
 ### DW-1826: Replace substring-based trigger detection with exact structured matching so incidental prose cannot satisfy trigger expectations.
 
@@ -11667,3 +11668,9 @@ decision: 2026-11-29 Skipped. The pinned .NET 11.0.100 watcher still reproduces 
 - source_spec: `_bmad-output/implementation-artifacts/spec-dw-1822-validate-existing-sanctum.md`
   summary: Verify autonomous agent generation always declares its required Pulse template.
   evidence: Pulse is carried through the generated template declaration, so the initializer cannot infer that an entire omitted declaration was required for an autonomous archetype.
+
+## Deferred from: DW-1825 review (2026-12-03)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1825-validate-eval-case-ids.md`
+  summary: Reject ambiguous duplicate case ID properties in raw eval manifests.
+  evidence: The existing JSON decoder silently keeps the last id member of one object before row-level policy runs. A separate raw decoding change needs a deliberate duplicate-property contract.

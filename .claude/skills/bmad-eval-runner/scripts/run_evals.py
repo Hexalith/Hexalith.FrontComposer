@@ -88,6 +88,7 @@ import argparse
 import json
 import ntpath
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -200,15 +201,18 @@ def workspace_relative_path(entry: str, field: str) -> Path:
     return path
 
 
+def is_reserved_windows_name(part: str) -> bool:
+    is_reserved = getattr(ntpath, "isreserved", None)
+    return is_reserved(part) if is_reserved else PureWindowsPath(part).is_reserved()
+
+
 def adapter_skill_path(entry: str) -> Path:
     """Use one unambiguous directory spelling across host platforms."""
     relative = workspace_relative_path(entry, "adapter skill_dir")
-    is_reserved = getattr(ntpath, "isreserved", None)
     for part in entry.split("/"):
         if (not part or part.endswith((" ", "."))
                 or any(char in '\\<>:"|?*' or ord(char) < 32 for char in part)
-                or (is_reserved(part) if is_reserved
-                    else PureWindowsPath(part).is_reserved())):
+                or is_reserved_windows_name(part)):
             raise ValueError(f"adapter skill_dir must be a portable slash-separated path: {entry!r}")
     return relative
 
@@ -418,7 +422,7 @@ def account_transcript(transcript_text: str) -> dict:
 
 def run_case(case: dict, case_dir: Path, run_dir: Path,
              adapter: dict | None, timeout: int, config: str) -> dict:
-    case_id = str(case.get("id", "unnamed"))
+    case_id = case["id"]
     cwd = case_dir / "cwd"
 
     prompt = compose_prompt(case)
@@ -528,6 +532,9 @@ def run_case(case: dict, case_dir: Path, run_dir: Path,
 
 # --- main -------------------------------------------------------------------
 
+CASE_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+
 def load_cases(cases_file: Path) -> list[dict]:
     data = read_json(cases_file)
     if isinstance(data, dict) and "cases" in data:
@@ -538,6 +545,31 @@ def load_cases(cases_file: Path) -> list[dict]:
         raise ValueError("cases file must be a list or {'cases': [...]}")
     if not isinstance(cases, list):
         raise ValueError("'cases' must be a list")
+    seen: dict[str, int] = {}
+    for index, case in enumerate(cases, start=1):
+        if not isinstance(case, dict):
+            raise ValueError(f"case {index} must be an object with an id")
+        if "id" not in case:
+            raise ValueError(f"case {index} is missing the required id")
+        case_id = case["id"]
+        if not isinstance(case_id, str):
+            raise ValueError(f"case {index} id must be a string")
+        if not 1 <= len(case_id) <= 255:
+            raise ValueError(f"case {index} id must contain 1–255 characters")
+        if not CASE_ID_PATTERN.fullmatch(case_id):
+            raise ValueError(
+                f"case {index} id must start with an ASCII letter or digit and use "
+                "only ASCII letters, digits, hyphens, underscores, or dots")
+        if case_id.endswith("."):
+            raise ValueError(f"case {index} id must not end with a dot")
+        if is_reserved_windows_name(case_id):
+            raise ValueError(f"case {index} id must not be a Windows device name")
+        normalized = case_id.casefold()
+        if normalized in seen:
+            raise ValueError(
+                f"duplicate case id {case_id!r} in cases {seen[normalized]} and {index}"
+                " (case-insensitive)")
+        seen[normalized] = index
     return cases
 
 
@@ -561,7 +593,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="adapter config JSON; defaults to BMAD_EVAL_ADAPTER env "
                         "or adapter.json beside the cases file")
     p.add_argument("--case-ids", default=None,
-                   help="comma-separated subset of case ids to run")
+                   help="comma-separated subset of exact, case-sensitive case ids to run")
     p.add_argument("--runs", type=int, default=1,
                    help="repeats per case per config for the variance benchmark")
     p.add_argument("--timeout", type=int, default=600)
@@ -606,10 +638,25 @@ def main(argv: list[str] | None = None) -> int:
     else:
         configs = [("skill", skill_path)]
 
-    cases = load_cases(cases_file)
-    if args.case_ids:
-        wanted = {x.strip() for x in args.case_ids.split(",") if x.strip()}
-        cases = [c for c in cases if str(c.get("id")) in wanted]
+    try:
+        cases = load_cases(cases_file)
+    except (OSError, ValueError) as e:
+        print(f"invalid cases file {cases_file}: {e}", file=sys.stderr)
+        return 2
+    if args.case_ids is not None:
+        available = {case["id"] for case in cases}
+        wanted = set()
+        for index, value in enumerate(args.case_ids.split(","), start=1):
+            selector = value.strip()
+            if not selector:
+                print(f"--case-ids entry {index} is empty", file=sys.stderr)
+                return 2
+            if selector not in available:
+                print(f"--case-ids entry {index} does not match a case id "
+                      "(case-sensitive)", file=sys.stderr)
+                return 2
+            wanted.add(selector)
+        cases = [c for c in cases if c["id"] in wanted]
 
     # Validate selected fixtures before any adapter job or output directory.
     # All configurations must see the same inputs for a fair comparison.
@@ -619,7 +666,7 @@ def main(argv: list[str] | None = None) -> int:
             fixture_plans.append(resolve_fixtures(
                 case.get("files", []), project_root, cases_file.parent, skill_path))
         except (ValueError, OSError, RuntimeError) as e:
-            print(f"invalid fixtures for case {case.get('id')!r}: {e}", file=sys.stderr)
+            print(f"invalid fixtures for case {case['id']!r}: {e}", file=sys.stderr)
             return 2
 
     adapter_path = find_adapter(args.adapter, cases_file)
@@ -684,7 +731,7 @@ def main(argv: list[str] | None = None) -> int:
     jobs: list[tuple[str, dict, Path, Path | None, list[tuple[Path, str]]]] = []
     for config_name, config_skill in configs:
         for c, fixtures in zip(cases, fixture_plans):
-            base = run_dir / config_name / str(c.get("id", "unnamed"))
+            base = run_dir / config_name / c["id"]
             for i in range(max(1, args.runs)):
                 case_dir = base / f"run-{i + 1}" if args.runs > 1 else base
                 jobs.append((config_name, c, case_dir, config_skill, fixtures))
@@ -696,7 +743,7 @@ def main(argv: list[str] | None = None) -> int:
             vacant_skill_entry(config_skill or skill_path,
                                case_dir / "cwd", skills_subdir)
         except (ValueError, OSError, RuntimeError) as e:
-            print(f"invalid skill staging for case {case.get('id')!r}: {e}",
+            print(f"invalid skill staging for case {case['id']!r}: {e}",
                   file=sys.stderr)
             return 2
     for _, case, case_dir, config_skill, fixtures in jobs:
@@ -704,7 +751,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             stage_fixtures(fixtures, cwd)
         except (ValueError, OSError, RuntimeError) as e:
-            print(f"invalid fixture staging for case {case.get('id')!r}: {e}",
+            print(f"invalid fixture staging for case {case['id']!r}: {e}",
                   file=sys.stderr)
             return 2
         try:
@@ -714,7 +761,7 @@ def main(argv: list[str] | None = None) -> int:
                 vacant_skill_entry(skill_path, cwd, skills_subdir)
                 cwd.mkdir(parents=True, exist_ok=True)
         except (ValueError, OSError, RuntimeError) as e:
-            print(f"invalid skill staging for case {case.get('id')!r}: {e}",
+            print(f"invalid skill staging for case {case['id']!r}: {e}",
                   file=sys.stderr)
             return 2
 
@@ -729,7 +776,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 res = fut.result()
             except Exception as e:
-                res = {"case_id": str(c.get("id")), "status": "exception",
+                res = {"case_id": c["id"], "status": "exception",
                        "reason": str(e)}
             results.append(res)
             if not args.quiet:
