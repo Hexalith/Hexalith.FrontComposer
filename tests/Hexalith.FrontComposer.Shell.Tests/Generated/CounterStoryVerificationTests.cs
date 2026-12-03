@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Reflection;
 using System.Text.RegularExpressions;
 
+using AngleSharp.Html.Dom;
+
 using Bunit;
 
 using Counter.Domain;
@@ -289,7 +291,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
 
     // GC-P5 — pin TimeProvider to a deterministic instant well outside the [RelativeTime]
     // 7-day window relative to LastUpdated = 2026-04-14 so the formatter falls back to absolute
-    // date format ("04/14/2026") regardless of the wall clock when the test runs.
+    // date format regardless of the wall clock when the test runs.
     private static readonly DateTimeOffset s_fixedNow = new(2026, 5, 15, 0, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset s_lastUpdated = new(2026, 4, 14, 0, 0, 0, TimeSpan.Zero);
 
@@ -818,15 +820,25 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
 
             // GC-P3 — DataGrid envelope and adjacent generated rendering preserved.
             markup.ShouldContain("data-fc-datagrid");
-            markup.ShouldContain("counter-1");
-            markup.ShouldContain("04/14/2026");
 
             // GC-P3 / GC-P8 — column headers (including the slot's own column) remain
-            // generated. Slot replaces cell content only; header is part of grid metadata.
-            string[] headers = FindColumnHeaderLabels(cut);
-            headers.ShouldContain("Id");
+            // generated. Use the header positions to check the adjacent fields in the rendered row.
+            var grid = (IHtmlTableElement)cut.Find("[data-fc-datagrid] table[role='grid']");
+            string[] headers = grid.Head.ShouldNotBeNull().Rows.ShouldHaveSingleItem().Cells
+                .Select(header => header.TextContent.Trim())
+                .ToArray();
+            int idColumn = Array.IndexOf(headers, "Id");
+            int lastChangedColumn = Array.IndexOf(headers, "Last changed");
+            idColumn.ShouldBeGreaterThanOrEqualTo(0, "The generated grid must have an Id column.");
             headers.ShouldContain("Count");
-            headers.ShouldContain("Last changed");
+            lastChangedColumn.ShouldBeGreaterThanOrEqualTo(0, "The generated grid must have a Last changed column.");
+
+            var cells = grid.Bodies.SelectMany(body => body.Rows)
+                .Select(row => row.Cells)
+                .Where(rowCells => rowCells.Length > idColumn && rowCells[idColumn].TextContent.Trim() == "counter-1")
+                .ShouldHaveSingleItem();
+            lastChangedColumn.ShouldBeLessThan(cells.Length, "The Counter row must have a Last changed cell.");
+            cells[lastChangedColumn].TextContent.Trim().ShouldBe(s_lastUpdated.ToString("d", CultureInfo.InvariantCulture));
         });
 
         // GC-P9 — visible-label invariant from Spec line 328 ("slot replacing a badge-like
@@ -1234,7 +1246,9 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
             // replacement. Count flows through the Level 3 slot; LastUpdated uses generated field rendering.
             markup.ShouldContain("counter-count-slot");
             markup.ShouldContain("aria-labelledby=\"counter-count-slot-count-label counter-count-slot-count-value\"");
-            markup.ShouldContain("04/14/2026");
+            cut.Find("section[aria-labelledby='counter-full-view-heading']")
+                .QuerySelectorAll("[aria-label='Last changed for counter-1']")
+                .ShouldHaveSingleItem().TextContent.Trim().ShouldBe(s_lastUpdated.ToString("d", CultureInfo.InvariantCulture));
         });
     }
 
