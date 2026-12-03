@@ -56,6 +56,8 @@ The transcript tells `run_evals.py` where timing and token counts live and tells
 
 Trigger mode does not measure output; it measures whether the description caused the skill to fire. `run_triggers.py` stages a synthetic skill (unique name) in `skill_dir`, sends each query through the invocation command, and scans the transcript for a load. Each query runs several times because firing is probabilistic; the trigger rate is the fraction of runs that loaded the skill.
 
+Trigger mode uses the same portable relative `skill_dir` spelling in a fresh query workspace. It rejects symlink redirection and never reuses a run or query directory. The plain or quoted skill frontmatter name must represent a single portable path component, and both generated directory names must fit within 255 UTF-8 bytes. Cleanup removes only the unchanged synthetic manifest owned by that query and its directory if empty. Siblings, edits, replacement files, and redirected paths are left untouched.
+
 Only `tool_use` events count as a load: a `skill_tool` call whose input names the synthetic skill, or a `read_tool` call whose `file_path` falls inside the synthetic skill's directory (its SKILL.md). Whole-transcript substring matching is rejected outright, because the runtime's init event lists every discovered skill by name — a substring match would report 100% trigger rate no matter what the description says.
 
 ## Adding a runtime

@@ -8079,7 +8079,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge
 location: .agents/skills/bmad-eval-runner/scripts/run_triggers.py
 source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
 reason: summary: Constrain trigger adapter `skill_dir` and cleanup targets to the selected skill root. evidence: `.agents/skills/bmad-eval-runner/scripts/run_triggers.py` trusts adapter-provided directories and later cleanup paths without a resolved containment gate.
-status: open
+status: done 2026-12-03
+resolution: Confine trigger skill staging to fresh workspaces and remove only the unchanged synthetic manifest the runner owns.
 
 ### DW-1828: Fail trigger evaluation when execution fails, produces zero runs, or supplies incomplete evidence, including negative-query cases.
 
