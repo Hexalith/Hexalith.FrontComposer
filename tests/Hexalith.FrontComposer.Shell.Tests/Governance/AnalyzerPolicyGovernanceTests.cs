@@ -29,6 +29,7 @@ public sealed class AnalyzerPolicyGovernanceTests
     private const string Story1123PostActivationReleaseCommand =
         "dotnet build Hexalith.FrontComposer.slnx -c Release --no-restore --no-incremental -m:1 -p:NuGetAudit=false -p:MinVerVersionOverride=4.0.0";
     private const int DotnetTimeoutMilliseconds = 180_000;
+    private const int ReviewWarningDays = 30;
 
     // The heavy proofs bound one whole-solution `--no-incremental` Release build, not the
     // single-project builds `DotnetTimeoutMilliseconds` was sized for, so they get their own
@@ -122,13 +123,14 @@ public sealed class AnalyzerPolicyGovernanceTests
         JsonObject ledger = LoadLedger(root);
         HashSet<string> trackedFiles = new(TrackedFiles(root), StringComparer.Ordinal);
         string[] Validate(JsonObject document) => ValidateDocument(document, root, trackedFiles);
+        List<string> reviewWarnings = [];
 
         // Accumulate every positive lane before asserting so a single failing lane cannot
         // mask the others. The identifier seal and the executable proofs are separate facts
         // so that seal drift - historically the common failure - never skips them.
         List<string> errors =
         [
-            .. Validate(ledger),
+            .. ValidateDocument(ledger, root, trackedFiles, reviewWarnings.Add),
             .. ValidateControlParity(root, ledger),
             .. ValidateRepositoryPolicy(root, ledger),
             .. ValidateConfigurationClosure(root),
@@ -136,6 +138,7 @@ public sealed class AnalyzerPolicyGovernanceTests
             .. ValidateStory1123Activation(ledger),
             .. ValidateStory1122FixtureSourceScopes(root),
         ];
+        PublishReviewWarnings(reviewWarnings);
         errors.ShouldBeEmpty();
 
         JsonObject missingOwner = Clone(ledger);
@@ -707,7 +710,151 @@ public sealed class AnalyzerPolicyGovernanceTests
             .ShouldContain(error => error == $"approved suppression exact scope drift for {key}");
     }
 
-    private static string[] ValidateDocument(JsonObject ledger, string root, HashSet<string> trackedFiles)
+    /// <summary>Checks advisory and blocking review-date boundaries without depending on the clock.</summary>
+    [Theory]
+    [InlineData("2027-02-01", null, null)]
+    [InlineData("2027-01-31", 30, null)]
+    [InlineData("2027-01-01", 0, null)]
+    [InlineData("2026-12-31", null, "expired review date for example-control")]
+    [InlineData("31/01/2027", null, "unparseable review date for example-control: 31/01/2027")]
+    public void AnalyzerPolicyWarnsOnlyWithinTheUpcomingReviewWindow(
+        string date,
+        int? expectedDaysRemaining,
+        string? expectedError)
+    {
+        JsonObject disposition = new()
+        {
+            ["reviewDate"] = date,
+            ["owner"] = "Example Owner",
+        };
+        List<string> errors = [];
+        List<string> warnings = [];
+
+        ValidateReviewDate(disposition, "example-control", new DateOnly(2027, 1, 1), errors, warnings.Add);
+
+        if (expectedDaysRemaining is int days)
+        {
+            warnings.ShouldBe(
+                [$"Analyzer exception review due for example-control (owner: Example Owner, review date: {date}, UTC days remaining: {days})."]);
+        }
+        else
+        {
+            warnings.ShouldBeEmpty();
+        }
+
+        if (expectedError is not null)
+        {
+            errors.ShouldBe([expectedError]);
+        }
+        else
+        {
+            errors.ShouldBeEmpty();
+        }
+    }
+
+    /// <summary>Verifies that the full ledger validator emits only the due row to the supplied reporter.</summary>
+    [Fact]
+    public void AnalyzerPolicyReportsDueReviewsFromTheLedger()
+    {
+        string root = CiGovernanceTests.RepositoryRoot();
+        JsonObject ledger = LoadLedger(root);
+        JsonArray dispositions = RequiredArray(ledger, "dispositions");
+        foreach (JsonNode? item in dispositions)
+        {
+            RequiredObject(item, "disposition")["reviewDate"] = "2027-02-01";
+        }
+
+        JsonObject due = RequiredObject(dispositions[0], "disposition");
+        due["reviewDate"] = "2027-01-31";
+        List<string> warnings = [];
+
+        string[] errors = ValidateDocument(
+            ledger,
+            root,
+            new HashSet<string>(TrackedFiles(root), StringComparer.Ordinal),
+            warnings.Add,
+            new DateOnly(2027, 1, 1));
+
+        errors.ShouldBeEmpty();
+        string key = StringValue(due, "key");
+        string owner = StringValue(due, "owner");
+        warnings.ShouldBe(
+            [$"Analyzer exception review due for {key} (owner: {owner}, review date: 2027-01-31, UTC days remaining: 30)."]);
+    }
+
+    private static void PublishReviewWarnings(List<string> reviewWarnings)
+    {
+        if (reviewWarnings.Count == 0)
+        {
+            return;
+        }
+
+        foreach (string warning in reviewWarnings)
+        {
+            TestContext.Current.AddWarning(warning);
+        }
+
+        // Native dotnet test can hide successful xUnit result warnings in its terminal.
+        // GitHub Actions renders the per-step summary directly without changing the runner.
+        string? summaryPath = Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY");
+        if (string.IsNullOrWhiteSpace(summaryPath))
+        {
+            return;
+        }
+
+        // Render ledger text inside an indented code block so it cannot change the Markdown structure.
+        StringBuilder summary = new("\n### Upcoming analyzer exception reviews\n\n");
+        foreach (string warning in reviewWarnings)
+        {
+            _ = summary.Append("    ").AppendLine(warning.ReplaceLineEndings(" "));
+        }
+
+        try
+        {
+            File.AppendAllText(summaryPath, summary.ToString());
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            TestContext.Current.AddWarning("Could not write analyzer exception advisories to the GitHub Actions step summary.");
+        }
+    }
+
+    private static void ValidateReviewDate(
+        JsonObject disposition,
+        string key,
+        DateOnly today,
+        List<string> errors,
+        Action<string>? reportWarning)
+    {
+        // Keep exact, invariant parsing and past-due failure independent of the warning sink.
+        string date = StringValue(disposition, "reviewDate");
+        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly reviewDate))
+        {
+            errors.Add($"unparseable review date for {key}: {date}");
+            return;
+        }
+
+        if (reviewDate < today)
+        {
+            errors.Add($"expired review date for {key}");
+            return;
+        }
+
+        int daysRemaining = reviewDate.DayNumber - today.DayNumber;
+        if (daysRemaining <= ReviewWarningDays && reportWarning is not null)
+        {
+            string owner = StringValue(disposition, "owner");
+            reportWarning(FormattableString.Invariant(
+                $"Analyzer exception review due for {key} (owner: {owner}, review date: {date}, UTC days remaining: {daysRemaining})."));
+        }
+    }
+
+    private static string[] ValidateDocument(
+        JsonObject ledger,
+        string root,
+        HashSet<string> trackedFiles,
+        Action<string>? reportReviewWarning = null,
+        DateOnly? utcDate = null)
     {
         List<string> errors = [];
         RequireValue(ledger, "schemaVersion", errors);
@@ -750,7 +897,7 @@ public sealed class AnalyzerPolicyGovernanceTests
 
         JsonArray dispositions = RequiredArray(ledger, "dispositions");
         HashSet<string> dispositionKeys = new(StringComparer.Ordinal);
-        DateOnly today = DateOnly.FromDateTime(DateTime.UtcNow);
+        DateOnly today = utcDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
         foreach (JsonNode? item in dispositions)
         {
             JsonObject disposition = RequiredObject(item, "disposition");
@@ -771,22 +918,7 @@ public sealed class AnalyzerPolicyGovernanceTests
                 errors.Add($"invalid decision for {key}");
             }
 
-            // Parse exactly, invariantly, and fail closed: an ambient-culture TryParse guarded by
-            // `&&` would let a malformed or localised value skip the expiry check entirely.
-            string reviewDateText = StringValue(disposition, "reviewDate");
-            if (!DateOnly.TryParseExact(
-                    reviewDateText,
-                    "yyyy-MM-dd",
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.None,
-                    out DateOnly reviewDate))
-            {
-                errors.Add($"unparseable review date for {key}: {reviewDateText}");
-            }
-            else if (reviewDate < today)
-            {
-                errors.Add($"expired review date for {key}");
-            }
+            ValidateReviewDate(disposition, key, today, errors, reportReviewWarning);
 
             string decisionDateText = StringValue(disposition, "decisionDate");
             if (!DateOnly.TryParseExact(

@@ -7597,7 +7597,8 @@ origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recom
 location: n/a
 source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
 reason: summary: Ledger review dates (2027-01-17 and 2027-07-17) turn the blocking Governance lane red on a calendar date with no advance-warning signal or owner notification path. evidence: Expiry is the intended fail-closed design, but there is no warn-before-expire step, so the first signal is a repository-wide red. A scheduled pre-expiry reminder or a warning window would preserve the intent without the cliff.
-status: open
+status: done 2026-12-03
+resolution: Warn 30 UTC days before analyzer exception review dates through native xUnit and the GitHub step summary without weakening expiry checks.
 
 ### DW-1766: The `[tests/.cs]` CA1707 scope silences the rule for every identifier in every test file, which is broader than the three-part-test-method-naming rationale recorded for it.
 

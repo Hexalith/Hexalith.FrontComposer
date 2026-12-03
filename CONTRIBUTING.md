@@ -2,6 +2,17 @@
 
 Git hooks install with a root `npm ci` (Husky `prepare`); the pre-commit hook rejects files under any `evidence/` folder and files over 1 MiB (PRD §7 evidence policy), and `bash eng/check-committed-files.sh --staged` runs the same check by hand.
 
+## Review analyzer policy exceptions before expiry
+
+The analyzer-policy Governance test reports an advisory for each disposition due within
+30 UTC days, including the due date. Check xUnit's local warning output or the
+**Upcoming analyzer exception reviews** section of the GitHub Actions run summary.
+Each advisory names the disposition, its recorded owner, and the review date.
+Ask the owner to renew or retire any active exception with updated evidence. For
+a historical `fix` disposition, revalidate the recorded resolution instead of
+renewing a suppression. The review date itself remains valid, and malformed or
+past dates still fail the test.
+
 ## Refresh the CA1707 identifier seal
 
 The Shell governance test checks the declaration inventory for tracked C# test files and the
