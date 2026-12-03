@@ -7991,7 +7991,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 9-4-converge
 location: .agents/skills/bmad-module-builder/scripts/scaffold-setup-skill.py
 source_spec: `_bmad-output/implementation-artifacts/spec-9-4-converge-terminal-outcomes-on-one-producer-boundary.md`
 reason: summary: Constrain setup-skill scaffold output and replacement paths to the intended skill root before deleting or replacing any directory. evidence: `.agents/skills/bmad-module-builder/scripts/scaffold-setup-skill.py` accepts derived target paths without a resolved-path containment gate, so traversal-shaped identifiers can escape the scaffold root.
-status: open
+status: done 2026-12-03
+resolution: Validate setup-skill destinations before replacement and test all three supported mirrors.
 
 ### DW-1818: Make setup-skill scaffold replacement atomic so a generation or move failure cannot destroy the previously valid skill.
 

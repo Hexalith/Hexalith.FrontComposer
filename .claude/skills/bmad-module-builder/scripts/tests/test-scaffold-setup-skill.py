@@ -5,10 +5,12 @@
 """Tests for scaffold-setup-skill.py"""
 
 import json
+import runpy
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest import SkipTest
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scaffold-setup-skill.py"
 TEMPLATE_DIR = Path(__file__).resolve().parent.parent.parent / "assets" / "setup-skill-template"
@@ -148,6 +150,112 @@ def test_anti_zombie_replaces_existing():
         assert not stale_file.exists()
 
 
+def test_invalid_module_codes_are_rejected_before_changing_existing_skills():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        target_dir = tmp / "output"
+        existing = target_dir / "tst-setup"
+        existing.mkdir(parents=True)
+        marker = existing / "keep.txt"
+        marker.write_text("unchanged", encoding="utf-8")
+
+        for module_code in ("", ".", "two/parts", r"two\parts", "two:parts", "two parts"):
+            code, data = run_scaffold(tmp, module_code=module_code)
+            assert code == 2, data
+            assert data["status"] == "error"
+            assert "single identifier" in data["message"]
+            assert list(target_dir.iterdir()) == [existing]
+            assert marker.read_text(encoding="utf-8") == "unchanged"
+
+
+def test_absolute_module_code_is_rejected_by_target_validation():
+    resolve_target = runpy.run_path(str(SCRIPT))["resolve_setup_target"]
+    with tempfile.TemporaryDirectory() as tmp:
+        parent = Path(tmp)
+        root = parent / "output"
+        root.mkdir()
+        absolute_prefix = parent / "other"
+        outside = parent / "other-setup"
+        outside.mkdir()
+        marker = outside / "keep.txt"
+        marker.write_text("unchanged", encoding="utf-8")
+
+        try:
+            resolve_target(root, str(absolute_prefix))
+        except ValueError as exc:
+            assert "single identifier" in str(exc)
+        else:
+            raise AssertionError("an absolute module code passed target validation")
+
+        assert marker.read_text(encoding="utf-8") == "unchanged"
+        assert not list(root.iterdir())
+
+
+def directory_symlink(link: Path, destination: Path) -> None:
+    try:
+        link.symlink_to(destination, target_is_directory=True)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            raise SkipTest("Creating symlinks requires Windows Developer Mode or elevated privileges") from exc
+        raise
+
+
+def test_linked_destination_is_never_replaced():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        target_dir = tmp / "output"
+        target_dir.mkdir()
+        destination = target_dir / "tst-setup"
+
+        # A destination alias must be refused even if its target is in the selected root.
+        for linked_dir in (tmp / "other", target_dir / "other", tmp / "missing"):
+            if linked_dir.name != "missing":
+                linked_dir.mkdir()
+                (linked_dir / "keep.txt").write_text("unchanged", encoding="utf-8")
+            directory_symlink(destination, linked_dir)
+
+            code, data = run_scaffold(tmp)
+            assert code == 2, data
+            assert data["status"] == "error"
+            assert "must not be a symbolic link or redirect" in data["message"]
+            assert destination.is_symlink()
+            assert destination.resolve() == linked_dir.resolve()
+            if linked_dir.name == "missing":
+                assert not linked_dir.exists()
+            else:
+                assert (linked_dir / "keep.txt").read_text(encoding="utf-8") == "unchanged"
+            destination.unlink()
+
+
+def test_selected_root_alias_is_resolved_without_changing_reported_location():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        root = tmp / "skills"
+        root.mkdir()
+        alias = tmp / "output"
+        directory_symlink(alias, root)
+
+        code, data = run_scaffold(tmp, module_code="cs3")
+        assert code == 0, data
+        assert data["location"] == str(alias / "cs3-setup")
+        assert (root / "cs3-setup" / "SKILL.md").is_file()
+
+
+def test_existing_destination_file_is_not_replaced():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        target_dir = tmp / "output"
+        target_dir.mkdir()
+        destination = target_dir / "tst-setup"
+        destination.write_text("unchanged", encoding="utf-8")
+
+        code, data = run_scaffold(tmp)
+        assert code == 2, data
+        assert data["status"] == "error"
+        assert "must be a directory" in data["message"]
+        assert destination.read_text(encoding="utf-8") == "unchanged"
+
+
 def test_missing_target_dir():
     """Test error when target directory doesn't exist."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -210,21 +318,30 @@ if __name__ == "__main__":
         test_template_frontmatter_uses_quoted_name_placeholder,
         test_generated_files_written,
         test_anti_zombie_replaces_existing,
+        test_invalid_module_codes_are_rejected_before_changing_existing_skills,
+        test_absolute_module_code_is_rejected_by_target_validation,
+        test_linked_destination_is_never_replaced,
+        test_selected_root_alias_is_resolved_without_changing_reported_location,
+        test_existing_destination_file_is_not_replaced,
         test_missing_target_dir,
         test_missing_source_file,
     ]
     passed = 0
     failed = 0
+    skipped = 0
     for test in tests:
         try:
             test()
             print(f"  PASS: {test.__name__}")
             passed += 1
+        except SkipTest as e:
+            print(f"  SKIP: {test.__name__}: {e}")
+            skipped += 1
         except AssertionError as e:
             print(f"  FAIL: {test.__name__}: {e}")
             failed += 1
         except Exception as e:
             print(f"  ERROR: {test.__name__}: {e}")
             failed += 1
-    print(f"\n{passed} passed, {failed} failed")
+    print(f"\n{passed} passed, {failed} failed, {skipped} skipped")
     sys.exit(1 if failed else 0)

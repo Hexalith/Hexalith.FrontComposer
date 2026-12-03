@@ -11,9 +11,31 @@ and updates the SKILL.md frontmatter with the module's identity.
 
 import argparse
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
+
+
+def resolve_setup_target(skills_dir: Path, module_code: str) -> Path:
+    """Return a real, direct child of the explicitly selected skills directory."""
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", module_code) is None:
+        raise ValueError("Module code must be a single identifier using letters, digits, hyphens, or underscores")
+
+    try:
+        root = skills_dir.resolve(strict=True)
+    except FileNotFoundError as exc:
+        raise ValueError(f"Target directory not found: {skills_dir}") from exc
+    if not root.is_dir():
+        raise ValueError(f"Target directory not found: {skills_dir}")
+
+    target = root / f"{module_code}-setup"
+    # Equality also rejects directory junctions and links to a sibling inside root.
+    if target.is_symlink() or target.resolve() != target:
+        raise ValueError("Setup skill destination must not be a symbolic link or redirect")
+    if target.exists() and not target.is_dir():
+        raise ValueError("Setup skill destination must be a directory")
+    return target
 
 
 def main() -> int:
@@ -28,7 +50,7 @@ def main() -> int:
     parser.add_argument(
         "--module-code",
         required=True,
-        help="Module code (2-4 letter abbreviation, e.g. 'cis')",
+        help="Module code (e.g. 'cis' or 'bmad-loop')",
     )
     parser.add_argument(
         "--module-name",
@@ -51,9 +73,6 @@ def main() -> int:
     args = parser.parse_args()
 
     template_dir = Path(__file__).resolve().parent.parent / "assets" / "setup-skill-template"
-    setup_skill_name = f"{args.module_code}-setup"
-    target = Path(args.target_dir) / setup_skill_name
-
     if not template_dir.is_dir():
         print(
             json.dumps({"status": "error", "message": f"Template not found: {template_dir}"}),
@@ -69,13 +88,15 @@ def main() -> int:
             )
             return 2
 
-    target_dir = Path(args.target_dir)
-    if not target_dir.is_dir():
+    try:
+        target = resolve_setup_target(Path(args.target_dir), args.module_code)
+    except (OSError, RuntimeError, ValueError) as exc:
         print(
-            json.dumps({"status": "error", "message": f"Target directory not found: {target_dir}"}),
+            json.dumps({"status": "error", "message": str(exc)}),
             file=sys.stdout,
         )
         return 2
+    setup_skill_name = target.name
 
     # Remove existing setup skill if present (anti-zombie)
     if target.exists():
@@ -112,7 +133,7 @@ def main() -> int:
     result = {
         "status": "success",
         "setup_skill": setup_skill_name,
-        "location": str(target),
+        "location": str(Path(args.target_dir) / setup_skill_name),
         "files_created": files_created,
         "files_count": len(files_created),
     }

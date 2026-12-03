@@ -167,16 +167,20 @@ Iterate until the user confirms everything is correct.
 
 #### Multi-skill modules (setup skill approach)
 
-Write the confirmed module.yaml and module-help.csv content to temporary files at `{bmad_builder_reports}/{module-code}-temp-module.yaml` and `{bmad_builder_reports}/{module-code}-temp-help.csv`. Run the scaffold script:
+Create a fresh temporary directory for this run with a name independent of the
+module code. Write the confirmed `module.yaml` and `module-help.csv` there and
+run the scaffold script:
 
 ```bash
 uv run ./scripts/scaffold-setup-skill.py \
   --target-dir "{skills-folder}" \
   --module-code "{code}" \
   --module-name "{name}" \
-  --module-yaml "{bmad_builder_reports}/{module-code}-temp-module.yaml" \
-  --module-csv "{bmad_builder_reports}/{module-code}-temp-help.csv"
+  --module-yaml "{scratch-directory}/module.yaml" \
+  --module-csv "{scratch-directory}/module-help.csv"
 ```
+
+Remove this run's temporary directory when the scaffold command finishes.
 
 This creates `{code}-setup/` in the user's skills folder containing:
 
@@ -184,6 +188,11 @@ This creates `{code}-setup/` in the user's skills folder containing:
 - `./scripts/` — merge-config.py, merge-help-csv.py, cleanup-legacy.py
 - `./assets/module.yaml` — Generated module definition
 - `./assets/module-help.csv` — Generated capability registry
+
+The module code must be a single identifier starting with an ASCII letter or digit.
+Hyphens and underscores are also allowed after the first character. The scaffold
+replaces only the matching real directory directly in the selected skills
+folder. It rejects a linked or redirected setup destination.
 
 #### Standalone modules (self-registering approach)
 
