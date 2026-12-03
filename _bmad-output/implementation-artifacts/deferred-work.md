@@ -7550,7 +7550,8 @@ origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recom
 location: n/a
 source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
 reason: summary: Approved census counts 4,070 / 2,958 / 2,959 are hardcoded in the governance test, duplicating the ledger the test is meant to treat as authoritative. evidence: The count-drift negative case mutates only the ledger and never the repository, so it proves internal self-consistency rather than drift against a real analyzer census.
-status: open
+status: done 2026-12-03
+resolution: Derive approved and refreshed analyzer census counts from the ledger category, diagnostic and finding-row evidence and reject inconsistent or malformed inputs.
 
 ### DW-1760: No `eng/` tooling regenerates the identifier seal; the reseal procedure exists only as prose in a story change log.
 

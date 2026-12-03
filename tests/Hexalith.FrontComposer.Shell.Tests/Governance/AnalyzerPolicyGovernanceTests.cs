@@ -336,6 +336,27 @@ public sealed class AnalyzerPolicyGovernanceTests
         RequiredObject(countDrift, "implementationSnapshot")["namingFindings"] = 42;
         Validate(countDrift).ShouldContain(static error => error.Contains("count drift", StringComparison.Ordinal));
 
+        JsonObject baselineCensusDrift = Clone(ledger);
+        JsonObject baselineCensus = RequiredObject(baselineCensusDrift, "baseline");
+        baselineCensus["recommendedFindings"] = IntValue(baselineCensus, "recommendedFindings") + 1;
+        Validate(baselineCensusDrift).ShouldContain("approved Recommended census count drift");
+
+        JsonObject invalidFindingCount = Clone(ledger);
+        RequiredObject(RequiredArray(invalidFindingCount, "findings")[0], "finding")["baselineCount"] = -1;
+        Validate(invalidFindingCount).ShouldContain(static error =>
+            error.StartsWith("invalid baselineCount for finding ", StringComparison.Ordinal));
+
+        JsonObject invalidFindingDiagnostic = Clone(ledger);
+        RequiredObject(RequiredArray(invalidFindingDiagnostic, "findings")[0], "finding")["diagnosticId"] = 1707;
+        Validate(invalidFindingDiagnostic).ShouldContain(static error =>
+            error.StartsWith("invalid diagnosticId for finding ", StringComparison.Ordinal));
+
+        JsonObject refreshedCensusDrift = Clone(ledger);
+        JsonObject diagnosticCounts = RequiredObject(RequiredObject(refreshedCensusDrift, "refreshedCensus"), "diagnostics");
+        diagnosticCounts["CA1707"] = IntValue(diagnosticCounts, "CA1707") + 1;
+        diagnosticCounts["CA1711"] = IntValue(diagnosticCounts, "CA1711") - 1;
+        Validate(refreshedCensusDrift).ShouldContain("refreshed diagnostic census does not match finding rows");
+
         JsonObject unmatchedFinding = Clone(ledger);
         RequiredObject(RequiredArray(unmatchedFinding, "findings")[0], "finding")["dispositionKey"] = "missing-disposition";
         Validate(unmatchedFinding)
@@ -849,6 +870,148 @@ public sealed class AnalyzerPolicyGovernanceTests
         }
     }
 
+    /// <summary>Checks census totals against measured breakdowns, including coherent alternative counts.</summary>
+    [Theory]
+    [InlineData(null, 3, 5, 6, null)]
+    [InlineData(null, 4, 5, 6, "approved Naming census count drift")]
+    [InlineData(null, 3, 6, 6, "refreshed Naming census count drift")]
+    [InlineData(null, 3, 5, 7, "refreshed Recommended census count drift")]
+    [InlineData("{}", 3, 5, 6, "invalid approved census categories")]
+    [InlineData("{\"Naming\":3,\"Performance\":\"1\"}", 3, 5, 6, "invalid approved census categories")]
+    [InlineData("{\"Naming\":3,\"Performance\":-1}", 3, 5, 6, "invalid approved census categories")]
+    [InlineData("{\"Performance\":4}", 3, 5, 6, "invalid approved census categories")]
+    public void AnalyzerPolicyReconcilesCensusBreakdowns(
+        string? categoryJson,
+        int baselineNaming,
+        int refreshedNaming,
+        int refreshedRecommended,
+        string? expectedError)
+    {
+        JsonObject baseline = new()
+        {
+            ["recommendedFindings"] = 4,
+            ["namingFindings"] = baselineNaming,
+            ["categories"] = categoryJson is null
+                ? new JsonObject { ["Naming"] = 3, ["Performance"] = 1 }
+                : JsonNode.Parse(categoryJson),
+        };
+        JsonObject refreshed = new()
+        {
+            ["recommendedFindings"] = refreshedRecommended,
+            ["namingFindings"] = refreshedNaming,
+            ["diagnostics"] = new JsonObject { ["CA1707"] = 4, ["CA1711"] = 1 },
+        };
+        Dictionary<string, long> refreshedByDiagnostic = new(StringComparer.Ordinal)
+        {
+            ["CA1707"] = 4,
+            ["CA1711"] = 1,
+        };
+        List<string> errors = [];
+
+        ValidateCensusBreakdowns(baseline, refreshed, refreshedByDiagnostic, errors);
+
+        if (expectedError is null)
+        {
+            errors.ShouldBeEmpty();
+        }
+        else
+        {
+            errors.ShouldBe([expectedError]);
+        }
+    }
+
+    private static void ValidateCensusBreakdowns(
+        JsonObject baseline,
+        JsonObject refreshed,
+        Dictionary<string, long> refreshedByDiagnostic,
+        List<string> errors)
+    {
+        Dictionary<string, int>? refreshedDiagnostics = ReadCensusBuckets(refreshed["diagnostics"]);
+        long? refreshedNaming = null;
+        if (refreshedDiagnostics is null)
+        {
+            errors.Add("invalid refreshed census diagnostics");
+        }
+        else
+        {
+            refreshedNaming = refreshedDiagnostics.Values.Sum(static value => (long)value);
+            if (!CensusCountMatches(refreshed, "namingFindings", refreshedNaming.Value))
+            {
+                errors.Add("refreshed Naming census count drift");
+            }
+
+            if (refreshedDiagnostics.Count != refreshedByDiagnostic.Count
+                || refreshedDiagnostics.Any(pair =>
+                    !refreshedByDiagnostic.TryGetValue(pair.Key, out long count) || count != pair.Value))
+            {
+                errors.Add("refreshed diagnostic census does not match finding rows");
+            }
+        }
+
+        Dictionary<string, int>? baselineCategories = ReadCensusBuckets(baseline["categories"]);
+        if (baselineCategories is null || !baselineCategories.TryGetValue("Naming", out int baselineNaming))
+        {
+            errors.Add("invalid approved census categories");
+            return;
+        }
+
+        long baselineRecommended = baselineCategories.Values.Sum(static value => (long)value);
+        if (!CensusCountMatches(baseline, "recommendedFindings", baselineRecommended))
+        {
+            errors.Add("approved Recommended census count drift");
+        }
+
+        if (!CensusCountMatches(baseline, "namingFindings", baselineNaming))
+        {
+            errors.Add("approved Naming census count drift");
+        }
+
+        // Story 11.20 recorded unchanged non-Naming categories between the approved and refreshed builds.
+        if (refreshedNaming is long named
+            && !CensusCountMatches(refreshed, "recommendedFindings", baselineRecommended - baselineNaming + named))
+        {
+            errors.Add("refreshed Recommended census count drift");
+        }
+    }
+
+    private static Dictionary<string, int>? ReadCensusBuckets(JsonNode? node)
+    {
+        if (node is not JsonObject breakdown || breakdown.Count == 0)
+        {
+            return null;
+        }
+
+        Dictionary<string, int> counts = new(StringComparer.Ordinal);
+        foreach ((string key, JsonNode? value) in breakdown)
+        {
+            if (string.IsNullOrWhiteSpace(key)
+                || value is not JsonValue jsonValue
+                || !jsonValue.TryGetValue(out int count)
+                || count <= 0)
+            {
+                return null;
+            }
+
+            counts.Add(key, count);
+        }
+
+        return counts;
+    }
+
+    private static int ReadFindingCount(JsonObject finding, string key, string field, List<string> errors)
+    {
+        if (TryGetInt(finding, field, out int count) && count >= 0)
+        {
+            return count;
+        }
+
+        errors.Add($"invalid {field} for finding {key}: expected a non-negative integer");
+        return 0;
+    }
+
+    private static bool CensusCountMatches(JsonObject census, string field, long expected)
+        => TryGetInt(census, field, out int count) && count == expected;
+
     private static string[] ValidateDocument(
         JsonObject ledger,
         string root,
@@ -939,10 +1102,11 @@ public sealed class AnalyzerPolicyGovernanceTests
 
         JsonArray findings = RequiredArray(ledger, "findings");
         HashSet<string> findingKeys = new(StringComparer.Ordinal);
-        int baselineCount = 0;
-        int refreshedCount = 0;
-        int implementationCount = 0;
-        int outcomeCount = 0;
+        long baselineCount = 0;
+        long refreshedCount = 0;
+        long implementationCount = 0;
+        long outcomeCount = 0;
+        Dictionary<string, long> refreshedByDiagnostic = new(StringComparer.Ordinal);
         foreach (JsonNode? item in findings)
         {
             JsonObject finding = RequiredObject(item, "finding");
@@ -969,26 +1133,33 @@ public sealed class AnalyzerPolicyGovernanceTests
             }
 
             ValidateSafePath(StringValue(finding, "path"), $"finding {key}", errors);
-            baselineCount += IntValue(finding, "baselineCount");
-            refreshedCount += IntValue(finding, "refreshedCount");
-            implementationCount += IntValue(finding, "implementationCount");
-            outcomeCount += IntValue(finding, "policyOutcomeCount");
+            baselineCount += ReadFindingCount(finding, key, "baselineCount", errors);
+            int refreshedForFinding = ReadFindingCount(finding, key, "refreshedCount", errors);
+            refreshedCount += refreshedForFinding;
+            if (finding["diagnosticId"] is not JsonValue idNode
+                || !idNode.TryGetValue(out string? diagnosticId)
+                || string.IsNullOrWhiteSpace(diagnosticId))
+            {
+                errors.Add($"invalid diagnosticId for finding {key}: expected a non-empty string");
+            }
+            else if (refreshedForFinding > 0)
+            {
+                refreshedByDiagnostic[diagnosticId] = refreshedByDiagnostic.GetValueOrDefault(diagnosticId) + refreshedForFinding;
+            }
+
+            implementationCount += ReadFindingCount(finding, key, "implementationCount", errors);
+            outcomeCount += ReadFindingCount(finding, key, "policyOutcomeCount", errors);
         }
 
-        if (baselineCount != IntValue(baseline, "namingFindings")
-            || refreshedCount != IntValue(refreshed, "namingFindings")
-            || implementationCount != IntValue(implementation, "namingFindings")
-            || outcomeCount != IntValue(implementation, "policyOutcomeNamingFindings"))
+        if (!CensusCountMatches(baseline, "namingFindings", baselineCount)
+            || !CensusCountMatches(refreshed, "namingFindings", refreshedCount)
+            || !CensusCountMatches(implementation, "namingFindings", implementationCount)
+            || !CensusCountMatches(implementation, "policyOutcomeNamingFindings", outcomeCount))
         {
             errors.Add("finding count drift");
         }
 
-        if (IntValue(baseline, "recommendedFindings") != 4070
-            || IntValue(baseline, "namingFindings") != 2958
-            || IntValue(refreshed, "namingFindings") != 2959)
-        {
-            errors.Add("approved or refreshed count drift");
-        }
+        ValidateCensusBreakdowns(baseline, refreshed, refreshedByDiagnostic, errors);
 
         JsonArray controls = RequiredArray(ledger, "warningControls");
         Dictionary<string, string> controlOwners = new(StringComparer.Ordinal);
