@@ -5404,7 +5404,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 4 (2026-05-17)"), 2026-08-27
 location: nullPackageManifest.Error.Sh
 reason: **CR-12-4-Def12 — Null-manifest test does not assert specific diagnostic message:** `nullPackageManifest.Error.ShouldBeEmpty()` checks exit code without binding to the diagnostic text `"package rows must be objects"`. A future code change that returns exit-1 for any reason still passes. Deferred: tighten the assertion when the test suite next gets a coverage-hardening pass. Owner: release governance test maintainer. Evidence: `tests/Hexalith.FrontComposer.Shell.Tests/Governance/CiGovernanceTests.cs:962-963`.
-status: open
+status: done 2026-12-03
+resolution: Assert invalid status and the exact null package row diagnostic in verify-manifest JSON, with a passing focused Shell regression.
 
 ### DW-1471: `parse_strict_bool` does not reject `bool` instances for non-boolean callers: Related to `safe_run_attempt` (P76) — Python's bool-is-int conflation means a JSON `true`/`false` could pass through fields expecting integer text. Deferred: latent footgun in current callsites but no observed defect; pick up alongside P76. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:177-180` `parse_strict_bool`.
 

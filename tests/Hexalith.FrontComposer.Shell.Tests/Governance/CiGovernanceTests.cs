@@ -2290,30 +2290,44 @@ public sealed class CiGovernanceTests {
         ]);
         placeholderManifest.ExitCode.ShouldNotBe(0);
 
-        string nullPackageManifestPath = Path.Combine(Path.GetTempPath(), $"fc-release-null-package-{Guid.NewGuid():N}.json");
-        File.WriteAllText(nullPackageManifestPath, """
-            {
-              "commit_sha": "abc123",
-              "tag": "v1.2.3",
-              "run_id": "42",
-              "workflow_ref": "Hexalith/Hexalith.FrontComposer/.github/workflows/release.yml@refs/tags/v1.2.3",
-              "sbom_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-              "benchmark_summary_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-              "packages": [null],
-              "seal": {
-                "algorithm": "sha256",
-                "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-              }
-            }
-            """);
-        ProcessResult nullPackageManifest = RunPython(root, [
-            "eng/release_evidence.py",
-            "verify-manifest",
-            "--manifest", nullPackageManifestPath,
-            "--no-root",
-        ]);
-        nullPackageManifest.ExitCode.ShouldBe(1);
-        nullPackageManifest.Error.ShouldBeEmpty();
+        DirectoryInfo nullPackageTempDirectory = Directory.CreateTempSubdirectory("fc-release-null-package-");
+        try {
+            string nullPackageManifestPath = Path.Combine(nullPackageTempDirectory.FullName, "manifest.json");
+            string nullPackageVerificationPath = Path.Combine(nullPackageTempDirectory.FullName, "verification.json");
+            File.WriteAllText(nullPackageManifestPath, """
+                {
+                  "commit_sha": "abc123",
+                  "tag": "v1.2.3",
+                  "run_id": "42",
+                  "workflow_ref": "Hexalith/Hexalith.FrontComposer/.github/workflows/release.yml@refs/tags/v1.2.3",
+                  "sbom_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "benchmark_summary_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                  "packages": [null],
+                  "seal": {
+                    "algorithm": "sha256",
+                    "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+                  }
+                }
+                """);
+            ProcessResult nullPackageManifest = RunPython(root, [
+                "eng/release_evidence.py",
+                "verify-manifest",
+                "--manifest", nullPackageManifestPath,
+                "--no-root",
+                "--output", nullPackageVerificationPath,
+            ]);
+            nullPackageManifest.ExitCode.ShouldBe(1);
+            nullPackageManifest.Error.ShouldBeEmpty();
+
+            using var verification = JsonDocument.Parse(File.ReadAllText(nullPackageVerificationPath));
+            verification.RootElement.GetProperty("status").GetString().ShouldBe("invalid");
+            verification.RootElement.GetProperty("diagnostics").EnumerateArray()
+                .Select(diagnostic => diagnostic.GetString())
+                .ShouldContain("package rows must be objects");
+        }
+        finally {
+            nullPackageTempDirectory.Delete(recursive: true);
+        }
 
         string evidenceRoot = Path.Combine(Path.GetTempPath(), $"fc-evidence-{Guid.NewGuid():N}");
         ProcessResult pathEscape = RunPython(root, [
