@@ -813,7 +813,8 @@ archived: 2026-11-29
 origin: migrated from legacy ledger ("Deferred from: code review of 9-1-build-time-drift-detection chunk A (2026-05-07)"), 2026-08-27
 location: src/Hexalith.FrontComposer.SourceTools/Drift/DriftDetection.cs:654-674
 reason: **DEF-9-1A-5 — Cross-file duplicate origin path detail in invariant diagnostic** [`src/Hexalith.FrontComposer.SourceTools/Drift/DriftDetection.cs:654-674`] — When the same identity appears across two baseline files, only the second file's path is reported. Track the conflicting origin pair. Source: edge. Reconciliation: Row: DW-0059; Accepted constraint 2026-05-12; Evidence: `DuplicateIdentityAcrossBaselineFiles_FailsClosed_NoLastWriterWins` and structural diagnostic-shape comparison pin fail-closed behavior; Risk: likelihood low, impact low because the diagnostic still names the duplicate identity and one baseline path; Decision owner: Story 11.4; Reopen trigger: users report duplicate-baseline triage ambiguity in multi-baseline projects.
-status: open
+status: done 2026-12-03
+resolution: Reported both sanitized cross-file origins in HFC1064 while preserving deterministic fail-closed behavior and diagnostic property keys.
 
 ### DW-791: Truncation `sortKey: "~~~~|Truncation"` is misleading [`src/Hexalith.FrontComposer.SourceTools/Drift/DriftDetection.cs:1380-1387`] — Truncation diagnostic is appended after sorting/capping; the ordering sentinel serves no purpose. Code clarity. Source: blind. Reconciliation: Row: DW-0060; Accepted constraint 2026-05-12; Evidence: `LoadPhaseDiagnostics_AreCappedAndTruncated` and existing ordering/truncation tests pin actual emitted behavior; Risk: likelihood low, impact none to users because sort key is internal; Decision owner: Story 11.4; Reopen trigger: truncation sort behavior becomes externally visible or confusing in future report output.
 

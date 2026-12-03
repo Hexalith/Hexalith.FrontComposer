@@ -1,6 +1,10 @@
+using System.Globalization;
+
 namespace Hexalith.FrontComposer.SourceTools.Drift;
 
 internal static class DriftSanitizer {
+    private const int MaxDiagnosticValueLength = 96;
+
     /// <summary>
     /// Story 9-1 P16: tightened from substring-blocklist to value-shape patterns. Previously
     /// names like <c>TokenStore</c>, <c>EtagPolicy</c>, <c>TenantConfig</c>, <c>UserCount</c>
@@ -49,7 +53,7 @@ internal static class DriftSanitizer {
             return "<redacted>";
         }
 
-        return trimmed.Length > 96 ? trimmed.Substring(0, 96) + "<truncated>" : trimmed;
+        return trimmed.Length > MaxDiagnosticValueLength ? trimmed.Substring(0, MaxDiagnosticValueLength) + "<truncated>" : trimmed;
     }
 
     /// <summary>
@@ -78,6 +82,62 @@ internal static class DriftSanitizer {
         }
 
         return string.IsNullOrWhiteSpace(normalized) ? "<none>" : normalized;
+    }
+
+    /// <summary>
+    /// Normalizes a diagnostic path without exposing absolute directories or sensitive names.
+    /// </summary>
+    internal static string SafePath(string path) {
+        string trimmed = path.Trim();
+        // Windows also treats "C:foo" as drive-relative, not project-relative.
+        string normalized = trimmed.Length >= 2
+            && trimmed[0] is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z')
+            && trimmed[1] == ':'
+            ? NormalizePath("/" + trimmed.Substring(2))
+            : NormalizePath(trimmed);
+        if (normalized.StartsWith("../", StringComparison.Ordinal)
+            || normalized.IndexOf("/../", StringComparison.Ordinal) >= 0) {
+            normalized = NormalizePath("/" + normalized);
+        }
+
+        return HasUnsafePathCharacters(normalized) || ContainsRedactionTrigger(normalized)
+            ? "<redacted>"
+            : normalized;
+    }
+
+    /// <summary>
+    /// Bounds an already sanitized diagnostic path, preferring its filename to a truncated directory prefix.
+    /// </summary>
+    internal static string DisplaySafePath(string safePath) {
+        if (safePath.Length <= MaxDiagnosticValueLength) {
+            return safePath;
+        }
+
+        string fileName = safePath.Substring(safePath.LastIndexOf('/') + 1);
+        if (fileName.Length <= MaxDiagnosticValueLength) {
+            return fileName;
+        }
+
+        int length = char.IsHighSurrogate(fileName[MaxDiagnosticValueLength - 1])
+            ? MaxDiagnosticValueLength - 1
+            : MaxDiagnosticValueLength;
+        return fileName.Substring(0, length) + "<truncated>";
+    }
+
+    private static bool HasUnsafePathCharacters(string path) {
+        for (int i = 0; i < path.Length; i++) {
+            if (CharUnicodeInfo.GetUnicodeCategory(path, i) is UnicodeCategory.Control
+                or UnicodeCategory.Format or UnicodeCategory.LineSeparator
+                or UnicodeCategory.ParagraphSeparator or UnicodeCategory.Surrogate) {
+                return true;
+            }
+
+            if (char.IsSurrogatePair(path, i)) {
+                i++;
+            }
+        }
+
+        return false;
     }
 
     private static bool ContainsRedactionTrigger(string text) => text.IndexOf("SENTINEL_", StringComparison.Ordinal) >= 0

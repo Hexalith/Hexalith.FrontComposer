@@ -93,15 +93,32 @@ internal sealed class DriftDiagnosticFact(
         string got,
         string baselinePath,
         string schemaVersion = DriftConstants.SchemaVersion,
-        string algorithmVersion = DriftConstants.Algorithm)
-        => Simple(
+        string algorithmVersion = DriftConstants.Algorithm,
+        string? firstBaselinePath = null) {
+        string safeBaselinePath = firstBaselinePath is null
+            ? DriftSanitizer.NormalizePath(baselinePath)
+            : DriftSanitizer.SafePath(baselinePath);
+        string origins = string.Empty;
+        if (firstBaselinePath is not null) {
+            string firstOrigin = DriftSanitizer.DisplaySafePath(DriftSanitizer.SafePath(firstBaselinePath));
+            string conflictingOrigin = DriftSanitizer.DisplaySafePath(safeBaselinePath);
+            origins = " (first baseline '" + firstOrigin + "', conflicting baseline '" + conflictingOrigin + "'";
+            if (string.Equals(firstOrigin, conflictingOrigin, StringComparison.Ordinal)) {
+                origins += "; distinct inputs share this sanitized name";
+            }
+
+            origins += ")";
+        }
+
+        return Simple(
             id,
             DiagnosticSeverity.Error,
-            "What: " + DriftSanitizer.Safe(what) + ". Expected: " + DriftSanitizer.Safe(expected) + ". Got: " + DriftSanitizer.Safe(got) + ". Fix: repair or regenerate the checked-in generated UI baseline; unsafe partial drift comparison is suppressed. DocsLink: " + Docs(id),
+            "What: " + DriftSanitizer.Safe(what) + ". Expected: " + DriftSanitizer.Safe(expected) + ". Got: " + DriftSanitizer.Safe(got) + origins + ". Fix: repair or regenerate the checked-in generated UI baseline; unsafe partial drift comparison is suppressed. DocsLink: " + Docs(id),
             what,
-            baselinePath: DriftSanitizer.NormalizePath(baselinePath),
+            baselinePath: safeBaselinePath,
             schemaVersion: DriftSanitizer.Safe(schemaVersion),
             algorithmVersion: DriftSanitizer.Safe(algorithmVersion));
+    }
 
     internal static DriftDiagnosticFact RedactionSuppressed()
         => Simple(

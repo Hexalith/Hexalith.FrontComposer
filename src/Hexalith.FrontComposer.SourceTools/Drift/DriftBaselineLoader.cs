@@ -40,7 +40,7 @@ internal static class DriftBaselineLoader {
             return EmptyResult(diagnostics, options.MaxDiagnostics);
         }
 
-        HashSet<string> contractIdentities = new(StringComparer.Ordinal);
+        Dictionary<string, string> contractOrigins = new(StringComparer.Ordinal);
         HashSet<string> unsafeValues = new(StringComparer.Ordinal);
         bool trustFailed = false;
 
@@ -146,17 +146,20 @@ internal static class DriftBaselineLoader {
                         continue;
                     }
 
-                    if (!contractIdentities.Add(contract.IdentityWithContext)) {
+                    string identity = contract.IdentityWithContext;
+                    if (contractOrigins.TryGetValue(identity, out string? firstPath)) {
                         diagnostics.Add(DriftDiagnosticFact.TrustFailure(
                             DriftConstants.DuplicateOrInvariantId,
                             "duplicate identity",
                             "unique contract identity",
                             contract.Type,
-                            input.Path));
+                            input.Path,
+                            firstBaselinePath: string.Equals(firstPath, input.Path, StringComparison.Ordinal) ? null : firstPath));
                         trustFailed = true;
                         continue;
                     }
 
+                    contractOrigins.Add(identity, input.Path);
                     contracts.Add(contract);
                 }
             }

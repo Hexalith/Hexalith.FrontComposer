@@ -255,21 +255,79 @@ public sealed class DriftBaselineTrustFailureTests {
         // *.json AdditionalText files are no longer treated as drift baselines.
         IReadOnlyList<Diagnostic> diagnostics = RunWithMultipleBaselines(
             source,
-            ("frontcomposer.drift-baseline-a.json", fileA),
-            ("frontcomposer.drift-baseline-b.json", fileB));
+            ("a/frontcomposer.drift-baseline.json", fileA),
+            ("b/frontcomposer.drift-baseline.json", fileB));
 
         Diagnostic? duplicate = diagnostics.FirstOrDefault(d =>
             d.Severity == DiagnosticSeverity.Error
             && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("duplicate", StringComparison.OrdinalIgnoreCase)
             && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("Acme.Shipping.ShipmentProjection", StringComparison.Ordinal));
-        _ = duplicate.ShouldNotBeNull(
+        Diagnostic duplicateDiagnostic = duplicate.ShouldNotBeNull(
             "AC9 — duplicate identity across files MUST fail closed with an Error; no silent last-writer-wins merge.");
+        duplicateDiagnostic.Id.ShouldBe("HFC1064");
+        duplicateDiagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+            .ShouldContain("first baseline 'a/frontcomposer.drift-baseline.json', conflicting baseline 'b/frontcomposer.drift-baseline.json'");
+        duplicateDiagnostic.Properties["BaselinePath"].ShouldBe("b/frontcomposer.drift-baseline.json");
 
         // Drift comparison must be fully suppressed for that contract: neither structural drift
         // (Priority added vs file-B nullable) nor metadata drift (displayName diff between the
         // two files) may leak.
         diagnostics.Any(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("structural drift", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
         diagnostics.Any(d => d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("metadata drift", StringComparison.OrdinalIgnoreCase)).ShouldBeFalse();
+    }
+
+    [Theory()]
+    [InlineData("/private-workspace-one/", "/private-workspace-two/", "frontcomposer.drift-baseline-b.json", "frontcomposer.drift-baseline-b.json")]
+    [InlineData("/private-workspace-one/", "C:/private-workspace-two/", "frontcomposer.drift-baseline-b.json", "frontcomposer.drift-baseline-b.json")]
+    [InlineData("/private-workspace-one/", "C:private-workspace-two/", "frontcomposer.drift-baseline-b.json", "frontcomposer.drift-baseline-b.json")]
+    [InlineData(" /private-workspace-one/", "/private-workspace-two/", "frontcomposer.drift-baseline-b.json", "frontcomposer.drift-baseline-b.json")]
+    [InlineData("../private-workspace-one/", "/private-workspace-two/", "frontcomposer.drift-baseline-b.json", "frontcomposer.drift-baseline-b.json")]
+    [InlineData("/private-workspace-one/", "/private-workspace-two/", "frontcomposer.drift-baseline-a.json", "frontcomposer.drift-baseline-a.json")]
+    [InlineData("/private-workspace-one/", "/private-workspace-two/", "frontcomposer.drift-baseline-SENTINEL_private.json", "<redacted>")]
+    [InlineData("/private-workspace-one/", "/private-workspace-two/", "frontcomposer.drift-baseline-\u001Bprivate.json", "<redacted>")]
+    [InlineData("/private-workspace-one/", "/private-workspace-two/", "frontcomposer.drift-baseline-\u2028private.json", "<redacted>")]
+    [InlineData("/private-workspace-one/", "/private-workspace-two/", "frontcomposer.drift-baseline-\u2029private.json", "<redacted>")]
+    [InlineData("/private-workspace-one/", "/private-workspace-two/", "frontcomposer.drift-baseline-\u202Eprivate.json", "<redacted>")]
+    [InlineData("/private-workspace-one/", "/private-workspace-two/", "frontcomposer.drift-baseline-\U000E0001private.json", "<redacted>")]
+    public void DuplicateIdentityAcrossUntrustedBaselinePaths_OnlyReportsSafeFileNames(
+        string firstDirectory, string conflictingDirectory, string conflictingFileName, string expectedConflictingFileName) {
+        string a = LoadFixture("baseline-duplicate-identity-across-a.json");
+        string b = LoadFixture("baseline-duplicate-identity-across-b.json");
+
+        IReadOnlyList<Diagnostic> diagnostics = RunWithMultipleBaselines(
+            "internal sealed class Unrelated { }",
+            (firstDirectory + "frontcomposer.drift-baseline-a.json", a),
+            (conflictingDirectory + conflictingFileName, b));
+
+        Diagnostic duplicate = diagnostics.Single(d => d.Id == "HFC1064");
+        string message = duplicate.GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+        message.ShouldContain("first baseline 'frontcomposer.drift-baseline-a.json', conflicting baseline '" + expectedConflictingFileName + "'");
+        message.ShouldNotContain("private-workspace");
+        message.Contains("distinct inputs share this sanitized name", StringComparison.Ordinal)
+            .ShouldBe(string.Equals("frontcomposer.drift-baseline-a.json", expectedConflictingFileName, StringComparison.Ordinal));
+        duplicate.Properties["BaselinePath"].ShouldBe(expectedConflictingFileName);
+    }
+
+    [Theory()]
+    [InlineData(94, "\U0001F642<truncated>")]
+    [InlineData(95, "<truncated>")]
+    public void DuplicateIdentityAcrossLongPaths_KeepsUsefulNamesAndValidUnicode(int prefixLength, string displaySuffix) {
+        const string firstName = "frontcomposer.drift-baseline-a.json";
+        string firstPath = new string('a', 100) + "/" + firstName;
+        string conflictingPrefix = "frontcomposer.drift-baseline-".PadRight(prefixLength, 'x');
+        string conflictingName = conflictingPrefix + "\U0001F642-long.json";
+        string a = LoadFixture("baseline-duplicate-identity-across-a.json");
+        string b = LoadFixture("baseline-duplicate-identity-across-b.json");
+
+        IReadOnlyList<Diagnostic> diagnostics = RunWithMultipleBaselines(
+            "internal sealed class Unrelated { }",
+            (firstPath, a),
+            ("b/" + conflictingName, b));
+
+        Diagnostic duplicate = diagnostics.Single(d => d.Id == "HFC1064");
+        duplicate.GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+            .ShouldContain("first baseline '" + firstName + "', conflicting baseline '" + conflictingPrefix + displaySuffix + "'");
+        duplicate.Properties["BaselinePath"].ShouldBe("b/" + conflictingName);
     }
 
     [Fact()]
