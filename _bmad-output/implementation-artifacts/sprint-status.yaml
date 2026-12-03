@@ -430,16 +430,22 @@ action_items:
       -> REL-5 (Release Owner enablement, first governed release, and closure)"
     correction_source: "_bmad-output/planning-artifacts/sprint-change-proposal-2026-08-03.md"
     release_control: >-
-      Publication is available only through manual workflow_dispatch from the exact
-      current main
-      SHA after successful push CI for that SHA and approval in the protected production
-      environment. The transitional workflow_run and HEXALITH_RELEASE_PUBLISH_ENABLED
-      path is
-      retired. Author signing is not required. NuGet.org owner signer-policy confirmation
+      The checked-in release path uses manual workflow_dispatch from the exact current
+      main SHA, authenticates successful push CI and push Quality runs for that SHA,
+      and requires approval in the protected production environment. The former
+      workflow_run publisher trigger and REL-4 caller-side freeze-guard were retired.
+      The protected FrontComposer release-publish.yml passes
+      HEXALITH_RELEASE_PUBLISH_ENABLED to the pinned Builds prepare-domain-release
+      action. The action denies publication unless the value is exactly the untrimmed
+      lowercase string true. This deny control does not grant FR24 publication
+      authorization, report the live flag, or lift the required halt.
+      Author signing is not required. NuGet.org owner signer-policy confirmation
       was recorded 2026-08-13. The first published-byte record is v4.1.1
       (published-byte-verified / fallback-approved; pending owner FR24 sign-off);
       REL-AI-1 remains open for Release Owner hash confirmation and sign-off.
     progress:
+      # The 2026-08-03 REL-4 entries describe the superseded caller-side guard.
+      # Run 29703682203 is historical caller-freeze evidence, not proof of the current gate.
       - "2026-08-03: REL-4's guard and REL-3's local evidence implementation exist
         and remain under review; frozen run 29703682203 proves the default skip path."
       - "2026-08-03: The repository switch was true from 2026-08-02T08:27:15Z until
@@ -489,6 +495,7 @@ action_items:
         than 4.1.1. REL-AI-1 stays open for owner hash confirmation and sign-off.
         Current main has no successful completed push CI. Further publication remains
         unauthorized."
+      # "Above" in this dated entry refers to the previous release_control wording.
       - "2026-11-16 Story 17.1: The release_control retirement statement and its CI-only
         prerequisite above are historical. The current release.yml authenticates both a successful
         push CI run and a successful push Quality run for the exact current main SHA.

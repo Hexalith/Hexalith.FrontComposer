@@ -7693,7 +7693,8 @@ origin: migrated from legacy ledger ("Deferred from: REL-4 supersession token sp
 location: sprint-status.yaml
 source_spec: `_bmad-output/implementation-artifacts/rel-4-enforce-temporary-release-freeze.md`
 reason: summary: Align sprint-status.yaml REL-4 / REL-AI-1 release_control comments with Builds-hosted freeze supersession wording. evidence: Split from REL-4 supersession closure; tracking-comment honesty is secondary to the governance pin and deployment-guide operator contract.
-status: open
+status: done 2026-12-03
+resolution: Align release-control tracking with exact CI and Quality authentication and the active Builds-hosted default-deny gate without changing any status or historical evidence.
 
 ### DW-1778: Reconcile deployment-guide Builds execution SHA citations with the live release.yml pin (separate from freeze-row rewrite).
 
