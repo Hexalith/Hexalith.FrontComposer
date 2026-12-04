@@ -1,4 +1,7 @@
+using System.Globalization;
 using System.Reflection;
+
+using AngleSharp.Dom;
 
 using Bunit;
 using Bunit.TestDoubles;
@@ -8,6 +11,7 @@ using Hexalith.FrontComposer.Shell.Services;
 using Hexalith.FrontComposer.Contracts.Registration;
 using Hexalith.FrontComposer.UI.Components;
 using Hexalith.FrontComposer.UI.Components.Pages;
+using Hexalith.Parties.AdminPortal.Components;
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Routing;
@@ -135,6 +139,48 @@ public sealed class ProductionRouterTests : BunitContext
         cut.FindComponent<FcRouteFocus>().Instance.ReportRouteHeadingDenied(destination);
         confirmation.IsCompletedSuccessfully.ShouldBeTrue();
         (await confirmation.ConfigureAwait(true)).ShouldBeFalse();
+    }
+
+    /// <summary>Verifies pending route authorization uses the host culture without changing live-region or focus semantics.</summary>
+    /// <param name="culture">The active UI culture.</param>
+    /// <param name="expectedMessage">The expected pending authorization message.</param>
+    /// <param name="allowAccess">Whether the completed authorization grants access.</param>
+    [Theory]
+    [InlineData("en", "Authorizing...", false)]
+    [InlineData("en", "Authorizing...", true)]
+    [InlineData("fr", "Vérification de votre autorisation…", false)]
+    [InlineData("fr", "Vérification de votre autorisation…", true)]
+    public void ProtectedRouteAnnouncesPendingAuthorizationInTheHostCulture(string culture, string expectedMessage, bool allowAccess)
+    {
+        CultureInfo previousUiCulture = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+            ComponentFactories.AddStub<PartiesAdminPortal>("<h1 data-testid='parties-admin'>Parties Admin</h1>");
+            if (allowAccess)
+            {
+                _authorization.SetPolicies("Admin");
+            }
+
+            _authorization.SetAuthorizing();
+            Services.GetRequiredService<NavigationManager>().NavigateTo("/admin/parties");
+
+            IRenderedComponent<Routes> cut = Render<Routes>();
+
+            const string statusSelector = "[data-fc-route-authorizing='true']";
+            IElement status = cut.Find(statusSelector);
+            status.TextContent.ShouldBe(expectedMessage);
+            status.GetAttribute("role").ShouldBe("status");
+            status.GetAttribute("aria-live").ShouldBe("polite");
+
+            _authorization.SetAuthorized("operator");
+            cut.WaitForElement(allowAccess ? "[data-testid='parties-admin']" : "[data-fc-route-denied='true'] h1");
+            cut.FindAll(statusSelector).ShouldBeEmpty();
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previousUiCulture;
+        }
     }
 
     [Fact]

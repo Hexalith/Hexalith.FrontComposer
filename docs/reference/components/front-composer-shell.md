@@ -241,6 +241,7 @@ A minimal router that satisfies this contract:
 
 ```razor
 @inject NavigationManager Nav
+@inject Microsoft.Extensions.Localization.IStringLocalizer<Hexalith.FrontComposer.Shell.Resources.FcShellResources> Localizer
 
 <CascadingAuthenticationState>
     <LayoutView Layout="typeof(MainLayout)">
@@ -255,7 +256,7 @@ A minimal router that satisfies this contract:
                             </div>
                         </NotAuthorized>
                         <Authorizing>
-                            <FluentText role="status" aria-live="polite" data-fc-route-authorizing="true">Authorizing...</FluentText>
+                            <FluentText role="status" aria-live="polite" data-fc-route-authorizing="true">@Localizer["RouteAuthorizingStatus"]</FluentText>
                         </Authorizing>
                     </AuthorizeRouteView>
                 </div>

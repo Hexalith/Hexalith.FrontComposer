@@ -711,6 +711,7 @@
   </data>
   <data name="RouteUnavailableHeading" xml:space="preserve"><value>Page indisponible</value></data>
   <data name="RouteUnavailableDescription" xml:space="preserve"><value>Choisissez une autre page ou revenez à l'accueil.</value></data>
+  <data name="RouteAuthorizingStatus" xml:space="preserve"><value>Vérification de votre autorisation…</value></data>
   <data name="RouteForbiddenHeading" xml:space="preserve"><value>Accès interdit</value></data>
   <data name="RouteForbiddenDescription" xml:space="preserve"><value>Vous n'êtes pas autorisé à accéder à cette section.</value></data>
   <data name="RouteForbiddenAdminDescription" xml:space="preserve"><value>Un rôle administrateur est nécessaire pour accéder à cette section.</value></data>

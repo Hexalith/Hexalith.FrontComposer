@@ -9660,6 +9660,8 @@ Reconfirmed existing open items without new ids: bind transition message IDs to 
 - source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-13-2-make-shell-navigation-and-route-focus-deterministic.md`
   summary: Localize the FrontComposer UI host's polite "Authorizing..." route status text.
   evidence: `src/Hexalith.FrontComposer.UI/Components/Routes.razor` renders a hard-coded English `Authorizing...` live region during protected navigation; the literal predates Story 13.2, which only added the `data-fc-route-authorizing` marker.
+  status: done 2026-12-04
+  resolution: Tracked and completed by DW-2026.
 
 ## Deferred from: code review of spec-13-2-make-shell-navigation-and-route-focus-deterministic.md (2026-09-28)
 
@@ -11662,3 +11664,11 @@ source_spec: `_bmad-output/implementation-artifacts/spec-13-7-provide-reusable-u
 reason: R5-E4: supplying userContextAccessor while omitting the previously optional timeProvider/localizer now yields CS7036 because the seven-parameter overload requires them. This was introduced by an intervening Shell compatibility commit before this run. Owner: FrontComposer Shell maintainer; close after the old source call compiles and both constructor/DI compatibility tests pass.
 status: done 2026-12-04
 resolution: Restore the optional clock and localizer for named-context consumers while preserving both binary signatures and fail-closed Shell activation.
+
+### DW-2026: Localize the FrontComposer UI host's polite "Authorizing..." route status text.
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-13-2-make-shell-navigation-and-route-focus-deterministic.md`
+reason: `src/Hexalith.FrontComposer.UI/Components/Routes.razor` renders a hard-coded English `Authorizing...` live region during protected navigation; the literal predates Story 13.2, which only added the `data-fc-route-authorizing` marker.
+status: done 2026-12-04
+resolution: Localize the pending route status in English and French and preserve the polite region, focus marker, and both completion paths.

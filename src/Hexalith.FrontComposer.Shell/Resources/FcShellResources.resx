@@ -915,6 +915,7 @@
   </data>
   <data name="RouteUnavailableHeading" xml:space="preserve"><value>Page unavailable</value></data>
   <data name="RouteUnavailableDescription" xml:space="preserve"><value>Choose another page or return Home.</value></data>
+  <data name="RouteAuthorizingStatus" xml:space="preserve"><value>Authorizing...</value></data>
   <data name="RouteForbiddenHeading" xml:space="preserve"><value>Forbidden</value></data>
   <data name="RouteForbiddenDescription" xml:space="preserve"><value>You are not authorized to view this area.</value></data>
   <data name="RouteForbiddenAdminDescription" xml:space="preserve"><value>An administrator role is required to view this area.</value></data>
