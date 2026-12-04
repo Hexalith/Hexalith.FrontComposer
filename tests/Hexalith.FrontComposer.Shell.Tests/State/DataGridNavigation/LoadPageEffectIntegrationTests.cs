@@ -7,8 +7,13 @@ using Fluxor;
 using Hexalith.FrontComposer.Contracts;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Infrastructure.EventStore;
+using Hexalith.FrontComposer.Shell.Resources;
 using Hexalith.FrontComposer.Shell.State.DataGridNavigation;
+using Hexalith.FrontComposer.Shell.State.Navigation;
+using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Telemetry;
 
+using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
@@ -69,6 +74,143 @@ public sealed class LoadPageEffectIntegrationTests {
         succeeded.Items.ShouldBe(items);
         succeeded.TotalCount.ShouldBe(42);
         succeeded.Take.ShouldBe(20);
+    }
+
+    [Theory]
+    [InlineData(-1, false, false)]
+    [InlineData(-1, false, true)]
+    [InlineData(-1, true, false)]
+    [InlineData(0, false, false)]
+    [InlineData(12, true, false)]
+    public async Task DirectPageLoadRejectsNegativeTotalsWithoutReplacingAcceptedState(int totalCount, bool isNotModified, bool filtered)
+    {
+        int skip = totalCount < 0 ? 9 : 0;
+        const int take = 19;
+        const int acceptedTotal = 12;
+        const long scope = 7;
+        const long generation = 2;
+        const string localizedFailure = "Localized page load failure";
+        IReadOnlyList<object> acceptedRows = ["accepted page"];
+        IReadOnlyList<object> returnedRows = totalCount < 0 ? ["malformed provider response"] : isNotModified ? acceptedRows : [];
+        IProjectionPageLoader loader = Substitute.For<IProjectionPageLoader>();
+        loader.LoadPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<IImmutableDictionary<string, string>>(),
+            Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ProjectionPageResult(returnedRows, totalCount, "validator", isNotModified)));
+        IStringLocalizer<FcShellResources> localizer = Substitute.For<IStringLocalizer<FcShellResources>>();
+        localizer["Am30QueryFailed"].Returns(new LocalizedString("Am30QueryFailed", localizedFailure));
+
+        TaskCompletionSource<object> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        LoadPageAction request = new(ViewKey, skip, take, ImmutableDictionary<string, string>.Empty,
+            null, false, filtered ? "match" : null, completion, TestContext.Current.CancellationToken)
+        {
+            RequestIdentity = "current criteria",
+            RequestGeneration = generation,
+            OriginScopeGeneration = scope,
+        };
+
+        IOptionsMonitor<FcShellOptions> options = Substitute.For<IOptionsMonitor<FcShellOptions>>();
+        options.CurrentValue.Returns(new FcShellOptions { MaxUnfilteredItems = acceptedTotal });
+        LoadedPageReducers reducers = new(options, NullLogger<LoadedPageReducers>.Instance);
+        LoadPageAction previous = request with { Completion = new() };
+        LoadedPageState state = LoadedPageReducers.ReduceLoadPage(new LoadedPageState { ScopeGeneration = scope }, previous);
+        state = reducers.ReduceLoadPageSucceeded(state, new LoadPageSucceededAction(ViewKey, skip, acceptedRows, acceptedTotal, 0, previous.Completion)
+        {
+            RequestIdentity = previous.RequestIdentity,
+            RequestGeneration = generation,
+            OriginScopeGeneration = scope,
+        });
+        state = LoadedPageReducers.ReduceLoadPage(state, request);
+        state = state with { StalePages = state.StalePages.Add((ViewKey, skip)) };
+        long acceptedRead = state.SuccessfulReadSequenceByView[ViewKey];
+        IState<LoadedPageState> stateReader = Substitute.For<IState<LoadedPageState>>();
+        stateReader.Value.Returns(_ => state);
+        CapturingLogger<LoadPageEffects> logger = new();
+        LoadPageEffects effect = new(stateReader, loader, logger, options, new FakeTimeProvider(), localizer);
+        RecordingDispatcher dispatcher = new();
+        dispatcher.ActionDispatched += (_, args) => state = args.Action switch
+        {
+            LoadPageFailedAction failed => LoadedPageReducers.ReduceLoadPageFailed(state, failed),
+            LoadPageNotModifiedAction unchanged => LoadedPageReducers.ReduceLoadPageNotModified(state, unchanged),
+            LoadPageSucceededAction succeeded => reducers.ReduceLoadPageSucceeded(state, succeeded),
+            _ => state,
+        };
+
+        await effect.HandleLoadPageAsync(request, dispatcher);
+
+        _ = loader.Received(1).LoadPageAsync("OrdersProjection", skip, filtered ? take : acceptedTotal - skip,
+            Arg.Any<IImmutableDictionary<string, string>>(), Arg.Any<string?>(), Arg.Any<bool>(),
+            Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        state.PendingCompletionsByKey.ShouldBeEmpty();
+        if (totalCount < 0)
+        {
+            state.TotalCountByKey[ViewKey].ShouldBe(acceptedTotal);
+            state.SuccessfulReadSequenceByView[ViewKey].ShouldBe(acceptedRead);
+            state.StalePages.ShouldContain((ViewKey, skip));
+            state.PagesByKey[(ViewKey, skip)].ShouldBeSameAs(acceptedRows);
+            LoadPageFailedAction failed = dispatcher.Single<LoadPageFailedAction>();
+            failed.RequestIdentity.ShouldBe(request.RequestIdentity);
+            failed.RequestGeneration.ShouldBe(generation);
+            failed.OriginScopeGeneration.ShouldBe(scope);
+            state.ResultsByPage[(ViewKey, skip)].Take.ShouldBe(take);
+            state.FailureByKey[ViewKey].ShouldBe(localizedFailure);
+            (await Should.ThrowAsync<InvalidDataException>(() => completion.Task)).Message.ShouldBe(localizedFailure);
+            CapturedLogEntry warning = logger.Entries.ShouldHaveSingleItem();
+            warning.EventId.Name.ShouldBe("ProjectionLoadNegativeCount");
+            warning.Level.ShouldBe(LogLevel.Warning);
+            warning.Message.ShouldNotContain(ViewKey);
+            warning.Exception.ShouldBeNull();
+            dispatcher.All<LoadPageSucceededAction>().ShouldBeEmpty();
+            dispatcher.All<LoadPageNotModifiedAction>().ShouldBeEmpty();
+        }
+        else
+        {
+            state.TotalCountByKey[ViewKey].ShouldBe(totalCount);
+            state.PagesByKey[(ViewKey, skip)].ShouldBe(returnedRows);
+            (await completion.Task).ShouldBe(returnedRows);
+            state.FailureByKey.ShouldBeEmpty();
+            state.SuccessfulReadSequenceByView[ViewKey].ShouldBe(acceptedRead + 1);
+            state.StalePages.ShouldNotContain((ViewKey, skip));
+            logger.Entries.ShouldBeEmpty();
+            if (isNotModified)
+            {
+                dispatcher.Single<LoadPageNotModifiedAction>().TotalCount.ShouldBe(totalCount);
+            }
+            else
+            {
+                dispatcher.Single<LoadPageSucceededAction>().TotalCount.ShouldBe(totalCount);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task MalformedProviderResultAfterScopeChangeIsCanceledWithoutPublishingFailure()
+    {
+        IProjectionPageLoader loader = Substitute.For<IProjectionPageLoader>();
+        TaskCompletionSource<ProjectionPageResult> provider = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        loader.LoadPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<IImmutableDictionary<string, string>>(),
+            Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(provider.Task);
+        TaskCompletionSource<object> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        LoadPageAction request = MakeAction(completion, TestContext.Current.CancellationToken) with { OriginScopeGeneration = 0 };
+        LoadedPageState state = LoadedPageReducers.ReduceLoadPage(new LoadedPageState(), request);
+        IState<LoadedPageState> stateReader = Substitute.For<IState<LoadedPageState>>();
+        stateReader.Value.Returns(_ => state);
+        IOptionsMonitor<FcShellOptions> options = Substitute.For<IOptionsMonitor<FcShellOptions>>();
+        options.CurrentValue.Returns(new FcShellOptions());
+        CapturingLogger<LoadPageEffects> logger = new();
+        LoadPageEffects effect = new(stateReader, loader, logger, options);
+        RecordingDispatcher dispatcher = new();
+
+        Task operation = effect.HandleLoadPageAsync(request, dispatcher);
+        state = LoadedPageReducers.ReduceScopeChanged(state, new ScopeChangedAction());
+        provider.SetResult(new ProjectionPageResult(["retired-scope payload"], -1, null, IsNotModified: true));
+        await operation;
+
+        dispatcher.Single<LoadPageCancelledAction>().Completion.ShouldBeSameAs(completion);
+        dispatcher.All<LoadPageFailedAction>().ShouldBeEmpty();
+        logger.Entries.ShouldBeEmpty();
+        state.PagesByKey.ShouldBeEmpty();
+        state.PendingCompletionsByKey.ShouldBeEmpty();
+        _ = await Should.ThrowAsync<TaskCanceledException>(() => completion.Task);
     }
 
     [Fact]

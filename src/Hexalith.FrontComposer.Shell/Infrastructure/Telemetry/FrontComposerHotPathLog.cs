@@ -123,6 +123,17 @@ internal static partial class FrontComposerHotPathLog
         LogProjectionRefreshNegativeCount(logger, Digest(viewKey));
     }
 
+    /// <summary>Emits a support-safe warning for a direct page response with a negative count.</summary>
+    public static void ProjectionLoadNegativeCount(ILogger? logger, string? viewKey)
+    {
+        if (logger is null || !logger.IsEnabled(LogLevel.Warning))
+        {
+            return;
+        }
+
+        LogProjectionLoadNegativeCount(logger, Digest(viewKey));
+    }
+
     /// <summary>Emits the <c>LifecycleReplayCallbackFaulted</c> hot-path event.</summary>
     public static void LifecycleReplayCallbackFaulted(
         ILogger? logger,
@@ -764,6 +775,10 @@ internal static partial class FrontComposerHotPathLog
     [LoggerMessage(EventId = 5735, EventName = "ProjectionRefreshNegativeCount", Level = LogLevel.Warning,
         Message = "Projection refresh returned negative TotalCount; treating as protocol failure. ViewKey={ViewKey}")]
     private static partial void LogProjectionRefreshNegativeCount(ILogger logger, string viewKey);
+
+    [LoggerMessage(EventId = 5785, EventName = "ProjectionLoadNegativeCount", Level = LogLevel.Warning,
+        Message = "Projection load returned negative TotalCount; treating as protocol failure. ViewKey={ViewKey}")]
+    private static partial void LogProjectionLoadNegativeCount(ILogger logger, string viewKey);
 
     [LoggerMessage(EventId = 5736, EventName = "LifecycleReplayCallbackFaulted", Level = LogLevel.Error,
         Message = "Lifecycle subscribe replay callback faulted. CorrelationId={CorrelationId} FailureCategory={FailureCategory}")]

@@ -106,6 +106,7 @@ public sealed class FrontComposerHotPathLogTests
         "PendingOutcomeTimestampRejected",
         "PendingOutcomePublicationFailed",
         "NewItemIndicatorSuppressed",
+        "ProjectionLoadNegativeCount",
     ];
 
     private static readonly LogLevel[] ExpectedLevels =
@@ -195,6 +196,7 @@ public sealed class FrontComposerHotPathLogTests
         LogLevel.Warning, // 5782
         LogLevel.Warning, // 5783
         LogLevel.Debug, // 5784
+        LogLevel.Warning, // 5785
     ];
 
     [Fact]
@@ -205,8 +207,8 @@ public sealed class FrontComposerHotPathLogTests
             .SelectMany(static method => method.GetCustomAttributes<LoggerMessageAttribute>())
             .OrderBy(static attribute => attribute.EventId)];
 
-        attributes.Length.ShouldBe(85);
-        attributes.Select(static attribute => attribute.EventId).ShouldBe(Enumerable.Range(5700, 85));
+        attributes.Length.ShouldBe(86);
+        attributes.Select(static attribute => attribute.EventId).ShouldBe(Enumerable.Range(5700, 86));
         attributes.Select(static attribute => attribute.EventName).ShouldBe(ExpectedEventNames);
         attributes.Select(static attribute => attribute.Level).ShouldBe(ExpectedLevels);
     }

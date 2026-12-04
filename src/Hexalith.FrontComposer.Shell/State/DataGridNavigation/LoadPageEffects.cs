@@ -137,6 +137,13 @@ public sealed class LoadPageEffects {
                 return;
             }
 
+            if (result.TotalCount < 0)
+            {
+                FrontComposerHotPathLog.ProjectionLoadNegativeCount(_logger, action.ViewKey);
+                DispatchPageFailure(action, dispatcher, malformedProviderResult: true);
+                return;
+            }
+
             // Story 5-2 D4 / AC4 — 304 Not Modified takes the explicit no-change path. The
             // reducer resolves the TCS from cached items WITHOUT state mutation so the
             // DataGrid emits no loading flash / synthetic success / badge animation.
@@ -191,8 +198,7 @@ public sealed class LoadPageEffects {
                 return;
             }
             // Transport exception text can contain endpoint, tenant, or response fragments.
-            string message = _localizer is null ? "Data could not be loaded." : _localizer["Am30QueryFailed"];
-            dispatcher.Dispatch(new LoadPageFailedAction(action.ViewKey, action.Skip, message, action.Completion) { RequestIdentity = action.RequestIdentity, RequestGeneration = action.RequestGeneration, Take = action.Take, OriginScopeGeneration = action.OriginScopeGeneration });
+            DispatchPageFailure(action, dispatcher);
         }
         finally {
             ctr.Dispose();
@@ -210,11 +216,7 @@ public sealed class LoadPageEffects {
                         dispatcher.Dispatch(new LoadPageCancelledAction(action.ViewKey, action.Skip, action.Completion));
                     }
                     else {
-                        dispatcher.Dispatch(new LoadPageFailedAction(
-                            viewKey: action.ViewKey,
-                            skip: action.Skip,
-                            errorMessage: _localizer is null ? "Data could not be loaded." : _localizer["Am30QueryFailed"].Value,
-                            completion: action.Completion) { RequestIdentity = action.RequestIdentity, RequestGeneration = action.RequestGeneration, Take = action.Take, OriginScopeGeneration = action.OriginScopeGeneration });
+                        DispatchPageFailure(action, dispatcher);
                     }
                 }
                 catch (Exception defensiveEx) when (!ExceptionGuard.IsFatal(defensiveEx)) {
@@ -226,6 +228,19 @@ public sealed class LoadPageEffects {
                 }
             }
         }
+    }
+
+    private void DispatchPageFailure(LoadPageAction action, IDispatcher dispatcher, bool malformedProviderResult = false)
+    {
+        string message = _localizer is null ? "Data could not be loaded." : _localizer["Am30QueryFailed"].Value;
+        dispatcher.Dispatch(new LoadPageFailedAction(action.ViewKey, action.Skip, message, action.Completion)
+        {
+            RequestIdentity = action.RequestIdentity,
+            RequestGeneration = action.RequestGeneration,
+            Take = action.Take,
+            OriginScopeGeneration = action.OriginScopeGeneration,
+            MalformedProviderResult = malformedProviderResult,
+        });
     }
 
     private bool IsCurrentOrigin(LoadPageAction action) {

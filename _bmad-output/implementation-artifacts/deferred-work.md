@@ -9946,6 +9946,8 @@ resolution: Reject stale starts inside the atomic publisher and preserve equal-e
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
   summary: The direct `LoadPageEffects` success path accepts a provider's negative `TotalCount`, unlike the fallback scheduler.
   evidence: BH34-09 (medium): The direct `LoadPageEffects` success path accepts a provider's negative `TotalCount`, unlike the fallback scheduler. That path was already present at the baseline commit; malformed-provider validation is separate data-grid work.
+  status: done 2026-12-04
+  resolution: Tracked and completed by DW-2028.
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
   summary: The baseline release contract checks `uses:` and action SHA without structurally checking the publisher's environment, OIDC permission and conditional login/publish steps.
   evidence: BH36-08 (medium): The baseline release contract checks `uses:` and action SHA without structurally checking the publisher's environment, OIDC permission and conditional login/publish steps. This is separate pre-existing release-governance work; do not alter Story 13.4 policy pins.
@@ -11684,3 +11686,11 @@ source_spec: `_bmad-output/implementation-artifacts/spec-15-2-reconcile-componen
 reason: Baseline 099299cb5da4ec1ffa3b19cc0387f06d5bbb7634 already mounts stock ErrorBoundary in all three customization hosts; the framework default OnErrorAsync logs the original exception independently of sanitized host warnings. Existing tests capture host loggers only. Add IErrorBoundaryLogger coverage and a separately scoped logging correction; Story 15.2 panels remain payload-free.
 status: done 2026-12-04
 resolution: Suppress raw stock-boundary exception logging in all customization hosts, including the nested Level 4 fallback, while preserving structured warnings and retry.
+
+### DW-2028: The direct `LoadPageEffects` success path accepts a provider's negative `TotalCount`, unlike the fallback scheduler.
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
+reason: BH34-09 (medium): The direct `LoadPageEffects` success path accepts a provider's negative `TotalCount`, unlike the fallback scheduler. That path was already present at the baseline commit; malformed-provider validation is separate data-grid work.
+status: done 2026-12-04
+resolution: Reject negative page totals before fresh or cached acceptance, show localized retry without crashing the grid, and retain only rows with verified request and scope ownership.

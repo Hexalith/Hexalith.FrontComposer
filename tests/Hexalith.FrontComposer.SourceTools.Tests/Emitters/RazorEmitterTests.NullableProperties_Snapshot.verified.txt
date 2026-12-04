@@ -758,7 +758,7 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
     private async ValueTask<global::Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<OrderProjection>> LoadPageAsync(global::Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderRequest<OrderProjection> request)
     {
         var requestScope = global::Hexalith.FrontComposer.Shell.Services.ProjectionStateScopeOwnership.ResolveCurrentScope(TenantContextAccessor, RenderContext?.TenantId, "projection-page");
-        if (requestScope is null || (RenderContext is not null && !string.Equals(requestScope.UserId, RenderContext.UserId, StringComparison.Ordinal))) { return new global::Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<OrderProjection> { Items = System.Array.Empty<OrderProjection>(), TotalItemCount = 0 }; }
+        if (requestScope is null || (RenderContext is not null && !string.Equals(requestScope.UserId, RenderContext.UserId, StringComparison.Ordinal))) { return EmptyProviderPage(); }
         var ct = request.CancellationToken;
         var completion = new System.Threading.Tasks.TaskCompletionSource<object>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
         var skip = request.StartIndex;
@@ -792,29 +792,46 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
             searchQuery: searchQuery,
             completion: completion,
             cancellationToken: ct) { RequestIdentity = requestIdentity, RequestGeneration = requestGeneration, OperatorInitiated = operatorInitiated, RegisteredAt = TimeProvider.GetUtcNow(), OriginTenantId = requestScope.TenantId, OriginUserId = requestScope.UserId, OriginScopeGeneration = scopeGeneration });
+        object resolved;
         try
         {
-            var resolved = await completion.Task.WaitAsync(ct).ConfigureAwait(true);
-            var items = resolved as System.Collections.Generic.IReadOnlyList<object>
-                ?? System.Array.Empty<object>();
-            var typed = new System.Collections.Generic.List<OrderProjection>(items.Count);
-            foreach (var item in items)
-            {
-                if (item is OrderProjection typedItem)
-                {
-                    typed.Add(typedItem);
-                }
-            }
-            DismissMaterializedIndicators(typed);
-            int totalCount = LoadedPageState.Value.TotalCountByKey.TryGetValue(_viewKey, out var c) ? c : typed.Count;
-            RememberReturnedIndicatorPage(skip, take, typed, requestScope.TenantId, requestScope.UserId, scopeGeneration, requestIdentity, requestGeneration, ct);
-            return new global::Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<OrderProjection> { Items = typed, TotalItemCount = totalCount };
+            resolved = await completion.Task.WaitAsync(ct).ConfigureAwait(true);
         }
-        catch (System.OperationCanceledException)
+        catch (System.IO.InvalidDataException)
         {
-            return new global::Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<OrderProjection> { Items = System.Array.Empty<OrderProjection>(), TotalItemCount = 0 };
+            var pageState = LoadedPageState.Value;
+            var projectionState = OrderProjectionState.Value;
+            var currentScope = global::Hexalith.FrontComposer.Shell.Services.ProjectionStateScopeOwnership.ResolveCurrentScope(TenantContextAccessor, RenderContext?.TenantId, "projection-page");
+            if (System.Threading.Volatile.Read(ref _disposed) != 0 || ct.IsCancellationRequested
+                || currentScope is null || pageState.ScopeGeneration != scopeGeneration
+                || !string.Equals(currentScope.TenantId, requestScope.TenantId, StringComparison.Ordinal)
+                || !string.Equals(currentScope.UserId, requestScope.UserId, StringComparison.Ordinal)
+                || !global::Hexalith.FrontComposer.Shell.Services.ProjectionStateScopeOwnership.For(Dispatcher).IsCurrent(AnnouncementSurface,
+                    projectionState.ScopeTenantId, projectionState.ScopeUserId, currentScope, pageState.ScopeGeneration)
+                || !string.Equals(PageRequestIdentity(CurrentGridSnapshot()), requestIdentity, StringComparison.Ordinal)
+                || !pageState.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest) || !string.Equals(activeRequest, requestIdentity, StringComparison.Ordinal)
+                || !pageState.ActiveRequestGenerationByView.TryGetValue(_viewKey, out var activeGeneration) || activeGeneration != requestGeneration)
+            { return EmptyProviderPage(); }
+            var retained = pageState.PagesByKey.TryGetValue((_viewKey, skip), out var cached)
+                ? cached.OfType<OrderProjection>().Take(take).ToArray() : System.Array.Empty<OrderProjection>();
+            int retainedTotal = pageState.TotalCountByKey.TryGetValue(_viewKey, out var total) ? total : retained.Length;
+            return new global::Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<OrderProjection> { Items = retained, TotalItemCount = retainedTotal };
         }
+        catch (System.OperationCanceledException) { return EmptyProviderPage(); }
+        var items = resolved as System.Collections.Generic.IReadOnlyList<object> ?? System.Array.Empty<object>();
+        var typed = new System.Collections.Generic.List<OrderProjection>(items.Count);
+        foreach (var item in items)
+        {
+            if (item is OrderProjection typedItem) { typed.Add(typedItem); }
+        }
+        DismissMaterializedIndicators(typed);
+        int totalCount = LoadedPageState.Value.TotalCountByKey.TryGetValue(_viewKey, out var c) ? c : typed.Count;
+        RememberReturnedIndicatorPage(skip, take, typed, requestScope.TenantId, requestScope.UserId, scopeGeneration, requestIdentity, requestGeneration, ct);
+        return new global::Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<OrderProjection> { Items = typed, TotalItemCount = totalCount };
     }
+
+    private static global::Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<OrderProjection> EmptyProviderPage()
+        => new global::Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<OrderProjection> { Items = System.Array.Empty<OrderProjection>(), TotalItemCount = 0 };
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()

@@ -580,12 +580,12 @@ public sealed class LoadedPageReducers {
         if (action.Completion is not null &&
             (AdditionalFor(state.AdditionalPendingCompletionsByKey, key).Length > 0
              || !ReferenceEquals(tcs, action.Completion))) {
-            _ = action.Completion.TrySetException(new InvalidOperationException(action.ErrorMessage));
+            _ = action.Completion.TrySetException(CreatePageFailure(action));
             return RemovePendingCompletion(state, key, action.Completion);
         }
-        _ = tcs.TrySetException(new InvalidOperationException(action.ErrorMessage));
+        _ = tcs.TrySetException(CreatePageFailure(action));
         foreach (TaskCompletionSource<object> additional in AdditionalFor(state.AdditionalPendingCompletionsByKey, key)) {
-            _ = additional.TrySetException(new InvalidOperationException(action.ErrorMessage));
+            _ = additional.TrySetException(CreatePageFailure(action));
         }
         LoadedPageResult failed = new(
             NextResultIdentity(state, action.ViewKey), action.RequestIdentity, 0, true,
@@ -603,6 +603,11 @@ public sealed class LoadedPageReducers {
             ResultSequenceByView = state.ResultSequenceByView.SetItem(action.ViewKey, failed.Identity),
         };
     }
+
+    private static Exception CreatePageFailure(LoadPageFailedAction action)
+        => action.MalformedProviderResult
+            ? new InvalidDataException(action.ErrorMessage)
+            : new InvalidOperationException(action.ErrorMessage);
 
     /// <summary>Resolves the matching TCS via <c>TrySetCanceled</c> and removes the entry.</summary>
     [ReducerMethod]

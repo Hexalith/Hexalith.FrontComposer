@@ -1840,6 +1840,80 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
     }
 
     [Fact]
+    public async Task MalformedCachedPageKeepsMountedGridAndLocalizedRetry()
+    {
+        CultureInfo previousUiCulture = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("fr");
+            _ = Services.Configure<Hexalith.FrontComposer.Shell.Options.FcShellOptions>(options => options.VirtualizationServerSideThreshold = 50);
+            IProjectionPageLoader loader = Substitute.For<IProjectionPageLoader>();
+            CounterProjection accepted = new() { Id = "accepted-page-row", Count = 21 };
+            CounterProjection recovered = new() { Id = "recovered-page-row", Count = 22 };
+            ProjectionPageResult response = new([accepted], 1, "validator");
+            loader.LoadPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(),
+                Arg.Any<IImmutableDictionary<string, string>>(), Arg.Any<string?>(), Arg.Any<bool>(),
+                Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult(response));
+            Services.Replace(ServiceDescriptor.Singleton(loader));
+            _ = Services.AddFluxor(options => options.ScanAssemblies(typeof(CounterProjection).Assembly)
+                .ScanTypes(typeof(LoadedPageFeature), typeof(LoadedPageReducers), typeof(LoadPageEffects)));
+            _ = Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
+            await InitializeStoreAsync();
+            Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction("seed",
+                Enumerable.Range(0, 50).Select(index => new CounterProjection { Id = $"seed-row-{index}" }).ToArray())
+                { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+            IRenderedComponent<CounterProjectionView> cut = await RenderVirtualizedAsync<CounterProjectionView, CounterProjection>();
+            IRenderedComponent<Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid<CounterProjection>> grid =
+                cut.FindComponent<Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid<CounterProjection>>();
+            cut.WaitForAssertion(() => cut.Markup.ShouldContain(accepted.Id));
+
+            response = new([new CounterProjection { Id = "malformed-page-row" }], -1, "validator", IsNotModified: true);
+            await cut.InvokeAsync(() => grid.Instance.RefreshDataAsync(force: true));
+
+            const string failure = "[data-testid='fc-projection-failure']";
+            const string retry = "[data-testid='fc-projection-failure'] fluent-button, [data-testid='fc-projection-failure'] button";
+            cut.WaitForAssertion(() =>
+            {
+                cut.Find(failure).TextContent.ShouldContain("Les données n’ont pas pu être chargées.");
+                cut.Find(retry).TextContent.Trim().ShouldBe("Réessayer");
+                cut.Markup.ShouldContain(accepted.Id);
+                cut.Markup.ShouldNotContain("malformed-page-row");
+            });
+
+            response = new([recovered], 1, "new-validator");
+            cut.Find(retry).Click();
+            cut.WaitForAssertion(() =>
+            {
+                cut.FindAll(failure).ShouldBeEmpty();
+                Services.GetRequiredService<IState<LoadedPageState>>().Value.PagesByKey[(ViewKey, 0)]
+                    .ShouldBe([recovered]);
+            });
+
+            // Identity can change before the page-state scope reset arrives. The mounted
+            // provider must not reuse a cache that is still stamped for the previous user.
+            IState<LoadedPageState> pages = Services.GetRequiredService<IState<LoadedPageState>>();
+            long priorScope = pages.Value.ScopeGeneration;
+            TestTenantContextAccessor scope = (TestTenantContextAccessor)Services.GetRequiredService<
+                Hexalith.FrontComposer.Shell.Infrastructure.Tenancy.IFrontComposerTenantContextAccessor>();
+            scope.UserId = "user-b";
+            Services.GetRequiredService<IUserContextAccessor>().UserId.Returns("user-b");
+            response = new([new CounterProjection { Id = "malformed-page-row" }], -1, "validator", IsNotModified: true);
+            ValueTask<Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<CounterProjection>> afterSwitch = default;
+            await cut.InvokeAsync(() => afterSwitch = (ValueTask<Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<CounterProjection>>)
+                typeof(CounterProjectionView).GetMethod("LoadPageAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
+                    .Invoke(cut.Instance, [default(Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderRequest<CounterProjection>)])!);
+            (await afterSwitch.ConfigureAwait(true)).Items.ShouldBeEmpty();
+            pages.Value.FailureByKey[ViewKey].ShouldBe("Les données n’ont pas pu être chargées.");
+            pages.Value.ScopeGeneration.ShouldBe(priorScope);
+            pages.Value.PagesByKey[(ViewKey, 0)].ShouldBe([recovered]);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previousUiCulture;
+        }
+    }
+
+    [Fact]
     public async Task CachedFallbackPagesRenderInOffsetOrderWhenTheProjectionFailed()
     {
         Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());

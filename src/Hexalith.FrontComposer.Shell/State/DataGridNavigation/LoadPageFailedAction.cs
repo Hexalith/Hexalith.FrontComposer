@@ -70,4 +70,7 @@ public sealed record LoadPageFailedAction {
 
     /// <summary>Originating loaded-page scope generation.</summary>
     public long? OriginScopeGeneration { get; init; }
+
+    /// <summary>Identifies a provider response that failed protocol validation.</summary>
+    internal bool MalformedProviderResult { get; init; }
 }
