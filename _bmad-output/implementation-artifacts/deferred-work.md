@@ -6710,7 +6710,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: n/a
 source_spec: `_bmad-output/implementation-artifacts/spec-actions-29585546315-fix-cicd-2.md`
 reason: summary: Test complete run-evidence artifacts with inconsistent test counts. evidence: The updated Hexalith.Builds submodule rejects schema-only artifacts, but no test isolates malformed complete test-count semantics required for HXE148.
-status: open
+status: done 2026-12-04
+resolution: Run the pinned Builds validator against sealed complete evidence and prove that inconsistent or unreported nonzero counts fail specifically with HXE148.
 
 ### DW-1671: Move the NuGet push API key off process argv when the dotnet CLI grows an env/stdin alternative.
 

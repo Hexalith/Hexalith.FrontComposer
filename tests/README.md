@@ -134,6 +134,19 @@ Troubleshooting:
 - **Missing labels**: automation should still record the missing `flaky-test`, `ci-governance`, or `codex-automation` labels in the issue or PR body instead of opening duplicate issues.
 - **Manual quarantine failure**: add the metadata comment with issue, owner or `owner-needed`, root-cause hypothesis, and `reintroduction=5-nightly-passes`.
 
+### Pinned Builds readiness evidence
+
+Run this manual consumer qualification from the FrontComposer root with a clean
+`references/Hexalith.Builds` checkout at the committed root gitlink:
+
+```bash
+run-with-temp python3 -m unittest tests/eng/test_builds_readiness_evidence.py -v
+```
+
+The test builds the pinned `hexalith-evidence` CLI and uses copies of its complete
+passing readiness matrix and run artifact. It verifies that inconsistent test
+counts produce `HXE148` even when the artifact's declared hash is correct.
+
 ### Dependency Graph Governance (GOV-1)
 
 `eng/dependency_graph.py` is the single canonical semantic-policy implementation for shared-catalog
