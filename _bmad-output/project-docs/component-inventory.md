@@ -193,6 +193,7 @@ This additive classification preserves the accepted scan above. Adopter rows res
 | `FcMaxItemsCapNotice` | adopter | `docs/reference/components/datagrid.md` | FrontComposer |
 | `FcModuleLandingPage` | adopter | `docs/reference/components/page-patterns.md` | FrontComposer |
 | `FcNewItemIndicator` | adopter | `docs/reference/components/datagrid.md` | FrontComposer |
+| `FcPageContentLabel` | infrastructure | `docs/reference/components/page-patterns.md` | FrontComposer |
 | `FcPageHeader` | adopter | `docs/reference/components/page-patterns.md` | FrontComposer |
 | `FcPageLayout` | adopter | `docs/reference/components/page-patterns.md` | FrontComposer |
 | `FcPageTab` | adopter | `docs/reference/components/page-tabs.md` | FrontComposer |

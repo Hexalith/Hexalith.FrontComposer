@@ -25,6 +25,11 @@
                       Actions="@Toolbar"
                       Metadata="@HeaderMetadata" />
 
+        @if (!string.IsNullOrWhiteSpace(Heading))
+        {
+            @FcPageContentLabel.Render(HeadingId, Heading)
+        }
+
         @Filters
         @Commands
         @States

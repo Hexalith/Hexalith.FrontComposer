@@ -11331,9 +11331,13 @@ archived: 2026-12-03
   summary: Verify that generated command routes expose the main landmark name before route focus lands.
   evidence: `FcContentLabel` registers its name from `OnAfterRender`, and the shell applies it on a later render, while `FcRouteFocus` moves focus from its own `OnAfterRenderAsync`; a screen reader could announce the unnamed landmark first. Unverified (medium if confirmed): a native NVDA run on `/commands/Counter/ConfigureCounterCommand` that records the announced landmark name would settle it.
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1980.md`
-  summary: Name the shell main landmark on module landing and aggregate list pages.
-  evidence: `FcModuleLandingPage.razor` renders `FcPageHeader` without `HeadingId` or `FcContentLabel`, and `FcAggregateListPage` accepts a `HeadingId` but never emits `FcContentLabel`, so those routes keep the implicit "main" name while generated command routes now name it from their heading.
+### DW-2012: Name the shell main landmark on module landing and aggregate list pages.
+
+origin: migrated from legacy ledger (Deferred from review of release evidence outputs — 2026-11-23)
+source_spec: `_bmad-output/implementation-artifacts/spec-dw-1980.md`
+reason: `FcModuleLandingPage.razor` renders `FcPageHeader` without `HeadingId` or `FcContentLabel`, and `FcAggregateListPage` accepts a `HeadingId` but never emits `FcContentLabel`, so those routes keep the implicit "main" name while generated command routes now name it from their heading.
+status: done 2026-12-04
+resolution: Use visible route headings as Shell main names while preserving explicit adopter labels and restoring the fallback after route replacement.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-dw-886.md`
   summary: Decide whether the English authorization copy and generated fallbacks should quote the command label too.

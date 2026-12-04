@@ -14,8 +14,8 @@ namespace Hexalith.FrontComposer.Shell.Components.Layout;
 /// Follows <see cref="FcPageLayout"/>'s register-on-render / clear-on-dispose lifecycle: it sets the
 /// cascaded <see cref="FcContentLabelCoordinator"/> name on render (first render and any later
 /// re-render, so a rebound <see cref="LabelledBy"/> / <see cref="Label"/> takes effect) and resets it
-/// on dispose, so leaving the page (or omitting this component) restores the shell's unlabelled
-/// default. Used outside a shell the declaration is silently inert.
+/// on dispose, so leaving the page restores the built-in page label, the shell's static label, or
+/// the unlabelled default. Used outside a shell the declaration is silently inert.
 /// <para>
 /// <b>Single-writer (last-writer-wins).</b> One declaration per page is the supported shape. Two
 /// <see cref="FcContentLabel"/> markers on one page share the single cascaded

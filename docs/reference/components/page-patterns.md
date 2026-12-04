@@ -63,7 +63,7 @@ The tables describe the public component parameters. Injected services and inter
 | `Heading` | `string` | The visible route-level heading; blank values suppress the heading. Provide a nonblank value when using heading focus. |
 | `Eyebrow` | `string?` | Optional short context text rendered above the heading. |
 | `Description` | `string?` | Optional descriptive text rendered below the heading. |
-| `HeadingId` | `string?` | Optional id assigned to the route-level heading (focus target for return-context restoration). |
+| `HeadingId` | `string?` | Optional id assigned to the route-level heading for landmark naming and return-context focus. |
 | `HeadingTabIndex` | `int?` | Optional tabindex assigned to the route-level heading when it is a focus target. |
 | `HeaderTestId` | `string` | Stable test selector for the composed header root. |
 | `HeaderClass` | `string?` | Optional additional CSS classes applied to the composed header root. |
@@ -150,7 +150,9 @@ Only Ready, Stale and Degraded expose projection-proven detail content. `BackHre
 
 ## Accessibility (FC-A11Y)
 
-`FcPageHeader` renders the route `h1` without adding a banner landmark. A blank `Heading` suppresses the heading. For `FocusHeadingAsync`, provide a nonblank heading and explicit `HeadingTabIndex` (usually `-1`); missing either throws. Calling before the heading element has been captured by rendering also throws before browser interop; use `OnAfterRenderAsync` or a rendered interaction. Removing and restoring a heading requires the new element to render before focus. `FcAggregateListPage.FocusHeadingAsync` forwards this behavior. Give the heading a stable `HeadingId` and use the shell content-label contract. Route focus, tab focus and return-context restoration must have one owner per transition. Keep caller content named and keyboard reachable; see [HFC1050](../../diagnostics/HFC1050.md) and [HFC1051](../../diagnostics/HFC1051.md).
+`FcPageHeader` renders the route `h1` without adding a banner landmark. A blank `Heading` suppresses the heading. For `FocusHeadingAsync`, provide a nonblank heading and explicit `HeadingTabIndex` (usually `-1`); missing either throws. Calling before the heading element has been captured by rendering also throws before browser interop; use `OnAfterRenderAsync` or a rendered interaction. Removing and restoring a heading requires the new element to render before focus. `FcAggregateListPage.FocusHeadingAsync` forwards this behavior. Route focus, tab focus and return-context restoration must have one owner per transition. Keep caller content named and keyboard reachable; see [HFC1050](../../diagnostics/HFC1050.md) and [HFC1051](../../diagnostics/HFC1051.md).
+
+The built-in module landing page and `FcAggregateListPage` supply a default name for the shell main landmark once interactive. The module landing page references its localized heading and falls back to the registered module name when the translation is blank. For aggregate lists, supply a stable, unique `HeadingId` to name the landmark through `aria-labelledby`. Without an id, the list uses the visible `Heading` as `aria-label`. A blank list heading leaves the shell's default naming in place. An adopter can override the automatic name with one explicit `FcContentLabel` for the page.
 
 ## Localization (FC-L10N)
 

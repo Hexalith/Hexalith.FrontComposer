@@ -31,7 +31,7 @@ public sealed partial class FcAggregateListPage<TItem> : ComponentBase {
     /// <summary>Optional descriptive text rendered below the heading.</summary>
     [Parameter] public string? Description { get; set; }
 
-    /// <summary>Optional id assigned to the route-level heading (focus target for return-context restoration).</summary>
+    /// <summary>Optional id assigned to the route-level heading for landmark naming and return-context focus.</summary>
     [Parameter] public string? HeadingId { get; set; }
 
     /// <summary>Optional tabindex assigned to the route-level heading when it is a focus target.</summary>

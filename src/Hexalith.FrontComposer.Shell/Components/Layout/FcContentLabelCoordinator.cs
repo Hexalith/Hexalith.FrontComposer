@@ -17,55 +17,59 @@ namespace Hexalith.FrontComposer.Shell.Components.Layout;
 /// landmark's <c>aria-label</c> / <c>aria-labelledby</c>.
 /// </para>
 /// <para>
-/// <b>Single-writer, last-writer-wins.</b> One <see cref="FcContentLabel"/> per page is the supported
-/// shape. Disposing the declaration resets the coordinator so leaving the page restores the
-/// unlabelled default (the implicit "main" name), exactly like <see cref="FcPageLayoutCoordinator"/>.
-/// Because the coordinator holds no writer identity, a second <see cref="FcContentLabel"/> on the same
-/// page that disposes will <see cref="Reset"/> and clear a still-live sibling's name until that sibling
-/// re-renders — one declaration per page is the supported shape. A shell <c>ContentLabel</c> /
-/// <c>ContentLabelledBy</c> parameter remains the app-wide static fallback used when no page declares one.
+/// One explicit <see cref="FcContentLabel"/> declaration per page is supported. That declaration
+/// wins over the automatic page label. The automatic slot has an owner so disposing the previous
+/// page cannot clear a successor's name. Shell parameters are the fallback when neither slot is set.
 /// </para>
 /// </remarks>
 internal sealed class FcContentLabelCoordinator {
+    private (string? Label, string? LabelledBy) _explicit;
+    private (string? Label, string? LabelledBy) _automatic;
+    private FcPageContentLabel? _automaticOwner;
+
     /// <summary>
     /// Raised when <see cref="Label"/> or <see cref="LabelledBy"/> changes so the shell can re-render
     /// the content landmark's accessible name. The shell subscribes on init and unsubscribes on dispose.
     /// </summary>
     internal event Action? Changed;
 
-    /// <summary>The page-declared <c>aria-label</c> for the content landmark, or <see langword="null"/>.</summary>
-    internal string? Label { get; private set; }
+    /// <summary>The effective page <c>aria-label</c> for the content landmark.</summary>
+    internal string? Label => Effective.Label;
 
-    /// <summary>The page-declared <c>aria-labelledby</c> id reference for the content landmark, or <see langword="null"/>.</summary>
-    internal string? LabelledBy { get; private set; }
+    /// <summary>The effective page <c>aria-labelledby</c> id reference for the content landmark.</summary>
+    internal string? LabelledBy => Effective.LabelledBy;
 
     /// <summary>Whether a page has declared an accessible name for the content landmark.</summary>
-    internal bool HasDeclaration
-        => !string.IsNullOrWhiteSpace(Label) || !string.IsNullOrWhiteSpace(LabelledBy);
+    internal bool HasDeclaration => Effective is not (null, null);
 
-    /// <summary>
-    /// Sets the page-declared accessible name. Called by <see cref="FcContentLabel"/> on render.
-    /// No-ops (no event) when both values are unchanged, so a shell re-render cannot re-enter via the
-    /// child's render loop.
-    /// </summary>
-    /// <param name="label">The <c>aria-label</c> to apply, or <see langword="null"/>.</param>
-    /// <param name="labelledBy">The <c>aria-labelledby</c> id reference to apply, or <see langword="null"/>.</param>
-    internal void Set(string? label, string? labelledBy) {
-        string? normalizedLabel = string.IsNullOrWhiteSpace(label) ? null : label;
-        string? normalizedLabelledBy = string.IsNullOrWhiteSpace(labelledBy) ? null : labelledBy;
-        if (string.Equals(Label, normalizedLabel, StringComparison.Ordinal)
-            && string.Equals(LabelledBy, normalizedLabelledBy, StringComparison.Ordinal)) {
-            return;
-        }
+    private (string? Label, string? LabelledBy) Effective => _explicit is (null, null) ? _automatic : _explicit;
 
-        Label = normalizedLabel;
-        LabelledBy = normalizedLabelledBy;
-        Changed?.Invoke();
+    /// <summary>Sets the explicit accessible name from <see cref="FcContentLabel"/>.</summary>
+    internal void Set(string? label, string? labelledBy) => Set(ref _explicit, label, labelledBy);
+
+    /// <summary>Clears the explicit accessible name, retaining any automatic label.</summary>
+    internal void Reset() => Set(null, null);
+
+    /// <summary>Sets the automatic page label without overriding an explicit declaration.</summary>
+    internal void SetAutomatic(FcPageContentLabel owner, string? label, string? labelledBy) {
+        _automaticOwner = owner;
+        Set(ref _automatic, label, labelledBy);
     }
 
-    /// <summary>
-    /// Clears the page-declared accessible name. Called on <see cref="FcContentLabel"/> dispose so
-    /// leaving the page restores the unlabelled default.
-    /// </summary>
-    internal void Reset() => Set(null, null);
+    /// <summary>Clears the automatic label only if the disposing page still owns it.</summary>
+    internal void ResetAutomatic(FcPageContentLabel owner) {
+        if (ReferenceEquals(owner, _automaticOwner)) {
+            _automaticOwner = null;
+            Set(ref _automatic, null, null);
+        }
+    }
+
+    private void Set(ref (string? Label, string? LabelledBy) declaration, string? label, string? labelledBy) {
+        var before = Effective;
+        declaration = (string.IsNullOrWhiteSpace(label) ? null : label,
+            string.IsNullOrWhiteSpace(labelledBy) ? null : labelledBy);
+        if (before != Effective) {
+            Changed?.Invoke();
+        }
+    }
 }

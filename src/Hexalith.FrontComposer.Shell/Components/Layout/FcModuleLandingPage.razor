@@ -13,8 +13,15 @@
 
 @if (RegisteredModule is { } manifest)
 {
+    string heading = FcNavLocalization.Resolve(LocalizerFactory, manifest.Resource, manifest.NameKey, manifest.Name);
+    if (string.IsNullOrWhiteSpace(heading))
+    {
+        heading = string.IsNullOrWhiteSpace(manifest.Name) ? manifest.BoundedContext : manifest.Name;
+    }
+
     <FcPageLayout Mode="FcPageLayoutMode.Constrained">
-        <FcPageHeader Heading="@FcNavLocalization.Resolve(LocalizerFactory, manifest.Resource, manifest.NameKey, manifest.Name)" HeadingTabIndex="-1" />
+        <FcPageHeader Heading="@heading" HeadingId="@ModuleHeadingId" HeadingTabIndex="-1" />
+        @FcPageContentLabel.Render(ModuleHeadingId)
         <FcPageTabs ModuleRoute="@($"/{Module!.ToLowerInvariant()}")"
                     DefaultTabId="overview"
                     AriaLabel="@Localizer["ModuleTabsLabel"]">
@@ -30,6 +37,8 @@ else
 }
 
 @code {
+    private const string ModuleHeadingId = "fc-module-landing-heading";
+
     /// <summary>The registered bounded context selected by the route.</summary>
     [Parameter] public string? Module { get; set; }
 

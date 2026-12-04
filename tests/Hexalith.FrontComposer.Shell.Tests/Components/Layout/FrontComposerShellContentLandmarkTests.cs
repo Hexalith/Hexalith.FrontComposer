@@ -2,7 +2,14 @@ using AngleSharp.Dom;
 
 using Bunit;
 
+using Hexalith.FrontComposer.Contracts.Registration;
 using Hexalith.FrontComposer.Shell.Components.Layout;
+
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
+
+using NSubstitute;
 
 using Shouldly;
 
@@ -104,6 +111,162 @@ public sealed class FrontComposerShellContentLandmarkTests : LayoutComponentTest
 
         cut.WaitForAssertion(() =>
             cut.Find("#fc-main-content").GetAttribute("aria-labelledby").ShouldBe("page-route-heading"));
+    }
+
+    [Fact]
+    public void ModuleLandingPageNamesMainFromItsVisibleFocusableHeading() {
+        Services.GetRequiredService<IFrontComposerRegistry>().RegisterDomain(new DomainManifest("Accounting workspace", "Accounting", [], []));
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/accounting/overview");
+        IRenderedComponent<FrontComposerShell> cut = Render<FrontComposerShell>(p => p
+            .AddChildContent<FcModuleLandingPage>(page => page.Add(c => c.Module, "Accounting")));
+
+        cut.WaitForAssertion(() => {
+            IElement main = cut.Find("#fc-main-content");
+            IElement heading = main.QuerySelector("h1").ShouldNotBeNull();
+            heading.Id.ShouldNotBeNullOrWhiteSpace();
+            heading.TextContent.ShouldBe("Accounting workspace");
+            heading.GetAttribute("tabindex").ShouldBe("-1");
+            main.GetAttribute("aria-labelledby").ShouldBe(heading.Id);
+            main.HasAttribute("aria-label").ShouldBeFalse();
+            main.QuerySelector("[data-fc-module-tab]").ShouldNotBeNull();
+        });
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void ModuleLandingPageIgnoresBlankLocalizedHeading(string translatedName) {
+        const string ModuleNameKey = "AccountingModuleName";
+        IStringLocalizerFactory factory = Substitute.For<IStringLocalizerFactory>();
+        IStringLocalizer localizer = Substitute.For<IStringLocalizer>();
+        factory.Create(Arg.Any<Type>()).Returns(localizer);
+        localizer[Arg.Any<string>()].Returns(call => new LocalizedString(call.Arg<string>(), call.Arg<string>()));
+        localizer[Arg.Any<string>(), Arg.Any<object[]>()].Returns(call => new LocalizedString(call.Arg<string>(), call.Arg<string>()));
+        localizer[ModuleNameKey].Returns(new LocalizedString(ModuleNameKey, translatedName));
+        _ = Services.AddSingleton(factory);
+        Services.GetRequiredService<IFrontComposerRegistry>().RegisterDomain(new DomainManifest(
+            "Accounting workspace", "Accounting", [], [], NameKey: ModuleNameKey, Resource: typeof(FrontComposerShellContentLandmarkTests)));
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/accounting/overview");
+        IRenderedComponent<FrontComposerShell> cut = Render<FrontComposerShell>(p => p
+            .AddChildContent<FcModuleLandingPage>(page => page.Add(c => c.Module, "Accounting")));
+
+        cut.WaitForAssertion(() => {
+            IElement main = cut.Find("#fc-main-content");
+            IElement heading = main.QuerySelector("h1").ShouldNotBeNull();
+            heading.TextContent.ShouldBe("Accounting workspace");
+            heading.Id.ShouldNotBeNullOrWhiteSpace();
+            main.GetAttribute("aria-labelledby").ShouldBe(heading.Id);
+        });
+    }
+
+    [Fact]
+    public void ExplicitAdopterLabelTakesPrecedenceOverAutomaticListLabel() {
+        IRenderedComponent<FrontComposerShell> cut = Render<FrontComposerShell>(p => p
+            .Add(c => c.ContentLabel, "Workspace")
+            .AddChildContent<FcContentLabel>(marker => marker
+                .Add(c => c.Label, "Adopter orders")
+                .AddChildContent<FcAggregateListPage<string>>(page => page
+                    .Add(c => c.Heading, "Orders")
+                    .Add(c => c.HeadingId, "orders-heading"))));
+
+        cut.WaitForAssertion(() => {
+            IElement main = cut.Find("#fc-main-content");
+            main.QuerySelector("h1").ShouldNotBeNull();
+            main.GetAttribute("aria-label").ShouldBe("Adopter orders");
+            main.HasAttribute("aria-labelledby").ShouldBeFalse();
+        });
+    }
+
+    [Fact]
+    public void ReplacingModuleWithListAndUnlabelledContentUpdatesMainName() {
+        Services.GetRequiredService<IFrontComposerRegistry>().RegisterDomain(new DomainManifest("Accounting", "Accounting", [], []));
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/accounting/overview");
+        IRenderedComponent<FrontComposerShell> cut = Render<FrontComposerShell>(p => p
+            .Add(c => c.ContentLabel, "Workspace")
+            .AddChildContent<FcModuleLandingPage>(page => page.Add(c => c.Module, "Accounting")));
+        cut.WaitForAssertion(() => {
+            IElement main = cut.Find("#fc-main-content");
+            IElement heading = main.QuerySelector("h1").ShouldNotBeNull();
+            heading.Id.ShouldNotBeNullOrWhiteSpace();
+            main.GetAttribute("aria-labelledby").ShouldBe(heading.Id);
+        });
+
+        cut.Render(p => p.AddChildContent<FcAggregateListPage<string>>(page => page
+            .Add(c => c.Heading, "Orders")
+            .Add(c => c.HeadingId, "orders-heading")));
+        cut.WaitForAssertion(() => cut.Find("#fc-main-content").GetAttribute("aria-labelledby").ShouldBe("orders-heading"));
+
+        cut.Render(p => p.AddChildContent("<p>Unlabelled route</p>"));
+        cut.WaitForAssertion(() => {
+            IElement main = cut.Find("#fc-main-content");
+            main.TextContent.ShouldContain("Unlabelled route");
+            main.HasAttribute("aria-labelledby").ShouldBeFalse();
+            main.GetAttribute("aria-label").ShouldBe("Workspace");
+        });
+    }
+
+    [Fact]
+    public void AutomaticLabelDisposalOnlyClearsTheCurrentOwnerAndRetainsExplicitLabel() {
+        FcContentLabelCoordinator coordinator = new();
+        FcPageContentLabel oldPage = new();
+        FcPageContentLabel currentPage = new();
+        coordinator.SetAutomatic(oldPage, null, "module-heading");
+        coordinator.Set("Adopter name", null);
+        coordinator.SetAutomatic(currentPage, null, "orders-heading");
+        coordinator.ResetAutomatic(oldPage);
+        coordinator.Label.ShouldBe("Adopter name");
+        coordinator.LabelledBy.ShouldBeNull();
+
+        coordinator.Reset();
+        coordinator.LabelledBy.ShouldBe("orders-heading");
+        coordinator.Set("New adopter name", null);
+        coordinator.ResetAutomatic(currentPage);
+        coordinator.Label.ShouldBe("New adopter name");
+        coordinator.Reset();
+        coordinator.HasDeclaration.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("orders-heading")]
+    [InlineData(null)]
+    public void AggregateListNamesMainFromItsVisibleHeading(string? headingId) {
+        IRenderedComponent<FrontComposerShell> cut = Render<FrontComposerShell>(p => p
+            .AddChildContent<FcAggregateListPage<string>>(page => page
+                .Add(c => c.PageTitle, "Order browser title")
+                .Add(c => c.Heading, "Localized orders")
+                .Add(c => c.HeadingId, headingId)));
+
+        cut.WaitForAssertion(() => {
+            IElement main = cut.Find("#fc-main-content");
+            IElement heading = main.QuerySelector("h1").ShouldNotBeNull();
+            heading.TextContent.ShouldBe("Localized orders");
+            heading.GetAttribute("id").ShouldBe(headingId);
+            main.GetAttribute("aria-labelledby").ShouldBe(headingId);
+            main.GetAttribute("aria-label").ShouldBe(headingId is null ? heading.TextContent : null);
+        });
+    }
+
+    [Fact]
+    public void AggregateListClearsMainLabelWhenItsHeadingStopsRendering() {
+        IRenderedComponent<FrontComposerShell> cut = Render<FrontComposerShell>(p => p
+            .Add(c => c.ContentLabel, "Workspace")
+            .AddChildContent<FcAggregateListPage<string>>(page => page
+                .Add(c => c.PageTitle, "Order browser title")
+                .Add(c => c.Heading, "Orders")
+                .Add(c => c.HeadingId, "orders-heading")));
+        cut.WaitForAssertion(() => cut.Find("#fc-main-content").GetAttribute("aria-labelledby").ShouldBe("orders-heading"));
+
+        cut.Render(p => p.AddChildContent<FcAggregateListPage<string>>(page => page
+            .Add(c => c.PageTitle, "Order browser title")
+            .Add(c => c.Heading, " ")
+            .Add(c => c.HeadingId, "orders-heading")));
+
+        cut.WaitForAssertion(() => {
+            IElement main = cut.Find("#fc-main-content");
+            main.QuerySelector("h1").ShouldBeNull();
+            main.HasAttribute("aria-labelledby").ShouldBeFalse();
+            main.GetAttribute("aria-label").ShouldBe("Workspace");
+        });
     }
 
     [Fact]
