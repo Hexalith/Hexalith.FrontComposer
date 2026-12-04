@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import copy
 import datetime as dt
-import fnmatch
 import hashlib
 import html
 import importlib
@@ -45,7 +44,8 @@ from typing import Any, NamedTuple
 # 4.4.2: distinguish the next owner action for blocked PR and local contexts.
 # 4.4.3: record accepted fallback approval clock skew in readiness evidence.
 # 4.4.4: reject invalid artifact paths before filesystem inspection.
-__version__ = "4.4.4"
+# 4.4.5: anchor redaction-scan evidence paths to the documented root and depth.
+__version__ = "4.4.5"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -340,6 +340,7 @@ FALSY_LITERALS = {"false"}
 APPROVAL_TRUTHY = set(TRUTHY_LITERALS)
 APPROVAL_FALSY = set(FALSY_LITERALS)
 USER_FACING_EVIDENCE_FILES = {
+    "attestation-unavailable.md",
     "concurrency-guard.json",
     "manifest-diagnostics.json",
     "package-inventory.json",
@@ -350,15 +351,6 @@ USER_FACING_EVIDENCE_FILES = {
     "release-verification.json",
     "test-results.json",
 }
-# CR-12-4-P94 (round-5): tool-generated evidence directories whose every file should be
-# scanned for redaction. Globs are resolved by `read_bounded_evidence`; entries are
-# relative to the evidence root. Each file is still subject to the per-file size cap
-# in `read_bounded_evidence` and the aggregate cap in CR-12-4-P95.
-USER_FACING_EVIDENCE_GLOBS = (
-    "attestation-unavailable.md",
-    "attestations/*.json",
-    "sbom/**/*.json",
-)
 # CR-12-4-P95 (round-5): aggregate cap across all evidence files scanned by
 # `read_bounded_evidence`. Per-file cap stays at 1 MB; aggregate cap of 8 MB keeps
 # pathological evidence trees from exploding the canonical_sha256 over concatenated text.
@@ -1875,60 +1867,45 @@ def _is_reparse_point(path: pathlib.Path) -> bool:
     return bool(attrs & 0x400)  # FILE_ATTRIBUTE_REPARSE_POINT
 
 
-def _file_matches_evidence_glob(rel_path: pathlib.PurePosixPath) -> bool:
-    """Return True if a path (relative to the evidence root, POSIX-style) is in the
-    redaction-scan allowlist.
-
-    CR-12-4-P128 (round-6): rewrote the glob match to use `fnmatch.fnmatchcase`
-    against the FULL posix path with explicit leading-segment anchoring. Previous
-    `pathlib.PurePosixPath.match` matched from the right, so
-    `foo/attestations/bar.json` was treated as matching `attestations/*.json` — the
-    over-broaden the docstring claimed was 1-level-only. The new match handles `**`
-    correctly and anchors `attestations/*.json` to the evidence root level only.
-
-    CR-12-4-P151 (round-7): the basename allowlist branch is now also anchored to
-    depth-1 (`rel_path.parent == PurePosixPath("")`). Previously any file whose
-    BASENAME matched `partial-publish-incident.json` and other evidence names.
-    was scanned regardless of depth, so an SBOM tool writing
-    `release-evidence/sbom/partial-publish-incident.json` would be folded into the
-    aggregate evidence and produce spurious blocked classifications.
-    """
-    name = rel_path.name
-    if name in USER_FACING_EVIDENCE_FILES and str(rel_path.parent) in {"", "."}:
-        return True
-    posix = rel_path.as_posix()
-    for glob in USER_FACING_EVIDENCE_GLOBS:
-        if "**" in glob:
-            # `prefix/**/suffix` matches any depth between prefix and suffix.
-            prefix, _, suffix = glob.partition("**")
-            prefix = prefix.rstrip("/")
-            suffix = suffix.lstrip("/")
-            if prefix and not posix.startswith(prefix + "/"):
-                continue
-            # Strip the prefix segment for fnmatch on the remainder.
-            remainder = posix[len(prefix) + 1:] if prefix else posix
-            # `**` allows zero or more intermediate segments; check `*/<suffix>` and
-            # `<suffix>` separately so prefix/foo.json AND prefix/a/b/foo.json match.
-            if fnmatch.fnmatchcase(remainder, suffix):
-                return True
-            if "/" in remainder and fnmatch.fnmatchcase(remainder, "*/" + suffix):
-                return True
-            # Recursive fallback: check every interior path segment.
-            parts = remainder.split("/")
-            for i in range(len(parts)):
-                tail = "/".join(parts[i:])
-                if fnmatch.fnmatchcase(tail, suffix):
-                    return True
-        else:
-            # Anchor non-** globs at the evidence root (depth-1 only) — e.g.,
-            # `attestations/*.json` matches `attestations/foo.json` but NOT
-            # `subdir/attestations/foo.json`.
-            if fnmatch.fnmatchcase(posix, glob):
-                return True
-    return False
+def _is_user_facing_evidence_file(
+    rel_path: pathlib.PurePath,
+    selected_attestation: pathlib.PurePath | None,
+) -> bool:
+    """Match the redaction-scan allowlist by evidence-root-relative path components."""
+    parts = rel_path.parts
+    if len(parts) < 2:
+        return rel_path.name in USER_FACING_EVIDENCE_FILES
+    if not rel_path.name.endswith(".json"):
+        return False
+    # CycloneDX output can span project and framework subdirectories. Keep direct
+    # attestation JSON and an exact manifest-selected nested bundle, not other tooling JSON.
+    # Compare parts because Windows path equality would fold the casing of distinct files.
+    selected = selected_attestation is not None and parts == selected_attestation.parts
+    return parts[0] == "sbom" or (parts[0] == "attestations" and (len(parts) == 2 or selected))
 
 
-def read_bounded_evidence(root: pathlib.Path) -> tuple[str, list[str]]:
+def _relative_selected_attestation(
+    manifest: dict[str, Any],
+    root: pathlib.Path,
+    evidence_root: pathlib.Path,
+) -> pathlib.Path | None:
+    bundle = manifest.get("attestation_bundle") if isinstance(manifest, dict) else None
+    if not isinstance(bundle, dict) or not _valid_path(bundle.get("path")) or not _valid_sha256(bundle.get("sha256")):
+        return None
+    # Manifest paths are relative to the preparation root. Resolve the configured
+    # roots, not the bundle: filesystem checks on the original evidence entry still apply.
+    try:
+        bundle_path = root.resolve().joinpath(*pathlib.PurePosixPath(bundle["path"]).parts)
+        return bundle_path.relative_to(evidence_root.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def read_bounded_evidence(
+    root: pathlib.Path,
+    *,
+    selected_attestation: pathlib.PurePath | None = None,
+) -> tuple[str, list[str]]:
     """Scan evidence files for redaction. Per-file cap + aggregate cap fail closed.
 
     CR-12-4-P94 (round-5): the allowlist covers `attestation-unavailable.md`,
@@ -1964,16 +1941,16 @@ def read_bounded_evidence(root: pathlib.Path) -> tuple[str, list[str]]:
         for file_name in files:
             child = current_path / file_name
             # CR-12-4-P125 (round-6): compute the relative path WITHOUT `.resolve()` so
-            # the glob decision is made on the symlink's own name, not the target it
+            # the allowlist decision uses the symlink's own name, not the target it
             # may point to. Combined with the `is_symlink()` rejection below, this
             # prevents a symlink at e.g. `partial-publish-incident.json` pointing to
             # `junk.bin` from bypassing the redaction scan (target name `junk.bin`
-            # would not match the allowlist glob).
+            # would not match the allowlist).
             try:
-                rel = pathlib.PurePosixPath(child.relative_to(root).as_posix())
+                rel = child.relative_to(root)
             except (OSError, ValueError):
                 continue
-            if not _file_matches_evidence_glob(rel):
+            if not _is_user_facing_evidence_file(rel, selected_attestation):
                 continue
             # Defense-in-depth containment check: ensure the resolved target stays
             # under the resolved root. A symlink pointing outside root_resolved still
@@ -2066,7 +2043,8 @@ def derive_release_checks(args: argparse.Namespace, manifest: dict[str, Any], te
         )
         paths_status = "normalized" if not manifest_diags_cache else "invalid"
 
-        raw_text, read_diagnostics = read_bounded_evidence(evidence_root)
+        selected_attestation = _relative_selected_attestation(manifest, root, evidence_root)
+        raw_text, read_diagnostics = read_bounded_evidence(evidence_root, selected_attestation=selected_attestation)
         helper_diagnostics.extend(read_diagnostics)
         scanned_evidence = f"{raw_text}\n{raw_evidence_input}" if raw_evidence_input else raw_text
         redaction_status = "unsafe" if contains_dangerous_evidence(scanned_evidence) else "passed"

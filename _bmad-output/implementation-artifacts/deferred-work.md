@@ -5383,7 +5383,8 @@ archived: 2026-11-23
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 8 verification (2026-05-19)"), 2026-08-27
 location: eng/release_evidence.py:822-828
 reason: **CR-12-4-Def40 — `_file_matches_evidence_glob` recursive `**` fallback over-broadens:** P128 tightened the bespoke matcher but `**` recursive walk still scans interior segments. Defensible because allowlist is narrow. Pick up alongside P162 (replace bespoke matcher with `pathspec`). Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:822-828` area.
-status: open
+status: done 2026-12-04
+resolution: Match the evidence allowlist by root-relative components, preserve recursive SBOMs and the exact selected attestation, and cover both boundaries with scanner and classifier regressions.
 
 ### DW-1484: Re-pack workflow emitting same package id twice records first match only: `parse_signing_verification` `finditer`/break on first match. No production re-pack flow exists. Pick up if build pipeline supports re-pack. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:559-570`.
 
@@ -11505,3 +11506,7 @@ archived: 2026-12-03
 - source_spec: `_bmad-output/implementation-artifacts/spec-dw-2002-observe-ulid-entropy.md`
   summary: Remove the wall-clock assumption from the ULID timestamp ordering test.
   evidence: The existing test sleeps for two milliseconds before comparing identifiers. If timestamps do not advance, the cryptographic entropy suffix is not guaranteed to sort in generation order.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1483-anchor-release-evidence-matching.md`
+  summary: Align prepared attestation inputs with classification redaction coverage and require an explicit diagnostic for a missing selected bundle.
+  evidence: The preparation CLI accepts a normalized bundle path independently of scanner layout, and classification does not confirm that the selected file still exists. Separately reconcile eligible placement and verify read failures without relaxing existing bounds.

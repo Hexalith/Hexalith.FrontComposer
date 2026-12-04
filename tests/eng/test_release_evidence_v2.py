@@ -2412,5 +2412,89 @@ class BuildsExecutionInventoryExclusionTests(unittest.TestCase):
             self.assertEqual([project.resolve()], [path.resolve() for path in unexpected])
 
 
+class BoundedEvidencePathsTests(unittest.TestCase):
+    def test_scanner_reads_only_the_documented_root_relative_evidence(self) -> None:
+        files = {
+            "release-readiness.json": "root readiness",
+            "attestation-unavailable.md": "root fallback note",
+            "attestations/bundle.json": "direct attestation",
+            "sbom/bom.json": "direct SBOM",
+            "sbom/project/framework/bom.json": "nested SBOM",
+            "attestations/tooling/bundle.json": None,
+            "attestations/tooling/deeper/bundle.json": None,
+            "attestations/bundle.json.backup": None,
+            "attestations/bundle.JSON": None,
+            "sbom/project/bom.txt": None,
+            "other/attestations/bundle.json": None,
+            "other/sbom/bom.json": None,
+            "other/release-readiness.json": None,
+            "other/attestation-unavailable.md": None,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            evidence_root = pathlib.Path(tmp)
+            for relative_path, text in files.items():
+                file = evidence_root / relative_path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(text if text is not None else relative_path, encoding="utf-8")
+
+            scanned, diagnostics = HELPER.read_bounded_evidence(evidence_root)
+
+        self.assertEqual([], diagnostics)
+        self.assertCountEqual([text for text in files.values() if text is not None], scanned.splitlines())
+
+
+    def test_nested_attestation_selection_compares_exact_windows_path_parts(self) -> None:
+        selected = pathlib.PureWindowsPath("attestations/nested/Selected.json")
+        differently_cased = pathlib.PureWindowsPath("attestations/nested/selected.json")
+        self.assertEqual(selected, differently_cased)
+        self.assertTrue(HELPER._is_user_facing_evidence_file(selected, selected))
+        self.assertFalse(HELPER._is_user_facing_evidence_file(differently_cased, selected))
+
+    def test_release_checks_still_scan_the_exact_selected_nested_attestation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            evidence = root / "release-evidence"
+            bundles = evidence / "attestations" / "nested"
+            bundles.mkdir(parents=True)
+            bundle = bundles / "selected.json"
+            bundle.write_text("explicitly selected attestation", encoding="utf-8")
+            (bundles / "tool-output.json").write_text("unrelated tooling output", encoding="utf-8")
+            readiness_text = '{"status":"valid"}'
+            for filename in ("package-inventory.json", "release-verification.json"):
+                (evidence / filename).write_text(readiness_text, encoding="utf-8")
+            manifest = {
+                "attestation_bundle": {
+                    "path": bundle.relative_to(root).as_posix(),
+                    "sha256": hashlib.sha256(bundle.read_bytes()).hexdigest(),
+                },
+            }
+            args = argparse.Namespace(
+                evidence_root=str(evidence),
+                root=str(root),
+                test_status="valid",
+                inventory_status="missing",
+                paths_status="missing",
+                redaction_status="missing",
+                helper_state="missing",
+                raw_evidence="",
+                sbom_status="missing",
+                checksums_status="missing",
+                release_definition_drift=False,
+                post_seal_artifact_mutation=False,
+                test_count=1,
+                trx_present=True,
+                concurrent_same_version=False,
+                dry_run_side_effect_attempt=False,
+                recursive_submodule_command=False,
+                semantic_release_state="ready",
+            )
+            with unittest.mock.patch.object(HELPER, "contains_dangerous_evidence", return_value=False) as redaction:
+                HELPER.derive_release_checks(args, manifest, {})
+
+        redaction.assert_called_once()
+        self.assertCountEqual([readiness_text, readiness_text, "explicitly selected attestation"],
+                              redaction.call_args.args[0].splitlines())
+
+
 if __name__ == "__main__":
     unittest.main()
