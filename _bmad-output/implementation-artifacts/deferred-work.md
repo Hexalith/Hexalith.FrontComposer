@@ -11507,9 +11507,13 @@ resolution: Convert package and symbol I/O errors to blocking package diagnostic
 
 ## Deferred from: DW-2002 review (2026-12-04)
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-dw-2002-observe-ulid-entropy.md`
-  summary: Remove the wall-clock assumption from the ULID timestamp ordering test.
-  evidence: The existing test sleeps for two milliseconds before comparing identifiers. If timestamps do not advance, the cryptographic entropy suffix is not guaranteed to sort in generation order.
+### DW-2005: Remove the wall-clock assumption from the ULID timestamp ordering test.
+
+origin: migrated from legacy ledger (Deferred from: DW-2002 review (2026-12-04))
+source_spec: `_bmad-output/implementation-artifacts/spec-dw-2002-observe-ulid-entropy.md`
+reason: The existing test sleeps for two milliseconds before comparing identifiers. If timestamps do not advance, the cryptographic entropy suffix is not guaranteed to sort in generation order.
+status: done 2026-12-04
+resolution: Use controlled UTC timestamps and opposing verified entropy in the public ULID generation test without sleeping.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-dw-1483-anchor-release-evidence-matching.md`
   summary: Align prepared attestation inputs with classification redaction coverage and require an explicit diagnostic for a missing selected bundle.

@@ -8,6 +8,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 
 using NUlid.Rng;
 
@@ -30,18 +31,29 @@ public class UlidFactoryTests {
         UlidPattern.IsMatch(ulid).ShouldBeTrue($"'{ulid}' must be a 26-char Crockford Base32 ULID");
     }
 
-    [Fact]
-    public void NewUlid_ReturnsMonotonicStrings_WhenCalledRapidly() {
-        UlidFactory factory = new();
-        List<string> ulids = [];
+    [Fact(DisplayName = "NewUlid sorts ordinally when the encoded timestamp increases")]
+    public void NewUlid_ReturnsMonotonicStrings_WhenCalledRapidly()
+    {
+        DateTimeOffset earlierTime = new(2026, 4, 16, 0, 0, 0, TimeSpan.Zero);
+        TimeSpan elapsed = TimeSpan.FromMilliseconds(1);
+        FakeTimeProvider clock = new(earlierTime);
+        byte[] highEntropy = new byte[10];
+        byte[] lowEntropy = new byte[10];
+        Array.Fill(highEntropy, byte.MaxValue);
+        UlidFactory factory = new(new RecordingUlidRng(highEntropy, lowEntropy), clock);
 
-        for (int i = 0; i < 10; i++) {
-            ulids.Add(factory.NewUlid());
-            Thread.Sleep(2);
-        }
+        string earlier = factory.NewUlid();
+        clock.Advance(elapsed);
+        string later = factory.NewUlid();
 
-        var sorted = ulids.OrderBy(x => x, StringComparer.Ordinal).ToList();
-        ulids.ShouldBe(sorted, "ULIDs generated across 2 ms gaps must sort lexicographically in emission order");
+        NUlid.Ulid earlierUlid = NUlid.Ulid.Parse(earlier);
+        NUlid.Ulid laterUlid = NUlid.Ulid.Parse(later);
+        earlierUlid.Time.ShouldBe(earlierTime);
+        laterUlid.Time.ShouldBe(earlierTime + elapsed);
+        earlierUlid.ToByteArray()[6..].ShouldBe(highEntropy);
+        laterUlid.ToByteArray()[6..].ShouldBe(lowEntropy);
+        StringComparer.Ordinal.Compare(earlier, later).ShouldBeLessThan(
+            0, "the earlier timestamp must sort first even when its entropy is greater");
     }
 
     [Fact]
