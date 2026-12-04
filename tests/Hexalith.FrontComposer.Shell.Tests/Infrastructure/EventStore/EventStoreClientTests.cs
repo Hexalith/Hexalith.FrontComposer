@@ -359,6 +359,44 @@ public sealed class EventStoreClientTests {
     }
 
     [Fact]
+    public async Task QueryClientPreservesExplicitZeroTakeForCountOnlyQueries()
+    {
+        RecordingHandler handler = new(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                """{"correlationId":"corr-count","payload":[],"success":true,"metadata":{"paging":{"pageSize":0,"totalCount":73}}}""",
+                Encoding.UTF8,
+                "application/json"),
+        });
+        EventStoreQueryClient sut = new(
+            new SingleClientFactory(handler),
+            Options(),
+            new TestUserContextAccessor("acme", "alice"),
+            EventStoreTestSupport.CreateClassifier(),
+            new EventStoreTestSupport.NoCache(),
+            new EventStoreTestSupport.RecordingAuthRedirector(),
+            NullLogger<EventStoreQueryClient>.Instance);
+
+        QueryResult<OrderProjection> result = await sut.QueryAsync<OrderProjection>(
+            QueryRequest.Create(
+                Criteria: new ProjectionQuery("orders", Take: 0),
+                TenantId: "acme",
+                Domain: "orders",
+                AggregateId: "order-1",
+                QueryType: "GetOrders"),
+            TestContext.Current.CancellationToken);
+
+        using JsonDocument document = JsonDocument.Parse(handler.Bodies.ShouldHaveSingleItem());
+        JsonElement payload = document.RootElement.GetProperty("payload");
+        payload.ValueKind.ShouldBe(JsonValueKind.Object);
+        JsonElement take = payload.GetProperty("take");
+        take.ValueKind.ShouldBe(JsonValueKind.Number);
+        take.GetInt32().ShouldBe(0);
+        result.Items.ShouldBeEmpty();
+        result.TotalCount.ShouldBe(73);
+    }
+
+    [Fact]
     public async Task QueryClient_CanonicalEnvelope_ReadsNestedPagingTotalCount() {
         RecordingHandler handler = new(_ => new HttpResponseMessage(HttpStatusCode.OK) {
             Content = new StringContent(

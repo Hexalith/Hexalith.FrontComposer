@@ -8992,9 +8992,13 @@ resolution: Remove precisely the two leading BOMs and preserve every remaining b
   summary: AppHost smoke topology parse may accept the first JSON object in describe stdout.
   evidence: _json_from_output returns the first successful raw_decode. Settle by feeding stdout that contains an earlier JSON fragment before the describe document.
 
-- source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-bump-dotnet-sdk-packages-and-submodules.md`
-  summary: Take:0 badge-count queries have no serialized-body test on EventStoreQueryClient.
-  evidence: EventStoreActionQueueCountReader sends Take:0, but tests never assert payload.take === 0; a HasMeaningfulQueryPayload regression to Take>0 would stay green.
+### DW-1998: Take:0 badge-count queries have no serialized-body test on EventStoreQueryClient.
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-bump-dotnet-sdk-packages-and-submodules.md`
+reason: EventStoreActionQueueCountReader sends Take:0, but tests never assert payload.take === 0; a HasMeaningfulQueryPayload regression to Take>0 would stay green.
+status: done 2026-12-04
+resolution: Pin the actual HTTP JSON payload with numeric take equal to zero and verify a successful count with no rows.
 
 - source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-bump-dotnet-sdk-packages-and-submodules.md`
   summary: The cryptographic ULID test no longer observes NewUlid().
