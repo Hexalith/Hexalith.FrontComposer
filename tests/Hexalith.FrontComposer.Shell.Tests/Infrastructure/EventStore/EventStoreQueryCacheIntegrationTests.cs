@@ -10,7 +10,9 @@ using Hexalith.FrontComposer.Contracts.Telemetry;
 using Hexalith.FrontComposer.Shell.Infrastructure.EventStore;
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
 using Hexalith.FrontComposer.Shell.State.ETagCache;
+using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Telemetry;
 
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -30,6 +32,7 @@ public class EventStoreQueryCacheIntegrationTests : IDisposable {
     private const string User = "alice";
     private const string Domain = "orders";
     private const string ProjectionType = "Counter.Domain.OrderProjection";
+    private const int QuerySchemaMismatchEventId = 5611;
 
     private readonly InMemoryStorageService _storage = new();
     private readonly ETagCacheService _cache;
@@ -316,13 +319,21 @@ public class EventStoreQueryCacheIntegrationTests : IDisposable {
         ex.RetryAfter.ShouldBe(System.TimeSpan.FromSeconds(5));
     }
 
-    [Fact]
-    public async Task QueryAsync_Incompatible200Payload_ThrowsSchemaMismatch() {
+    [Theory]
+    [InlineData("[]", nameof(InvalidOperationException))]
+    [InlineData("{not-json", null)]
+    [InlineData("", "EmptyOkBody")]
+    public async Task QueryAsync_Incompatible200Payload_ThrowsSchemaMismatch(string payload, string? failureCategory) {
+        using Activity trace = new Activity(nameof(QueryAsync_Incompatible200Payload_ThrowsSchemaMismatch))
+            .SetIdFormat(ActivityIdFormat.W3C)
+            .Start();
+        using ActivityCapture capture = ActivityCapture.Start();
+        CapturingLogger<EventStoreQueryClient> logger = new();
         ScriptedHandler handler = new();
         handler.Script.Add(_ => new HttpResponseMessage(HttpStatusCode.OK) {
-            Content = new StringContent("{not-json", Encoding.UTF8, "application/json"),
+            Content = new StringContent(payload, Encoding.UTF8, "application/json"),
         });
-        EventStoreQueryClient sut = NewClient(handler);
+        EventStoreQueryClient sut = NewClient(handler, logger: logger);
 
         ProjectionSchemaMismatchException ex = await Should.ThrowAsync<ProjectionSchemaMismatchException>(
             async () => await sut.QueryAsync<OrderProjection>(
@@ -333,6 +344,15 @@ public class EventStoreQueryCacheIntegrationTests : IDisposable {
         ex.ProjectionType.ShouldBe(ProjectionType);
         ETagCacheEntry? cached = await _cache.TryGetAsync(BuildKey(0), 1, TestContext.Current.CancellationToken);
         cached.ShouldBeNull();
+        handler.RequestCount.ShouldBe(1);
+
+        Activity attempt = capture.AllOf(FrontComposerTelemetry.QueryExecuteOperation)
+            .Where(activity => activity.TraceId == trace.TraceId).ShouldHaveSingleItem();
+        // The concrete JSON parser exception type can differ from its public base type.
+        string expectedCategory = failureCategory ?? ex.FailureCategory.ShouldNotBeNull();
+        AssertSchemaMismatchAttempt(attempt, HttpStatusCode.OK, expectedCategory);
+        CapturedLogEntry warning = logger.Entries.Where(entry => entry.EventId.Id == QuerySchemaMismatchEventId).ShouldHaveSingleItem();
+        AssertSchemaMismatchWarning(warning, expectedCategory);
     }
 
     [Theory]
@@ -341,8 +361,13 @@ public class EventStoreQueryCacheIntegrationTests : IDisposable {
     [InlineData(false, false)]
     public async Task QueryAsync304WithIncompatibleCachedPayloadRetriesOnceWithoutValidators(bool validResponse, bool returnETag) {
         CancellationToken ct = TestContext.Current.CancellationToken;
+        using Activity trace = new Activity(nameof(QueryAsync304WithIncompatibleCachedPayloadRetriesOnceWithoutValidators))
+            .SetIdFormat(ActivityIdFormat.W3C)
+            .Start();
+        using ActivityCapture capture = ActivityCapture.Start();
+        CapturingLogger<EventStoreQueryClient> logger = new();
         string discriminator = ETagCacheDiscriminator.ForProjectionPage(ProjectionType, 0, 25)!;
-        ETagCacheEntry stale = new("\"v1\"", "{not-json", 1, 1, ETagCacheEntry.CurrentFormatVersion, 1, discriminator);
+        ETagCacheEntry stale = new("\"v1\"", "[]", 1, 1, ETagCacheEntry.CurrentFormatVersion, 1, discriminator);
         string key = BuildKey(0);
         await _cache.SetAsync(key, stale, ct);
         string otherKey = BuildKey(25);
@@ -359,14 +384,16 @@ public class EventStoreQueryCacheIntegrationTests : IDisposable {
         });
         handler.Script.Add(req => {
             req.Headers.Contains("If-None-Match").ShouldBeFalse();
-            HttpResponseMessage response = Ok(validResponse ? "[{\"id\":\"fresh\"}]" : "{not-json", "\"v2\"");
+            HttpResponseMessage response = validResponse
+                ? Ok("""[{"id":"fresh"}]""", "\"v2\"")
+                : new HttpResponseMessage(HttpStatusCode.OK);
             if (!returnETag) {
                 response.Headers.ETag = null;
             }
 
             return response;
         });
-        EventStoreQueryClient sut = NewClient(handler);
+        EventStoreQueryClient sut = NewClient(handler, logger: logger);
         QueryRequest request = BuildRequest(cacheDiscriminator: discriminator, eTag: "\"caller-validator\"");
 
         if (validResponse) {
@@ -384,11 +411,164 @@ public class EventStoreQueryCacheIntegrationTests : IDisposable {
 
         handler.RequestCount.ShouldBe(2);
         (await _cache.TryGetAsync(otherTenantKey, 1, ct)).ShouldNotBeNull();
+
+        Activity[] attempts = [.. capture.AllOf(FrontComposerTelemetry.QueryExecuteOperation)
+            .Where(activity => activity.TraceId == trace.TraceId)];
+        attempts.Length.ShouldBe(2);
+        Activity first = attempts.Single(activity => activity.ParentSpanId == trace.SpanId);
+        Activity retry = attempts.Single(activity => activity.ParentSpanId == first.SpanId);
+        first.GetTagItem(FrontComposerTelemetry.CacheOutcomeTag).ShouldBe("hit");
+        retry.GetTagItem(FrontComposerTelemetry.CacheOutcomeTag).ShouldBe("miss");
+        AssertSchemaMismatchAttempt(first, HttpStatusCode.NotModified, nameof(InvalidOperationException));
+
+        CapturedLogEntry[] warnings = [.. logger.Entries.Where(entry => entry.EventId.Id == QuerySchemaMismatchEventId)];
+        warnings.Length.ShouldBe(validResponse ? 1 : 2);
+        AssertSchemaMismatchWarning(warnings[0], nameof(InvalidOperationException));
+
+        if (validResponse) {
+            retry.GetTagItem(FrontComposerTelemetry.HttpStatusCodeTag).ShouldBe((int)HttpStatusCode.OK);
+            retry.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe("ok");
+            retry.GetTagItem(FrontComposerTelemetry.FailureCategoryTag).ShouldBeNull();
+            retry.Status.ShouldNotBe(ActivityStatusCode.Error);
+        }
+        else {
+            // Keep the 304 attempt's original cause, even when the retry fails differently.
+            AssertSchemaMismatchAttempt(retry, HttpStatusCode.OK, "EmptyOkBody");
+            AssertSchemaMismatchWarning(warnings[1], "EmptyOkBody");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueryAsyncSchemaMismatchSurvivesCacheInvalidationCancellation(bool fromCache) {
+        CancellationToken testToken = TestContext.Current.CancellationToken;
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(testToken);
+        using Activity trace = new Activity(nameof(QueryAsyncSchemaMismatchSurvivesCacheInvalidationCancellation))
+            .SetIdFormat(ActivityIdFormat.W3C)
+            .Start();
+        using ActivityCapture capture = ActivityCapture.Start();
+        CapturingLogger<EventStoreQueryClient> logger = new();
+        string key = BuildKey(0);
+        string discriminator = ETagCacheDiscriminator.ForProjectionPage(ProjectionType, 0, 25)!;
+        IETagCache cache = Substitute.For<IETagCache>();
+        cache.TryBuildKey(Tenant, User, discriminator, out Arg.Any<string>()).Returns(call => {
+            call[3] = key;
+            return true;
+        });
+        ETagCacheEntry? stale = fromCache
+            ? new ETagCacheEntry("\"v1\"", "[]", 1, 1, ETagCacheEntry.CurrentFormatVersion, 1, discriminator)
+            : null;
+        cache.TryGetAsync(key, 1, cancellation.Token).Returns(Task.FromResult(stale));
+
+        TaskCompletionSource invalidationStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task BeginInvalidation() {
+            _ = invalidationStarted.TrySetResult();
+            return Task.Delay(Timeout.InfiniteTimeSpan, cancellation.Token);
+        }
+
+        cache.RemoveAsync(key, cancellation.Token).Returns(_ => BeginInvalidation());
+        cache.RemoveByProjectionTypeAsync(Tenant, User, ProjectionType, cancellation.Token)
+            .Returns(_ => BeginInvalidation());
+
+        ScriptedHandler handler = new();
+        HttpStatusCode status = fromCache ? HttpStatusCode.NotModified : HttpStatusCode.OK;
+        handler.Script.Add(_ => new HttpResponseMessage(status) {
+            Content = new StringContent("[]", Encoding.UTF8, "application/json"),
+        });
+        Task<QueryResult<OrderProjection>> query = NewClient(handler, cache: cache, logger: logger)
+            .QueryAsync<OrderProjection>(BuildRequest(cacheDiscriminator: discriminator), cancellation.Token);
+        CapturedLogEntry[] warningsBeforeCancellation;
+        try {
+            await invalidationStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), testToken);
+            warningsBeforeCancellation = [.. logger.Entries.Where(entry => entry.EventId.Id == QuerySchemaMismatchEventId)];
+        }
+        finally {
+            await cancellation.CancelAsync();
+        }
+
+        _ = await Should.ThrowAsync<OperationCanceledException>(() => query);
+        handler.RequestCount.ShouldBe(1);
+        Activity attempt = capture.Single(FrontComposerTelemetry.QueryExecuteOperation, activity => activity.TraceId == trace.TraceId);
+        AssertSchemaMismatchAttempt(attempt, status, nameof(InvalidOperationException));
+        AssertSchemaMismatchWarning(warningsBeforeCancellation.ShouldHaveSingleItem(), nameof(InvalidOperationException));
+    }
+
+    [Fact]
+    public async Task QueryAsyncCachedSchemaMismatchSurvivesCanceledRetry() {
+        CancellationToken testToken = TestContext.Current.CancellationToken;
+        using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(testToken);
+        using Activity trace = new Activity(nameof(QueryAsyncCachedSchemaMismatchSurvivesCanceledRetry))
+            .SetIdFormat(ActivityIdFormat.W3C)
+            .Start();
+        using ActivityCapture capture = ActivityCapture.Start();
+        CapturingLogger<EventStoreQueryClient> logger = new();
+        string key = BuildKey(0);
+        string discriminator = ETagCacheDiscriminator.ForProjectionPage(ProjectionType, 0, 25)!;
+        ETagCacheEntry stale = new("\"v1\"", "[]", 1, 1, ETagCacheEntry.CurrentFormatVersion, 1, discriminator);
+        await _cache.SetAsync(key, stale, testToken);
+
+        ScriptedHandler handler = new();
+        handler.Script.Add(_ => new HttpResponseMessage(HttpStatusCode.NotModified));
+        handler.Script.Add(request => {
+            request.Headers.Contains("If-None-Match").ShouldBeFalse();
+            cancellation.Cancel();
+            throw new OperationCanceledException(cancellation.Token);
+        });
+
+        _ = await Should.ThrowAsync<OperationCanceledException>(() => NewClient(handler, logger: logger)
+            .QueryAsync<OrderProjection>(BuildRequest(cacheDiscriminator: discriminator), cancellation.Token));
+
+        handler.RequestCount.ShouldBe(2);
+        (await _cache.TryGetAsync(key, 1, testToken)).ShouldBeNull();
+        Activity[] attempts = [.. capture.AllOf(FrontComposerTelemetry.QueryExecuteOperation)
+            .Where(activity => activity.TraceId == trace.TraceId)];
+        attempts.Length.ShouldBe(2);
+        Activity first = attempts.Single(activity => activity.ParentSpanId == trace.SpanId);
+        Activity retry = attempts.Single(activity => activity.ParentSpanId == first.SpanId);
+        AssertSchemaMismatchAttempt(first, HttpStatusCode.NotModified, nameof(InvalidOperationException));
+        retry.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe("canceled");
+        retry.GetTagItem(FrontComposerTelemetry.FailureCategoryTag).ShouldBeNull();
+        AssertSchemaMismatchWarning(logger.Entries.Where(entry => entry.EventId.Id == QuerySchemaMismatchEventId).ShouldHaveSingleItem(),
+            nameof(InvalidOperationException));
+    }
+
+    [Fact]
+    public async Task QueryAsyncSchemaMismatchWarningUsesBoundedProjectionType() {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        using Activity trace = new Activity(nameof(QueryAsyncSchemaMismatchWarningUsesBoundedProjectionType))
+            .SetIdFormat(ActivityIdFormat.W3C)
+            .Start();
+        using ActivityCapture capture = ActivityCapture.Start();
+        CapturingLogger<EventStoreQueryClient> logger = new();
+        const string prefix = "Display_Name+Nested.";
+        string rawProjectionType = "Display/Name+Nested." + new string('x', 300);
+        string expectedProjectionType = prefix + new string('x', 256 - prefix.Length);
+        ScriptedHandler handler = new();
+        handler.Script.Add(_ => new HttpResponseMessage(HttpStatusCode.OK) {
+            Content = new StringContent("[]", Encoding.UTF8, "application/json"),
+        });
+
+        ProjectionSchemaMismatchException failure = await Should.ThrowAsync<ProjectionSchemaMismatchException>(
+            () => NewClient(handler, logger: logger)
+                .QueryAsync<OrderProjection>(BuildRequest() with { Criteria = new ProjectionQuery(rawProjectionType) }, ct));
+
+        failure.ProjectionType.ShouldBe(rawProjectionType);
+        CapturedLogEntry warning = logger.Entries.Where(entry => entry.EventId.Id == QuerySchemaMismatchEventId).ShouldHaveSingleItem();
+        warning.State["ProjectionType"].ShouldBe(expectedProjectionType);
+        warning.State["FailureCategory"].ShouldBe(nameof(InvalidOperationException));
+        warning.Exception.ShouldBeNull();
+        Activity attempt = capture.Single(FrontComposerTelemetry.QueryExecuteOperation, activity => activity.TraceId == trace.TraceId);
+        attempt.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag).ShouldBe(expectedProjectionType);
     }
 
     [Fact]
     public async Task QueryAsyncUnreadable304AndFailedEvictionRefetchesOnlyOnce() {
         CancellationToken ct = TestContext.Current.CancellationToken;
+        using Activity trace = new Activity(nameof(QueryAsyncUnreadable304AndFailedEvictionRefetchesOnlyOnce))
+            .SetIdFormat(ActivityIdFormat.W3C)
+            .Start();
+        using ActivityCapture capture = ActivityCapture.Start();
         string key = BuildKey(0);
         string discriminator = ETagCacheDiscriminator.ForProjectionPage(ProjectionType, 0, 25)!;
         ETagCacheEntry stale = new("\"v1\"", "{not-json", 1, 1, ETagCacheEntry.CurrentFormatVersion, 1, discriminator);
@@ -410,6 +590,24 @@ public class EventStoreQueryCacheIntegrationTests : IDisposable {
             () => NewClient(handler, cache: cache).QueryAsync<OrderProjection>(BuildRequest(cacheDiscriminator: discriminator), ct));
         failure.StatusCode.ShouldBe(HttpStatusCode.NotModified);
         handler.RequestCount.ShouldBe(2);
+        Activity retry = capture.Single(FrontComposerTelemetry.QueryExecuteOperation, activity => activity.TraceId == trace.TraceId
+            && string.Equals(activity.GetTagItem(FrontComposerTelemetry.CacheOutcomeTag) as string, "miss", StringComparison.Ordinal));
+        retry.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe("failed");
+        retry.GetTagItem(FrontComposerTelemetry.FailureCategoryTag).ShouldBe("ProtocolDriftNoCache");
+    }
+
+    private static void AssertSchemaMismatchAttempt(Activity attempt, HttpStatusCode status, string failureCategory) {
+        attempt.GetTagItem(FrontComposerTelemetry.HttpStatusCodeTag).ShouldBe((int)status);
+        attempt.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe("schema_mismatch");
+        attempt.GetTagItem(FrontComposerTelemetry.FailureCategoryTag).ShouldBe(failureCategory);
+        attempt.Status.ShouldBe(ActivityStatusCode.Error);
+    }
+
+    private static void AssertSchemaMismatchWarning(CapturedLogEntry warning, string failureCategory) {
+        warning.Level.ShouldBe(LogLevel.Warning);
+        warning.State["ProjectionType"].ShouldBe(ProjectionType);
+        warning.State["FailureCategory"].ShouldBe(failureCategory);
+        warning.Exception.ShouldBeNull();
     }
 
     private static HttpResponseMessage Ok(string payloadArrayJson, string etag) {
@@ -554,7 +752,8 @@ public class EventStoreQueryCacheIntegrationTests : IDisposable {
     private EventStoreQueryClient NewClient(
         HttpMessageHandler handler,
         EventStoreTestSupport.RecordingAuthRedirector? redirector = null,
-        IETagCache? cache = null) => new(
+        IETagCache? cache = null,
+        ILogger<EventStoreQueryClient>? logger = null) => new(
         new SingleClientFactory(handler),
         Microsoft.Extensions.Options.Options.Create(new EventStoreOptions {
             BaseAddress = new System.Uri("https://eventstore.test"),
@@ -564,7 +763,7 @@ public class EventStoreQueryCacheIntegrationTests : IDisposable {
         EventStoreTestSupport.CreateClassifier(),
         cache ?? _cache,
         redirector ?? new EventStoreTestSupport.RecordingAuthRedirector(),
-        NullLogger<EventStoreQueryClient>.Instance);
+        logger ?? NullLogger<EventStoreQueryClient>.Instance);
 
     private sealed record OrderProjection(string Id);
 

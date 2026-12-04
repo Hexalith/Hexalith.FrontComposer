@@ -39,6 +39,7 @@ public sealed class EventStoreQueryClient(
     IAuthRedirector authRedirector,
     ILogger<EventStoreQueryClient> logger,
     IOptions<FcShellOptions>? shellOptions = null) : IQueryService {
+    private const string SchemaMismatchOutcome = "schema_mismatch";
     private readonly IFrontComposerTenantContextAccessor _tenantContextAccessor = tenantContextAccessor
         ?? new FrontComposerTenantContextAccessor(userContextAccessor, () => shellOptions?.Value ?? new FcShellOptions(), logger);
 
@@ -197,19 +198,18 @@ public sealed class EventStoreQueryClient(
 
             switch (classification.Outcome) {
                 case QueryClassificationOutcome.NotModified: {
-                        // F28 — distinguish "served cached payload after 304" (from_cache) from
-                        // "no-change signal returned to caller" (not_modified). Default to
-                        // not_modified; the cached branch overrides to from_cache.
-                        FrontComposerTelemetry.SetOutcome(activity, "not_modified");
+                        // F28 — distinguish a cached result from a no-change signal returned
+                        // to the caller. Tag each only once that result is established.
                         if (cachedEntry is not null) {
-                            FrontComposerTelemetry.SetOutcome(activity, "from_cache");
                             try {
                                 RevalidateSnapshot(tenantContext);
-                                return DeserializeNotModifiedFromCache<T>(cachedEntry, request.Criteria.ProjectionType);
+                                QueryResult<T> result = DeserializeNotModifiedFromCache<T>(cachedEntry, request.Criteria.ProjectionType);
+                                FrontComposerTelemetry.SetOutcome(activity, "from_cache");
+                                return result;
                             }
                             catch (ProjectionSchemaMismatchException ex) {
-                                FrontComposerLog.QuerySchemaMismatch(
-                                    logger,
+                                RecordSchemaMismatch(
+                                    activity,
                                     ex.ProjectionType,
                                     ex.FailureCategory ?? ex.GetType().Name);
                                 // The server validated the ETag, but these local bytes cannot
@@ -224,6 +224,7 @@ public sealed class EventStoreQueryClient(
                         // their existing handler can take its own path.
                         if (cacheKey is null) {
                             RevalidateSnapshot(tenantContext);
+                            FrontComposerTelemetry.SetOutcome(activity, "not_modified");
                             return QueryResult<T>.NotModified(classification.ETag);
                         }
 
@@ -231,6 +232,7 @@ public sealed class EventStoreQueryClient(
                         // but no compatible entry was readable, so EventStore is asserting a state the
                         // client doesn't have. AC4 / D10: retry once uncached, fail loudly otherwise.
                         if (!allowProtocolDriftRetry) {
+                            FrontComposerTelemetry.SetOutcome(activity, "failed");
                             FrontComposerTelemetry.SetFailure(activity, "ProtocolDriftNoCache");
                             FrontComposerHotPathLog.QueryNotModifiedWithoutCacheRepeated(logger);
                             throw new HttpRequestException(
@@ -240,7 +242,9 @@ public sealed class EventStoreQueryClient(
                         }
 
                         RevalidateSnapshot(tenantContext);
-                        FrontComposerTelemetry.SetOutcome(activity, "protocol_drift_retry");
+                        if (cachedEntry is null) {
+                            FrontComposerTelemetry.SetOutcome(activity, "protocol_drift_retry");
+                        }
                         FrontComposerHotPathLog.QueryNotModifiedWithoutCacheRetry(logger);
                         return await ExecuteAsync<T>(
                             request: request with { ETag = null, ETags = null },
@@ -254,7 +258,6 @@ public sealed class EventStoreQueryClient(
                     }
 
                 case QueryClassificationOutcome.Ok: {
-                        FrontComposerTelemetry.SetOutcome(activity, "ok");
                         string body = await EventStoreHttp.ReadBoundedResponseBodyAsync(response.Content, current.MaxResponseBytes, logger, cancellationToken).ConfigureAwait(false);
                         List<T> items;
                         int totalCount;
@@ -269,20 +272,16 @@ public sealed class EventStoreQueryClient(
                             // P2 — broaden beyond JsonException so type-shape mismatches surfaced by
                             // ReadPayloadItems<T>.Deserialize (InvalidOperationException, NotSupportedException,
                             // ArgumentException) flow through the schema-mismatch path instead of bubbling raw.
-                            // P4 — null-guard the diagnostic field; request.Criteria.ProjectionType is normalized non-null
-                            // earlier but logging the literal "null" is still preferable to a NullReferenceException.
-                            string diagnosticProjectionType = projectionType ?? string.Empty;
+                            string failureCategory = body.Length == 0 ? "EmptyOkBody" : ex.GetType().Name;
+                            RecordSchemaMismatch(activity, projectionType, failureCategory);
                             // DN2 — invalidate the projection family, not just this single cache key.
                             await TryInvalidateSchemaMismatchAsync(
                                 cacheKey,
-                                diagnosticProjectionType,
+                                projectionType,
                                 tenantContext,
                                 cancellationToken).ConfigureAwait(false);
 
-                            string failureCategory = body.Length == 0 ? "EmptyOkBody" : ex.GetType().Name;
-                            FrontComposerTelemetry.SetFailure(activity, failureCategory);
-                            FrontComposerLog.QuerySchemaMismatch(logger, diagnosticProjectionType, failureCategory);
-                            throw new ProjectionSchemaMismatchException(diagnosticProjectionType, ex);
+                            throw new ProjectionSchemaMismatchException(projectionType, ex);
                         }
 
                         string? eTag = classification.ETag;
@@ -300,6 +299,7 @@ public sealed class EventStoreQueryClient(
                         }
 
                         RevalidateSnapshot(tenantContext);
+                        FrontComposerTelemetry.SetOutcome(activity, "ok");
                         return new QueryResult<T>(items, totalCount, eTag);
                     }
 
@@ -326,9 +326,12 @@ public sealed class EventStoreQueryClient(
         }
         catch (OperationCanceledException oce) when (cancellationToken.IsCancellationRequested
             || oce.CancellationToken.IsCancellationRequested) {
-            // F18 — broaden the canceled filter so a linked-CTS leaf cancellation classifies
-            // as canceled rather than failure.
-            FrontComposerTelemetry.SetOutcome(activity, "canceled");
+            // Preserve a mismatch already detected on this attempt. Cancellation in cache
+            // cleanup or a nested retry still propagates, and the retry classifies its own span.
+            if (!string.Equals(activity?.GetTagItem(FrontComposerTelemetry.OutcomeTag) as string, SchemaMismatchOutcome, StringComparison.Ordinal)) {
+                FrontComposerTelemetry.SetOutcome(activity, "canceled");
+            }
+
             throw;
         }
         catch (Exception ex) {
@@ -348,6 +351,15 @@ public sealed class EventStoreQueryClient(
         finally {
             FrontComposerTelemetry.SetElapsed(activity, Stopwatch.GetElapsedTime(startedAt));
         }
+    }
+
+    private void RecordSchemaMismatch(Activity? activity, string projectionType, string failureCategory) {
+        FrontComposerTelemetry.SetOutcome(activity, SchemaMismatchOutcome);
+        FrontComposerTelemetry.SetFailure(activity, failureCategory);
+        FrontComposerLog.QuerySchemaMismatch(
+            logger,
+            FrontComposerTelemetry.SafeTypeName(projectionType) ?? "absent",
+            FrontComposerTelemetry.BoundCategory(failureCategory) ?? "none");
     }
 
     private string? ResolveCacheKey(QueryRequest request, string tenant, string userId)

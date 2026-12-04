@@ -11335,9 +11335,13 @@ reason: EventStoreCommandClient passes the upstream response MediaType directly 
 status: done 2026-12-04
 resolution: Log only canonical recognized media types or absent/other for warning 5602, preserving accepted command behavior and correlation recovery.
 
-- source_spec: `spec-deferred-telemetry-and-generator-governance.md`
-  summary: Report schema mismatch consistently on fresh and cached EventStore query responses.
-  evidence: The fresh HTTP 200 path tags the parse cause but leaves the earlier ok outcome. The HTTP 304 cache validation path logs the wrapper type and retries without recording the original failure category.
+### DW-2001: Report schema mismatch consistently on fresh and cached EventStore query responses.
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `spec-deferred-telemetry-and-generator-governance.md`
+reason: The fresh HTTP 200 path tags the parse cause but leaves the earlier ok outcome. The HTTP 304 cache validation path logs the wrapper type and retries without recording the original failure category.
+status: done 2026-12-04
+resolution: Record a schema-mismatch outcome and bounded cause on each rejected fresh or cached attempt, preserving the independent outcome of the single uncached retry.
 
 ### DW-1990: Investigate the .NET 11 projection reload crash and NFR10 latency
 
