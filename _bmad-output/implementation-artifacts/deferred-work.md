@@ -10698,8 +10698,9 @@ Aggregate Story13.6 review reproduction coordinates: reconciler command `dotnet 
 
 - source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
   summary: Verify that fallback drivers observe terminal completion after reconciliation callback faults.
-  status: deferred
   evidence: C2-V1, source-inspected verification gap in independent external feature work. New callback-fault tests use a one-shot RunFallback that ignores the documented completion predicate. A fallback fixture consuming the predicate must terminate after throwing ReadFailed or Degraded announcements. No mutant test execution or new production defect is claimed.
+  status: done 2026-12-04
+  resolution: Tracked and completed by DW-2029.
 
 Latest Story13.6 follow-up reconciliation at c2b925bae1c9b3bfa8c3a4698ad0104de02ed5a4: eighteen historical/current groups, three resolved, fifteen outstanding (including two partially resolved). R5-V3 additionally lacks browser assertions for c2's new external-description text observer. The exact-source feedback/download reproduction in `/tmp/fc-c2-feedback-reconcile-35_56cn9/` records source hashes, harness and successful-exit observations; hosted qualification remains separate.
 
@@ -11694,3 +11695,11 @@ source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projectio
 reason: BH34-09 (medium): The direct `LoadPageEffects` success path accepts a provider's negative `TotalCount`, unlike the fallback scheduler. That path was already present at the baseline commit; malformed-provider validation is separate data-grid work.
 status: done 2026-12-04
 resolution: Reject negative page totals before fresh or cached acceptance, show localized retry without crashing the grid, and retain only rows with verified request and scope ownership.
+
+### DW-2029: Verify that fallback drivers observe terminal completion after reconciliation callback faults.
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
+reason: C2-V1, source-inspected verification gap in independent external feature work. New callback-fault tests use a one-shot RunFallback that ignores the documented completion predicate. A fallback fixture consuming the predicate must terminate after throwing ReadFailed or Degraded announcements. No mutant test execution or new production defect is claimed.
+status: done 2026-12-04
+resolution: Drive the actual completion predicate through inline and in-flight ReadFailed and Degraded faults, preserving the original exception and verifying cleanup.

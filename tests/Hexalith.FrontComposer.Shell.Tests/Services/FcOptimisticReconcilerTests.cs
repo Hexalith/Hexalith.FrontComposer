@@ -293,6 +293,126 @@ public sealed class FcOptimisticReconcilerTests
         handle.Received(1).Dispose();
     }
 
+    /// <summary>Verifies that a polling driver stops through the terminal predicate after a feedback callback faults.</summary>
+    /// <param name="readFails">Whether to fault the read-failure callback rather than the degraded announcement.</param>
+    /// <param name="inFlight">Whether the poll read is held until the operation is waiting asynchronously.</param>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task FallbackCompletionPredicateStopsDriverAfterCallbackFault(bool readFails, bool inFlight)
+    {
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var ticks = new SemaphoreSlim(1);
+        var readStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pendingRead = new TaskCompletionSource<FcFreshnessStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var readFault = new IOException("synthetic retryable read");
+        var handle = Substitute.For<IDisposable>();
+        var fault = new InvalidOperationException("synthetic presentation failure");
+        var states = new List<FcReconcileState>();
+        Action? confirm = null;
+        int reads = 0;
+        int readFailures = 0;
+        bool stoppedThroughPredicate = false;
+        bool confirmedBeforeLifetimeCancellation = false;
+        var request = NewRequest(states) with
+        {
+            Subscribe = callback => { confirm = callback; return handle; },
+            Reconcile = readToken =>
+            {
+                reads++;
+                if (inFlight)
+                {
+                    readStarted.TrySetResult();
+                    return pendingRead.Task.WaitAsync(readToken);
+                }
+
+                return readFails
+                    ? Task.FromException<FcFreshnessStatus>(readFault)
+                    : Task.FromResult(FcFreshnessStatus.Stale);
+            },
+            ReadFailed = () => { readFailures++; throw fault; },
+            Announce = state =>
+            {
+                states.Add(state);
+                if (state == FcReconcileState.Degraded)
+                {
+                    throw fault;
+                }
+            },
+            RunFallback = async (poll, done, token) =>
+            {
+                while (!done())
+                {
+                    // There is no second tick: only the terminal predicate or lifetime
+                    // cancellation can stop the loop after its first poll.
+                    await ticks.WaitAsync(token).ConfigureAwait(false);
+                    await poll(token).ConfigureAwait(false);
+                    if (!inFlight)
+                    {
+                        // This driver is still running inline, before the operation starts teardown.
+                        confirmedBeforeLifetimeCancellation = !token.IsCancellationRequested;
+                        confirm?.Invoke();
+                    }
+                }
+
+                stoppedThroughPredicate = true;
+            },
+        };
+
+        CancellationToken token = lifetime.Token;
+        Task run = new FcOptimisticReconciler().ExecuteAsync(request, token);
+        try
+        {
+            if (inFlight)
+            {
+                await readStarted.Task.WaitAsync(timeout, token);
+                run.IsCompleted.ShouldBeFalse();
+                if (readFails)
+                {
+                    pendingRead.SetException(readFault);
+                }
+                else
+                {
+                    pendingRead.SetResult(FcFreshnessStatus.Stale);
+                }
+            }
+
+            (await Should.ThrowAsync<InvalidOperationException>(() => run.WaitAsync(timeout, token))).ShouldBeSameAs(fault);
+        }
+        finally
+        {
+            if (!run.IsCompleted)
+            {
+                await lifetime.CancelAsync();
+                pendingRead.TrySetCanceled(token);
+                try
+                {
+                    await run.WaitAsync(timeout, CancellationToken.None);
+                }
+                catch (InvalidOperationException exception) when (ReferenceEquals(exception, fault))
+                {
+                    // Preserve the assertion failure that triggered cleanup.
+                }
+            }
+        }
+
+        stoppedThroughPredicate.ShouldBeTrue();
+        if (!inFlight)
+        {
+            confirmedBeforeLifetimeCancellation.ShouldBeTrue();
+        }
+        reads.ShouldBe(1);
+        readFailures.ShouldBe(readFails ? 1 : 0);
+        states.ShouldBe(readFails ? [FcReconcileState.Saving] : [FcReconcileState.Saving, FcReconcileState.Degraded]);
+        handle.Received(1).Dispose();
+
+        confirm.ShouldNotBeNull().Invoke();
+        reads.ShouldBe(1);
+    }
+
     [Fact]
     public async Task ConfirmationDuringCommandIsRecoveredByInitialRead()
     {
