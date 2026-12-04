@@ -13,8 +13,10 @@ slug: reference/story-artifact-validation/
 # Story artifact validation
 
 Numbered story artifacts declare a canonical `story_id` and an immutable
-`baseline_commit`. Before review or completion, validate the complete range and the
-current workspace:
+`baseline_commit`. A v7 ticket plan can declare that revision as
+`baseline_revision`; if both fields are present, they must refer to the same
+revision. Before review or completion, validate the complete range and the current
+workspace:
 
 ```bash
 python3 eng/validate-story-artifacts.py --story <story-file> --candidate HEAD
@@ -97,9 +99,30 @@ resolution and run the command again.
 
 ## Repository integrity mode
 
-Running the validator without `--story` keeps the authoring-sentinel scan and also
-validates the maintained Epic 11 corpus. Once either maintained planning data or an
-Epic 11 implementation artifact is present, these inputs are mandatory:
+Running the validator without `--story` keeps the authoring-sentinel scan and
+also validates the maintained corpus.
+
+### Current v7 ticket store
+
+The validator reads `_bmad-output/initiative-frontcomposer/tickets/tickets.toml`,
+the nested epic breakdowns and their joined plans through the BMad ticket tools.
+The live plan owns lifecycle status. The archived sprint YAML does not supply
+live status and must not be used as a queue.
+
+The validator requires every migrated `v6_key` to resolve to its original
+numeric or lettered ticket ID. Started rows need a plan. The 11 individual child
+IDs of Stories 11.17–11.19 remain independently resolvable, with no executable
+umbrella rows. Epic 11 completed items and final revisions still have to pass
+the checks below. Missing or malformed ticket structure or plan metadata fails.
+
+The two `archive-v6/` provenance records, `epics.md` and `sprint-status.yaml`,
+must match the pre-migration Git snapshot. Historical retrospective actions and
+evidence are validated against that snapshot, not against mutable live files.
+
+### Legacy v6 checkouts
+
+On a legacy checkout, once either maintained planning data or an Epic 11
+implementation artifact is present, these inputs are mandatory:
 
 - `_bmad-output/implementation-artifacts/sprint-status.yaml`
 - `_bmad-output/planning-artifacts/epics.md`
@@ -156,10 +179,16 @@ repository gate has no per-story exclusion or known-bad bypass.
 Story 11.32's delivered scope is the 21-path Git diff from baseline
 `00d4da4788692ee405a081884e78482a9556b0c3` through delivery
 `9aad029f837b8ecbd9f58e6f89ffdd76bf403bcf`. From the repository root, replay that
-inventory using existing explicit-path mode:
+inventory in a disposable copy of the pre-migration snapshot, using its original
+artifact and validator. This keeps the historical File List and paths intact:
 
 ```bash
-python3 - <<'PY'
+run-with-temp bash -eu -c '
+checkout="$TMPDIR/story-11-32"
+git clone --quiet --shared --no-checkout . "$checkout"
+git -C "$checkout" checkout --quiet --detach 26e62843352389622b9633a6a79d7fbfcb9ccbfd
+cd "$checkout"
+python3 - <<"PY"
 import subprocess
 
 baseline = "00d4da4788692ee405a081884e78482a9556b0c3"
@@ -176,10 +205,11 @@ for path in paths:
     command.extend(["--changed-file", path])
 raise SystemExit(subprocess.run(command, check=False).returncode)
 PY
+'
 ```
 
 The blocking unit suite separately asserts exact equality between that immutable
-diff and the current File List, including entries with accepted-extra reasons.
+diff and the historical File List, including entries with accepted-extra reasons.
 This replay validates inventory; it grants no strict commit ownership. Run
 `python3 eng/validate-story-artifacts.py` separately for current global integrity.
 

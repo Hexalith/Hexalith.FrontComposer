@@ -83,7 +83,7 @@ UI composition framework and Roslyn source generator that emits Blazor Fluent UI
 - Consult the official Dapr documentation website and Microsoft Learn for Dapr, .NET, Blazor, and Aspire APIs rather than guessing behavior.
 - Never use `docs/` as scratch space — it is a CI-gated published DocFX site (`pwsh ./eng/validate-docs.ps1`); write planning and generated artifacts under `_bmad-output/`.
 - Never commit `evidence/` directories or files over 1 MiB (`eng/check-committed-files.sh` blocks them); record commands, pass/fail counts, commit SHA, and CI run links in stories/specs instead.
-- Never modify `references/Hexalith.*` submodule files or bump submodule gitlinks without explicit approval and a green `python3 eng/dependency_graph.py --root . validate`; never edit `.github/workflows/ci.yml`, `.github/workflows/release.yml`, or Builds execution pins outside the two-phase procedure in `_bmad-output/planning-artifacts/architecture.md#ad-13-builds-pin-activation`.
+- Never modify `references/Hexalith.*` submodule files or bump submodule gitlinks without explicit approval and a green `python3 eng/dependency_graph.py --root . validate`; never edit `.github/workflows/ci.yml`, `.github/workflows/release.yml`, or Builds execution pins outside the two-phase procedure in `_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md#ad-13-builds-pin-activation`.
 - Never hand-edit generated code under `obj/{Config}/{TFM}/generated/HexalithFrontComposer/` (a public contract in `GeneratedOutputPathContract.cs`); change the generator or annotated domain types instead.
 - Never start `Hexalith.FrontComposer.Mcp` without both fail-closed gates (`IFrontComposerMcpTenantToolGate` and `IFrontComposerMcpResourceVisibilityGate`) registered, and never accept `TenantId`, `UserId`, `MessageId`, `CommandId`, or `CorrelationId` from tool input — inject them server-side.
 - Keep `Hexalith.FrontComposer.Cli` (`frontcomposer`) free of project references, agent exposure, and third-party CLI frameworks (retained local compiler exemption only); keep `Hexalith.FrontComposer.Mcp` outside `Hexalith.Platform` composition until its coupled G4 retirement gate.
@@ -97,7 +97,7 @@ UI composition framework and Roslyn source generator that emits Blazor Fluent UI
 - Editing `docs/skills/frontcomposer/**/*.md`: these files are embedded into `Hexalith.FrontComposer.Mcp` and must pass `pwsh ./eng/validate-docs.ps1`.
 - Changing `src/Hexalith.FrontComposer.Shell/State/` persistence: adding an `IStorageService.SetAsync` call site requires updating `NFR17ComplianceTripwireTests.cs`.
 - Changing UI layout/components: follow `_bmad-output/project-docs/architecture.md` (§4.1–§4.3) for Fluent v5 component, `FluentAccordion` section-grouping, and `FluentStack`/`FluentGrid` layout rules.
-- Updating dependency pins or Builds execution SHAs: read `eng/dependency-governance.md` and `_bmad-output/planning-artifacts/architecture.md#ad-13-builds-pin-activation` first.
+- Updating dependency pins or Builds execution SHAs: read `eng/dependency-governance.md` and `_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md#ad-13-builds-pin-activation` first.
 
 ## Running and verifying
 

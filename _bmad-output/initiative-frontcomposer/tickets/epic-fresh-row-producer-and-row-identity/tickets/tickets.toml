@@ -1,0 +1,95 @@
+[[entry]]
+id = 1
+type = "story"
+title = "FC-NIP row-identity producer decision record"
+description = "As a FrontComposer maintainer,\nI want the closed row-identity payload decision retained for fresh-row indicators,\nSo that future work does not reopen the source or guess from projection nudges."
+verify = "FrontComposer-owned pending-command row metadata supplies the exact fields required to call `INewItemIndicatorStateService.Add(...)`: `ViewKey` or lane key, row `EntityKey`, command `MessageId`, projection type, and any status-slot metadata needed to avoid ambiguity."
+covers = ["R1"]
+v6_key = "9-1-fc-nip-row-identity-producer-decision-record"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Wire `FcNewItemIndicator` producer and generated-grid consumer"
+description = "As an operator,\nI want rows created or materially changed by a confirmed command outcome to be marked as new,\nSo that live command results are discoverable in projection grids."
+verify = "the command outcome path calls `INewItemIndicatorStateService.Add(...)` with the confirmed view/lane, `EntityKey`, `MessageId`, and timestamp."
+covers = ["R1", "R2"]
+v6_key = "9-2-wire-fcnewitemindicator-producer-and-generated-grid-consumer"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Define explicit command target identity"
+description = "As a FrontComposer maintainer,\nI want every material command outcome to carry immutable target projection-row metadata,\nSo that fresh-row behavior works for create, same-row, cross-row, and status-move commands without ambient guesses."
+verify = "it names the authoritative source for projection type, view/lane, target `EntityKey`, material-change kind, prior status, expected status, and capture time."
+covers = ["R1", "R2"]
+v6_key = "9-3-define-explicit-command-target-identity"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Converge terminal outcomes on one producer boundary"
+description = "As an operator,\nI want every confirmed command path to use the same terminal-outcome boundary,\nSo that callback and polling confirmations produce identical pending and fresh-row behavior."
+verify = "it routes through `IPendingCommandOutcomeResolver`; generated adapters do not call `PendingCommandState.ResolveTerminal(...)` directly."
+covers = ["R1", "R2"]
+v6_key = "9-4-converge-terminal-outcomes-on-one-producer-boundary"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Make indicator state observable and scope-safe"
+description = "As an operator,\nI want fresh-row indicators to appear and disappear immediately in my active scope,\nSo that the UI never waits for an unrelated render or exposes a previous tenant/user entry."
+verify = "generated grids receive one change notification, marshal rendering through `InvokeAsync(StateHasChanged)`, and unsubscribe/dispose safely."
+covers = ["R1", "R2"]
+v6_key = "9-5-make-indicator-state-observable-and-scope-safe"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Enforce atomic per-row first-wins"
+description = "As an operator,\nI want one stable fresh-row indication for each row,\nSo that later confirmations cannot replace its provenance or extend its lifetime unexpectedly."
+verify = "only the first eligible observation can publish."
+covers = ["R1", "R2"]
+v6_key = "9-6-enforce-atomic-per-row-first-wins"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Add story-ID and commit-scope evidence"
+description = "As a QA automation maintainer,\nI want review completion to prove which commits and files belong to a story,\nSo that future epic evidence is auditable, bisectable, and isolated from unrelated work."
+verify = "it reports every non-merge commit, story-ID match, changed path, File List disposition, and unrelated/interleaved commit."
+covers = ["R1", "R2"]
+v6_key = "9-7-add-story-id-and-commit-scope-evidence"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Prove composed and live Epic 9 acceptance"
+description = "As an operator and release owner,\nI want generated create/update paths proven through a running FrontComposer system,\nSo that Epic 9 closes on observable behavior rather than isolated implementation tests."
+verify = "standalone create, row-context update, cross-row/status move, callback confirmation, and status polling traverse generated command, pending registration, resolver, indicator service, and generated grid boundaries with the intended indicator/no-indicator result."
+covers = ["R1", "R2"]
+v6_key = "9-8-prove-composed-and-live-epic-9-acceptance"
+after = []
+hitl = false
+risk = "low"

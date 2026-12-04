@@ -149,7 +149,7 @@
       ]
     },
     {
-      "path": "_bmad-output/planning-artifacts/prd.md",
+      "path": "_bmad-output/initiative-frontcomposer/prd-frontcomposer/prd-frontcomposer.md",
       "contains": [
         "Decision recorded 2026-08-12 (successor contract); composition delivered by Stories 9.3–9.8 with live proof 2026-08-27",
         "_bmad-output/contracts/fc-nip-command-target-identity-contract-2026-08-12.md",
@@ -165,7 +165,7 @@
       ]
     },
     {
-      "path": "_bmad-output/implementation-artifacts/spec-9-3-define-explicit-command-target-identity.md",
+      "path": "_bmad-output/initiative-frontcomposer/tickets/epic-fresh-row-producer-and-row-identity/tickets/story-define-explicit-command-target-identity-plan.md",
       "contains": [
         "Preserve the 2026-07-04 base record and its 2026-07-05 approval/update as distinct chronology",
         "historical base record created 2026-07-04 and approved/updated 2026-07-05"
@@ -176,7 +176,7 @@
       ]
     },
     {
-      "path": "_bmad-output/planning-artifacts/architecture.md",
+      "path": "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md",
       "contains": [
         "_bmad-output/contracts/fc-nip-command-target-identity-contract-2026-08-12.md",
         "ICommandTargetIdentityProvider<TCommand>",

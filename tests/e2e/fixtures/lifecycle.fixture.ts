@@ -2,7 +2,7 @@ import { expect, test as base, type Locator, type Page } from '@playwright/test'
 
 /**
  * Command lifecycle contract surfaced by FcLifecycleWrapper.
- * See `_bmad-output/planning-artifacts/architecture.md` for canonical state set.
+ * See `_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md` for canonical state set.
  */
 export const LIFECYCLE_STATES = ['idle', 'submitting', 'acknowledged', 'syncing', 'confirmed', 'rejected', 'idempotent-confirmed', 'needs-review', 'warning', 'degraded', 'degraded-exhausted'] as const;
 export type LifecycleState = (typeof LIFECYCLE_STATES)[number];

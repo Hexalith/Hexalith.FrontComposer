@@ -1,0 +1,83 @@
+[[entry]]
+id = 0
+type = "story"
+title = "Shell-integration spike — verify the bootstrap & table APIs"
+description = "As an adopter developer (with FrontComposer support),\nI want a time-boxed spike that exercises the `AddHexalithFrontComposer*` registration, the generated manifest, projection routing, and the `FC-TBL` table API against a throwaway host,\nSo that the bootstrap story starts from confirmed, answered API questions instead of assumptions."
+verify = "the app starts, the registry is populated from at least one generated `*Registration` type,"
+covers = ["R1"]
+v6_key = "1-0-shell-integration-spike-verify-the-bootstrap-table-apis"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 1
+type = "story"
+title = "Bootstrap a minimal, bootable shell"
+description = "As an adopter developer,\nI want my app's `MainLayout` to reduce to `<FrontComposerShell>@Body</FrontComposerShell>` with the three-call DI bootstrap,\nSo that I get the complete Header/Navigation/Content/Footer frame with zero hand-written layout."
+verify = "Fluxor (with `StoreInitializer`), `IStorageService`, `IFrontComposerRegistry`, command/query stubs, and badge/lifecycle/slot/template/view registries are all registered,"
+covers = ["R1", "R2"]
+v6_key = "1-1-bootstrap-a-minimal-bootable-shell"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Confirm and apply the FC-LYT page-layout contract"
+description = "As an adopter developer,\nI want a confirmed full-width vs. constrained `<PageLayout>` contract on `FrontComposerShell`,\nSo that every page renders at the correct measure without per-page layout hacks."
+verify = "content renders within the constrained max-measure; full-width pages span the content area. *(AR1, FR-8)*"
+covers = ["R2", "R3"]
+v6_key = "1-2-confirm-and-apply-the-fc-lyt-page-layout-contract"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Establish FC-A11Y accessibility primitives as a ready-gate"
+description = "As an adopter developer,\nI want the shell's accessibility primitives (skip links, focus visibility, `aria-label`/`role`/`aria-live` patterns, keyboard reachability) confirmed and documented as a reusable contract,\nSo that every later story can satisfy a single, testable accessibility ready-gate."
+verify = "skip links target the content region, every interactive element carries an accessible name, and focus indicators are visible (no suppressed focus). *(AR2, NFR-3)*"
+covers = ["R2"]
+v6_key = "1-3-establish-fc-a11y-accessibility-primitives-as-a-ready-gate"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Establish FC-L10N shell-string ownership"
+description = "As an adopter developer,\nI want clear ownership of localized strings between the shell (`FcShellResources.resx`) and the Tenants layer,\nSo that shell text is localizable without colliding with host-owned strings."
+verify = "it resolves from `FcShellResources.resx` via `AddHexalithShellLocalization(...)`; host/domain strings stay host-owned. *(AR3)*"
+covers = ["R3"]
+v6_key = "1-4-establish-fc-l10n-shell-string-ownership"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Produce the FC-DOC component documentation contract"
+description = "As an adopter developer,\nI want each shell-facing component documented to a confirmed FC-DOC contract,\nSo that I can adopt components without reading their source."
+verify = "its doc page satisfies the contract and is validated by `eng/validate-docs.ps1` (Gate 2d) under `docs/`. *(AR4)*"
+covers = ["R4"]
+v6_key = "1-5-produce-the-fc-doc-component-documentation-contract"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Theme, density, and settings persistence"
+description = "As an operator,\nI want to set theme and density in a settings dialog and have it persist,\nSo that the shell remembers my display preferences across sessions."
+verify = "`FcSettingsDialog` opens with a density radio group, theme toggle, and a density preview panel. *(FR-9, UX-DR4)*"
+covers = ["R3"]
+v6_key = "1-6-theme-density-and-settings-persistence"
+after = []
+hitl = false
+risk = "low"

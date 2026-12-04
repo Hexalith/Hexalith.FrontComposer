@@ -1042,10 +1042,9 @@ public sealed class CiGovernanceTests {
         string architecture = File.ReadAllText(Path.Combine(
             root,
             "_bmad-output",
-            "planning-artifacts",
-            "architecture",
+            "initiative-frontcomposer",
             "architecture-gov-1-2026-07-19",
-            "ARCHITECTURE-SPINE.md"));
+            "architecture-gov-1-2026-07-19.md"));
 
         ci.ShouldContain("dependency-governance:");
         ci.ShouldContain("needs: ci");

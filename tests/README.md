@@ -340,7 +340,7 @@ approved images and comparison thresholds are unchanged.
   - `forbidOnly` (fails the run if any `test.only` slips through)
   - 2 retries per failing test
   - 50% worker cap (tuneable via Playwright flags)
-- Architecture mandates smoke E2E in v0.1 and full lifecycle assertions in v1 (see `_bmad-output/planning-artifacts/architecture.md` rows 2 and 5).
+- Architecture mandates smoke E2E in v0.1 and full lifecycle assertions in v1 (see `_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md` rows 2 and 5).
 - CI governance keeps Playwright E2E scope to one suite per reference microservice covering happy path, disconnect/reconnect, and rejection rollback. Do not add broader product E2E behavior from quarantine work alone.
 
 ---
@@ -349,7 +349,7 @@ approved images and comparison thresholds are unchanged.
 
 - Setup progress log: `_bmad-output/test-artifacts/framework-setup-progress.md`
 - Story 2-4 ATDD checklist: `_bmad-output/test-artifacts/atdd-checklist-2-4.md`
-- Architecture reference: `_bmad-output/planning-artifacts/architecture.md` (rows 1, 2, 5 inform E2E fixtures)
+- Architecture reference: `_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md` (rows 1, 2, 5 inform E2E fixtures)
 
 ---
 

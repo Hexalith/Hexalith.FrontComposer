@@ -1,0 +1,71 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Generate a command form from a `[Command]` type"
+description = "As an adopter developer,\nI want a `[Command]`-annotated type to generate a complete command form and registration,\nSo that operators get a working submit form with no hand-written UI."
+verify = "exactly seven non-page files appear: `CommandForm`, `CommandActions`, `CommandLifecycleFeature`, `CommandRegistration`, `CommandRenderer`, `CommandLastUsedSubscriber`, and `CommandLifecycleBridge`; `CommandPage` is additionally emitted only when density is `FullPage`. *(PRD FR-14)*"
+covers = ["R1", "R3"]
+v6_key = "3-1-generate-a-command-form-from-a-command-type"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Apply the density rule to command forms"
+description = "As an operator,\nI want command forms sized to their field count,\nSo that simple commands are inline and complex ones get a full page."
+verify = "≤1 → `Inline`, 2–4 → `CompactInline`, ≥5 → `FullPage` (with `CommandPage`). *(FR-4)*"
+covers = ["R1", "R2", "R3"]
+v6_key = "3-2-apply-the-density-rule-to-command-forms"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Confirm the FC-CMD pending-identity and correlation contract"
+description = "As a FrontComposer maintainer,\nI want the command-lifecycle identity contract pinned,\nSo that all command epics share one agreed pending-identity / correlation model."
+verify = "the correlation-key shape (the 26-char checkout shape, ASCII ULID), uniqueness scope (per-tenant / user / circuit), lifecycle ownership, `alreadyApplied` semantics, and reconciliation responsibility are each decided — or, per the Contract-confirmation Definition-of-Done (2026-06-21), recorded as a tracked, dated, owned blocking follow-up (\"escalated with an owner\" alone is **not** Done). *(AR6)*"
+covers = ["R3"]
+v6_key = "3-3-confirm-the-fc-cmd-pending-identity-and-correlation-contract"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Command lifecycle UI"
+description = "As an operator,\nI want to see a command progress through its lifecycle,\nSo that I know whether it was acknowledged, confirmed, or rejected."
+verify = "`FcLifecycleWrapper` surfaces `Submitting → Acknowledged → Syncing` and the terminal or degraded outcomes `Confirmed`, `IdempotentConfirmed`, `Rejected`, `NeedsReview`, `Warning`, and `Degraded` via badge/message-bar without treating HTTP acceptance as projection confirmation. *(PRD FR-15, UX-DR4)*"
+covers = ["R4"]
+v6_key = "3-4-command-lifecycle-ui"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Bind the polling coordinator to the EventStore status endpoint"
+description = "As an operator,\nI want command confirmation driven by the real EventStore status query,\nSo that confirmed/rejected outcomes reflect backend truth."
+verify = "it binds to `GET /api/v1/commands/status/{id}` (confirmed-stable, not newly built) and transitions to Confirmed/Rejected on the result. *(FR-15, AR9)*"
+covers = ["R4"]
+v6_key = "3-5-bind-the-polling-coordinator-to-the-eventstore-status-endpoi"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Apply confirming→degraded and polling budgets"
+description = "As an operator,\nI want sensible timing budgets for confirmation,\nSo that slow commands degrade gracefully instead of hanging."
+verify = "the UI shows a degraded state while continuing to poll within the polling budget. *(AR8)*"
+covers = ["R4"]
+v6_key = "3-6-apply-confirming-degraded-and-polling-budgets"
+after = []
+hitl = false
+risk = "low"

@@ -1,0 +1,83 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Neutral header chrome + footer framing *(Minor — ship first)*"
+description = "As an operator,\nI want the shell header and footer to be neutral chrome with the brand accent used only as an accent,\nSo that the app looks modern instead of a saturated colored band."
+verify = "the header band uses `--colorNeutralBackground2` with a `--colorNeutralStroke2` bottom divider, the app title + action icons read in neutral foreground with sufficient contrast, and no brand-accent surface fill remains. *(FR-8; §4.1)*"
+covers = []
+v6_key = "8-1-neutral-header-chrome-footer-framing-minor-ship-first"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Accent-as-thread policy + regression guard"
+description = "As an adopter developer,\nI want a documented + guarded rule that the brand accent is never a chrome surface fill,\nSo that the neutral-header design cannot silently regress."
+verify = "it states the accent (`FcShellOptions.AccentColor`, default `#0097A7`) is a *thread* (active nav, focus, primary, links, badges) and MUST NOT fill header/nav/footer surfaces (which stay `--colorNeutralBackground*`)."
+covers = []
+v6_key = "8-2-accent-as-thread-policy-regression-guard"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Brand/logo cell in header-start"
+description = "As an operator,\nI want a proper brand lockup at the top-left,\nSo that the header reads as a branded product surface like the Aspire logo cell."
+verify = "it renders exactly once before `AppTitle` with tightened lockup spacing and an accessible name."
+covers = []
+v6_key = "8-3-brand-logo-cell-in-header-start"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Compact default density + grid polish"
+description = "As an operator,\nI want a compact default density and Aspire-dense projection grids,\nSo that more data is readable at a glance, while I can still change density."
+verify = "the default `data-fc-density` is **Compact**, and the choice remains changeable in `FcSettingsDialog`. *(FR-9)*"
+covers = ["R1", "R3"]
+v6_key = "8-4-compact-default-density-grid-polish"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Icon+label navigation rail + projection flyout"
+description = "As an operator,\nI want an icon+label navigation rail with an outline→filled active state and a projection flyout,\nSo that navigation is compact and scannable like the Aspire app-bar while keeping the registry hierarchy."
+verify = "the primary nav is one rail rendered at **72px labeled** or **48px icon-only**, toggled by the always-visible hamburger via the existing `SidebarToggledAction`/`SidebarCollapsed`; Mobile/Compact opens the drawer. *(UX-DR3)*"
+covers = ["R2"]
+v6_key = "8-5-icon-label-navigation-rail-projection-flyout"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Reusable `FcPageToolbar`"
+description = "As an adopter developer,\nI want a reusable page-toolbar component matching the Aspire toolbar pattern,\nSo that every page presents a consistent search/filter/view/tab strip."
+verify = "it renders a `FluentToolbar` with leading `FluentSearch`, a filter `FluentButton`→`FluentPopover`, a view/overflow `FluentMenuButton`, and a right-aligned actions slot, plus an optional underline `FluentTabs` strip for multi-view pages; it composes under `FcPageHeader`."
+covers = []
+v6_key = "8-6-reusable-fcpagetoolbar"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Status as colored icon *(UX-DR2 amendment)*"
+description = "As an operator,\nI want status shown as a colored icon with the label on hover/focus,\nSo that statuses are scannable and lightweight like the Aspire dashboard, without losing accessibility."
+verify = "it shows a colored Fluent icon (success = green checkmark, error = red cross, unknown/neutral = grey question; warning/info extensions) emitted by the generator (`[ProjectionBadge]` emit; regenerated Verify snapshots). *(UX-DR2 amended)*"
+covers = ["R3"]
+v6_key = "8-7-status-as-colored-icon-ux-dr2-amendment"
+after = []
+hitl = false
+risk = "low"

@@ -1,0 +1,59 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Expose generated commands as MCP tools"
+description = "As an AI agent,\nI want each generated command available as an MCP tool,\nSo that I can invoke domain commands through the protocol."
+verify = "one tool per `McpCommandDescriptor` is built dynamically with its per-descriptor JSON schema. *(FR-17)*"
+covers = ["R2", "R4"]
+v6_key = "5-1-expose-generated-commands-as-mcp-tools"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Lifecycle subscription tool"
+description = "As an AI agent,\nI want to poll a command's lifecycle,\nSo that I can await confirmation after invoking it."
+verify = "I receive an `McpLifecycleSnapshot` (state, terminal, outcome, bounded transitions, nested `retry.retryAfterMs` and `retry.maxLongPollMs`). *(FR-17)*"
+covers = ["R2"]
+v6_key = "5-2-lifecycle-subscription-tool"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Projection and skill-corpus resources"
+description = "As an AI agent,\nI want projections and skill docs as MCP resources,\nSo that I can read tenant data and reference material."
+verify = "tenant-scoped results render as Markdown via `McpMarkdownProjectionRenderer`. *(FR-18)*"
+covers = ["R3", "R5"]
+v6_key = "5-3-projection-and-skill-corpus-resources"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Fail-closed security gates"
+description = "As a platform owner,\nI want the MCP server to fail closed,\nSo that missing gates or auth failures never leak the domain surface."
+verify = "startup throws. *(FR-19)*"
+covers = ["R4"]
+v6_key = "5-4-fail-closed-security-gates"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Schema fingerprint negotiation"
+description = "As an AI agent,\nI want schema compatibility checked before side-effects,\nSo that incompatible clients can't dispatch commands."
+verify = "`McpSchemaNegotiator` classifies the pair (Exact / CompatibleAdditive / CompatibleWarning / Incompatible). *(FR-19)*"
+covers = ["R1", "R4"]
+v6_key = "5-5-schema-fingerprint-negotiation"
+after = []
+hitl = false
+risk = "low"

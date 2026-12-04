@@ -1,0 +1,35 @@
+[[entry]]
+id = 1
+type = "story"
+title = "[I · EVT-ID-1] Capture the Current EventStore Runtime Tuple"
+description = "As a FrontComposer runtime maintainer,\nI want one immutable record of the exact FrontComposer, EventStore, Builds, and package tuple tested for release,\nSo that compatibility evidence cannot be projected onto a later repository identity."
+verify = "the story or spec records the exact FrontComposer commit SHA, EventStore source gitlink, Builds gitlink, and catalog-owned EventStore package version"
+covers = ["R1"]
+v6_key = "16-1-i-evt-id-1-capture-the-current-eventstore-runtime-tuple"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "[A · EVT-XFER-1 · Conditional] Transfer Migration-Approval Ownership Explicitly"
+description = "As the Product Owner, Architect, and Release Owner,\nI want to record an explicit ownership transfer if no distinct EventStore maintainer can approve migration,\nSo that role equivalence is decided rather than inferred."
+verify = "a dated decision names the receiving role and accountable person or group"
+covers = ["R1"]
+v6_key = "16-2-a-evt-xfer-1-conditional-transfer-migration-approval-ownersh"
+after = [1]
+hitl = true
+risk = "low"
+
+[[entry]]
+id = 3
+type = "story"
+title = "[A · EVT-APP-1] Approve or Reject the Exact Runtime Migration"
+description = "As the EventStore maintainer, FrontComposer maintainer, and Release Owner,\nI want to approve or reject the exact EVT-ID-1 tuple through durable receipts,\nSo that migration readiness reflects named owner judgment over the evidence actually tested."
+verify = "each durable receipt cites the exact record digest and states approve or reject"
+covers = ["R1"]
+v6_key = "16-3-a-evt-app-1-approve-or-reject-the-exact-runtime-migration"
+after = [1]
+hitl = true
+risk = "high"

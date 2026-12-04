@@ -21,7 +21,7 @@ Builds lineage (AD-16) through delayed activation, the split boundary is
 accepted and implemented, incident readiness is established with
 an approved runbook and response target, required owner decisions are recorded,
 and the GOV-1 split implementation gate passes with its required conformance
-evidence. [GOV-1 amendment](../_bmad-output/planning-artifacts/architecture/architecture-gov-1-2026-07-19/ARCHITECTURE-SPINE.md#frontcomposer-trusted-publishing-amendment--2026-11-19)
+evidence. [GOV-1 amendment](../_bmad-output/initiative-frontcomposer/architecture-gov-1-2026-07-19/architecture-gov-1-2026-07-19.md#frontcomposer-trusted-publishing-amendment--2026-11-19)
 
 `HEXALITH_RELEASE_PUBLISH_ENABLED` is a deny-only stop. Only the exact value
 `true` turns publication on mechanically: once its source checks pass, the
@@ -33,7 +33,7 @@ No bounded risk exception is approved. Keep the variable at literal `false`
 while the halt applies.
 
 On 2026-11-19 GitHub confirmed the variable was set to literal `false`.
-The [nonconformance register](../_bmad-output/planning-artifacts/architecture/architecture-gov-1-2026-07-19/nonconformance-register-2026-09-08.md#nc-35-stop-observation-on-2026-11-19)
+The [nonconformance register](../_bmad-output/initiative-frontcomposer/architecture-gov-1-2026-07-19/nonconformance-register-2026-09-08.md#nc-35-stop-observation-on-2026-11-19)
 preserves that receipt and the earlier post-halt publication observations.
 
 ## Local package version checks

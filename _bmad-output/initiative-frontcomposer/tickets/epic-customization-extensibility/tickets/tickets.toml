@@ -1,0 +1,47 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Level-2 ProjectionTemplate overrides"
+description = "As an adopter developer,\nI want to register a custom view template for a projection,\nSo that I can replace the generated layout without forking."
+verify = "it renders in place of the generated view for its projection+role. *(FR-3, FR-5)*"
+covers = ["R1", "R2"]
+v6_key = "6-1-level-2-projectiontemplate-overrides"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Level-3 field-slot overrides"
+description = "As an adopter developer,\nI want to override individual field rendering,\nSo that I can customize one field without replacing the whole view."
+verify = "the slot's custom fragment replaces the default field render via the slot registry. *(FR-5)*"
+covers = ["R1", "R2"]
+v6_key = "6-2-level-3-field-slot-overrides"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Level-4 full-view overrides"
+description = "As an adopter developer,\nI want to override an entire projection view from an external assembly,\nSo that I have a final escape hatch for bespoke pages."
+verify = "the override registry supplies the full custom view in place of the generated one. *(FR-5)*"
+covers = ["R1", "R2"]
+v6_key = "6-3-level-4-full-view-overrides"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Override-accessibility safety diagnostics"
+description = "As an adopter developer,\nI want overrides checked for accessibility regressions,\nSo that customization can't silently break a11y."
+verify = "HFC1050–HFC1055 flag missing accessible name, keyboard reachability, suppressed focus, missing `aria-live` parity, motion-without-reduced-motion, and color-without-forced-colors. *(FR-5, NFR-3)*"
+covers = ["R1", "R2"]
+v6_key = "6-4-override-accessibility-safety-diagnostics"
+after = []
+hitl = false
+risk = "low"

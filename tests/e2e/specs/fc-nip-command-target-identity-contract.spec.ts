@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const MANIFEST_PATH = 'tests/contract-fixtures/fc-nip-command-target-identity-contract.json';
 const STORY_9_2 =
-  '_bmad-output/implementation-artifacts/9-2-wire-fcnewitemindicator-producer-and-generated-grid-consumer.md';
+  '_bmad-output/initiative-frontcomposer/tickets/epic-fresh-row-producer-and-row-identity/tickets/story-wire-fcnewitemindicator-producer-and-generated-grid-consumer-plan.md';
 
 type ContractDocument = { path: string; contains: string[]; notContains: string[] };
 type ContractTable = { path: string; heading: string; rows: string[][] };

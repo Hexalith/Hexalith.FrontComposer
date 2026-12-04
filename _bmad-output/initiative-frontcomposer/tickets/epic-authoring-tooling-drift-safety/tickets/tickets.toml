@@ -1,0 +1,59 @@
+[[entry]]
+id = 1
+type = "story"
+title = "`frontcomposer inspect`"
+description = "As an adopter developer,\nI want to inspect generated output and diagnostics from the CLI,\nSo that I can verify what the generator produced without opening `obj/`."
+verify = "it reports generatedFiles/forms/grids/registrations/mcpManifestEntries/warnings/errors (schema `frontcomposer.cli.inspect.v1`). *(FR-20)*"
+covers = ["R3"]
+v6_key = "7-1-frontcomposer-inspect"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "`frontcomposer migrate`"
+description = "As an adopter developer,\nI want to apply allowlisted code-fix migrations across version edges,\nSo that I can upgrade safely with a dry-run preview."
+verify = "it plans entries (safe-fix/unchanged/skipped/failed/manual-only/conflict) without writing; `--apply` writes atomically. *(FR-21)*"
+covers = ["R4", "R6"]
+v6_key = "7-2-frontcomposer-migrate"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Surface the HFC diagnostic catalog"
+description = "As an adopter developer,\nI want generator diagnostics surfaced consistently at build and via inspect,\nSo that I can act on annotation/usage problems."
+verify = "the diagnostic appears with its cataloged severity (errors break the build). *(FR-20, FR-25, NFR-1)*"
+covers = ["R1", "R2", "R3", "R6"]
+v6_key = "7-3-surface-the-hfc-diagnostic-catalog"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Opt-in drift detection vs. a baseline"
+description = "As an adopter developer,\nI want to detect structural/metadata drift against a checked-in baseline,\nSo that unintended generated-surface changes are caught before release."
+verify = "HFC1065 / HFC1066 are reported at the configured severity. *(FR-6)*"
+covers = ["R2", "R6"]
+v6_key = "7-4-opt-in-drift-detection-vs-a-baseline"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Testing library — bUnit host and deterministic fakes"
+description = "As an adopter developer,\nI want a pre-wired test host with deterministic fakes,\nSo that I can unit-test generated components reliably."
+verify = "the host auto-registers fakes (`TestCommandService`/`TestQueryService`/`TestProjectionPageLoader`) with `JSInterop.Mode = Loose`. *(FR-22)*"
+covers = ["R5"]
+v6_key = "7-5-testing-library-bunit-host-and-deterministic-fakes"
+after = []
+hitl = false
+risk = "low"

@@ -1,0 +1,95 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Render a projection from a `[Projection]` type"
+description = "As an adopter developer,\nI want a `[Projection]`-annotated `partial` type to generate a complete projection view,\nSo that operators get a working read-model page with no hand-written UI."
+verify = "the 5 generated files appear under the public generated-output path, and the view dispatches Loading / Empty / Data states per the role. *(FR-1, FR-25)*"
+covers = ["R1", "R2"]
+v6_key = "2-1-render-a-projection-from-a-projection-type"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Registry-driven navigation and home directory"
+description = "As an operator,\nI want a navigation tree and a home landing page generated from the registered domain manifests,\nSo that I can find every bounded context and projection without a hand-built menu."
+verify = "`FrontComposerNavigation` shows a `FluentNav` tree grouped by bounded context with per-projection count and \"New\" badges. *(FR-10, UX-DR2)*"
+covers = ["R3"]
+v6_key = "2-2-registry-driven-navigation-and-home-directory"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 3
+type = "story"
+title = "DataGrid filtering, status, and empty/loading states"
+description = "As an operator,\nI want to filter projection rows and see clear loading/empty/status feedback,\nSo that I can narrow large read-models and always know the grid's state."
+verify = "a debounced `ColumnFilterChangedAction` filters rows, with a filter summary and reset button shown. *(FR-11)*"
+covers = ["R2", "R4"]
+v6_key = "2-3-datagrid-filtering-status-and-empty-loading-states"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Accessible expand-in-row detail"
+description = "As an operator using assistive technology,\nI want row-detail panels that are always announced correctly,\nSo that expanded content and filter-hidden expansions are perceivable."
+verify = "the detail renders in an always-present `role=\"region\"` panel. *(FR-11, NFR-3, UX-DR6)*"
+covers = ["R4"]
+v6_key = "2-4-accessible-expand-in-row-detail"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Column prioritization for wide projections"
+description = "As an operator,\nI want wide projections to prioritize the most important columns,\nSo that >15-column grids stay usable without horizontal overload."
+verify = "`FcColumnPrioritizer` activates and HFC1029 is reported as info at build. *(FR-11, FR-25)*"
+covers = ["R2", "R4"]
+v6_key = "2-5-column-prioritization-for-wide-projections"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Live projection updates with reconnect & reconciliation"
+description = "As an operator,\nI want projection grids to update live and recover gracefully from connection loss,\nSo that I see current data and know when the stream is degraded."
+verify = "the grid refreshes or reconciles the affected projection lane and surfaces read-path freshness without marking individual rows as new. *(PRD FR-12, UX-DR5)*"
+covers = ["R5", "R6"]
+v6_key = "2-6-live-projection-updates-with-reconnect-reconciliation"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Command palette discovery and global search"
+description = "As an operator,\nI want a keyboard-driven command palette,\nSo that I can jump to any projection or action quickly."
+verify = "`FcCommandPalette` opens as an ARIA combobox with a search input and keyboard-navigable results. *(FR-10, UX-DR4)*"
+covers = ["R3"]
+v6_key = "2-7-command-palette-discovery-and-global-search"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Confirm the FC-TBL table API contract"
+description = "As an adopter developer,\nI want the table/column/filter API surface (`FC-TBL`) confirmed stable,\nSo that I can build on the DataGrid without breaking-change risk."
+verify = "the column/filter/expand API is marked confirmed-stable — or, per the Contract-confirmation Definition-of-Done (2026-06-21), any open items are recorded as tracked, dated, owned blocking follow-ups (\"escalated with owners\" alone is **not** Done) — and reflected in `PublicAPI.Shipped.txt` if public. *(NFR-11)*"
+covers = []
+v6_key = "2-8-confirm-the-fc-tbl-table-api-contract"
+after = []
+hitl = false
+risk = "low"

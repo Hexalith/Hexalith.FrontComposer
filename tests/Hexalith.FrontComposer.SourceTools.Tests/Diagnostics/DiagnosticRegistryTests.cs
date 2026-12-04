@@ -1993,7 +1993,10 @@ public sealed partial class DiagnosticRegistryTests {
         // `Owner: Story <X>`, `Rejected with rationale`, plus alias forms. Excluded substring
         // `Owner: Story` because the bare phrase appears in every row header; we require the full
         // `Owner: Story 11.<n>` shape so a free header phrase cannot satisfy the assertion.
-        FileInfo ledger = new(Path.Combine(ProjectRoot().FullName, "_bmad-output", "implementation-artifacts", "deferred-work.md"));
+        string outputRoot = Path.Combine(ProjectRoot().FullName, "_bmad-output");
+        string v7Store = Path.Combine(outputRoot, "initiative-frontcomposer");
+        string ledgerRoot = Directory.Exists(v7Store) ? v7Store : Path.Combine(outputRoot, "implementation-artifacts");
+        FileInfo ledger = new(Path.Combine(ledgerRoot, "deferred-work.md"));
         ledger.Exists.ShouldBeTrue("deferred-work.md must exist for ledger-mapping assertion.");
 
         string text = File.ReadAllText(ledger.FullName, Encoding.UTF8);

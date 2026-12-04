@@ -1,0 +1,59 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Destructive-command confirmation"
+description = "As an operator,\nI want destructive commands to require explicit confirmation,\nSo that I can't trigger irreversible actions by accident."
+verify = "`FcDestructiveConfirmationDialog` shows the configured title/body and requires confirm before dispatch. *(FR-16, UX-DR4)*"
+covers = ["R1", "R3"]
+v6_key = "4-1-destructive-command-confirmation"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Unsaved-form abandonment guard"
+description = "As an operator,\nI want to be warned before navigating away from an unsaved command form,\nSo that I don't lose in-progress input."
+verify = "`FcFormAbandonmentGuard` (`NavigationLock`) intercepts and shows a `FluentMessageBar` to confirm or cancel. *(FR-16, UX-DR4)*"
+covers = ["R3"]
+v6_key = "4-2-unsaved-form-abandonment-guard"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 3
+type = "story"
+title = "One-at-a-time execution policy (FC-CNC)"
+description = "As an operator,\nI want commands to execute one at a time in v1,\nSo that rapid sequences stay predictable while batching is deferred."
+verify = "FC-CNC v1 blocks the later local submit with support-safe feedback rather than queueing, batching, or racing. *(AR7, PRD FR-16)*"
+covers = ["R3"]
+v6_key = "4-3-one-at-a-time-execution-policy-fc-cnc"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Policy-gated command authorization"
+description = "As an operator,\nI want commands gated by authorization policy,\nSo that I only see and run actions I'm permitted to."
+verify = "`FcAuthorizedCommandRegion` shows Pending/Authorized/NotAuthorized per `CommandAuthorizationDecisionKind`. *(FR-16)*"
+covers = ["R1", "R3"]
+v6_key = "4-4-policy-gated-command-authorization"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Retry and degraded-state handling"
+description = "As an operator,\nI want failed or slow commands to retry within budget and surface a clear degraded state,\nSo that transient faults recover without manual resubmission."
+verify = "the command performs exactly one retry after exactly `250` ms using the same pre-accept `MessageId`; a second failure surfaces a retryable degraded state. *(AR8, PRD FR-14)*"
+covers = ["R2", "R3"]
+v6_key = "4-5-retry-and-degraded-state-handling"
+after = []
+hitl = false
+risk = "low"

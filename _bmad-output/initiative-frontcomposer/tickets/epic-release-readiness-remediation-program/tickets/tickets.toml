@@ -1,0 +1,479 @@
+[[entry]]
+id = 0
+type = "story"
+title = "Command/projection route-contract decision gate"
+description = "As a Product Owner and Architect,\nI want the command route family selected before Epic 11 implementation starts,\nSo that command activation from the palette and empty-state CTA targets real generated pages."
+verify = "they select one canonical command route family and record the decision in a contract artifact or `../../../architecture-frontcomposer/architecture-frontcomposer.md` section. *(H10 remainder; refines FR-10 / UX-DR4.)*"
+covers = ["R2", "R9"]
+v6_key = "11-0-command-projection-route-contract-decision-gate"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 1
+type = "story"
+title = "Token lifecycle and circuit-safe EventStore auth"
+description = "As a FrontComposer operator,\nI want EventStore auth tokens stored, expired, and evicted on sign-out, and acquired safely from an interactive Blazor circuit,\nSo that the app does not silently lose its EventStore connection whenever there is no `HttpContext`."
+verify = "its expiry is retained, expired entries are evicted, and the currently-dead `Remove` path is wired into the sign-out endpoint. *(H2)*"
+covers = ["R1", "R3", "R10", "R11"]
+v6_key = "11-1-token-lifecycle-and-circuit-safe-eventstore-auth"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Projection realtime resilience"
+description = "As an operator,\nI want projection realtime to recover from outages instead of silently degrading to slow polling,\nSo that live grids keep updating after a hub disconnect longer than the default retry ladder."
+verify = "an unbounded jittered `IRetryPolicy` plus restart-on-`Closed` (gated by the fallback driver) reconnects, instead of dying permanently and silently degrading to 15 s polling. *(H6)*"
+covers = ["R3", "R10", "R12"]
+v6_key = "11-2-projection-realtime-resilience"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 3
+type = "story"
+title = "MCP cross-request lifecycle and operability"
+description = "As an AI agent,\nI want the MCP lifecycle tracker to work across separate requests and every fail-closed branch to leave a trace,\nSo that a `subscribe → poll` sequence returns real transitions and operators can diagnose silent denials."
+verify = "it is split into a **Singleton state store + Scoped facade** (a naive Singleton flip is a captive-dependency error — it constructor-injects the Scoped admission service), and the test-side Singleton re-registrations that masked the bug are removed. *(H4, corrected per proposal §1)*"
+covers = ["R4", "R5", "R10", "R13"]
+v6_key = "11-3-mcp-cross-request-lifecycle-and-operability"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Security-validation hardening"
+description = "As a FrontComposer maintainer,\nI want the open-redirect funnel and storage-key builders exhaustively tested and the wire formats pinned,\nSo that a redirect-validation gap or storage-key collision cannot slip through untested."
+verify = "it covers every documented attack class — protocol-relative, backslash prefixes, percent-decode bypass, traversal, BiDi/zero-width, the Unix file-scheme carve-out, and non-root base href. *(H7)*"
+covers = ["R10", "R14"]
+v6_key = "11-4-security-validation-hardening"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Dead-CSS remediation and visual-conformance guards"
+description = "As an operator,\nI want components whose styling is silently dead to actually render their styles, guarded so the defect class cannot regenerate,\nSo that connection status (incl. the reconnect pulse), the column prioritizer, settings-dialog mobile controls, and density preview look as designed."
+verify = "the intended styling applies, proven by rendered-DOM / computed-style evidence per E8-AI-1. *(M6)*"
+covers = ["R10", "R15"]
+v6_key = "11-5-dead-css-remediation-and-visual-conformance-guards"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Testing harness failure modes"
+description = "As an adopter developer (starting with Hexalith.Tenants),\nI want the Testing harness to model rejection/timeout/stall and per-request query outcomes,\nSo that adopters can genuinely test failure paths and paging/filter/sort of generated components."
+verify = "it exposes configurable rejection / timeout / stall-at-`Syncing` outcomes; `TestQueryService` / `TestProjectionPageLoader` accept per-request callbacks (`SucceedWith(Func<QueryRequest, QueryResult<T>>)`) so paging/filter/sort are testable; and the evidence-only `TestFaultEvidenceRecorder` records redacted observations without claiming fault injection. *(M21)*"
+covers = ["R6", "R10"]
+v6_key = "11-6-testing-harness-failure-modes"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Command/projection route-contract implementation"
+description = "As an operator,\nI want command activation from the palette/CTA to land on a page that actually exists,\nSo that the \"jump to any action\" journey does not dead-end on an unresolvable route."
+verify = "every generated command activation targets a route that exists and uses the selected route contract. *(H10 remainder; proposal §1 correction #3.)*"
+covers = ["R2", "R10"]
+v6_key = "11-7-command-projection-route-contract-implementation"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Contracts kernel split decision and compatibility plan"
+description = "As an Architect and Product Manager,\nI want the Contracts kernel split and compatibility path explicitly approved,\nSo that package-impacting implementation stories do not start without a v1.0 migration plan."
+verify = "they approve, defer, or narrow the split and record the compatibility plan before Story 11.11 starts. *(H11)*"
+covers = ["R8", "R9", "R10", "R16"]
+v6_key = "11-8-contracts-kernel-split-decision-and-compatibility-plan"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 11
+type = "story"
+title = "Create Contracts.UI assembly and migrate Blazor rendering surface"
+description = "As an adopter developer (Hexalith.Tenants first),\nI want the net10/Blazor rendering surface split out of the netstandard Contracts kernel,\nSo that referencing Contracts stops inheriting the pinned Fluent RC."
+verify = "`Typography`/`FcTypoToken`, `RenderFragment` contexts, and `KeyboardEventArgs` members live in a net10-only Contracts.UI assembly or approved equivalent. *(H11)*"
+covers = ["R8", "R10", "R16"]
+v6_key = "11-11-create-contracts-ui-assembly-and-migrate-blazor-rendering-su"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 12
+type = "story"
+title = "Relocate runtime and testing-owned types out of Contracts"
+description = "As a framework maintainer,\nI want runtime services and test fakes removed from the Contracts kernel,\nSo that Contracts remains a stable wire/attribute package instead of a runtime grab bag."
+verify = "`InMemoryStorageService` moves to Testing, `InlinePopoverRegistry` implementation moves to Shell while its contract remains where approved, `FcShellOptions` moves to Shell/options, and Fluxor action records move to Shell. *(M24)*"
+covers = ["R8", "R10", "R16"]
+v6_key = "11-12-relocate-runtime-and-testing-owned-types-out-of-contracts"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 13
+type = "story"
+title = "Decompose `QueryRequest` through the HFC0001 migration path"
+description = "As an adopter developer,\nI want UI query concerns separated from transport and caching concerns,\nSo that query contracts are stable, composable, and migratable before v1.0."
+verify = "UI-facing query criteria and EventStore transport/caching envelope concerns are separated via the existing HFC0001 deprecation pipeline. *(M25)*"
+covers = ["R8", "R10", "R16"]
+v6_key = "11-13-decompose-queryrequest-through-the-hfc0001-migration-path"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 14
+type = "story"
+title = "Update architecture, project context, UX trace, and package compatibility docs"
+description = "As a release owner,\nI want the kernel split and query migration reflected in planning and published references,\nSo that adopters understand the new package boundaries and compatibility story."
+verify = "`project-context.md`, architecture layer documentation, UX-DR1's home for `Typography`/`FcTypoToken`, release notes, and package-compat guidance reflect the approved shape."
+covers = ["R7", "R8", "R10", "R16"]
+v6_key = "11-14-update-architecture-project-context-ux-trace-and-package-com"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 9
+type = "story"
+title = "Shell layering declaration and route/label relocation"
+description = "As a FrontComposer maintainer,\nI want the real Shell layering declared and route/label helpers moved out of the render layer,\nSo that dependency direction is visible and enforceable."
+verify = "Telemetry is declared cross-cutting, connection/polling workers move to Infrastructure, and folder dependency direction is documented. *(M18)*"
+covers = ["R10"]
+v6_key = "11-9-shell-layering-declaration-and-route-label-relocation"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 15
+type = "story"
+title = "Storage scope and snapshot publisher consolidation"
+description = "As a FrontComposer maintainer,\nI want duplicated scope-resolution and snapshot-publisher helpers consolidated,\nSo that tenant/user hardening and subscription behavior are applied uniformly."
+verify = "all Shell persisted features use a single `StorageScopeResolver` and tests cover tenant/user fail-closed behavior. *(M19)*"
+covers = ["R10"]
+v6_key = "11-15-storage-scope-and-snapshot-publisher-consolidation"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 16
+type = "story"
+title = "Fatal, hydration, JSON, and generated-literal helper consolidation"
+description = "As a FrontComposer maintainer,\nI want small duplicated helpers consolidated by defect class,\nSo that hardening fixes do not depend on remembering every copy."
+verify = "all former fatal-filter sites use the same helper and focused tests cover cancellation, fatal, and non-fatal cases. *(M19)*"
+covers = ["R10"]
+v6_key = "11-16-fatal-hydration-json-and-generated-literal-helper-consolidat"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = "17a"
+type = "story"
+title = "CLI package split"
+description = "CLI package split"
+verify = "CLI in-process xUnit lane + `frontcomposer.cli.inspect.v1` / `frontcomposer.cli.migrate.v1` contract pins + CLI `PublicAPI.Shipped.txt` unchanged."
+covers = ["R10", "R15"]
+v6_key = "11-17-cli-package-split"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = "17b"
+type = "story"
+title = "SourceTools package split"
+description = "SourceTools package split"
+verify = "SourceTools drift lane + HFC parity + generated-output byte stability (P12 no-`CompilationProvider` isolation preserved)."
+covers = ["R10", "R15"]
+v6_key = "11-17-sourcetools-package-split"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = "17c"
+type = "story"
+title = "MCP/runtime split and benchmark relocation"
+description = "MCP/runtime split and benchmark relocation"
+verify = "MCP in-process lane + Testing package-boundary tests + `Shell.Tests.Bench` builds; the runtime package no longer ships the benchmark harness."
+covers = ["R10", "R15"]
+v6_key = "11-17-mcp-runtime-split-and-benchmark-relocation"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = "17d"
+type = "story"
+title = "Shell bundle split"
+description = "As a FrontComposer maintainer,\nI want the worst multi-type files split mechanically,\nSo that the codebase matches the documented one-type-per-file convention before broader refactors."
+verify = "they are split one-type-per-file (the Fluxor-action-group exception documented if retained). *(M14)*"
+covers = ["R10", "R15"]
+v6_key = "11-17-shell-bundle-split"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = "18a"
+type = "story"
+title = "Fail-closed security log sites"
+description = "Fail-closed security log sites"
+verify = "MCP + Shell Governance sanitized-logging lane (ties to NFR-6/NFR-11); sanitization tests prove no sensitive value is emitted."
+covers = ["R10"]
+v6_key = "11-18-fail-closed-security-log-sites"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = "18b"
+type = "story"
+title = "Warning-and-above log sites"
+description = "Warning-and-above log sites"
+verify = "Shell unit lane + a guard that Warning+ sites use source-generated logging."
+covers = ["R10"]
+v6_key = "11-18-warning-and-above-log-sites"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = "18c"
+type = "story"
+title = "Hot-path log sites"
+description = "As a FrontComposer maintainer,\nI want warnings and hot logging paths migrated to source-generated logging,\nSo that logging follows the project's performance and analyzer conventions."
+verify = "the exact inventory is frozen before edits, each site is assigned once by the security → hot path → residual Warning+ precedence, and owned sites migrate to `[LoggerMessage]`. *(M15)*"
+covers = ["R10"]
+v6_key = "11-18-hot-path-log-sites"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = "19a"
+type = "story"
+title = "Doc-comment enforcement realignment"
+description = "Doc-comment enforcement realignment"
+verify = "Release build under `TreatWarningsAsErrors=true` + a guard proving CS1591 is enforced on the API-freeze surface."
+covers = ["R8", "R10"]
+v6_key = "11-19-doc-comment-enforcement-realignment"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = "19b"
+type = "story"
+title = "AppHost NuGet audit suppression"
+description = "AppHost NuGet audit suppression"
+verify = "CI audit lane / Governance test."
+covers = ["R8", "R10"]
+v6_key = "11-19-apphost-nuget-audit-suppression"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = "19c"
+type = "story"
+title = "Localization and identifier alignment"
+description = "Localization and identifier alignment"
+verify = "Shell localization/Governance lane + diagnostic-catalog parity."
+covers = ["R8", "R10"]
+v6_key = "11-19-localization-and-identifier-alignment"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = "19d"
+type = "story"
+title = "Analyzer-elevation decision"
+description = "As a release owner,\nI want documented enforcement policies to match what the build and governance lanes actually enforce,\nSo that readiness claims are verifiable instead of aspirational."
+verify = "documented enforcement is put back in force; the AppHost blanket `NU1902-04` NoWarn is replaced with per-advisory `NuGetAuditSuppress` (CI-verifiable only); `FcHomeCard` aria-label + the UI host `lang=\"en\"`/English strings are localized; `HFC2106_ThemeHydrationEmpty` is renamed (ID string unchanged; obsolete alias if the constant is public). *(M16, H12)*"
+covers = ["R8", "R10"]
+v6_key = "11-19-analyzer-elevation-decision"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 20
+type = "story"
+title = "Recommended analyzer policy and exception ledger"
+description = "As an Architect and Framework Maintainer,\nI want every current analyzer suppression and Naming diagnostic classified into a narrow exception or an actionable fix,\nSo that `AnalysisMode=Recommended` can be adopted without breaking public compatibility or hiding findings globally."
+verify = "all 2,958 Naming findings and every effective warning control are recorded in a versioned, owner-bound exception/fix ledger."
+covers = ["R8", "R10"]
+v6_key = "11-20-recommended-analyzer-policy-and-exception-ledger"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 21
+type = "story"
+title = "Recommended analyzer product and generator burn-down"
+description = "As a Framework and SourceTools Maintainer,\nI want product-source and generator-emission findings fixed by defect class,\nSo that every shipped package and generated consumer can build cleanly under the approved `Recommended` policy."
+verify = "all 367 product findings are fixed or covered by pre-approved narrow compatibility exceptions."
+covers = ["R8", "R10"]
+v6_key = "11-21-recommended-analyzer-product-and-generator-burn-down"
+after = [20]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 22
+type = "story"
+title = "Recommended analyzer test and sample burn-down"
+description = "As a Test Architect and Framework Maintainer,\nI want test and sample analyzer debt burned down without weakening intentional fixture semantics,\nSo that the complete repository can approach `Recommended` activation with trustworthy verification."
+verify = "every remaining diagnostic is assigned by project, ID, and approved disposition."
+covers = ["R8", "R10"]
+v6_key = "11-22-recommended-analyzer-test-and-sample-burn-down"
+after = [21]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 23
+type = "story"
+title = "Recommended analyzer repository activation"
+description = "As an Architect, Framework Maintainer, and Release Owner,\nI want the approved `AnalysisMode=Recommended` posture activated and governed repository-wide,\nSo that analyzer strictness becomes a durable v1.0 build invariant."
+verify = "`AnalysisMode=Recommended` is declared centrally without new analyzer packages, weaker TWAE, or broad CA suppression."
+covers = ["R8", "R10"]
+v6_key = "11-23-recommended-analyzer-repository-activation"
+after = [22]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 24
+type = "story"
+title = "Adopt the Owner-Approved EventStore Runtime Identity"
+description = "As a FrontComposer maintainer,\nI want source and package modes aligned to the owner-approved EventStore runtime identity,\nSo that FrontComposer validates and releases against one auditable backend contract without mixed or"
+verify = "this story remains `backlog`, no EventStore or Builds gitlink is changed, and current command, query, projection, realtime, rollback, and topology behavior remains intact."
+covers = ["R10"]
+v6_key = "11-24-adopt-the-owner-approved-eventstore-runtime-identity"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 25
+type = "story"
+title = "Current EventStore Release Identity and Evidence"
+description = "As a Release Owner and framework maintainer,\nI want one approved identity record and live proof for the EventStore runtime selected by the current\nSo that release compatibility is auditable without rewriting historical authorization."
+verify = "v1 remains byte-for-byte historical, and a successor record identifies v1 as superseded only for active release selection."
+covers = ["R10"]
+v6_key = "11-25-current-eventstore-release-identity-and-evidence"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 26
+type = "story"
+title = "Analyzer Identifier Inventory Reconciliation"
+description = "As the analyzer policy owner,\nI want the two-identifier CA1707 scope delta reviewed and intentionally resolved,\nSo that the inventory seal detects accidental drift without concealing legitimate declarations."
+verify = "the two added declarations, owning changes, and in-scope rationale are named in evidence."
+covers = ["R10"]
+v6_key = "11-26-analyzer-identifier-inventory-reconciliation"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 27
+type = "story"
+title = "Generated Command Route Acceptance Locator"
+description = "As a QA engineer,\nI want route acceptance to target the route-level heading unambiguously,\nSo that the test proves command activation without colliding with shell chrome."
+verify = "the URL remains exactly `/commands/Counter/ConfigureCounterCommand` and the command form is visible."
+covers = ["R10"]
+v6_key = "11-27-generated-command-route-acceptance-locator"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 28
+type = "story"
+title = "FC-NIP Semantic Fixture Alignment"
+description = "As the SourceTools maintainer,\nI want the semantic documentation fixture to describe current FC-NIP delivery truth,\nSo that documentation drift is caught without requiring obsolete PRD prose."
+verify = "its positive and negative fragments assert those current outcomes and retain the explicit command-target identity, typed materiality, and server-allocated-key non-goal."
+covers = ["R10"]
+v6_key = "11-28-fc-nip-semantic-fixture-alignment"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 29
+type = "story"
+title = "Fallback Refresh and View Registration Correctness"
+description = "As a shell maintainer,\nI want fallback refresh and view registration to detect material scope/data changes,\nSo that equal counts, reused validators, or reused view keys cannot leave stale operator state."
+verify = "its deterministic signature includes bounded canonical row content and dispatches the changed state."
+covers = ["R10"]
+v6_key = "11-29-fallback-refresh-and-view-registration-correctness"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 30
+type = "story"
+title = "Testing and MCP Boundary Hardening"
+description = "As an adopter and MCP host maintainer,\nI want deterministic identifiers and evidence handling to be canonical, bounded, and fail safe,\nSo that test evidence is reproducible and malformed input or formatting failures cannot escape the"
+verify = "they are canonical 26-character ULIDs, stable for the configured deterministic sequence, and distinct where the contract requires distinct identities."
+covers = ["R10"]
+v6_key = "11-30-testing-and-mcp-boundary-hardening"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 31
+type = "story"
+title = "Canonical Correlation Pseudonymization"
+description = "As an observability owner,\nI want one correlation pseudonymization contract across diagnostic, lifecycle, readiness, and hot-path\nSo that related events are joinable without emitting raw identifiers."
+verify = "one shared implementation emits the approved token shape `sha256:` plus 16 lowercase hex characters for non-empty correlation identifiers, and duplicate private digest implementations are removed."
+covers = ["R10"]
+v6_key = "11-31-canonical-correlation-pseudonymization"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 32
+type = "story"
+title = "Epic 11 Artifact Integrity Enforcement"
+description = "As a QA automation maintainer,\nI want story and sprint artifacts validated against repository truth,\nSo that a done status cannot conceal nonexistent revisions, incomplete tasks, or contradictory queue"
+verify = "development status is carried by 11.17a–d, 11.18a–c, and 11.19a–d, while parent summaries do not masquerade as implementable queue entries."
+covers = ["R10"]
+v6_key = "11-32-epic-11-artifact-integrity-enforcement"
+after = []
+hitl = false
+risk = "low"

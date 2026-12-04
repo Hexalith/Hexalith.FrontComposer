@@ -1,0 +1,59 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Mechanical story evidence reconciliation"
+description = "As a QA automation maintainer,\nI want changed-file, story File List, and task-completion reconciliation to run before review promotion,\nSo that story review no longer discovers omitted story-owned files or stale completion claims."
+verify = "it compares story-owned changed files against the story File List and reports omitted, extra, or undocumented files before the story can move to review."
+covers = ["R5"]
+v6_key = "10-1-mechanical-story-evidence-reconciliation"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Adopter-facing historical-label cleanup"
+description = "As a technical writer,\nI want adopter-facing CLI, diagnostics, and Testing docs free of stale historical story ownership labels,\nSo that adopters are not sent to obsolete Story 9 provenance when Epic 7 owns the current contract."
+verify = "adopter-facing text names the current contract or feature, not stale historical story ownership."
+covers = ["R4", "R5"]
+v6_key = "10-2-adopter-facing-historical-label-cleanup"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 3
+type = "story"
+title = "CLI text-output parity guard"
+description = "As a Test Architect,\nI want text output covered at the same behavioral boundary as JSON output for CLI commands,\nSo that summaries, filtering, and budgets cannot drift between machine and human output."
+verify = "text-output pins cover the same shared behavior unless the story explicitly documents why text does not expose that field."
+covers = ["R1", "R2", "R5"]
+v6_key = "10-3-cli-text-output-parity-guard"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 4
+type = "story"
+title = "HFCM9002 production-emission decision"
+description = "As a Product Owner and Architect,\nI want an explicit decision on production HFCM9002 migration sidecar emission,\nSo that adopter docs either promise a real SourceTools emitter or clearly keep HFCM9002 synthetic-only."
+verify = "they choose one of two paths: implement a SourceTools production sidecar emitter with tests, or remove/de-emphasize adopter-facing promises beyond synthetic/manual sidecar evidence."
+covers = ["R2", "R4", "R5"]
+v6_key = "10-4-hfcm9002-production-emission-decision"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Testing evidence redaction default-lane guard"
+description = "As a developer,\nI want Testing package evidence redaction to stay in the default lane,\nSo that assertion helpers cannot leak tenant, user, token, secret, password, oversized, or"
+verify = "it includes redaction cases for tenant/user IDs, token/secret/password keys, oversized payloads, and punctuation-heavy string secret values."
+covers = ["R3", "R5"]
+v6_key = "10-5-testing-evidence-redaction-default-lane-guard"
+after = []
+hitl = false
+risk = "low"

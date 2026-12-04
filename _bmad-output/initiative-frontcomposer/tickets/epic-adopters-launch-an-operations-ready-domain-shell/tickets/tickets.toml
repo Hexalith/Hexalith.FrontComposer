@@ -1,0 +1,23 @@
+[[entry]]
+id = 1
+type = "story"
+title = "[I · ADOPT-KIT-1] Publish a Deterministic Three-Call Adopter Proof Kit"
+description = "As an adopter developer,\nI want a versioned, candidate-bound bootstrap proof kit,\nSo that I can demonstrate a generated projection and command without repository-private knowledge or bespoke framework plumbing."
+verify = "the consumer starts through the supported bootstrap path and renders at least one generated projection and one generated command"
+covers = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9"]
+v6_key = "12-1-i-adopt-kit-1-publish-a-deterministic-three-call-adopter-pro"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "[A · ADOPT-APP-1 · Conditional] Select a Substitute Adopter"
+description = "As the Product Owner,\nI want to record a dated decision when the obligated adopter cannot supply bootstrap proof,\nSo that any substitute adopter inherits the same evidence obligation without silently weakening the readiness milestone."
+verify = "the decision explicitly selects Hexalith.Parties or holds the readiness milestone"
+covers = ["R5"]
+v6_key = "12-2-a-adopt-app-1-conditional-select-a-substitute-adopter"
+after = []
+hitl = true
+risk = "low"

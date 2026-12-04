@@ -1,0 +1,83 @@
+[[entry]]
+id = 1
+type = "story"
+title = "[I · PLAN-INT-2] Restore Current Artifact-Integrity Validation"
+description = "As a planning and QA maintainer,\nI want the existing story-artifact validator to detect current contradictions and incomplete File Lists,\nSo that new planning drift fails closed without rewriting accepted delivery history."
+verify = "its declared story-owned files and current changed artifacts reconcile and the command passes"
+covers = ["R8", "R9", "R10", "R11", "R12"]
+v6_key = "15-1-i-plan-int-2-restore-current-artifact-integrity-validation"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "[I · DOC-A] Reconcile Component and Page-Pattern Documentation"
+description = "As an adopter and framework maintainer,\nI want component, index, status, toolbar, and tab documentation to match the implemented public surface,\nSo that customization and Testing guidance does not describe stale or internal-only APIs."
+verify = "every in-scope public component page is indexed and names the implemented API, state behavior, accessibility contract, and current status"
+covers = ["R1", "R6"]
+v6_key = "15-2-i-doc-a-reconcile-component-and-page-pattern-documentation"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 3
+type = "story"
+title = "[I · DOC-B] Align Migration and Classification Guidance"
+description = "As a framework maintainer upgrading a consumer,\nI want migration documentation and classification to agree with executable tooling,\nSo that I can distinguish supported automatic migrations from manual-only changes before writing files."
+verify = "every executable edge has matching guidance and every manual-only package/API edge is explicitly classified"
+covers = ["R3", "R4", "R6", "R7"]
+v6_key = "15-3-i-doc-b-align-migration-and-classification-guidance"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 4
+type = "story"
+title = "[I · DOC-C] Correct the Fluent UI V5 Contingency Identity"
+description = "As an adopter evaluating FrontComposer's Fluent dependency,\nI want contingency documentation to identify the exact catalog-owned Fluent UI V5 version currently selected,\nSo that I do not follow guidance written for a stale release candidate."
+verify = "the document names the exact catalog-owned package identity and supported API/token posture"
+covers = ["R6", "R7"]
+v6_key = "15-4-i-doc-c-correct-the-fluent-ui-v5-contingency-identity"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 5
+type = "story"
+title = "[I · REL-BASE-1] Reconcile the Published Compatibility Baseline"
+description = "As a package maintainer,\nI want ApiCompat to compare against the latest evidence-backed published release or an explicitly approved bounded lag,\nSo that breaking-change detection reflects the public package history consumers actually depend on."
+verify = "PUBLISHED_BASELINE_VERSION advances from 4.4.0 to that release, currently expected to be v4.5.0"
+covers = ["R2", "R7"]
+v6_key = "15-5-i-rel-base-1-reconcile-the-published-compatibility-baseline"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 6
+type = "story"
+title = "External Browser Artifacts And Bounded Accessibility Receipts"
+description = "As a framework maintainer,\nI want browser proof stored once outside Git with a bounded candidate-bound receipt,\nSo that accessibility verification stays reviewable across retries without retaining every report copy in the checkout."
+verify = "Verify against the archived source criteria and the preserved build record."
+covers = ["R5"]
+v6_key = "15-6-external-browser-artifacts-and-bounded-accessibility-receipt"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Retire Bulky Browser Evidence"
+description = "As a framework maintainer,\nI want selected bulky browser output removed from the current source tree after its consumers are migrated,\nSo that updated checkouts shrink while accepted accessibility proof and attempt dispositions remain verifiable."
+verify = "Verify against the archived source criteria and the preserved build record."
+covers = ["R5"]
+v6_key = "15-7-retire-bulky-browser-evidence"
+after = [6]
+hitl = false
+risk = "low"

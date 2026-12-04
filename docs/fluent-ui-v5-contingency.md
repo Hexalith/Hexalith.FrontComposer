@@ -33,7 +33,7 @@ git -C references/Hexalith.Builds show <selected-builds-sha>:Props/Directory.Pac
 
 ## Decision and evidence requirements
 
-The **2026-10-21 Product Owner + Architect decision is not approved**, as recorded in [Story 13.9's Product Decision Receipt](https://github.com/Hexalith/Hexalith.FrontComposer/blob/main/_bmad-output/implementation-artifacts/spec-13-9-decide-the-exact-fluent-ui-v5-posture.md#product-decision-receipt). **OI-4, FLUENT-APP-1, D-13 and G-4 remain open.** Selecting GA packages, completing Story 13.9 or correcting this page confers no acceptance.
+The **2026-10-21 Product Owner + Architect decision is not approved**, as recorded in [Story 13.9's Product Decision Receipt](https://github.com/Hexalith/Hexalith.FrontComposer/blob/6a6f06fd02f2acb72d00eb4971a639b0e366ee1e/_bmad-output/implementation-artifacts/spec-13-9-decide-the-exact-fluent-ui-v5-posture.md#product-decision-receipt). **OI-4, FLUENT-APP-1, D-13 and G-4 remain open.** Selecting GA packages, completing Story 13.9 or correcting this page confers no acceptance.
 
 No single exact identity has green UX-A..UX-F evidence. The receipt's [hosted Quality run 39554582583](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/39554582583) is red: WebKit has 12 failures, Gate 2b fails and Gate 3a bUnit is skipped. Earlier evidence spans RC, GA 5.0.0 and GA 5.0.1 and remains bound to its own candidate, revision and executing identity. Equal package versions across Builds revisions do not transfer evidence between candidates.
 

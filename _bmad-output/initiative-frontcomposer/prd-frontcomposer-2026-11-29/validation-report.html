@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PRD Validation: Hexalith.FrontComposer</title>
+<style>
+  :root {
+    --bg: #fafaf9;
+    --surface: #ffffff;
+    --border: #e7e5e4;
+    --text: #1c1917;
+    --muted: #78716c;
+
+    --verdict-strong: #16a34a;
+    --verdict-adequate: #65a30d;
+    --verdict-thin: #d97706;
+    --verdict-broken: #dc2626;
+
+    --sev-low: #64748b;
+    --sev-medium: #ca8a04;
+    --sev-high: #ea580c;
+    --sev-critical: #dc2626;
+
+    --grade-exc: #16a34a;
+    --grade-good: #65a30d;
+    --grade-fair: #d97706;
+    --grade-poor: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    font-size: 15px;
+  }
+  .container { max-width: 960px; margin: 0 auto; padding: 32px 24px 64px; }
+
+  header.report-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 24px;
+  }
+  .title h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+  .title .subtitle { color: var(--muted); font-size: 13px; margin-top: 4px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .grade {
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-weight: 600;
+    color: white;
+    font-size: 15px;
+    white-space: nowrap;
+  }
+  .grade-excellent { background: var(--grade-exc); }
+  .grade-good { background: var(--grade-good); }
+  .grade-fair { background: var(--grade-fair); }
+  .grade-poor { background: var(--grade-poor); }
+
+  .synthesis {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--muted);
+    border-radius: 8px;
+    padding: 18px 22px;
+    margin-bottom: 24px;
+    font-size: 15.5px;
+  }
+  .synthesis p { margin: 0 0 10px; }
+  .synthesis p:last-child { margin-bottom: 0; }
+
+  .dimension-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px;
+    margin-bottom: 24px;
+  }
+  .dim-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .dim-card .dim-name { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .dim-card .dim-verdict { font-size: 14px; font-weight: 600; }
+
+  section.dimension, section.reviewer-section { margin-bottom: 14px; }
+  section.dimension details, section.reviewer-section details {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  section summary {
+    padding: 14px 20px;
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  section summary::-webkit-details-marker { display: none; }
+  section summary::before {
+    content: "▸";
+    display: inline-block;
+    color: var(--muted);
+    transition: transform 0.15s ease;
+  }
+  section details[open] summary::before { transform: rotate(90deg); }
+  section summary h2 {
+    display: inline;
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    flex: 1;
+  }
+  .verdict-pill {
+    font-size: 11px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: white;
+  }
+  .verdict-strong { background: var(--verdict-strong); }
+  .verdict-adequate { background: var(--verdict-adequate); }
+  .verdict-thin { background: var(--verdict-thin); }
+  .verdict-broken { background: var(--verdict-broken); }
+
+  .dim-body { padding: 4px 20px 18px; }
+  .dim-judgment { color: var(--text); font-size: 14.5px; }
+  .dim-judgment p { margin: 0 0 10px; }
+
+  .findings-list { padding: 0 20px 4px; }
+  article.finding {
+    padding: 14px 0;
+    border-top: 1px solid var(--border);
+  }
+  article.finding:first-child { border-top: none; }
+  article.finding header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+  .badge {
+    font-size: 10.5px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    line-height: 1.4;
+  }
+  .badge-sev-low { background: rgba(100, 116, 139, 0.12); color: var(--sev-low); }
+  .badge-sev-medium { background: rgba(202, 138, 4, 0.14); color: var(--sev-medium); }
+  .badge-sev-high { background: rgba(234, 88, 12, 0.14); color: var(--sev-high); }
+  .badge-sev-critical { background: rgba(220, 38, 38, 0.14); color: var(--sev-critical); }
+  .finding-title { margin: 0; font-size: 15px; font-weight: 500; flex: 1; min-width: 200px; }
+  .finding-location { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; color: var(--muted); }
+  .finding-note, .finding-fix { margin-top: 6px; font-size: 14px; }
+  .finding-fix strong { color: var(--muted); font-weight: 500; }
+
+  .reviewer-source {
+    font-size: 12px;
+    color: var(--muted);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+
+  .mechanical {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px 20px;
+    margin-top: 24px;
+    font-size: 14px;
+  }
+  .mechanical h3 { margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .mechanical ul { margin: 0; padding-left: 20px; }
+  .mechanical li { margin-bottom: 4px; color: var(--text); }
+
+  footer.report-footer {
+    margin-top: 40px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  footer .meta { display: flex; gap: 24px; flex-wrap: wrap; }
+</style>
+</head>
+
+<body><div class="container">
+
+<header class="report-header">
+  <div class="title"><h1>Hexalith.FrontComposer — Validation Report</h1>
+    <div class="subtitle"><a href="../prd-frontcomposer/prd-frontcomposer.md">_bmad-output/initiative-frontcomposer/prd-frontcomposer/prd-frontcomposer.md</a></div>
+  </div>
+  <div class="grade grade-fair">Fair</div>
+</header>
+<div class="synthesis">
+  <p>The PRD gives Product and engineering a concrete framework for judging adoption, operator trust and release safety. The November 29 revision needs a clearer command-lifecycle acceptance contract and tighter agreement between its readiness gates, status summaries and canonical UX matrices before it can support G-4 re-approval.</p>
+<p>The source review adds two High findings. The PRD and addendum give missing handoff evidence priority over an incident that meets AD-15’s publication-start criteria, and cite superseded approval bytes for the release incident runbook. Together with the command lifecycle finding, these leave the current revision short of the G-4 requirement for a report with zero unresolved Critical or High findings.</p>
+
+  <p>15 findings · 0 critical · 3 high · 10 medium · 2 low</p>
+</div>
+<div class="dimension-summary">
+<div class="dim-card">
+      <div class="dim-name">Decision-readiness</div>
+      <div class="dim-verdict" style="color: var(--verdict-thin)">Thin</div>
+    </div>
+<div class="dim-card">
+      <div class="dim-name">Substance over theater</div>
+      <div class="dim-verdict" style="color: var(--verdict-strong)">Strong</div>
+    </div>
+<div class="dim-card">
+      <div class="dim-name">Strategic coherence</div>
+      <div class="dim-verdict" style="color: var(--verdict-adequate)">Adequate</div>
+    </div>
+<div class="dim-card">
+      <div class="dim-name">Done-ness clarity</div>
+      <div class="dim-verdict" style="color: var(--verdict-thin)">Thin</div>
+    </div>
+<div class="dim-card">
+      <div class="dim-name">Scope honesty</div>
+      <div class="dim-verdict" style="color: var(--verdict-adequate)">Adequate</div>
+    </div>
+<div class="dim-card">
+      <div class="dim-name">Downstream usability</div>
+      <div class="dim-verdict" style="color: var(--verdict-thin)">Thin</div>
+    </div>
+<div class="dim-card">
+      <div class="dim-name">Shape fit</div>
+      <div class="dim-verdict" style="color: var(--verdict-adequate)">Adequate</div>
+    </div>
+</div>
+<section class="dimension"><details open>
+      <summary><h2>Decision-readiness</h2><span class="verdict-pill verdict-thin">Thin</span></summary>
+      <div class="dim-body"><div class="dim-judgment"><p>Section 0.1 assigns owners and evidence to each readiness gate. The frontmatter gives document lifecycle, Product approval and readiness separate fields, while §0 dates the last observed release and stop readback. G-5, G-6 and G-7 tie closure to specific evidence and owner decisions. The gate summaries still leave room for conflicting decisions about the extent of release-ledger backfill and whether release re-enable is part of readiness.</p>
+</div></div>
+      <div class="findings-list"><article class="finding">
+          <header><span class="badge badge-sev-medium">Medium</span>
+          <h3 class="finding-title">Release-ledger closure lists different backfill scopes</h3>
+          <span class="finding-location">§0.1 G-1, FR-24, SM-2, §10, OI-8, Addendum §1</span></header>
+          <div class="finding-note"><p>G-1 requires a ledger for every publication-capable attempt and its State says v4.2.0 through v6.0.0 lack rows. Its Pass condition and the SM-2 state stop their explicit enumeration at v4.5.0, while FR-24 and NC-36 call for evidence-backed rows through v6.0.0 and the addendum's list stops at v4.4.0. The short lists make it difficult to reconcile the milestone's evidence inventory.</p>
+</div>
+          <div class="finding-fix"><strong>Suggested fix</strong><p>Put the full dated backfill scope and per-attempt dispositions in the G-1 evidence reference, require downloaded-byte evidence for every applicable publication, and use the same inventory from SM-2, FR-24, OI-8, §10 and the addendum. <a href="../prd-frontcomposer/prd-frontcomposer.md#01-v10-readiness-milestone-gates">Gate table</a> · <a href="../prd-frontcomposer/prd-frontcomposer.md#fr-24-publish-only-evidence-classified-package-artifacts">Release requirement</a> · <a href="../prd-addendum-2026-09-08/prd-addendum-2026-09-08.md#1-release-evidence-mechanism-moved-from-fr-24--nfr-12--d-6--d-11">Release mechanism</a></p>
+</div>
+        </article><article class="finding">
+          <header><span class="badge badge-sev-medium">Medium</span>
+          <h3 class="finding-title">Gate summaries blur approval order</h3>
+          <span class="finding-location">§0 lines 19–20, §0.1 G-8 and G-4, D-16, Addendum §1</span></header>
+          <div class="finding-note"><p>§0 states that per-candidate publication authorization and the readiness milestone are separate decisions. The G-8 State cell includes a &quot;separate re-enable decision&quot; among the remaining obligations, while the addendum says re-enable follows independent verification and Release Owner approval in addition to G-8. Similarly, §0 says Product re-approval follows the &quot;outstanding prerequisites in §0.1,&quot; where G-4's own row names the exact prerequisites.</p>
+</div>
+          <div class="finding-fix"><strong>Suggested fix</strong><p>Keep the production halt in §0 and D-16. In the gate summary, identify which events close G-8, identify the subsequent re-enable decision, and point the Product re-approval sentence directly to the G-4 pass condition. <a href="../prd-frontcomposer/prd-frontcomposer.md#0-document-purpose">Document purpose</a> · <a href="../prd-frontcomposer/prd-frontcomposer.md#01-v10-readiness-milestone-gates">Gate table</a></p>
+</div>
+        </article></div>
+    </details></section>
+<section class="dimension"><details>
+      <summary><h2>Substance over theater</h2><span class="verdict-pill verdict-strong">Strong</span></summary>
+      <div class="dim-body"><div class="dim-judgment"><p>Named journeys explain why relevance, generated scaffolding, failure states and retry budgets matter to adopters and operators. FR-13 uses scoped identity and materiality to make freshness testable. NFR-3 enumerates concrete accessibility outcomes, and NFR-8 gives configuration-dependent reliability bounds. The addendum's rejected alternatives explain why the program retained operator freshness, retired author signing and rejected a runtime rollback.</p>
+</div></div>
+      
+    </details></section>
+<section class="dimension"><details>
+      <summary><h2>Strategic coherence</h2><span class="verdict-pill verdict-adequate">Adequate</span></summary>
+      <div class="dim-body"><div class="dim-judgment"><p>The thesis has two parts, safer consumption of the generated framework and trustworthy operator behavior. SM-1 tests whether a domain team can adopt the framework, and SM-7, SM-8 and SM-10 test specific operator outcomes. SM-C4 and SM-C5 guard against superficial release evidence. The developer half of the vision could be measured more directly.</p>
+</div></div>
+      <div class="findings-list"><article class="finding">
+          <header><span class="badge badge-sev-medium">Medium</span>
+          <h3 class="finding-title">The adoption metric leaves the developer productivity claim unmeasured</h3>
+          <span class="finding-location">§1 lines 56–60, UJ-1, SM-1</span></header>
+          <div class="finding-note"><p>The vision promises a single definition and avoiding hand-built admin shells. SM-1 establishes that one adopter rendered one generated projection and command using the three-call path. Its current evidence definition gives no measure for how much bespoke wiring or repeated domain definition can be present before the core benefit is lost.</p>
+</div>
+          <div class="finding-fix"><strong>Suggested fix</strong><p>Define what &quot;without bespoke framework plumbing&quot; excludes and point to the accepted Tenants proof for those exclusions. If Product wants to claim a broader productivity gain, define a comparative measure separately from the historical G-6 receipt. <a href="../prd-frontcomposer/prd-frontcomposer.md#1-vision">Vision</a> · <a href="../prd-frontcomposer/prd-frontcomposer.md#9-success-metrics">Success metrics</a></p>
+</div>
+        </article></div>
+    </details></section>
+<section class="dimension"><details open>
+      <summary><h2>Done-ness clarity</h2><span class="verdict-pill verdict-thin">Thin</span></summary>
+      <div class="dim-body"><div class="dim-judgment"><p>Most FRs name observable consequences and the PRD has strong deterministic defaults for generator output, packaging and runtime. The command-lifecycle language leaves two material questions open for a downstream implementer, and the projection state matrix can leave a documented runtime outcome without UX acceptance.</p>
+</div></div>
+      <div class="findings-list"><article class="finding">
+          <header><span class="badge badge-sev-high">High</span>
+          <h3 class="finding-title">Command acceptance omits the independent local deadline and overstates retry behavior</h3>
+          <span class="finding-location">§3 pre-accept/transient retry, FR-14 and FR-15 lines 343–360, NFR-8, SM-10</span></header>
+          <div class="finding-note"><p>FR-15 lists one <code>Degraded</code> state and gives <code>120_000</code> ms as the polling cap. UX-DR4 and UX-SS-1 distinguish non-terminal Degraded from the terminal local deadline, including when status polling is disabled. AM-24 requires an immediate single terminal notice and SS-26 bars later results from mutating the closed operation. The PRD also says &quot;one transient retry occurs <code>250</code> ms after acknowledgement&quot; while canonical UX confines recovery to an unreadable accepted correlation response, permits config to disable it, and keeps the original operation accepted if recovery is skipped or fails. A reviewer following only FR-15 or SM-10 could accept a mounted lifecycle that never settles without polling, or a retry on the wrong accepted path.</p>
+</div>
+          <div class="finding-fix"><strong>Suggested fix</strong><p>State the acknowledgement-based local deadline independently of request cadence, differentiate Degraded and the exhausted local outcome, link AM-17/AM-24 and SS-24/SS-26, and make each supported polling-disabled setting and the bounded correlation-recovery path explicit acceptance cases under OI-16. <a href="../prd-frontcomposer/prd-frontcomposer.md#fr-15-surface-command-lifecycle-states">Lifecycle requirement</a> · <a href="../ux-frontcomposer/ux-frontcomposer.md">Canonical UX</a> · <a href="../prd-frontcomposer/prd-frontcomposer.md#9-success-metrics">Success metrics</a></p>
+</div>
+        </article><article class="finding">
+          <header><span class="badge badge-sev-medium">Medium</span>
+          <h3 class="finding-title">Terminal projection disconnection is outside the enumerated UX state coverage</h3>
+          <span class="finding-location">FR-11 lines 307–309, FR-12 lines 317–322, SM-8, Addendum §4.3</span></header>
+          <div class="finding-note"><p>FR-12 and SM-8 require <code>Disconnected</code> with fallback disabled and distinguish it operationally from reconnecting or polling. FR-11 omits it from the state set that drives the matrix. The addendum calls for a row for each FR-11 state. Canonical UX describes disconnection in SS-11's recovery cell and gives AM-05's spoken state as &quot;Connection lost. Reconnecting.&quot; A tester can prove zero polls and zero restarts while leaving the operator-visible action and announcement unspecified.</p>
+</div>
+          <div class="finding-fix"><strong>Suggested fix</strong><p>Identify the disconnection outcome in FR-11 and the canonical matrix, with its visible meaning, allowed recovery actions, terminal classification and announcement choice under SM-6/OI-16. Preserve the runtime proof recorded by SM-8. <a href="../prd-frontcomposer/prd-frontcomposer.md#fr-11-render-projection-grids-and-states">Projection requirements</a> · <a href="../prd-addendum-2026-09-08/prd-addendum-2026-09-08.md#43-state-by-surface-and-responsive-evidence">State matrix obligations</a> · <a href="../ux-frontcomposer/ux-frontcomposer.md">Canonical UX</a></p>
+</div>
+        </article></div>
+    </details></section>
+<section class="dimension"><details>
+      <summary><h2>Scope honesty</h2><span class="verdict-pill verdict-adequate">Adequate</span></summary>
+      <div class="dim-body"><div class="dim-judgment"><p>The PRD labels the delivered journeys and enumerates explicit non-goals. Server-assigned fresh-row identities, timing-side-channel limits and author signing are addressed where a reader could assume they are included. A3 is indexed with an owner and confirmation condition. Remaining open product work is visible in §12.2, and candidate-bound historical receipts carry their scope limits. The FR-24 and §0.1 wording issues concern gate interpretation and are recorded under Decision-readiness.</p>
+</div></div>
+      
+    </details></section>
+<section class="dimension"><details open>
+      <summary><h2>Downstream usability</h2><span class="verdict-pill verdict-thin">Thin</span></summary>
+      <div class="dim-body"><div class="dim-judgment"><p>Stable IDs, the status map and the separation of public package inventory from build hosts provide downstream anchors. A definition conflict affects target identity extraction, and the opening migration note uses another authority's gate identifier alongside the PRD's own registry.</p>
+</div></div>
+      <div class="findings-list"><article class="finding">
+          <header><span class="badge badge-sev-medium">Medium</span>
+          <h3 class="finding-title">The Command Target Identity glossary permits a broader reading than FR-13</h3>
+          <span class="finding-location">§3 line 115, FR-13 line 330, FR-26 line 513, Addendum §3</span></header>
+          <div class="finding-note"><p>The glossary lists <code>[CommandTarget]</code>, a typed provider and <code>SameAsSource</code> as alternatives. FR-13/FR-26 and the addendum require the command declaration plus typed provider resolution or <code>SameAsSource</code>. An extractor relying on the glossary can derive a fresh-row eligibility test that omits the command declaration.</p>
+</div>
+          <div class="finding-fix"><strong>Suggested fix</strong><p>Define declaration and resolution as two parts of the same pre-dispatch contract and link the successor contract from the glossary term. <a href="../prd-frontcomposer/prd-frontcomposer.md#3-glossary">Glossary</a> · <a href="../prd-frontcomposer/prd-frontcomposer.md#fr-13-mark-fresh-rows-only-through-fc-nip">Fresh-row requirement</a> · <a href="../prd-addendum-2026-09-08/prd-addendum-2026-09-08.md#3-fc-nip-composition-invariants-supporting-fr-13--fr-26">Composition invariants</a></p>
+</div>
+        </article><article class="finding">
+          <header><span class="badge badge-sev-low">Low</span>
+          <h3 class="finding-title">The MCP migration gate has an unqualified external identifier</h3>
+          <span class="finding-location">opening callout line 12, §3 line 138, §0.1 G-4, §5.5</span></header>
+          <div class="finding-note"><p>The callout says &quot;FK01–FK04 and G4&quot; without naming the source authority or explaining <code>G4</code>. In the same document, <code>G-4</code> denotes Product re-approval. The distinction becomes especially easy to miss when a story consumes the opening paragraph by itself.</p>
+</div>
+          <div class="finding-fix"><strong>Suggested fix</strong><p>Qualify the external migration gate and name its canonical record next to the ID. <a href="../prd-frontcomposer/prd-frontcomposer.md">Opening disposition</a> · <a href="../prd-frontcomposer/prd-frontcomposer.md#55-mcp-agent-surface">MCP retirement</a></p>
+</div>
+        </article></div>
+    </details></section>
+<section class="dimension"><details>
+      <summary><h2>Shape fit</h2><span class="verdict-pill verdict-adequate">Adequate</span></summary>
+      <div class="dim-body"><div class="dim-judgment"><p>The brownfield, chain-top structure connects operator and adopter journeys to stable requirements and separates past delivery from readiness. The appendices preserve material once useful for narrow incident decisions, with some of that history still competing with active gate language.</p>
+</div></div>
+      <div class="findings-list"><article class="finding">
+          <header><span class="badge badge-sev-medium">Medium</span>
+          <h3 class="finding-title">Historical G-3 dispositions read as current product instructions</h3>
+          <span class="finding-location">§0.1 lines 48–52 and closing sections lines 766–794</span></header>
+          <div class="finding-note"><p>The main gate, the November 15 review, and the November 16 storage decision restate the timing, lineage and actor rules. Old deadlines and statements such as &quot;16.3 remains in-progress&quot; appear after the Assumptions Index alongside prospective requirements. An extractor must infer which passages govern the next authorized candidate.</p>
+</div>
+          <div class="finding-fix"><strong>Suggested fix</strong><p>Keep one concise current G-3 disposition with a link to the operative record-ref decision and the approved schedule, capture and receipt conditions. Retain the dated, non-transferable incident and review records in the addendum or linked decision artifacts. <a href="../prd-frontcomposer/prd-frontcomposer.md#01-v10-readiness-milestone-gates">Gate table</a> · <a href="../prd-frontcomposer/prd-frontcomposer.md#approved-g-3-candidate-identity-and-record-storage--2026-11-16">November 16 record-storage decision</a></p>
+</div>
+        </article></div>
+    </details></section>
+<section class="reviewer-section"><details>
+      <summary><h2>Source consistency</h2><span class="reviewer-source">review-source-consistency.md</span></summary>
+      <div class="dim-body"><div class="dim-judgment"><p>The November 29 working-tree PRD and addendum preserve the halted publication posture, pending Product re-approval, and separate exact-candidate qualification obligations. Two high findings remain. The release ledger requirements contradict AD-15’s incident precedence, and the current runbook evidence points to a superseded approval. Four medium and one low finding affect gate handoff or the supported operator configuration.</p>
+<h3>Corroborated changes and review boundary</h3>
+<p>The September-run memlog’s four November 29 changes appear in the current pair. FR-12, FR-29.2, NFR-8, and SM-8 now cover terminal disconnection with polling disabled. FR-23 and OI-19 distinguish previously delivered DOC-A/B coverage from G-4 candidate evidence. §8.2 treats PLAN-INT-2 as completed and routes later defects separately. Addendum §2 separates currently supported policy keys from the two planned G-8 controls. The November 20 carry-forward record preserves the dated release-stop observations, distinct publication topology and credential scope, local CLI and coupled MCP migration boundaries, exact candidate and approval separation, and pending Fluent acceptance. F11 and F12 require newer source projections as identified above. <a href="../prd-frontcomposer-2026-09-08/.memlog.md">September-run memlog</a> · <a href="../prd-frontcomposer-2026-11-20/update/reconcile-validation.md">November 20 update reconciliation</a></p>
+<p>I reproduced all nine SHA-256 and Git blob pairs from the November 29 Story 17.1 register. The PRD, addendum, architecture, and spine differ from local base <code>fc0bdb93e185bc72ba8b19fee5180085966f9c8e</code>; the five other registered source blobs match that base. Raw UTF-8/CRLF SHA-256 of the reviewed PRD is <code>266e0e04673baaade40bcad4335095954dc6374f01cd2740fdfcea87d9c7e4db</code> and of the reviewed addendum is <code>a836f71c865ec070042a18a8b1a3e16c7735d68a3f962cc9e60e7ad906bd722a</code>. This comparison covers repository records and current local files. Live repository settings, hosted jobs, and production publication status are outside this review. <a href="../tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-i-gov-src-1-reconcile-publication-governance-sources-plan.md#source-digests-for-the-2026-11-29-course-correction">November 29 source identities</a></p>
+</div></div>
+      <div class="findings-list"><article class="finding">
+          <header><span class="badge badge-sev-high">High</span>
+          <h3 class="finding-title">The PRD gives missing handoff evidence priority over a publication incident</h3>
+          <span class="finding-location">§5.7 FR-24 line 490, §9 SM-2 line 634, and addendum §1 line 23</span></header>
+          <div class="finding-note"><p>The PRD says a malformed, duplicated, missing, or unauthenticated handoff maps categorically to <code>missing-artifact</code>. The November 29 AD-15 rule gives a qualifying <code>partial-publish-incident</code> priority first. It specifically covers an authenticated publication-start marker with zero external bytes and a concurrent missing archive, and requires immutable incident preservation. An implementer following FR-24 or the same instruction in Story 17.13 could assign the wrong permanent disposition and omit required recovery evidence.</p>
+</div>
+          <div class="finding-fix"><strong>Suggested fix</strong><p>Project AD-15’s ordered predicate into FR-24, SM-2, and addendum §1 with an explicit Priority 1 exception. Keep the authenticated deferred-sentinel rules tied to AD-15 and reconcile the matching Story 17.13 criterion. <a href="../prd-frontcomposer/prd-frontcomposer.md#fr-24-publish-only-evidence-classified-package-artifacts">PRD</a> · <a href="../prd-addendum-2026-09-08/prd-addendum-2026-09-08.md#1-release-evidence-mechanism-moved-from-fr-24--nfr-12--d-6--d-11">Addendum</a> · <a href="../architecture-frontcomposer/architecture-frontcomposer.md#fr-24-release-evidence-architecture">Architecture projection</a> · <a href="../archive-v6/epics.md#story-1713-a--rel-ledger-1-accept-the-release-ledger-state-model">Story 17.13</a></p>
+</div>
+        </article><article class="finding">
+          <header><span class="badge badge-sev-high">High</span>
+          <h3 class="finding-title">The runbook reference binds GOV-ACCEPT-1 to superseded bytes</h3>
+          <span class="finding-location">§0.1 G-8 line 39, §12 D-16 line 715, §12.2 OI-15 line 750, and addendum §1 line 27</span></header>
+          <div class="finding-note"><p>D-16, OI-15, and the addendum point to the November 17 approval as their runbook evidence. The Story 17.2 November 29 receipt explicitly supersedes that approval and binds the current runbook to raw SHA-256 <code>056c0b80757813198b92842ae38207a1ff3ee3a2368526b10062408a4afdc340</code> and Git blob <code>ef130528d2128e8c3ffc833bf7da3e914f4c867d</code>. Both reproduced locally. The old receipt is valid history for the tabletop and response targets. Using it as the operative evidence can bind the release posture decision to a different procedure.</p>
+</div>
+          <div class="finding-fix"><strong>Suggested fix</strong><p>Cite the November 29 replacement for the current runbook and retain the November 17 tabletop separately. Preserve GOV-I review status, Story 17.8’s independent preservation proof obligation, and the open G-8 and re-enable decisions. Reconcile the matching historical projection in the architecture and GOV-1 owner records. <a href="../prd-frontcomposer/prd-frontcomposer.md#12-decision-and-gate-register">D-16 and OI-15</a> · <a href="../tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-i-gov-i-publish-and-exercise-the-release-incident-runbook-plan.md#revised-runbook-approval-and-verification-confirmation--2026-11-29">Runbook replacement approval</a> · <a href="../archive-v6/epics.md#story-1711-a--gov-accept-1-accept-the-publication-boundary-and-incident-posture">Story 17.11</a></p>
+</div>
+        </article><article class="finding">
+          <header><span class="badge badge-sev-medium">Medium</span>
+          <h3 class="finding-title">The G-2 source handoff points to a prior digest set</h3>
+          <span class="finding-location">§0.1 G-2 line 35, FR-24 line 495, D-11 line 710, OI-7 line 742, and addendum §2 lines 40–54</span></header>
+          <div class="finding-note"><p>G-2 and OI-7 link to the initial Story 17.1 digest record. Story 17.12 now explicitly requires the November 29 nine-source snapshot to be reproduced from the reviewed commit. The addendum’s latest dated catalog record is also still November 20. The checked-in Builds gitlink at the local base changed to <code>55d26d55dc7b27a6a274151e88fc5c7c816601a8</code>; the catalog still selects the 5.1.0 pair and its identity remains separate from EXT-BUILDS-1.</p>
+</div>
+          <div class="finding-fix"><strong>Suggested fix</strong><p>Link the November 29 digest set as the Story 17.12 review input, identify the reviewed commit prerequisite, and date the updated catalog observation while preserving the previous rows as evidence history. <a href="../tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-i-gov-src-1-reconcile-publication-governance-sources-plan.md#source-digests-for-the-2026-11-29-course-correction">Current digest set</a> · <a href="../archive-v6/epics.md#story-1712-a--gov-accept-2-accept-reconciled-governance-sources">Story 17.12</a> · <a href="../tickets/epic-maintainers-verify-and-approve-exact-runtime-compatibility/tickets/story-a-evt-app-1-approve-or-reject-the-exact-runtime-migration-plan.md#hosted-recovery-acceptance-and-policy-retirement--2026-11-29">Story 16.3 recovery acceptance</a></p>
+</div>
+        </article><article class="finding">
+          <header><span class="badge badge-sev-medium">Medium</span>
+          <h3 class="finding-title">G-3 directs readers to the stopped preflight without the current unblock state</h3>
+          <span class="finding-location">§0.1 G-3 line 36, §12 D-12 line 711, and November 16 amendment line 794</span></header>
+          <div class="finding-note"><p>Stopping the November 17 slot and routing its CiCd mismatch are valid historical facts. Story 16.3 later records separately authorized hosted recovery and retirement of the consumed policy transition in <code>2abe157d</code>. Its current blockers are separate mutation disposition and an authorized preflight, followed by timely exact-candidate Story 16.1 evidence, three migration decisions, and the Release Owner comparison. The canonical gate omits that disposition and the mutation prerequisite.</p>
+</div>
+          <div class="finding-fix"><strong>Suggested fix</strong><p>Append the dated distinction between completed dependency recovery and the active qualification blockers. Preserve the stopped candidate and evidence limitations and leave G-3 open. <a href="../prd-frontcomposer/prd-frontcomposer.md#01-v10-readiness-milestone-gates">G-3</a> · <a href="../tickets/epic-maintainers-verify-and-approve-exact-runtime-compatibility/tickets/story-a-evt-app-1-approve-or-reject-the-exact-runtime-migration-plan.md#hosted-recovery-acceptance-and-policy-retirement--2026-11-29">Story 16.3 recovery acceptance</a> · <a href="../sprint-change-proposal-2026-11-29/sprint-change-proposal-2026-11-29.md">Approved course correction</a></p>
+</div>
+        </article><article class="finding">
+          <header><span class="badge badge-sev-medium">Medium</span>
+          <h3 class="finding-title">The G-4 evidence list hides the focused UX proof and names an earlier revision</h3>
+          <span class="finding-location">§0.1 G-4 line 45, D-9 line 708, and OI-16 line 751</span></header>
+          <div class="finding-note"><p>The November 29 approved course correction assigns the still-open FL-1, FL-2, and F3 regressions to Story 17.17 and makes its focused results part of Story 17.16’s OI-16 acceptance. The PRD’s current gate and open item cite only the older UX-A through UX-F bundle, and D-9 says re-approval is pending for the November 20 revision while frontmatter says the current revision. Reading the canonical gate alone can miss the focused evidence for narrow navigation, visible status labels, and truthful polling-off command text.</p>
+</div>
+          <div class="finding-fix"><strong>Suggested fix</strong><p>Link Story 17.17 as a named source of OI-16 evidence, keep UX-A through UX-F and independent Product acceptance, and scope D-9 to the exact current reviewed document pair. <a href="../prd-frontcomposer/prd-frontcomposer.md#01-v10-readiness-milestone-gates">G-4</a> · <a href="../sprint-change-proposal-2026-11-29/sprint-change-proposal-2026-11-29.md#planning-approval-receipt--2026-11-29">Approved course correction</a> · <a href="../archive-v6/epics.md#story-1716-a--prd-app-1-record-final-product-readiness">Story 17.16</a> · <a href="../archive-v6/epics.md#story-1717-i-fix-navigation-status-labels-and-pending-command-text">Story 17.17</a></p>
+</div>
+        </article><article class="finding">
+          <header><span class="badge badge-sev-medium">Medium</span>
+          <h3 class="finding-title">The enabled fallback lane limit and storage cap are described as fixed</h3>
+          <span class="finding-location">§5.2 FR-9 line 278, §5.3 FR-12 line 321, and §6 NFR-8/9 lines 572–573</span></header>
+          <div class="finding-note"><p>The PRD specifies “at most <code>8</code> lanes” when fallback polling is enabled and “at most <code>LocalStorageMaxEntries=500</code>”. The options define defaults of 8 and 500 with supported ranges of 1–100 and 50–10,000, respectively. The fallback scheduler and storage service enforce the configured values. NFR-9 similarly presents the configurable pending-command and unfiltered-item defaults as caps. A valid configured cap could fail a literal reading of the FR.</p>
+</div>
+          <div class="finding-fix"><strong>Suggested fix</strong><p>Call each value a default and bind acceptance to the configured cap within its validated range. Keep the new zero-interval terminal-disconnect case in FR-12/SM-8. <a href="../prd-frontcomposer/prd-frontcomposer.md#5-features-and-functional-requirements">PRD runtime requirements</a> · <a href="../../../src/Hexalith.FrontComposer.Shell/Options/FcShellOptions.cs">FcShellOptions</a> · <a href="../../../src/Hexalith.FrontComposer.Shell/Infrastructure/ProjectionConnection/ProjectionFallbackRefreshScheduler.cs">Fallback scheduler</a> · <a href="../../../src/Hexalith.FrontComposer.Shell/Infrastructure/Storage/LocalStorageService.cs">Storage service</a></p>
+</div>
+        </article><article class="finding">
+          <header><span class="badge badge-sev-low">Low</span>
+          <h3 class="finding-title">The projection role examples omit the actual attribute values</h3>
+          <span class="finding-location">§3 Glossary line 108</span></header>
+          <div class="finding-note"><p>The glossary gives “list, timeline, card” as examples of the attribute value. The declared enum includes <code>ActionQueue</code>, <code>StatusOverview</code>, <code>DetailRecord</code>, <code>Timeline</code>, and <code>Dashboard</code>. An adopter copying List or Card would produce an invalid reference.</p>
+</div>
+          <div class="finding-fix"><strong>Suggested fix</strong><p>Use exact enum members as examples and describe view shapes in prose. <a href="../prd-frontcomposer/prd-frontcomposer.md#3-glossary">PRD glossary</a> · <a href="../../../src/Hexalith.FrontComposer.Contracts/Attributes/ProjectionRole.cs">ProjectionRole enum</a></p>
+</div>
+        </article></div>
+    </details></section>
+<div class="mechanical"><h3>Mechanical notes</h3><ul>
+<li>FR-1 through FR-30 are present, with FR-19a and FR-29.1–FR-29.7 retained. SM-2a and retired SM-C1/SM-C3 are documented, and UJ-1 through UJ-6 all have named protagonists.</li>
+<li>Active assumption A3 appears inline in §4 and in §13. Retired A1/A2 include dispositions, and §11 points to A3.</li>
+<li>D-9 names the &quot;November 20 revision&quot; while frontmatter says <code>updated: 2026-11-29</code>. Use current-revision wording in D-9 and keep November 20 as dated history in §0.</li>
+<li>The assessed SHA-256 pair is <code>266e0e04673baaade40bcad4335095954dc6374f01cd2740fdfcea87d9c7e4db</code> for <code>prd.md</code> and <code>a836f71c865ec070042a18a8b1a3e16c7735d68a3f962cc9e60e7ad906bd722a</code> for <code>prd-addendum-2026-09-08.md</code>.</li>
+</ul>
+</div>
+<div class="mechanical"><h3>Reviewed snapshot</h3>
+  <p>The reviewers assessed the November 29 working-tree PRD and addendum on base <code>fc0bdb93e185bc72ba8b19fee5180085966f9c8e</code>. All nine working-tree Git blob IDs and normalized SHA-256 digests matched the November 29 Story 17.1 source register. Release and runtime status are based on dated repository evidence.</p><p><a href="../prd-frontcomposer/prd-frontcomposer.md">prd.md</a><br>Working-tree SHA-256 <code>266e0e04673baaade40bcad4335095954dc6374f01cd2740fdfcea87d9c7e4db</code><br>Git-normalized SHA-256 <code>2a013f0c35c331d0b48adc1a0b60c4d9310f1e7bf0203788e6192584787a07a1</code></p><p><a href="../prd-addendum-2026-09-08/prd-addendum-2026-09-08.md">prd-addendum-2026-09-08.md</a><br>Working-tree SHA-256 <code>a836f71c865ec070042a18a8b1a3e16c7735d68a3f962cc9e60e7ad906bd722a</code><br>Git-normalized SHA-256 <code>f03cbb6633bad06b06e7ea791ae3967b03e898faaac0014cb2d077d901b278b0</code></p><p><a href="review-rubric.md">review-rubric.md</a> · <a href="review-source-consistency.md">review-source-consistency.md</a></p></div>
+  <footer class="report-footer"><div class="meta">
+    <span>Rubric · .agents/skills/bmad-prd/assets/prd-validation-checklist.md</span><span>Generated · 2026-11-29T10:31:48Z</span>
+  </div></footer>
+</div></body></html>

@@ -516,7 +516,7 @@ public sealed partial class DocsSiteValidationTests {
     {
         string page = NormalizeWhitespace(File.ReadAllText(Path.Combine(ProjectRoot(), "docs", "fluent-ui-v5-contingency.md")));
         page.ShouldContain("2026-10-21 Product Owner + Architect decision is not approved");
-        page.ShouldContain("https://github.com/Hexalith/Hexalith.FrontComposer/blob/main/_bmad-output/implementation-artifacts/spec-13-9-decide-the-exact-fluent-ui-v5-posture.md#product-decision-receipt");
+        page.ShouldContain("https://github.com/Hexalith/Hexalith.FrontComposer/blob/6a6f06fd02f2acb72d00eb4971a639b0e366ee1e/_bmad-output/implementation-artifacts/spec-13-9-decide-the-exact-fluent-ui-v5-posture.md#product-decision-receipt");
         page.ShouldContain("OI-4, FLUENT-APP-1, D-13 and G-4 remain open");
         page.ShouldContain("one green hosted Quality run");
         page.ShouldContain("main commit whose root gitlink selects the exact target identity");

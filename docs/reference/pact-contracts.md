@@ -86,7 +86,7 @@ NFR55 release rule: a release is blocked unless the checked-in pacts verify agai
 
 ### Recording a verification
 
-A provider verification is recorded under the repository evidence policy (PRD §7, `_bmad-output/planning-artifacts/prd.md`): the owning story or spec records the commands, pass/fail counts, commit SHA and CI run link, and the report itself is never committed.
+A provider verification is recorded under the repository evidence policy (PRD §7, `_bmad-output/initiative-frontcomposer/prd-frontcomposer/prd-frontcomposer.md`): the owning story or spec records the commands, pass/fail counts, commit SHA and CI run link, and the report itself is never committed.
 
 Re-verification rules:
 

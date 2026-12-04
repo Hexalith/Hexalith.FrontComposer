@@ -1,0 +1,35 @@
+[[entry]]
+id = 1
+type = "story"
+title = "[I · MCP-SEC-1] Enforce Production MCP Authorization Composition"
+description = "As an AI-agent integrator,\nI want production MCP hosting to reject permissive or incomplete authorization composition,\nSo that generated tools and resources cannot be exposed without tenant gates and host authentication."
+verify = "startup fails closed with a support-safe error naming the invalid gate type"
+covers = ["R1", "R2", "R3", "R4", "R5"]
+v6_key = "14-1-i-mcp-sec-1-enforce-production-mcp-authorization-composition"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "[I · MCP-SEC-2] Prove MCP Leak and Oracle Resistance"
+description = "As a security QA maintainer,\nI want one focused MCP audit to exercise every documented disclosure boundary,\nSo that hidden tools, tenant data, lifecycle state, and internal diagnostics do not leak through inconsistent public shapes."
+verify = "the hidden and absent shapes are byte-identical and use unknown_tool, HFC-MCP-UNKNOWN-TOOL, the bounded caller-visible tool list, and Request failed."
+covers = ["R1", "R2", "R3"]
+v6_key = "14-2-i-mcp-sec-2-prove-mcp-leak-and-oracle-resistance"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 3
+type = "story"
+title = "[A · MCP-APP-1] Record Independent MCP Security Acceptance"
+description = "As an independent security reviewer,\nI want to accept or reject the immutable MCP production-security result,\nSo that G-7 closes only after its remaining disclosure and oracle risks receive an explicit disposition."
+verify = "the dated decision cites the exact candidate and test artifacts and records accept or reject"
+covers = ["R3"]
+v6_key = "14-3-a-mcp-app-1-record-independent-mcp-security-acceptance"
+after = [1, 2]
+hitl = true
+risk = "low"

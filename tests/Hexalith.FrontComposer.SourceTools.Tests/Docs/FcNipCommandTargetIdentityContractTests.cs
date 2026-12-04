@@ -11,7 +11,7 @@ namespace Hexalith.FrontComposer.SourceTools.Tests.Docs;
 [Trait("Category", "Governance")]
 public sealed class FcNipCommandTargetIdentityContractTests {
     private const string ManifestPath = "tests/contract-fixtures/fc-nip-command-target-identity-contract.json";
-    private const string StoryNineTwoPath = "_bmad-output/implementation-artifacts/9-2-wire-fcnewitemindicator-producer-and-generated-grid-consumer.md";
+    private const string StoryNineTwoPath = "_bmad-output/initiative-frontcomposer/tickets/epic-fresh-row-producer-and-row-identity/tickets/story-wire-fcnewitemindicator-producer-and-generated-grid-consumer-plan.md";
     private const string IndicatorStateServicePath = "src/Hexalith.FrontComposer.Shell/State/PendingCommands/NewItemIndicatorStateService.cs";
 
     [Fact]

@@ -52,7 +52,7 @@ Its intended purpose is to warn a developer when they make a change type that re
 
 This section is populated by the dev agent using **Aspire MCP** (`mcp__aspire__*`) to launch and observe the Counter AppHost in `dotnet watch` mode, and **Claude browser** (`mcp__claude-in-chrome__*`) to navigate Counter.Web, trigger interactions, and verify DataGrid updates. Human validation is not required.
 
-> If any captured end-to-end latency exceeds **2 seconds**, append a row to `_bmad-output/implementation-artifacts/deferred-work.md` recording the measured value, environment, and proposed revised threshold.
+> If any captured end-to-end latency exceeds **2 seconds**, append a row to `_bmad-output/initiative-frontcomposer/deferred-work.md` recording the measured value, environment, and proposed revised threshold.
 
 ### 3.1 Environment
 
@@ -90,7 +90,7 @@ For each run, the dev agent records the wall-clock delta between the `Edit` tool
 
 ### 3.3 Deviation Log
 
-If the median latency for scenario 1.3 exceeds 2 s, copy the row below into `_bmad-output/implementation-artifacts/deferred-work.md`:
+If the median latency for scenario 1.3 exceeds 2 s, copy the row below into `_bmad-output/initiative-frontcomposer/deferred-work.md`:
 
 ```
 - Story 1.8 / NFR10 deviation

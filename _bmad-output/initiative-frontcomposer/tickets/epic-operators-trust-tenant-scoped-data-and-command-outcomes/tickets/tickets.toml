@@ -1,0 +1,107 @@
+[[entry]]
+id = 1
+type = "story"
+title = "[I · TEN-SCOPE-1] Prove Tenant-Safe Operator State End to End"
+description = "As an authenticated operator,\nI want every projection, subscription, count, preference, pending command, and fresh-row state scoped to my resolved tenant and user,\nSo that I never observe another tenant's data or mistake missing context for an empty result."
+verify = "each receives only its own scoped state"
+covers = ["R8", "R11", "R13"]
+v6_key = "13-1-i-ten-scope-1-prove-tenant-safe-operator-state-end-to-end"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "[I · UX-A] Make Shell Navigation and Route Focus Deterministic"
+description = "As a keyboard or assistive-technology operator,\nI want shell, account, Module navigation, search, and route focus to behave predictably,\nSo that I can move through the application without losing context."
+verify = "focus moves programmatically to its unique route-level h1, and the labelled tabpanel, active Module item, and canonical route agree"
+covers = ["R1", "R2"]
+v6_key = "13-2-i-ux-a-make-shell-navigation-and-route-focus-deterministic"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 3
+type = "story"
+title = "[I · UX-B] Preserve Focus and Input Through Command Safety Outcomes"
+description = "As an operator submitting a generated command,\nI want validation, rejection, confirmation, abandonment, and blocked-submit behavior to preserve useful context,\nSo that I can correct mistakes safely without duplicate execution."
+verify = "the complete error summary (`role=\"group\"`, an accessible error-summary label, `tabindex=\"-1\"`, no `aria-live`, no `role=\"alert\"`) is inserted before it receives programmatic focus, and it states AM-18 \"Correct the errors before submitting.\" with the error count, so that focus is its only speech path and there is exactly one speech event"
+covers = ["R6", "R8"]
+v6_key = "13-3-i-ux-b-preserve-focus-and-input-through-command-safety-outco"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 4
+type = "story"
+title = "[I · UX-C] Announce Projection and Command State Without Noise"
+description = "As an operator monitoring projections and commands,\nI want meaningful state changes announced once with truthful timing,\nSo that I understand progress and recovery without hearing retries, polling ticks, or false success."
+verify = "it uses exactly its canonical AM-row copy (final microcopy), localized and free of support-sensitive values, through its named channel: the polite status channel (one shared `role=\"status\"`/`aria-live=\"polite\"` node per surface) for AM-01 through AM-17, AM-22, AM-24, AM-27, and AM-30, and the focused heading with no live attributes (focus is the only speech path) for AM-26"
+covers = ["R4", "R7", "R12"]
+v6_key = "13-4-i-ux-c-announce-projection-and-command-state-without-noise"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 5
+type = "story"
+title = "[I · UX-D] Preserve Fresh-Row Meaning Across Visual and Data Changes"
+description = "As an operator watching a projection after a command,\nI want a fresh-row marker only on the material row my command changed,\nSo that I can trust the indicator across filtering, paging, accessibility modes, and expiry."
+verify = "an already-rendered scoped grid updates the matching ViewKey/EntityKey without an unrelated render, using atomic first-wins behavior"
+covers = ["R3", "R5", "R10"]
+v6_key = "13-5-i-ux-d-preserve-fresh-row-meaning-across-visual-and-data-cha"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 6
+type = "story"
+title = "[I · UX-E] Verify Responsive and Assistive Accessibility"
+description = "As an operator using zoom, text spacing, keyboard navigation, forced colors, reduced motion, or assistive technology,\nI want generated shell workflows to remain perceivable and operable,\nSo that accessibility does not depend on a preferred viewport or input mode."
+verify = "there is no page-level horizontal scrolling and no content or operation loss, and only a labelled grid region and the tab strip may each own bounded, labelled horizontal scrolling"
+covers = ["R3", "R4", "R7", "R8"]
+v6_key = "13-6-i-ux-e-verify-responsive-and-assistive-accessibility"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 7
+type = "story"
+title = "[I · UX-F] Provide Reusable UX Assertions for Adopters"
+description = "As an adopter test engineer,\nI want deterministic FrontComposer Testing helpers for the canonical interaction and accessibility matrices,\nSo that downstream modules can verify generated failure and recovery UX without app-specific selectors or hidden timing."
+verify = "helpers can assert linked summaries and field relationships (VR-01, VR-02), input preservation, state truth per SS row, blocked-submit feedback (VR-05, AM-20), and deduplicated announcements"
+covers = ["R9"]
+v6_key = "13-7-i-ux-f-provide-reusable-ux-assertions-for-adopters"
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 8
+type = "story"
+title = "[A · E9-APP-1] Accept the Completed Fresh-Row Live Proof"
+description = "As the Product Owner,\nI want to accept or reject the completed Story 9.8 live proof explicitly,\nSo that Epic 9 delivery history remains distinct from Product acceptance."
+verify = "a dated decision cites the exact record and states accept or reject"
+covers = ["R5", "R10"]
+v6_key = "13-8-a-e9-app-1-accept-the-completed-fresh-row-live-proof"
+after = []
+hitl = true
+risk = "low"
+
+[[entry]]
+id = 9
+type = "story"
+title = "[A · FLUENT-APP-1] Decide the Exact Fluent UI V5 Posture"
+description = "As the Product Owner and Architect,\nI want to accept an exact catalog-owned Fluent UI V5 identity and upgrade posture,\nSo that UX readiness is tied to the components and tokens actually tested."
+verify = "a dated decision identifies the exact package/catalog revision, RC or GA status, and supported token/API names"
+covers = ["R1"]
+v6_key = "13-9-a-fluent-app-1-decide-the-exact-fluent-ui-v5-posture"
+after = [6]
+hitl = true
+risk = "low"
