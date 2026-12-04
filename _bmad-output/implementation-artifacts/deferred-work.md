@@ -8931,9 +8931,14 @@ reason: CounterCommandProjectionCatchUpChannel.cs:104-107 empty-catches Exceptio
 status: done 2026-12-04
 resolution: Use Shell's fatal classifier in Counter catch-up delivery while keeping ordinary subscriber isolation.
 
-- source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-bump-dotnet-sdk-packages-and-submodules.md`
-  summary: Two source-generator files were saved with a UTF-8 BOM against charset=utf-8.
-  evidence: GeneratedLogMethodEmitter.cs and RenderTreeSequenceRewriter.cs begin with EF BB BF while .editorconfig sets charset = utf-8.
+### DW-1997: Two source-generator files were saved with a UTF-8 BOM against charset=utf-8.
+
+origin: migrated from legacy deferred ledger
+location: src/Hexalith.FrontComposer.SourceTools/Emitters
+source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-bump-dotnet-sdk-packages-and-submodules.md`
+reason: GeneratedLogMethodEmitter.cs and RenderTreeSequenceRewriter.cs begin with EF BB BF while .editorconfig sets charset = utf-8.
+status: done 2026-12-04
+resolution: Remove precisely the two leading BOMs and preserve every remaining byte.
 
 - source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-bump-dotnet-sdk-packages-and-submodules.md`
   summary: SourceTypeNameFormatter falls back to global:: when the assembly is unreferenced or has no aliases.
