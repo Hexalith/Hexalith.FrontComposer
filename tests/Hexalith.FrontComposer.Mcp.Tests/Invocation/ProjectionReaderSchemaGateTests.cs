@@ -11,6 +11,8 @@ using Hexalith.FrontComposer.Mcp.Tests.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
+using NSubstitute;
+
 using Shouldly;
 
 namespace Hexalith.FrontComposer.Mcp.Tests.Invocation;
@@ -65,6 +67,47 @@ public sealed class ProjectionReaderSchemaGateTests {
         // No schema details bleed.
         result.StructuredContent.ToJsonString().ShouldNotContain("schema-mismatch");
         result.StructuredContent.ToJsonString().ShouldNotContain("HFC-SCHEMA-");
+        query.CallCount.ShouldBe(0);
+    }
+
+    /// <summary>Verifies that epoch drift during resource lookup bypasses schema negotiation.</summary>
+    [Theory]
+    [InlineData(11, 20)]
+    [InlineData(10, 21)]
+    public async Task LookupEpochChangeBypassesIncompatibleClientSchema(int descriptorEpoch, int catalogEpoch)
+    {
+        CountingQueryService query = new();
+        IFrontComposerMcpDescriptorEpochProvider epochs = Substitute.For<IFrontComposerMcpDescriptorEpochProvider>();
+        _ = epochs.GetEpochs().Returns(new McpDescriptorEpochs(10, 20), new McpDescriptorEpochs(descriptorEpoch, catalogEpoch));
+        ISchemaBaselineProvider baseline = Substitute.For<ISchemaBaselineProvider>();
+        IFrontComposerMcpResourceVisibilityGate visibility = Substitute.For<IFrontComposerMcpResourceVisibilityGate>();
+        FrontComposerMcpProjectionReader reader = BuildReader(
+            query,
+            clientFingerprintHint: SchemaHintFor("stale-client"),
+            serverFingerprint: SchemaHintFor("server-current"),
+            configureServices: services =>
+            {
+                _ = services.AddSingleton(epochs);
+                _ = services.AddSingleton(baseline);
+                _ = services.AddSingleton(visibility);
+            });
+
+        FrontComposerMcpResult result = await reader.ReadAsync(
+            "frontcomposer://Billing/projections/InvoiceProjection",
+            TestContext.Current.CancellationToken);
+
+        result.IsError.ShouldBeTrue();
+        result.Category.ShouldBe(FrontComposerMcpFailureCategory.StaleDescriptor);
+        var content = result.StructuredContent.ShouldNotBeNull();
+        content["category"]!.GetValue<string>().ShouldBe("stale_descriptor");
+        content["docsCode"]!.GetValue<string>().ShouldBe("HFC-MCP-PROJECTION-STALE-DESCRIPTOR");
+        content["retryable"]!.GetValue<bool>().ShouldBeTrue();
+        content["refreshResources"]!.GetValue<bool>().ShouldBeTrue();
+        content["isHiddenEquivalent"]!.GetValue<bool>().ShouldBeFalse();
+        content.ToJsonString().ShouldNotContain("schema-mismatch");
+        content.ToJsonString().ShouldNotContain("stale-client");
+        visibility.ReceivedCalls().ShouldBeEmpty();
+        baseline.ReceivedCalls().ShouldBeEmpty();
         query.CallCount.ShouldBe(0);
     }
 

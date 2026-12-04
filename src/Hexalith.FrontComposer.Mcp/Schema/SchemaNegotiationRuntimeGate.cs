@@ -9,6 +9,20 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Hexalith.FrontComposer.Mcp.Schema;
 
+/// <summary>Compares client schema hints with descriptors supplied by the invocation paths.</summary>
+/// <remarks>
+/// <para>Tool admission negotiates only an exact match in the tenant- and policy-filtered command
+/// catalog. The invoker falls back to this adapter only for an accepted match without an admission
+/// negotiation result. Commands use the host-lifetime registry without a per-call epoch check.</para>
+/// <para>The projection reader rejects malformed URIs, samples epochs, then looks up the resource.
+/// A lookup miss returns unknown before the second sample. For a hit, an epoch change detected
+/// by the second sample returns stale before context validation or visibility checks. Only a
+/// valid context with permission to see the resource reaches negotiation. The reader rechecks
+/// epochs and visibility before querying and rendering.</para>
+/// <para>Keep visibility and descriptor staleness decisions in the callers. This adapter passes
+/// <c>IsHiddenOrUnknown</c> and <c>IsStaleDescriptor</c> as false. It returns no result without a
+/// client hint, but evaluates stale client hints normally.</para>
+/// </remarks>
 internal sealed class SchemaNegotiationRuntimeGate {
     private const string PackageOwner = "Hexalith.FrontComposer";
     private const string DefaultFixtureId = "baseline-known-v1";
