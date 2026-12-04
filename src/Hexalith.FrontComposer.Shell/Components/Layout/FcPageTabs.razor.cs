@@ -52,7 +52,24 @@ public sealed partial class FcPageTabs : ComponentBase, IAsyncDisposable
         ParentPanelVisibility?.IsVisible != false && string.Equals(tab.Id,
             SelectedTabId ?? _tabs.FirstOrDefault(candidate => !candidate.Disabled)?.Id, StringComparison.Ordinal));
 
-    private IReadOnlyList<FcPageTab> Tabs => _tabs;
+    private List<FcPageTab> GetTabsForRender()
+    {
+        // Blazor can initialize a keyed replacement before it disposes the original.
+        // Validate the surviving registrations when the owner renders again.
+        if (_tabs.Count > 1)
+        {
+            HashSet<string> ids = new(StringComparer.OrdinalIgnoreCase);
+            foreach (FcPageTab tab in _tabs)
+            {
+                if (!ids.Add(tab.Id))
+                {
+                    throw new InvalidOperationException($"A page tab with id '{tab.Id}' is already registered.");
+                }
+            }
+        }
+
+        return _tabs;
+    }
 
     /// <summary>Currently active tab id.</summary>
     [Parameter]
@@ -239,7 +256,7 @@ public sealed partial class FcPageTabs : ComponentBase, IAsyncDisposable
             }
         }
 
-        if (_disposed || !string.Equals(renderUri, Navigation.Uri, StringComparison.Ordinal)
+        if (_disposed || _tabs.Count == 0 || !string.Equals(renderUri, Navigation.Uri, StringComparison.Ordinal)
             || _pendingFallback is not { } fallback
             || string.Equals(_announcedFallback, fallback, StringComparison.Ordinal))
         {
@@ -265,7 +282,7 @@ public sealed partial class FcPageTabs : ComponentBase, IAsyncDisposable
         }
     }
 
-    /// <summary>Registers one declarative page-tab child in render order.</summary>
+    /// <summary>Appends a mounting tab, or registers a keyed replacement at its predecessor's position.</summary>
     /// <param name="tab">The child descriptor to register.</param>
     internal void Register(FcPageTab tab)
     {
@@ -275,17 +292,43 @@ public sealed partial class FcPageTabs : ComponentBase, IAsyncDisposable
             ValidateRouteTabId(tab.Id);
         }
 
-        if (_tabs.Contains(tab))
+        if (_disposed || _tabs.Contains(tab))
         {
             return;
         }
 
-        if (_tabs.Any(existing => string.Equals(existing.Id, tab.Id, StringComparison.OrdinalIgnoreCase)))
+        int existingIndex = _tabs.FindLastIndex(existing => string.Equals(existing.Id, tab.Id, StringComparison.OrdinalIgnoreCase));
+        _tabs.Insert(existingIndex < 0 ? _tabs.Count : existingIndex + 1, tab);
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>Removes the disposed tab instance, not a replacement with the same id.</summary>
+    internal void Unregister(FcPageTab tab)
+    {
+        if (!_tabs.Remove(tab) || _disposed)
         {
-            throw new InvalidOperationException($"A page tab with id '{tab.Id}' is already registered.");
+            return;
         }
 
-        _tabs.Add(tab);
+        if (string.Equals(tab.Id, _localSelectedTabId, StringComparison.Ordinal)
+            && !_tabs.Any(candidate => string.Equals(candidate.Id, _localSelectedTabId, StringComparison.Ordinal)))
+        {
+            _localSelectedTabId = null;
+        }
+
+        if (_tabs.Count == 0)
+        {
+            _fallbackRegionRendered = false;
+            _pendingFallback = null;
+            _announcedFallback = null;
+            if (!string.IsNullOrWhiteSpace(ModuleRoute)
+                && string.Equals(FallbackDestination, $"/{ModuleRoute.Trim('/')}/{DefaultTabId}", StringComparison.OrdinalIgnoreCase))
+            {
+                FallbackStatus = null;
+                FallbackDestination = null;
+            }
+        }
+
         _ = InvokeAsync(StateHasChanged);
     }
 
@@ -344,12 +387,17 @@ public sealed partial class FcPageTabs : ComponentBase, IAsyncDisposable
                 }
             }
 
-            if (_disposed || !string.Equals(callbackOrigin, Navigation.Uri, StringComparison.Ordinal))
+            if (!IsRegisteredAndEnabled(selected) || !string.Equals(callbackOrigin, Navigation.Uri, StringComparison.Ordinal))
             {
                 return;
             }
 
             await ActiveTabIdChanged.InvokeAsync(selected.Id);
+            if (!IsRegisteredAndEnabled(selected))
+            {
+                return;
+            }
+
             FallbackStatus = null;
             FallbackDestination = null;
 
@@ -384,6 +432,8 @@ public sealed partial class FcPageTabs : ComponentBase, IAsyncDisposable
         }
     }
 
+    private bool IsRegisteredAndEnabled(FcPageTab tab) => !_disposed && _tabs.Contains(tab) && !tab.Disabled;
+
     private void OnLocationChanged(object? sender, LocationChangedEventArgs args) => _ = InvokeAsync(StateHasChanged);
 
     /// <inheritdoc />
@@ -391,6 +441,7 @@ public sealed partial class FcPageTabs : ComponentBase, IAsyncDisposable
     {
         _disposed = true;
         Navigation.LocationChanged -= OnLocationChanged;
+        _tabs.Clear();
         if (_focusModule is not null)
         {
             try

@@ -10,9 +10,10 @@ namespace Hexalith.FrontComposer.Shell.Components.Layout;
 /// Fluent UI derives the panel id as <c>{Id}-panel</c>. Callers must not create a sibling panel or
 /// override <c>aria-controls</c> or panel ids through additional attributes.
 /// </remarks>
-public sealed class FcPageTab : ComponentBase
+public sealed class FcPageTab : ComponentBase, IDisposable
 {
     private bool _hasRenderedContent;
+    private FcPageTabs? _registeredOwner;
 
     [CascadingParameter]
     private FcPageTabs Owner { get; set; } = default!;
@@ -54,6 +55,16 @@ public sealed class FcPageTab : ComponentBase
         }
 
         Owner.Register(this);
+        _registeredOwner = Owner;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        FcPageTabs? owner = _registeredOwner;
+        _registeredOwner = null;
+        owner?.Unregister(this);
+        GC.SuppressFinalize(this);
     }
 
     /// <inheritdoc />

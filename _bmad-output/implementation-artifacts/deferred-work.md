@@ -9004,9 +9004,13 @@ resolution: Pin the actual HTTP JSON payload with numeric take equal to zero and
   summary: The cryptographic ULID test no longer observes NewUlid().
   evidence: UlidFactoryTests.NewUlid_EntropyIsCryptographic_NotPredictableFromPriorOutputs only asserts EntropySource is CSUlidRng; NewUlid() can stop using that source and still pass.
 
-- source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-align-latest-hexalith-modules-and-simplify-ci.md`
-  summary: FcPageTab registers into FcPageTabs and never unregisters, so recreate or dynamic tab lists leak or throw on duplicate ids.
-  evidence: FcPageTab.OnInitialized calls Owner.Register(this); Register throws when another instance already has the same Id; there is no Unregister or IDisposable path.
+### DW-1999: FcPageTab registers into FcPageTabs and never unregisters, so recreate or dynamic tab lists leak or throw on duplicate ids.
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-align-latest-hexalith-modules-and-simplify-ci.md`
+reason: FcPageTab.OnInitialized calls Owner.Register(this); Register throws when another instance already has the same Id; there is no Unregister or IDisposable path.
+status: done 2026-12-04
+resolution: Unregister disposed tabs by instance, support keyed replacement and refuse delayed selection of removed tabs.
 
 - source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-align-latest-hexalith-modules-and-simplify-ci.md`
   summary: Provider-mode command forms still dispatch when command-target resolution fails with provider-missing.

@@ -1,11 +1,15 @@
 @namespace Hexalith.FrontComposer.Shell.Components.Layout
 @using Microsoft.FluentUI.AspNetCore.Components
 
+@{
+    List<FcPageTab> tabs = GetTabsForRender();
+}
+
 <CascadingValue Value="@this" IsFixed="true">
     @ChildContent
 </CascadingValue>
 
-@if (Tabs.Count > 0)
+@if (tabs.Count > 0)
 {
     <FluentTabs ActiveTabId="@SelectedTabId"
                 ActiveTabIdChanged="@OnActiveTabIdChangedAsync"
@@ -16,7 +20,7 @@
                 aria-label="@AriaLabel"
                 data-testid="@TestId"
                 data-fc-module-route="@ModuleRoute">
-        @foreach (FcPageTab tab in Tabs)
+        @foreach (FcPageTab tab in tabs)
         {
             <FluentTab @key="tab"
                        Id="@tab.Id"

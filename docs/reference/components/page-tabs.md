@@ -103,6 +103,12 @@ With `ModuleRoute="/orders"` and `DefaultTabId="summary"`, `/orders` selects Sum
 
 Tab navigation prepares tab focus and avoids a competing route-heading focus move. Browser checks must verify retained panels, disabled skipping, and one focus owner. Hidden retained panels keep component state and work; they must not acquire visible-panel announcement ownership. Fluent's child composition and focus interop are implementation details, not adopter extension APIs.
 
+Conditionally rendered tabs unregister when their child component is removed. A new component
+may reuse the same id after removal or replace a keyed child within one render. New mounts
+append to the registered order. A same-batch keyed replacement takes its predecessor's
+position. Ids must remain unique, ignoring case, among tabs that are mounted together.
+Keep the route-backed default enabled and mounted whenever that tab set has tabs.
+
 ## Accessibility (FC-A11Y)
 
 Fluent UI v5 owns the `tablist`, `tab`, and `tabpanel` roles, roving focus, ArrowLeft/ArrowRight,

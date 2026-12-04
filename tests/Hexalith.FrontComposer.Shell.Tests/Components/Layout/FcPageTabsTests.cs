@@ -356,6 +356,169 @@ public sealed class FcPageTabsTests : LayoutComponentTestBase
         cut.FindAll("[data-testid='activity-content']").ShouldBeEmpty();
     }
 
+    [Fact]
+    public void FcPageTabsRemovingAndReaddingARoutedTabRemovesItsPanel()
+    {
+        NavigationManager navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("/orders/activity");
+        IRenderedComponent<FcPageTabs> cut = Render<FcPageTabs>(parameters => parameters
+            .Add(tabs => tabs.ModuleRoute, "/orders")
+            .Add(tabs => tabs.DefaultTabId, "summary")
+            .AddChildContent(DynamicTabs("original")));
+
+        cut.Find("#activity-panel").TextContent.ShouldBe("Activity original");
+        cut.Render(parameters => parameters.AddChildContent(DynamicTabs(activityKey: null)));
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("#activity, #activity-panel").ShouldBeEmpty();
+            cut.FindComponent<FluentTabs>().Instance.ActiveTabId.ShouldBe("summary");
+            navigation.Uri.ShouldEndWith("/orders/summary");
+        });
+
+        cut.Render(parameters => parameters.AddChildContent(DynamicTabs("returned")));
+        navigation.NavigateTo("/orders/activity");
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindComponent<FluentTabs>().Instance.ActiveTabId.ShouldBe("activity");
+            cut.FindAll("#activity").ShouldHaveSingleItem();
+            cut.FindAll("#activity-panel").ShouldHaveSingleItem().TextContent.ShouldBe("Activity returned");
+        });
+    }
+
+    [Fact]
+    public void FcPageTabsReplacesAKeyedTabWithTheSameId()
+    {
+        IRenderedComponent<FcPageTabs> cut = Render<FcPageTabs>(parameters => parameters
+            .Add(tabs => tabs.ActiveTabId, "activity")
+            .AddChildContent(DynamicTabs("original")));
+        FcPageTab original = cut.FindComponents<FcPageTab>().Single(tab => tab.Instance.Id == "activity").Instance;
+
+        cut.Render(parameters => parameters.AddChildContent(DynamicTabs("replacement")));
+
+        cut.FindComponents<FcPageTab>().Single(tab => tab.Instance.Id == "activity").Instance.ShouldNotBeSameAs(original);
+        cut.FindAll("#activity").ShouldHaveSingleItem();
+        cut.FindAll("#activity-panel").ShouldHaveSingleItem().TextContent.ShouldBe("Activity replacement");
+        cut.FindComponent<FluentTabs>().Instance.ActiveTabId.ShouldBe("activity");
+    }
+
+    [Fact]
+    public void FcPageTabsDoesNotRepeatFallbackAfterAllTabsAreRemoved()
+    {
+        NavigationManager navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("/orders/missing");
+        IRenderedComponent<FcPageTabs> cut = Render<FcPageTabs>(parameters => parameters
+            .Add(tabs => tabs.ModuleRoute, "/orders")
+            .Add(tabs => tabs.DefaultTabId, "summary")
+            .AddChildContent(DynamicTabs(activityKey: null)));
+        const string fallback = "[data-testid='fc-module-tab-fallback']";
+        cut.WaitForAssertion(() =>
+        {
+            navigation.Uri.ShouldEndWith("/orders/summary");
+            cut.Find(fallback).TextContent.Trim().ShouldNotBeNullOrWhiteSpace();
+        });
+
+        cut.Render(parameters => parameters.AddChildContent((RenderFragment)(_ => { })));
+        cut.FindAll(fallback).ShouldBeEmpty();
+        cut.Render(parameters => parameters.AddChildContent(DynamicTabs("returned")));
+
+        cut.Find(fallback).TextContent.Trim().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void FcPageTabsDoesNotOverwriteCallerOwnedSelectionWhenATabIsRemoved()
+    {
+        IRenderedComponent<FcPageTabs> cut = Render<FcPageTabs>(parameters => parameters
+            .Add(tabs => tabs.ActiveTabId, "activity")
+            .AddChildContent(DynamicTabs("original")));
+
+        cut.Render(parameters => parameters.AddChildContent(DynamicTabs(activityKey: null)));
+
+        cut.Instance.ActiveTabId.ShouldBe("activity");
+        cut.FindAll("#activity, #activity-panel").ShouldBeEmpty();
+        cut.Render(parameters => parameters.AddChildContent(DynamicTabs("returned")));
+        cut.FindComponent<FluentTabs>().Instance.ActiveTabId.ShouldBe("activity");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FcPageTabsDoesNotNavigateToATabRemovedDuringAnAwait(bool duringFocus)
+    {
+        NavigationManager navigation = Services.GetRequiredService<NavigationManager>();
+        navigation.NavigateTo("/orders/summary");
+        TaskCompletionSource callbackEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseCallback = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pendingFocus = duringFocus ? FocusModule.SetupVoid("prepareTabNavigation", _ => true) : null;
+        IRenderedComponent<FcPageTabs> cut = Render<FcPageTabs>(parameters => parameters
+            .Add(tabs => tabs.ModuleRoute, "/orders")
+            .Add(tabs => tabs.DefaultTabId, "summary")
+            .Add(tabs => tabs.ActiveTabIdChanged, EventCallback.Factory.Create<string?>(this, _ =>
+            {
+                callbackEntered.SetResult();
+                return releaseCallback.Task;
+            }))
+            .AddChildContent(DynamicTabs("original")));
+
+        Task change = cut.InvokeAsync(() => cut.FindComponent<FluentTabs>().Instance.ActiveTabIdChanged.InvokeAsync("activity"));
+        CancellationToken cancellationToken = Xunit.TestContext.Current.CancellationToken;
+        try
+        {
+            if (duringFocus)
+            {
+                cut.WaitForAssertion(() => FocusModule.Invocations.Any(invocation => invocation.Identifier == "prepareTabNavigation").ShouldBeTrue());
+            }
+            else
+            {
+                await callbackEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+            }
+
+            cut.Render(parameters => parameters.AddChildContent(DynamicTabs(activityKey: null)));
+        }
+        finally
+        {
+            releaseCallback.SetResult();
+            pendingFocus?.SetVoidResult();
+        }
+
+        await change.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+
+        callbackEntered.Task.IsCompleted.ShouldBe(!duringFocus);
+        navigation.Uri.ShouldEndWith("/orders/summary");
+        cut.FindAll("#activity, #activity-panel").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void FcPageTabsRejectsSimultaneouslyMountedDuplicateIds()
+    {
+        RenderFragment duplicateTabs = builder =>
+        {
+            builder.AddContent(0, SingleTab("summary"));
+            builder.AddContent(1, SingleTab("SUMMARY"));
+        };
+
+        Should.Throw<InvalidOperationException>(() => Render<FcPageTabs>(parameters => parameters
+            .AddChildContent(duplicateTabs))).Message.ShouldContain("already registered");
+    }
+
+    private static RenderFragment DynamicTabs(string? activityKey)
+        => builder =>
+        {
+            builder.AddContent(0, SingleTab("summary"));
+            if (activityKey is null)
+            {
+                return;
+            }
+
+            builder.OpenComponent<FcPageTab>(1);
+            builder.SetKey(activityKey);
+            builder.AddAttribute(2, nameof(FcPageTab.Id), "activity");
+            builder.AddAttribute(3, nameof(FcPageTab.Header), "Activity");
+            builder.AddAttribute(4, nameof(FcPageTab.ChildContent), Markup("activity-content", $"Activity {activityKey}"));
+            builder.CloseComponent();
+        };
+
     private static RenderFragment PageTabs(bool deferredLoading, bool disableActivity = true)
         => builder =>
         {
