@@ -29,6 +29,8 @@ Module tokens, filled when `{if-module}` holds: `{module-code}` (no trailing hyp
 
 The activation is a fixed four-step spine, not a set of renumbered paths: (1) Wake via `scripts/wake.py`; (2) Become yourself; (3) Bind the standing rules; (4) Execute the Proper Mode. The Mode in step 4 is what varies — Waking and First Breath are always present; only Pulse Mode is conditional, wrapped in `{if-pulse}` for autonomous agents. The step numbers never shift, so there is no gap to renumber; keep `{if-pulse}` strictly around the Pulse Mode bullet.
 
+Derive `--true pulse` once from the selected archetype and pass the same condition when rendering the bootloader and `scripts/init-sanctum.py`. For an autonomous agent, include `PULSE-template.md` in `{template-files-list}`. The condition makes `PULSE.md` a required output independently of that list. A fresh initializer rejects an omitted declaration or missing seed before publishing the sanctum. Leave the Pulse condition unset for interactive memory agents. Stateless agents do not emit the initializer.
+
 ## Customize.toml Emission
 
 Every agent ships `customize.toml` alongside SKILL.md, from `assets/customize-template.toml`. Fill the `[agent]` metadata block from the metadata gathered during discovery:

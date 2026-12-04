@@ -42,6 +42,9 @@ TEMPLATE_FILES = [
     {template-files-list}
 ]
 
+# Autonomous archetypes require Pulse independently of the seed list above.
+PULSE_REQUIRED = bool({if-pulse}True{/if-pulse})
+
 # Whether the owner can teach this agent new capabilities
 EVOLVABLE = {evolvable}
 
@@ -219,6 +222,8 @@ def main():
 
     template_outputs = {name: template_output_name(name) for name in TEMPLATE_FILES}
     required_files = set(IDENTITY_FILES).union(template_outputs.values())
+    if PULSE_REQUIRED:
+        required_files.add("PULSE.md")
     if sanctum_path.exists() or sanctum_path.is_symlink():
         missing = []
         unreadable = []
@@ -290,13 +295,13 @@ def main():
             copied_refs = copy_references(references_dir, staged / "references")
             copied_scripts = copy_scripts(scripts_dir, staged / "scripts")
             for template_name, output_name in template_outputs.items():
-                content = (assets_dir / template_name).read_text()
-                (staged / output_name).write_text(substitute_vars(content, variables))
+                content = (assets_dir / template_name).read_text(encoding="utf-8")
+                (staged / output_name).write_text(substitute_vars(content, variables), encoding="utf-8")
 
             # Index the copied snapshot and keep paths relative to the published tree.
             capabilities = discover_capabilities(staged / "references", "references")
             capabilities_content = generate_capabilities_md(capabilities, evolvable=EVOLVABLE)
-            (staged / "CAPABILITIES.md").write_text(capabilities_content)
+            (staged / "CAPABILITIES.md").write_text(capabilities_content, encoding="utf-8")
 
             try:
                 if sanctum_path.exists() or sanctum_path.is_symlink():

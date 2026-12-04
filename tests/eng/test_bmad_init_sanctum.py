@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import os
 from pathlib import Path
 import runpy
 import shutil
@@ -36,23 +37,30 @@ class InitSanctumTests(unittest.TestCase):
             f"{Path(name).stem}-template.md" for name in files
             if name not in ("CAPABILITIES.md", omit)
         ]
-        result = subprocess.run(
-            [sys.executable, str(BUILDER / "scripts" / "process-template.py"),
-             str(BUILDER / "assets" / "init-sanctum-template.py"),
-             "-o", str(self.script), "--var", f"skillName={self.skill.name}",
-             "--var", "skill-only-files=first-breath.md",
-             "--var", f"template-files-list={', '.join(map(repr, templates))}",
-             "--var", "evolvable=False"],
-            capture_output=True, text=True, check=False,
+        self.render_template(
+            "init-sanctum-template.py", self.script, pulse=pulse,
+            variables={"skillName": self.skill.name, "skill-only-files": "first-breath.md",
+                       "template-files-list": ", ".join(map(repr, templates)),
+                       "evolvable": "False"},
         )
-        self.assertEqual(0, result.returncode, result.stderr)
         for name in templates:
             shutil.copyfile(BUILDER / "assets" / name, self.assets / name)
 
-    def initialize(self) -> subprocess.CompletedProcess[str]:
+    def render_template(self, name: str, output: Path, *, pulse: bool,
+                        variables: dict[str, str]) -> None:
+        args = [sys.executable, str(BUILDER / "scripts" / "process-template.py"),
+                str(BUILDER / "assets" / name), "-o", str(output)]
+        for key, value in variables.items():
+            args.extend(("--var", f"{key}={value}"))
+        if pulse:
+            args.extend(("--true", "pulse"))
+        result = subprocess.run(args, capture_output=True, text=True, check=False)
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def initialize(self, *, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [sys.executable, str(self.script), str(self.root), str(self.skill)],
-            capture_output=True, text=True, check=False,
+            capture_output=True, text=True, check=False, env=env,
         )
 
     def test_existing_incomplete_memory_is_not_overwritten(self) -> None:
@@ -284,6 +292,75 @@ class InitSanctumTests(unittest.TestCase):
         self.assertIn("PULSE.md", result.stderr)
         self.assertFalse(pulse_file.exists())
 
+    def test_autonomous_seed_requires_declaring_pulse_before_creating_sanctum(self) -> None:
+        pulse = True
+        self.render(pulse=pulse, omit="PULSE.md")
+        bootloader = self.skill / "SKILL.md"
+        self.render_template("SKILL-template-bootloader.md", bootloader, pulse=pulse,
+                             variables={"skillName": self.skill.name})
+        self.assertIn("**Pulse Mode**", bootloader.read_text(encoding="utf-8"))
+        shutil.copyfile(BUILDER / "assets" / "PULSE-template.md",
+                        self.assets / "PULSE-template.md")
+        result = self.initialize()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("sanctum template list cannot produce: PULSE.md", result.stderr)
+        self.assertFalse(self.sanctum.exists())
+
+    def test_autonomous_seed_requires_pulse_asset_before_creating_sanctum(self) -> None:
+        self.render(pulse=True)
+        (self.assets / "PULSE-template.md").unlink()
+        result = self.initialize()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("missing or invalid sanctum templates: PULSE-template.md", result.stderr)
+        self.assertFalse(self.sanctum.exists())
+
+    def test_autonomous_seed_stays_utf8_in_a_restrictive_locale(self) -> None:
+        self.render(pulse=True)
+        for asset in self.assets.glob("*-template.md"):
+            asset.write_text("ASCII identity seed\n", encoding="ascii")
+        contents = "Préférences · 確認 · ☀\n"
+        (self.assets / "PULSE-template.md").write_text(contents, encoding="utf-8")
+        env = {**os.environ, "LC_ALL": "C", "PYTHONUTF8": "0",
+               "PYTHONCOERCECLOCALE": "0", "PYTHONIOENCODING": "utf-8"}
+
+        first = self.initialize(env=env)
+
+        self.assertEqual(0, first.returncode, first.stderr)
+        self.assertEqual(contents, (self.sanctum / "PULSE.md").read_text(encoding="utf-8"))
+        second = self.initialize(env=env)
+        self.assertEqual(0, second.returncode, second.stderr)
+        self.assertIn("already been born", second.stdout)
+
+    def test_omitted_pulse_declaration_cannot_hide_incomplete_existing_memory(self) -> None:
+        self.render()
+        first = self.initialize()
+        self.assertEqual(0, first.returncode, first.stderr)
+        self.assertFalse((self.sanctum / "PULSE.md").exists())
+        before = {path.name: path.read_bytes() for path in self.sanctum.glob("*.md")}
+
+        self.render(pulse=True, omit="PULSE.md")
+        result = self.initialize()
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("Missing or not regular files: PULSE.md", result.stderr)
+        self.assertNotIn("already been born", result.stdout)
+        self.assertEqual(before, {path.name: path.read_bytes()
+                                  for path in self.sanctum.glob("*.md")})
+
+    def test_complete_autonomous_sanctum_is_idempotent_without_seed_assets(self) -> None:
+        self.render(pulse=True)
+        first = self.initialize()
+        self.assertEqual(0, first.returncode, first.stderr)
+        pulse_file = self.sanctum / "PULSE.md"
+        self.assertTrue(pulse_file.is_file())
+        pulse_file.write_bytes(b"my current pulse preferences\n")
+        shutil.rmtree(self.assets)
+
+        result = self.initialize()
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("already been born", result.stdout)
+        self.assertEqual(b"my current pulse preferences\n", pulse_file.read_bytes())
+
     def test_missing_seed_asset_fails_before_creating_sanctum(self) -> None:
         self.render()
         (self.assets / "CREED-template.md").unlink()
@@ -299,16 +376,17 @@ class InitSanctumTests(unittest.TestCase):
         self.assertIn("INDEX.md", result.stderr)
         self.assertFalse(self.sanctum.exists())
 
-    def test_shipped_templates_match(self) -> None:
-        for filename in ("init-sanctum-template.py", "first-breath-template.md",
-                         "first-breath-config-template.md"):
-            expected = (BUILDER / "assets" / filename).read_bytes()
+    def test_shipped_templates_and_substitution_guide_match(self) -> None:
+        for relative_path in ("assets/init-sanctum-template.py", "assets/first-breath-template.md",
+                              "assets/first-breath-config-template.md",
+                              "references/template-substitution-rules.md"):
+            expected = (BUILDER / relative_path).read_bytes()
             for mirror in (".agent", ".claude"):
-                with self.subTest(filename=filename, mirror=mirror):
+                with self.subTest(relative_path=relative_path, mirror=mirror):
                     self.assertEqual(
                         expected,
                         (ROOT / mirror / "skills" / "bmad-agent-builder" /
-                         "assets" / filename).read_bytes(),
+                         relative_path).read_bytes(),
                     )
 
 

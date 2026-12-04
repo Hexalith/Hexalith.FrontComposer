@@ -11487,9 +11487,13 @@ origin: migrated from legacy ledger (Deferred from: DW-1822 review (2026-12-03))
 source_spec: `_bmad-output/implementation-artifacts/spec-dw-1822-validate-existing-sanctum.md`
 archived: 2026-12-03
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1822-validate-existing-sanctum.md`
-  summary: Verify autonomous agent generation always declares its required Pulse template.
-  evidence: Pulse is carried through the generated template declaration, so the initializer cannot infer that an entire omitted declaration was required for an autonomous archetype.
+### DW-2009: Verify autonomous agent generation always declares its required Pulse template.
+
+origin: migrated from legacy ledger (Deferred from: DW-1822 review (2026-12-03))
+source_spec: `_bmad-output/implementation-artifacts/spec-dw-1822-validate-existing-sanctum.md`
+reason: Pulse is carried through the generated template declaration, so the initializer cannot infer that an entire omitted declaration was required for an autonomous archetype.
+status: done 2026-12-04
+resolution: Use the autonomous render flag to require a declared UTF-8 Pulse seed, preserving interactive and complete existing-memory behavior.
 
 ## Deferred from: DW-1825 review (2026-12-03)
 
