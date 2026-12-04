@@ -1,6 +1,7 @@
 using Hexalith.FrontComposer.Contracts;
 using Hexalith.FrontComposer.Contracts.Diagnostics;
 using Hexalith.FrontComposer.Contracts.Lifecycle;
+using Hexalith.FrontComposer.Shell.Components.Lifecycle;
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
 using Hexalith.FrontComposer.Shell.Resources;
 using Hexalith.FrontComposer.Shell.Services;
@@ -26,7 +27,7 @@ namespace Hexalith.FrontComposer.Shell.Components.Forms;
 /// <list type="bullet">
 ///   <item><description>Anchors the abandonment timer on <see cref="EditContext.OnFieldChanged"/> first-fire (D10 — mount-without-edit never arms the guard).</description></item>
 ///   <item><description>Intercepts internal navigation via <see cref="NavigationLock"/> (ADR-025 — not <c>beforeunload</c>) when elapsed ≥ <see cref="FcShellOptions.FormAbandonmentThresholdSeconds"/>.</description></item>
-///   <item><description>Suppresses the warning while <see cref="ILifecycleStateService.GetState"/> reports <see cref="CommandLifecycleState.Submitting"/> or when the cascading <c>WrapperInitiatedNavigation</c> flag is set (D13 — Submitting-only suppression; Syncing FIRES).</description></item>
+///   <item><description>Suppresses the warning while <see cref="ILifecycleStateService.GetState"/> reports <see cref="CommandLifecycleState.Submitting"/>, for the owning wrapper's Start over action, or when the cascading <c>WrapperInitiatedNavigation</c> flag is set.</description></item>
 ///   <item><description>Clears the leave-anyway bypass via <c>try/finally</c> so a failed navigation never leaks the flag (D24 / Red Team Attack-3).</description></item>
 /// </list>
 /// </summary>
@@ -46,6 +47,7 @@ public partial class FcFormAbandonmentGuard : ComponentBase, IDisposable {
     private ElementReference _guardRoot;
     private bool _stayFocusPending;
     private readonly string _instanceId = Guid.NewGuid().ToString("N");
+    private readonly LifecycleRestartNavigation _guardRestart = new();
 
     private string _warningTitleId => $"fc-form-abandonment-title-{_instanceId}";
 
@@ -72,12 +74,14 @@ public partial class FcFormAbandonmentGuard : ComponentBase, IDisposable {
     public string CorrelationId { get; set; } = string.Empty;
 
     /// <summary>
-    /// Gets or sets a cascading flag indicating the wrapper initiated navigation itself
-    /// (Story 2-5 D13 — e.g., <c>FcLifecycleWrapper</c>'s "Start over" page reload). When set,
-    /// the guard yields without prompting.
+    /// Gets or sets a cascading flag indicating a custom wrapper initiated navigation.
+    /// When set, the guard yields without prompting.
     /// </summary>
     [CascadingParameter(Name = "WrapperInitiatedNavigation")]
     public bool WrapperInitiatedNavigation { get; set; }
+
+    [CascadingParameter(Name = LifecycleRestartNavigation.WrapperScope)]
+    private LifecycleRestartNavigation? AncestorRestart { get; set; }
 
     [Inject]
     private ILifecycleStateService LifecycleService { get; set; } = default!;
@@ -105,6 +109,7 @@ public partial class FcFormAbandonmentGuard : ComponentBase, IDisposable {
 
     /// <inheritdoc />
     protected override void OnParametersSet() {
+        _guardRestart.GuardCorrelationId = CorrelationId;
         if (!ReferenceEquals(EditContext, _subscribedEditContext)) {
             UnsubscribeFromEditContext();
             // Story 13.3 BH3-14 — a new EditContext belongs to a new form model, so the next edit
@@ -161,8 +166,13 @@ public partial class FcFormAbandonmentGuard : ComponentBase, IDisposable {
             return;
         }
 
-        // D13 — wrapper-initiated navigation (Start over) bypasses the guard.
-        if (WrapperInitiatedNavigation) {
+        // Yield only for the owning wrapper's explicit reload or the custom cascade.
+        if ((!context.IsNavigationIntercepted
+                && string.Equals(context.TargetLocation, LifecycleRestartNavigation.GetReloadTarget(Nav.Uri), StringComparison.Ordinal)
+                && (_guardRestart.TryConsume(CorrelationId, context.HistoryEntryState)
+                    || AncestorRestart?.TryConsume(CorrelationId, context.HistoryEntryState) == true))
+            || WrapperInitiatedNavigation)
+        {
             FrontComposerDiagnosticLog.AbandonmentGuardWrapperNavigationYielded(
                 Logger,
                 FcDiagnosticIds.HFC2103_AbandonmentGuardSuppressed,

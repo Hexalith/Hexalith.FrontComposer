@@ -92,9 +92,9 @@ policy decision intact. Logging is off by default.
 |---|---|---|
 | `ChildContent` | `RenderFragment?` | Gets or sets the form children wrapped by the guard. |
 | `EditContext` | `EditContext?` | Gets or sets the edit context exposed by the generated form from `OnEditContextReady`. Required to anchor the first edit; when null the guard is inert. |
-| `CorrelationId` | `string` | Command correlation used to suppress the abandonment warning while that operation is Submitting. |
+| `CorrelationId` | `string` | Command correlation used to suppress the abandonment warning while that operation is Submitting or during its matching wrapper's Start over action. |
 
-The guard also consumes a boolean cascade named `WrapperInitiatedNavigation`. `FcLifecycleWrapper` already supplies it. In custom compositions, provide it through `CascadingValue` with `Name="WrapperInitiatedNavigation"`, render the true value before navigation starts so the guard receives it, and reset the flag afterward. The guard yields without prompting while the received value is true. This is a named cascading value, separate from the explicit component parameters above.
+The `FcLifecycleWrapper` Start over action requests a document reload of the current route without prompting its owning guard. It keeps the query string and drops any fragment so the browser does not treat the reload as a change within the same document. The guard and wrapper must have the same nonempty `CorrelationId`. Other guards can still block the request, and ordinary navigation remains guarded. For custom recovery actions, the guard also consumes a Boolean cascade named `WrapperInitiatedNavigation`. Provide it through `CascadingValue` with `Name="WrapperInitiatedNavigation"`, render the true value before navigation starts so the guard receives it, and reset it afterward. The guard yields without prompting while the received value is true.
 
 ### `FcDestructiveConfirmationDialog`
 

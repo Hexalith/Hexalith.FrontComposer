@@ -68,9 +68,10 @@ public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisp
     // Story 13.3 VR-02 / AA10-07 — the operator cancelled the current field-mapped rejection's card.
     private bool _mappedRejectionDismissed;
 
-    // Review 2026-04-17 P3 — cascaded as WrapperInitiatedNavigation so FcFormAbandonmentGuard
-    // can bypass its warning when the wrapper itself triggers a Start-over navigation.
-    private bool _wrapperInitiatedNavigation;
+    private readonly LifecycleRestartNavigation _descendantRestart = new();
+
+    [CascadingParameter(Name = LifecycleRestartNavigation.GuardScope)]
+    private LifecycleRestartNavigation? AncestorRestart { get; set; }
 
     /// <summary>Gets or sets the correlation identifier this wrapper tracks. Story 2-4 D1 — string, not Guid.</summary>
     [Parameter]
@@ -726,20 +727,15 @@ public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisp
         toDispose?.Dispose();
     }
 
-    private void OnStartOverClicked() {
-        // ADR-022 — page reload is the minimum-viable recovery.
-        // Review 2026-04-17 P3 — flag the wrapper-initiated nav so FcFormAbandonmentGuard's
-        // CascadingParameter bypass fires. forceLoad:true bypasses NavigationLock anyway (full
-        // document reload), but flipping the flag first makes the defense correct under any
-        // future non-forceLoad Start-over variant.
-        _wrapperInitiatedNavigation = true;
-        try {
-            Nav.NavigateTo(Nav.Uri, forceLoad: true);
-        }
-        catch {
-            _wrapperInitiatedNavigation = false;
-            throw;
-        }
+    private void OnStartOverClicked()
+    {
+        // Generated full-page forms put the guard above this wrapper. Custom forms can
+        // nest the guard inside it. Arm the owning scope before Blazor invokes its lock.
+        LifecycleRestartNavigation restart = AncestorRestart is { } ancestor
+            && string.Equals(ancestor.GuardCorrelationId, _boundCorrelationId, StringComparison.Ordinal)
+            ? ancestor
+            : _descendantRestart;
+        restart.Reload(Nav, _boundCorrelationId);
     }
 
     /// <summary>

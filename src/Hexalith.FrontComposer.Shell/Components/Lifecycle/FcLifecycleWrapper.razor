@@ -5,10 +5,7 @@
 @using Microsoft.AspNetCore.Components
 @using Microsoft.FluentUI.AspNetCore.Components
 
-@* Review 2026-04-17 P3 — CascadingValue wired so FcFormAbandonmentGuard can yield during
-   wrapper-initiated Start-over navigation. Today `OnStartOverClicked` uses forceLoad:true
-   which bypasses NavigationLock anyway, but the cascade is correct defense-in-depth. *@
-<CascadingValue Name="WrapperInitiatedNavigation" Value="_wrapperInitiatedNavigation" IsFixed="false">
+<CascadingValue Name="@LifecycleRestartNavigation.WrapperScope" Value="_descendantRestart" IsFixed="true">
 <div class="fc-lifecycle-wrapper @PulseClass()"
      @ref="_wrapperElement"
      data-testid="@LifecycleTestId"

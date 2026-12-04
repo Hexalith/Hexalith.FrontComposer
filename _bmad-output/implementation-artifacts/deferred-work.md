@@ -10450,6 +10450,8 @@ archived: 2026-12-03
 - source_spec: `_bmad-output/implementation-artifacts/spec-15-2-reconcile-component-and-page-pattern-documentation.md`
   summary: Make `FcLifecycleWrapper` Start over deliver `WrapperInitiatedNavigation = true` to `FcFormAbandonmentGuard` before it navigates.
   evidence: Round-6 review (R6-E7+B1) found `OnStartOverClicked` (src/Hexalith.FrontComposer.Shell/Components/Lifecycle/FcLifecycleWrapper.razor.cs:732-742) sets `_wrapperInitiatedNavigation = true` and calls `Nav.NavigateTo(Nav.Uri, forceLoad: true)` in the same handler, with no render in between. Microsoft's Blazor navigation docs state "Calling NavigateTo always invokes the handler" (forceLoad does not bypass `NavigationLock`), and the guard reads the cascaded flag before its first await (`FcFormAbandonmentGuard.razor.cs:165`). So an edited form past `FormAbandonmentThresholdSeconds` in Syncing gets the abandonment warning instead of a reload, and the wrapper comment "forceLoad:true bypasses NavigationLock anyway" is false. Pre-existing (Review 2026-04-17 P3) runtime behaviour outside the Story 15.2 documentation delta. Settle and fix it with a bUnit or Playwright Start-over case on an edited form past the threshold, for example by rendering the flag before navigating or by giving the guard a direct bypass.
+  status: done 2026-12-04
+  resolution: Tracked and completed by DW-2024.
 
 ## Deferred from: code review of spec-15-1-restore-current-artifact-integrity-validation.md (2026-10-22)
 
@@ -11638,3 +11640,15 @@ source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
 reason: R5-V1 pre-verified regression gap: all ApplyOptimistic fixtures are no-ops, so removing the production call leaves every assertion unchanged. Add observable mutable state and inspect it inside IssueCommand and after rejection; owning external feedback feature.
 status: done 2026-12-04
 resolution: Check the displayed value changes before dispatch and is restored once before rejection or command-fault feedback. Both rows fail when either callback is omitted.
+
+### DW-2024: Make `FcLifecycleWrapper` Start over deliver `WrapperInitiatedNavigation = true` to `FcFormAbandonmentGuard` before it navigates.
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `_bmad-output/implementation-artifacts/spec-15-2-reconcile-component-and-page-pattern-documentation.md`
+reason: Round-6 review (R6-E7+B1) found `OnStartOverClicked` (src/Hexalith.FrontComposer.Shell/Components/Lifecycle/FcLifecycleWrapper.razor.cs:732-742) sets `_wrapperInitiatedNavigation = true` and calls `Nav.NavigateTo(Nav.Uri, forceLoad: true)` in the same handler, with no render in between. Microsoft's Blazor navigation docs state "Calling NavigateTo always invokes the handler" (forceLoad does not bypass `NavigationLock`), and the guard reads the cascaded flag before its first await (`FcFormAbandonmentGuard.razor.cs:165`). So an edited form past `FormAbandonmentThresholdSeconds` in Syncing gets the abandonment warning instead of a reload, and the wrapper comment "forceLoad:true bypasses NavigationLock anyway" is false. Pre-existing (Review 2026-04-17 P3) runtime behaviour outside the Story 15.2 documentation delta. Settle and fix it with a bUnit or Playwright Start-over case on an edited form past the threshold, for example by rendering the flag before navigating or by giving the guard a direct bypass.
+status: done 2026-12-04
+resolution: Recognize only the correlated, one-use Start over reload in the owning guard, preserve other guards, and force a new document when the URL contains a fragment.
+
+- source_spec: `spec-dw-2024.md`
+  summary: Preserve the original navigation intent when Leave anyway follows a different form guard’s veto.
+  evidence: The existing guard saves only the URL, then calls NavigateTo without the original navigation options. If an unrelated guard vetoes Start over, its ordinary continuation can still prompt the owning dirty form instead of completing the reload. Address intent preservation for multiple guards without weakening their protection.
