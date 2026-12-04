@@ -10270,9 +10270,13 @@ resolution: Hold first-render containment, dispose the palette through bUnit, re
   resolved: 2026-10-20
   resolution: The maintainer selected option A, the dedicated code-only authorization in 6ea6c8b793669c0f577a5a22dab8ba0446f3ff6c. The unchanged original-story strict command exited 0 before the done transition over preserved baseline b9e1490cfe1c51406d3c8d4dc213971d06911a24, reconciling all 46 inventory paths; original delivery owns 44 paths and the mixed commit owns only five Testing paths while its 11 unrelated paths stay unowned. Validator tests passed 212 with the same two skips. No history rewrite, baseline movement, or manual status bypass was used. The original spec Verification section records the approved repair and exact results; the strict command is rerun through the transition commit before the final handoff.
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-13-7-provide-reusable-ux-assertions-for-adopters.md`
-  summary: Derive the Testing PackageBoundaryTests dependency expectations from the central catalog instead of hard-coded version constants (pre-existing, low).
-  evidence: Review round 3 finding R3-B17. tests/Hexalith.FrontComposer.Testing.Tests/PackageBoundaryTests.cs pins Fluent, localization, test SDK, runner and xUnit versions as constants that predate Story 13.7. Story 13.7 had to re-pin them after the Builds catalog bump (5.0.1 / 10.0.13 / 18.11.0 / 4.0.1 / 4.0.2), and the next catalog bump will break them again. Reading the expected versions from references/Hexalith.Builds/Props/Directory.Packages.props, or asserting only package presence, would remove the drift.
+### DW-2007: Derive the Testing PackageBoundaryTests dependency expectations from the central catalog instead of hard-coded version constants (pre-existing, low).
+
+origin: migrated from legacy ledger (Deferred from: code review of spec-13-6-make-browser-accessibility-verification-repeatable (2026-10-18))
+source_spec: `_bmad-output/implementation-artifacts/spec-13-7-provide-reusable-ux-assertions-for-adopters.md`
+reason: Review round 3 finding R3-B17. tests/Hexalith.FrontComposer.Testing.Tests/PackageBoundaryTests.cs pins Fluent, localization, test SDK, runner and xUnit versions as constants that predate Story 13.7. Story 13.7 had to re-pin them after the Builds catalog bump (5.0.1 / 10.0.13 / 18.11.0 / 4.0.1 / 4.0.2), and the next catalog bump will break them again. Reading the expected versions from references/Hexalith.Builds/Props/Directory.Packages.props, or asserting only package presence, would remove the drift.
+status: done 2026-12-04
+resolution: Evaluate selected dependency versions from the Release catalog and assert the resulting detached consumer, packed nuspec, and restored assets.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-7-provide-reusable-ux-assertions-for-adopters.md`
   summary: Document for Testing-package adopters that directly dispatched projection-loaded actions must carry ScopeTenantId and ScopeUserId from host.UserContext (pre-existing since the 13.1 scope gate, medium).

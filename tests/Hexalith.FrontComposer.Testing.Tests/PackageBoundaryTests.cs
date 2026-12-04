@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Reflection;
+using System.Text.Json;
 using System.Xml.Linq;
 
 using Shouldly;
@@ -10,12 +11,19 @@ using Xunit;
 namespace Hexalith.FrontComposer.Testing.Tests;
 
 public sealed class PackageBoundaryTests {
-    private const string FluentV5Version = "5.1.0";
-    private const string LocalizationAbstractionsVersion = "11.0.0";
-    private const string MicrosoftNetTestSdkVersion = "18.12.0";
-    private const string XunitRunnerVisualStudioVersion = "4.0.1";
-    private const string XunitV3AssertVersion = "4.0.3";
-    private const string XunitV3Version = "4.0.3";
+    private const string FluentComponents = "Microsoft.FluentUI.AspNetCore.Components";
+    private const string FluentIcons = "Microsoft.FluentUI.AspNetCore.Components.Icons";
+    private const string TestingProject = "src/Hexalith.FrontComposer.Testing/Hexalith.FrontComposer.Testing.csproj";
+
+    private static readonly string[] _consumerDependencies = [
+        FluentComponents,
+        FluentIcons,
+        "Microsoft.Extensions.Localization.Abstractions",
+        "Microsoft.NET.Test.Sdk",
+        "xunit.runner.visualstudio",
+        "xunit.v3",
+        "xunit.v3.assert",
+    ];
 
     [Fact]
     public void PublicApi_ExportedTypes_MatchIntentionalBaseline() {
@@ -39,7 +47,7 @@ public sealed class PackageBoundaryTests {
         string output = Path.Combine(Path.GetTempPath(), "fc-testing-pack-" + Guid.NewGuid().ToString("N"));
         _ = Directory.CreateDirectory(output);
 
-        await RunDotnetAsync(root, TestContext.Current.CancellationToken, "pack", "src/Hexalith.FrontComposer.Testing/Hexalith.FrontComposer.Testing.csproj", "-c", "Release", "-o", output, "--no-build", "-m:1", "/nr:false").ConfigureAwait(true);
+        await RunDotnetAsync(root, TestContext.Current.CancellationToken, "pack", TestingProject, "-c", "Release", "-o", output, "--no-build", "-m:1", "/nr:false").ConfigureAwait(true);
 
         string package = Directory.GetFiles(output, "Hexalith.FrontComposer.Testing.*.nupkg").Single();
         using ZipArchive archive = ZipFile.OpenRead(package);
@@ -66,32 +74,48 @@ public sealed class PackageBoundaryTests {
     }
 
     [Theory]
-    [InlineData("Microsoft.Extensions.Localization.Abstractions", "10.0.9", LocalizationAbstractionsVersion)]
-    [InlineData("Microsoft.NET.Test.Sdk", "18.7.0", MicrosoftNetTestSdkVersion)]
-    public void CentralPackageVersion_Mismatch_ReportsExpectedAndActualBeforePackaging(
-        string packageId,
-        string mismatchedVersion,
-        string actualVersion) {
+    [InlineData("Microsoft.Extensions.Localization.Abstractions")]
+    [InlineData("Microsoft.NET.Test.Sdk")]
+    public async Task CentralPackageVersion_Mismatch_ReportsExpectedAndActualBeforePackaging(string packageId) {
+        Dictionary<string, string> versions = await ReadConsumerDependencyVersionsAsync(
+            FindRepoRoot(), TestContext.Current.CancellationToken).ConfigureAwait(true);
+        string actualVersion = versions[packageId];
+        string mismatchedVersion = actualVersion == "0.0.0-boundary-probe"
+            ? "0.0.1-boundary-probe"
+            : "0.0.0-boundary-probe";
         ShouldAssertException exception = Should.Throw<ShouldAssertException>(() =>
-            AssertCentralPackageVersion(
-                FindRepoRoot(),
-                packageId,
-                mismatchedVersion));
+            AssertDependencyVersion(packageId, actualVersion, mismatchedVersion));
 
         exception.Message.ShouldContain(mismatchedVersion);
         exception.Message.ShouldContain(actualVersion);
     }
 
     [Fact]
+    public void SyntheticCatalogKeepsDistinctFluentPinsInConsumerReferences() {
+        Dictionary<string, string> versions = ReadConsumerDependencyVersions(CreateCatalogFixture());
+        XElement[] references = CreateConsumerPackageReferences(versions);
+
+        references.Length.ShouldBe(_consumerDependencies.Length);
+        references.ShouldContain(reference =>
+            (string?)reference.Attribute("Include") == FluentComponents && (string?)reference.Attribute("Version") == "5.1.1");
+        references.ShouldContain(reference =>
+            (string?)reference.Attribute("Include") == FluentIcons && (string?)reference.Attribute("Version") == "5.1.2");
+    }
+
+    [Fact]
+    public void SyntheticCatalogReportsPackageIdWhenVersionMetadataIsMissing() {
+        ShouldAssertException exception = Should.Throw<ShouldAssertException>(() =>
+            ReadConsumerDependencyVersions(CreateCatalogFixture(packageWithoutVersion: FluentIcons)));
+
+        exception.Message.ShouldContain(FluentIcons);
+        exception.Message.ShouldContain("Version metadata");
+    }
+
+    [Fact]
     public async Task CleanTemporaryConsumer_RestoresFromPackedNupkgs_WithoutRepoRelativeProjectReferences() {
         string root = FindRepoRoot();
-        AssertCentralPackageVersion(root, "Microsoft.FluentUI.AspNetCore.Components", FluentV5Version);
-        AssertCentralPackageVersion(root, "Microsoft.FluentUI.AspNetCore.Components.Icons", FluentV5Version);
-        AssertCentralPackageVersion(root, "Microsoft.Extensions.Localization.Abstractions", LocalizationAbstractionsVersion);
-        AssertCentralPackageVersion(root, "Microsoft.NET.Test.Sdk", MicrosoftNetTestSdkVersion);
-        AssertCentralPackageVersion(root, "xunit.runner.visualstudio", XunitRunnerVisualStudioVersion);
-        AssertCentralPackageVersion(root, "xunit.v3", XunitV3Version);
-        AssertCentralPackageVersion(root, "xunit.v3.assert", XunitV3AssertVersion);
+        Dictionary<string, string> versions = await ReadConsumerDependencyVersionsAsync(
+            root, TestContext.Current.CancellationToken).ConfigureAwait(true);
         string packageOutput = Path.Combine(Path.GetTempPath(), "fc-testing-clean-pack-" + Guid.NewGuid().ToString("N"));
         string consumer = Path.Combine(Path.GetTempPath(), "fc-testing-consumer-" + Guid.NewGuid().ToString("N"));
         string packageVersion = "2.0.0-review.g" + Guid.NewGuid().ToString("N")[..8];
@@ -105,14 +129,15 @@ public sealed class PackageBoundaryTests {
         await RunDotnetAsync(root, TestContext.Current.CancellationToken, "pack", "src/Hexalith.FrontComposer.Contracts/Hexalith.FrontComposer.Contracts.csproj", "-c", "Release", "-o", packageOutput, "--no-build", "-m:1", "/nr:false", $"-p:Version={packageVersion}").ConfigureAwait(true);
         await RunDotnetAsync(root, TestContext.Current.CancellationToken, "pack", "src/Hexalith.FrontComposer.Contracts.UI/Hexalith.FrontComposer.Contracts.UI.csproj", "-c", "Release", "-o", packageOutput, "--no-build", "-m:1", "/nr:false", $"-p:Version={packageVersion}").ConfigureAwait(true);
         await RunDotnetAsync(root, TestContext.Current.CancellationToken, "pack", "src/Hexalith.FrontComposer.Shell/Hexalith.FrontComposer.Shell.csproj", "-c", "Release", "-o", packageOutput, "--no-build", "-m:1", "/nr:false", $"-p:Version={packageVersion}").ConfigureAwait(true);
-        await RunDotnetAsync(root, TestContext.Current.CancellationToken, "pack", "src/Hexalith.FrontComposer.Testing/Hexalith.FrontComposer.Testing.csproj", "-c", "Release", "-o", packageOutput, "--no-build", "-m:1", "/nr:false", $"-p:Version={packageVersion}").ConfigureAwait(true);
+        await RunDotnetAsync(root, TestContext.Current.CancellationToken, "pack", TestingProject, "-c", "Release", "-o", packageOutput, "--no-build", "-m:1", "/nr:false", $"-p:Version={packageVersion}").ConfigureAwait(true);
 
-        AssertPackageDependencyVersion(packageOutput, "Hexalith.FrontComposer.Contracts.UI", "Microsoft.FluentUI.AspNetCore.Components", FluentV5Version);
-        AssertPackageDependencyVersion(packageOutput, "Hexalith.FrontComposer.Shell", "Microsoft.FluentUI.AspNetCore.Components", FluentV5Version);
-        AssertPackageDependencyVersion(packageOutput, "Hexalith.FrontComposer.Shell", "Microsoft.FluentUI.AspNetCore.Components.Icons", FluentV5Version);
-        AssertPackageDependencyVersion(packageOutput, "Hexalith.FrontComposer.Testing", "Microsoft.FluentUI.AspNetCore.Components", FluentV5Version);
-        AssertPackageDependencyVersion(packageOutput, "Hexalith.FrontComposer.Testing", "Microsoft.FluentUI.AspNetCore.Components.Icons", FluentV5Version);
+        AssertPackageDependencyVersion(packageOutput, "Hexalith.FrontComposer.Contracts.UI", FluentComponents, versions[FluentComponents]);
+        AssertPackageDependencyVersion(packageOutput, "Hexalith.FrontComposer.Shell", FluentComponents, versions[FluentComponents]);
+        AssertPackageDependencyVersion(packageOutput, "Hexalith.FrontComposer.Shell", FluentIcons, versions[FluentIcons]);
+        AssertPackageDependencyVersion(packageOutput, "Hexalith.FrontComposer.Testing", FluentComponents, versions[FluentComponents]);
+        AssertPackageDependencyVersion(packageOutput, "Hexalith.FrontComposer.Testing", FluentIcons, versions[FluentIcons]);
 
+        string packageReferences = string.Join(Environment.NewLine, CreateConsumerPackageReferences(versions).Select(reference => "    " + reference));
         await File.WriteAllTextAsync(Path.Combine(consumer, "Consumer.csproj"), $$"""
 <Project Sdk="Microsoft.NET.Sdk.Razor">
   <PropertyGroup>
@@ -125,13 +150,7 @@ public sealed class PackageBoundaryTests {
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Hexalith.FrontComposer.Testing" Version="{{packageVersion}}" />
-    <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components" Version="{{FluentV5Version}}" />
-    <PackageReference Include="Microsoft.FluentUI.AspNetCore.Components.Icons" Version="{{FluentV5Version}}" />
-    <PackageReference Include="Microsoft.Extensions.Localization.Abstractions" Version="{{LocalizationAbstractionsVersion}}" />
-    <PackageReference Include="xunit.v3" Version="{{XunitV3Version}}" />
-    <PackageReference Include="xunit.v3.assert" Version="{{XunitV3AssertVersion}}" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="{{XunitRunnerVisualStudioVersion}}" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="{{MicrosoftNetTestSdkVersion}}" />
+{{packageReferences}}
   </ItemGroup>
 </Project>
 """, TestContext.Current.CancellationToken).ConfigureAwait(true);
@@ -196,13 +215,9 @@ public sealed class ConsumerSmokeTests
         assets.ShouldContain($"\"Hexalith.FrontComposer.Contracts.UI/{packageVersion}\"");
         assets.ShouldContain($"\"Hexalith.FrontComposer.Shell/{packageVersion}\"");
         assets.ShouldContain($"\"Hexalith.FrontComposer.Testing/{packageVersion}\"");
-        assets.ShouldContain("\"Microsoft.FluentUI.AspNetCore.Components/" + FluentV5Version + "\"");
-        assets.ShouldContain("\"Microsoft.FluentUI.AspNetCore.Components.Icons/" + FluentV5Version + "\"");
-        assets.ShouldContain("\"Microsoft.Extensions.Localization.Abstractions/" + LocalizationAbstractionsVersion + "\"");
-        assets.ShouldContain("\"Microsoft.NET.Test.Sdk/" + MicrosoftNetTestSdkVersion + "\"");
-        assets.ShouldContain("\"xunit.runner.visualstudio/" + XunitRunnerVisualStudioVersion + "\"");
-        assets.ShouldContain("\"xunit.v3/" + XunitV3Version + "\"");
-        assets.ShouldContain("\"xunit.v3.assert/" + XunitV3AssertVersion + "\"");
+        foreach (string packageId in _consumerDependencies) {
+            assets.ShouldContain($"\"{packageId}/{versions[packageId]}\"");
+        }
         assets.ShouldNotContain("\"Microsoft.FluentUI.AspNetCore.Components/4.");
         assets.ShouldNotContain("\"Microsoft.FluentUI.AspNetCore.Components.Icons/4.");
         assets.ShouldNotContain("\"type\": \"project\"");
@@ -255,20 +270,51 @@ public sealed class ConsumerSmokeTests
         return reader.ReadToEnd();
     }
 
-    private static void AssertCentralPackageVersion(string root, string packageId, string expectedVersion) {
-        string path = Path.Combine(root, "references", "Hexalith.Builds", "Props", "Directory.Packages.props");
-        if (!File.Exists(path)) {
-            path = Path.Combine(root, "..", "Hexalith.Builds", "Props", "Directory.Packages.props");
-        }
-        XDocument document = XDocument.Load(path);
-        string? actualVersion = document
-            .Descendants("PackageVersion")
-            .Single(element => string.Equals((string?)element.Attribute("Include"), packageId, StringComparison.Ordinal))
-            .Attribute("Version")
-            ?.Value;
-
-        actualVersion.ShouldBe(expectedVersion);
+    private static async Task<Dictionary<string, string>> ReadConsumerDependencyVersionsAsync(string root, CancellationToken cancellationToken) {
+        // Evaluate the same central catalog used by pack, including umbrella overrides,
+        // without relying on the versions observed in the resulting consumer restore.
+        string output = await RunDotnetAsync(root, cancellationToken, "msbuild", TestingProject, "-p:Configuration=Release", "-nologo", "-m:1", "/nr:false", "-getItem:PackageVersion").ConfigureAwait(false);
+        using JsonDocument document = JsonDocument.Parse(output);
+        return ReadConsumerDependencyVersions(document.RootElement.GetProperty("Items").GetProperty("PackageVersion"));
     }
+
+    private static Dictionary<string, string> ReadConsumerDependencyVersions(JsonElement catalog) {
+        Dictionary<string, string> versions = new(StringComparer.Ordinal);
+        foreach (string packageId in _consumerDependencies) {
+            JsonElement package = catalog.EnumerateArray()
+                .Where(item => string.Equals(item.GetProperty("Identity").GetString(), packageId, StringComparison.OrdinalIgnoreCase))
+                .ShouldHaveSingleItem($"The effective central catalog must define exactly one version for {packageId}.");
+            package.TryGetProperty("Version", out JsonElement versionMetadata).ShouldBeTrue(
+                $"The effective central catalog must include Version metadata for {packageId}.");
+            versionMetadata.ValueKind.ShouldBe(JsonValueKind.String, $"Version metadata for {packageId} must be a string.");
+            string version = versionMetadata.GetString().ShouldNotBeNull();
+            version.ShouldNotBeNullOrWhiteSpace($"Version metadata for {packageId} must not be blank.");
+            versions.Add(packageId, version);
+        }
+
+        return versions;
+    }
+
+    private static XElement[] CreateConsumerPackageReferences(Dictionary<string, string> versions) =>
+        [.. _consumerDependencies.Select(packageId => new XElement("PackageReference",
+            new XAttribute("Include", packageId), new XAttribute("Version", versions[packageId])))];
+
+    private static JsonElement CreateCatalogFixture(string? packageWithoutVersion = null) =>
+        JsonSerializer.SerializeToElement(_consumerDependencies.Select(packageId => {
+            Dictionary<string, string> item = new(StringComparer.Ordinal) { ["Identity"] = packageId };
+            if (packageId != packageWithoutVersion) {
+                item["Version"] = packageId switch {
+                    FluentComponents => "5.1.1",
+                    FluentIcons => "5.1.2",
+                    _ => "1.2.3",
+                };
+            }
+
+            return item;
+        }));
+
+    private static void AssertDependencyVersion(string dependencyId, string actualVersion, string expectedVersion)
+        => actualVersion.ShouldBe(expectedVersion, $"Expected the required version of {dependencyId}.");
 
     private static void AssertPackageDependencyVersion(string packageOutput, string packageId, string dependencyId, string expectedVersion) {
         string package = Directory.GetFiles(packageOutput, $"{packageId}.*.nupkg").Single();
@@ -284,7 +330,7 @@ public sealed class ConsumerSmokeTests
             .Distinct(StringComparer.Ordinal)
             .Single()!;
 
-        actualVersion.ShouldBe(expectedVersion);
+        AssertDependencyVersion(dependencyId, actualVersion, expectedVersion);
     }
 
     private static string FormatTypeName(Type type) {
@@ -351,7 +397,7 @@ public sealed class ConsumerSmokeTests
     private static string FormatParameters(MethodBase method)
         => string.Join(",", method.GetParameters().Select(parameter => FormatTypeName(parameter.ParameterType)));
 
-    private static async Task RunDotnetAsync(string workingDirectory, CancellationToken cancellationToken, params string[] args) {
+    private static async Task<string> RunDotnetAsync(string workingDirectory, CancellationToken cancellationToken, params string[] args) {
         ProcessStartInfo startInfo = new("dotnet") {
             WorkingDirectory = workingDirectory,
             RedirectStandardError = true,
@@ -363,14 +409,18 @@ public sealed class ConsumerSmokeTests
 
         using Process process = Process.Start(startInfo)
             ?? throw new InvalidOperationException("Failed to start dotnet.");
-        string stdout = await process.StandardOutput.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-        string stderr = await process.StandardError.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+        Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        Task<string> stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
         await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        string stdout = await stdoutTask.ConfigureAwait(false);
+        string stderr = await stderrTask.ConfigureAwait(false);
 
         if (process.ExitCode != 0) {
             throw new InvalidOperationException(
                 $"dotnet {string.Join(' ', args)} failed with exit code {process.ExitCode}.{Environment.NewLine}{stdout}{Environment.NewLine}{stderr}");
         }
+
+        return stdout;
     }
 
     private static string FindRepoRoot() {
