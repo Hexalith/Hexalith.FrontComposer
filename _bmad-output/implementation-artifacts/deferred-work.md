@@ -9003,9 +9003,13 @@ reason: EventStoreActionQueueCountReader sends Take:0, but tests never assert pa
 status: done 2026-12-04
 resolution: Pin the actual HTTP JSON payload with numeric take equal to zero and verify a successful count with no rows.
 
-- source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-bump-dotnet-sdk-packages-and-submodules.md`
-  summary: The cryptographic ULID test no longer observes NewUlid().
-  evidence: UlidFactoryTests.NewUlid_EntropyIsCryptographic_NotPredictableFromPriorOutputs only asserts EntropySource is CSUlidRng; NewUlid() can stop using that source and still pass.
+### DW-2002: The cryptographic ULID test no longer observes NewUlid().
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-bump-dotnet-sdk-packages-and-submodules.md`
+reason: UlidFactoryTests.NewUlid_EntropyIsCryptographic_NotPredictableFromPriorOutputs only asserts EntropySource is CSUlidRng; NewUlid() can stop using that source and still pass.
+status: done 2026-12-04
+resolution: Prove each generated ULID encodes the supplied entropy bytes and that the production entry points retain one cryptographic singleton.
 
 ### DW-1999: FcPageTab registers into FcPageTabs and never unregisters, so recreate or dynamic tab lists leak or throw on duplicate ids.
 
@@ -9070,6 +9074,7 @@ resolution: Unregister disposed tabs by instance, support keyed replacement and 
 - source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-align-latest-hexalith-modules-and-simplify-ci.md`
   summary: The cryptographic ULID test no longer observes NewUlid().
   evidence: UlidFactoryTests.NewUlid_EntropyIsCryptographic_NotPredictableFromPriorOutputs only asserts EntropySource is CSUlidRng; NewUlid() can stop using that source and still pass.
+  status: resolved (duplicate of DW-2002, 2026-12-04)
 
 - source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-fix-current-release-compatibility-gates.md`
   summary: No test ever executes the release packer live; every case appends --plan and returns before any pack runs.
@@ -11490,3 +11495,9 @@ archived: 2026-12-03
 - source_spec: `_bmad-output/implementation-artifacts/spec-dw-1487-bound-manifest-artifact-path-checks.md`
   summary: Convert filesystem races during sealed artifact verification into package diagnostics without aborting validation of later rows.
   evidence: The validator can raise OSError if a valid artifact disappears or loses read access between the existence, stat, and hash operations. An invalid path is rejected before this stage.
+
+## Deferred from: DW-2002 review (2026-12-04)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-dw-2002-observe-ulid-entropy.md`
+  summary: Remove the wall-clock assumption from the ULID timestamp ordering test.
+  evidence: The existing test sleeps for two milliseconds before comparing identifiers. If timestamps do not advance, the cryptographic entropy suffix is not guaranteed to sort in generation order.

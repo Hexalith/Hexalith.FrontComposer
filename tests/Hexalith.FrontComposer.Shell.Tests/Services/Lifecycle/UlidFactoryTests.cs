@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 
 using Hexalith.FrontComposer.Contracts.Lifecycle;
+using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Services.Lifecycle;
 
 using Microsoft.CodeAnalysis;
@@ -58,15 +59,32 @@ public class UlidFactoryTests {
         values.Distinct().Count().ShouldBe(100, "100 parallel NewUlid calls must yield 100 distinct values");
     }
 
-    [Fact]
-    public void UlidFactory_ServiceRegistration_ResolvesAsIUlidFactory() {
-        ServiceCollection services = new();
-        services.AddSingleton<IUlidFactory, UlidFactory>();
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void UlidFactory_ProductionRegistrationUsesOneCryptographicSingleton(bool addShell, bool addEventStore)
+    {
+        ServiceCollection services = [];
+        _ = services.AddLogging();
+        if (addShell)
+        {
+            _ = services.AddHexalithFrontComposerQuickstart();
+        }
 
-        using ServiceProvider sp = services.BuildServiceProvider();
-        IUlidFactory resolved = sp.GetRequiredService<IUlidFactory>();
+        if (addEventStore)
+        {
+            _ = services.AddHexalithEventStore();
+        }
 
-        resolved.ShouldBeOfType<UlidFactory>();
+        using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using IServiceScope firstScope = provider.CreateScope();
+        using IServiceScope secondScope = provider.CreateScope();
+        IUlidFactory resolved = provider.GetServices<IUlidFactory>().ShouldHaveSingleItem();
+
+        resolved.ShouldBeOfType<UlidFactory>().EntropySource.ShouldBeOfType<CSUlidRng>();
+        firstScope.ServiceProvider.GetRequiredService<IUlidFactory>().ShouldBeSameAs(resolved);
+        secondScope.ServiceProvider.GetRequiredService<IUlidFactory>().ShouldBeSameAs(resolved);
     }
 
     [Fact]
@@ -107,8 +125,22 @@ public class UlidFactoryTests {
     }
 
     [Fact]
-    public void NewUlid_EntropyIsCryptographic_NotPredictableFromPriorOutputs() {
-        UlidFactory.EntropySource.ShouldBeOfType<CSUlidRng>();
+    public void NewUlid_EncodesEachPayloadFromItsOwnEntropySource()
+    {
+        byte[] firstPayload = [0x00, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF, 0xFF];
+        byte[] nextPayload = [0xFF, 0xEF, 0xCD, 0xAB, 0x89, 0x67, 0x45, 0x23, 0x01, 0x00];
+        byte[] otherPayload = [0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6, 0x17, 0x28, 0x39, 0x4A];
+        RecordingUlidRng firstEntropy = new(firstPayload, nextPayload);
+        RecordingUlidRng otherEntropy = new(otherPayload);
+        UlidFactory firstFactory = new(firstEntropy);
+        UlidFactory otherFactory = new(otherEntropy);
+
+        NUlid.Ulid.Parse(firstFactory.NewUlid()).ToByteArray()[6..].ShouldBe(firstPayload);
+        NUlid.Ulid.Parse(otherFactory.NewUlid()).ToByteArray()[6..].ShouldBe(otherPayload);
+        NUlid.Ulid.Parse(firstFactory.NewUlid()).ToByteArray()[6..].ShouldBe(nextPayload);
+
+        firstEntropy.RequestCount.ShouldBe(2);
+        otherEntropy.RequestCount.ShouldBe(1);
     }
 
     private static string ProjectRoot() {
