@@ -47,7 +47,8 @@ from typing import Any, NamedTuple
 # 4.4.5: anchor redaction-scan evidence paths to the documented root and depth.
 # 4.4.6: report per-package filesystem failures during sealed artifact verification.
 # 4.4.7: require the selected attestation bundle to be covered by the redaction scan.
-__version__ = "4.4.7"
+# 4.4.8: stabilize date-only fallback diagnostics across Python versions.
+__version__ = "4.4.8"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -1328,6 +1329,25 @@ def parse_approval_bool(value: Any, *, field: str, default: bool = False) -> tup
     return default, f"{field} must be one of {accepted}; actual={sanitize(value)}"
 
 
+def _is_iso_date_only(text: str) -> bool:
+    """Recognize valid ISO calendar and week dates on either side of Python 3.11."""
+    # Use the same separator throughout, and validate actual dates after shape matching.
+    calendar = re.fullmatch(r"([0-9]{4})(-?)([0-9]{2})\2([0-9]{2})", text)
+    week_date = re.fullmatch(r"([0-9]{4})(-?)W([0-9]{2})(?:\2([0-9]))?", text)
+    try:
+        if calendar:
+            year, _, month, day = calendar.groups()
+            dt.date(int(year), int(month), int(day))
+            return True
+        if week_date:
+            year, _, week, weekday = week_date.groups()
+            dt.date.fromisocalendar(int(year), int(week), int(weekday or "1"))
+            return True
+    except ValueError:
+        pass
+    return False
+
+
 def parse_expiry(value: Any) -> tuple[dt.datetime | None, str | None]:
     """Parse a timezone-aware ISO-8601 datetime into a UTC datetime.
 
@@ -1341,11 +1361,8 @@ def parse_expiry(value: Any) -> tuple[dt.datetime | None, str | None]:
     if value is None or str(value).strip() == "":
         return None, "expires_at is missing"
     text = str(value).strip()
-    try:
-        dt.date.fromisoformat(text)
+    if _is_iso_date_only(text):
         return None, "expires_at must be a timezone-aware ISO-8601 datetime; date-only values are interpreted ambiguously across release-owner time zones"
-    except ValueError:
-        pass
     try:
         normalized = text.replace("Z", "+00:00")
         parsed = dt.datetime.fromisoformat(normalized)
@@ -1369,11 +1386,8 @@ def parse_release_timestamp(value: Any, field: str, *, now: dt.datetime) -> tupl
     if value is None or str(value).strip() == "":
         return None, f"{field} is missing"
     text = str(value).strip()
-    try:
-        dt.date.fromisoformat(text)
+    if _is_iso_date_only(text):
         return None, f"{field} must be a timezone-aware ISO-8601 datetime; date-only values are ambiguous"
-    except ValueError:
-        pass
     try:
         parsed = dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:

@@ -5630,7 +5630,8 @@ resolution: Accepted positive approval timestamp skew within the existing five-m
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-19, round 9)"), 2026-08-27
 location: eng/release_evidence.py:1057-1067
 reason: **CR-12-4-Def60 — `parse_release_timestamp` date-only short-circuit relies on Python-version-specific parsing:** Blind Hunter BH-012 — `dt.date.fromisoformat("20260519")` raises ValueError in Python <3.11. CI uses 3.12; pick up if Python downgrade is considered. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:1057-1067`.
-status: open
+status: done 2026-12-04
+resolution: Recognize ISO calendar and week dates consistently across Python versions, and verify date-only fallback timestamps block publication without changing valid datetime rules.
 
 ### DW-1520: `fallback_complete` evidence-root prefix detection uses `.name` (last component): Blind Hunter BH-013 — collides with directories sharing the leaf name (e.g., `work` dir + `work/foo.md`). Production evidence-root is conventionally `release-evidence`; collisions unlikely. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:1566-1574`.
 

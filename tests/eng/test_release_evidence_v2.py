@@ -92,6 +92,84 @@ def _write_json(path: pathlib.Path, value: object) -> None:
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+class ReleaseTimestampParsingTests(unittest.TestCase):
+    now = dt.datetime(2026, 5, 19, 12, tzinfo=dt.timezone.utc)
+
+    def test_calendar_and_week_dates_report_date_only_diagnostics(self) -> None:
+        for value in (" 2026-05-19 ", "20260519", "2024-02-29", "20240229",
+                      "2026-W21", "2026W21", "2026-W21-2", "2026W212",
+                      "2020-W53-7", "2020W537"):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    (None, "approved_at must be a timezone-aware ISO-8601 datetime; date-only values are ambiguous"),
+                    HELPER.parse_release_timestamp(value, "approved_at", now=self.now),
+                )
+                self.assertEqual(
+                    (None, "expires_at must be a timezone-aware ISO-8601 datetime; date-only values are interpreted ambiguously across release-owner time zones"),
+                    HELPER.parse_expiry(value),
+                )
+
+    def test_date_only_diagnostics_do_not_depend_on_python_311_date_parsing(self) -> None:
+        class LegacyDate(dt.date):
+            @classmethod
+            def fromisoformat(cls, value: str) -> dt.date:
+                if len(value) != 10 or value[4] != "-" or value[7] != "-":
+                    raise ValueError("Python 3.10 supports only extended calendar dates")
+                return super().fromisoformat(value)
+
+        with unittest.mock.patch.object(HELPER.dt, "date", LegacyDate):
+            for value in ("20260519", "2020-W53-7"):
+                with self.subTest(value=value):
+                    self.assertEqual(
+                        (None, "approved_at must be a timezone-aware ISO-8601 datetime; date-only values are ambiguous"),
+                        HELPER.parse_release_timestamp(value, "approved_at", now=self.now),
+                    )
+                    self.assertEqual(
+                        (None, "expires_at must be a timezone-aware ISO-8601 datetime; date-only values are interpreted ambiguously across release-owner time zones"),
+                        HELPER.parse_expiry(value),
+                    )
+
+    def test_invalid_calendar_and_week_dates_do_not_get_date_only_diagnostics(self) -> None:
+        for value in ("2026-02-29", "20260229", "2026-W00-1", "2026W218", "2026-W212", "2026W21-2",
+                      "2021-W53-1", "2021W531", "9999-W52-7",
+                      "2026-05", "2026-139", "２０２６０５１９"):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    (None, f"approved_at must be a timezone-aware ISO-8601 datetime; actual={HELPER.sanitize(value)}"),
+                    HELPER.parse_release_timestamp(value, "approved_at", now=self.now),
+                )
+                self.assertEqual(
+                    (None, f"expires_at must be a timezone-aware ISO-8601 datetime; actual={HELPER.sanitize(value)}"),
+                    HELPER.parse_expiry(value),
+                )
+
+    def test_real_datetimes_keep_utc_offset_and_future_tolerance_rules(self) -> None:
+        tolerance = dt.timedelta(minutes=5)
+        for value, expected in (
+            ("2026-05-19T12:00:00Z", self.now),
+            (" 2026-05-19T13:30:00+01:30 ", self.now),
+            ("2026-05-19T08:05:00-04:00", self.now + tolerance),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    (expected, None), HELPER.parse_release_timestamp(value, "approved_at", now=self.now),
+                )
+                self.assertEqual((expected, None), HELPER.parse_expiry(value))
+
+        self.assertEqual(
+            (None, "approved_at must not be in the future"),
+            HELPER.parse_release_timestamp("2026-05-19T12:05:00.000001Z", "approved_at", now=self.now),
+        )
+        self.assertEqual(
+            (None, "approved_at must include a timezone offset or Z suffix"),
+            HELPER.parse_release_timestamp("2026-05-19T12:00:00", "approved_at", now=self.now),
+        )
+        self.assertEqual(
+            (None, "expires_at must include a timezone offset or Z suffix"),
+            HELPER.parse_expiry("2026-05-19T12:00:00"),
+        )
+
+
 class ReleaseEvidenceV2Tests(unittest.TestCase):
     def setUp(self) -> None:
         self._temporary = tempfile.TemporaryDirectory()
@@ -2051,6 +2129,34 @@ class ReleaseEvidenceCliInputTests(unittest.TestCase):
                         (False, f"{field} is out of range when converted to UTC"),
                         HELPER.fallback_complete({**fallback, field: timestamp}),
                     )
+
+    def test_date_only_fallback_timestamp_blocks_publish_authorization(self) -> None:
+        fixtures = json.loads(
+            (REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json").read_text(encoding="utf-8"),
+        )
+        approved = next(case["override"] for case in fixtures["cases"] if case["name"] == "approved-fallback")
+        now = dt.datetime(2026, 5, 19, 12, tzinfo=dt.timezone.utc)
+        evidence = HELPER.deep_merge(fixtures["base_evidence"], approved)
+        fallback = evidence["attestation"]["fallback"]
+        fallback["approved_at"] = now.isoformat()
+        fallback["expires_at"] = (now + dt.timedelta(days=1)).isoformat()
+
+        with unittest.mock.patch.object(HELPER.dt, "datetime", wraps=dt.datetime) as clock:
+            clock.now.return_value = now
+            baseline = HELPER.classify_release_payload(evidence, self.root, verify_drift=False)
+            self.assertIs(True, baseline["publish_authorized"])
+
+            for field in ("approved_at", "expires_at"):
+                with self.subTest(field=field):
+                    date_only_evidence = copy.deepcopy(evidence)
+                    date_only_evidence["attestation"]["fallback"][field] = "20260519"
+                    decision = HELPER.classify_release_payload(date_only_evidence, self.root, verify_drift=False)
+                    self.assertEqual("blocked", decision["classification"])
+                    self.assertIs(False, decision["publish_authorized"])
+                    self.assertTrue(any(
+                        reason.startswith(f"{field} ") and "date-only values" in reason
+                        for reason in decision["grouped_reasons"]["blocking"]
+                    ), decision["grouped_reasons"]["blocking"])
 
     def test_future_fallback_approval_skew_is_audited_without_changing_readiness(self) -> None:
         fixtures = json.loads(
