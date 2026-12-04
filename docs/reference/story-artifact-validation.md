@@ -217,8 +217,8 @@ The strict report keeps commit classification separate from path ownership:
 | `owned` | Subject matches the story and every touched path is listed. | Yes |
 | `interleaved` | Subject matches the story but at least one touched path is unlisted. This is a hard failure. | Yes, listed paths only |
 | `unmapped` | Subject does not match the story but touches a listed path. This is a hard failure unless an allowed non-owning disposition applies. | No |
-| `shared` | An exact declared non-matching commit belongs to shared work. It may classify an otherwise `unmapped` commit; matching commits remain `owned` or `interleaved`. | No |
-| `process` | An exact declared non-matching commit belongs to workflow-only work. It has the same non-owning boundary as `shared`. | No |
+| `shared` | A declared non-matching commit belongs to shared work. It may classify an otherwise `unmapped` commit only when backed by the immutable historical record. Matching commits remain `owned` or `interleaved`. | No |
+| `process` | A declared non-matching commit belongs to workflow-only work. It has the same non-owning authorization boundary as `shared`. | No |
 | `bootstrap-owned` | A repository-code-authorized historical recovery. Story prose cannot create this authority. | Yes, authorized listed paths only |
 | `historical-owned` | The separately maintainer-authorized Story 13.7 recovery for two exact commits. It is assigned by code, never by a story declaration. | Yes, immutable authorized listed paths only |
 | `unrelated` | Subject does not match and no touched path is listed. | No |
@@ -314,9 +314,18 @@ other level is reported rather than honoured. Inside the section, a line carryin
 delimiter or a full SHA is a declaration and must satisfy the grammar exactly; anything
 else is explanatory prose and is ignored.
 
-A listed path that only a declared `shared` or `process` commit touched is explained by
-that declaration: it is reported as `listed-unowned` and is not also reported as a File
-List entry without a matching change.
+A new `shared` or `process` declaration may only classify a commit or merge resolution
+that does not touch the story's File List. This check uses the raw Git paths, before
+any exclusions. A declaration on a story-matching commit stays inert.
+
+The validator can replay overlapping declarations from one code-pinned, pre-policy
+snapshot. The pinned story artifact must be at the same path and match the current
+story identity, canonical declared and resolved baseline, and exact declaration
+SHA, kind and reason. The intersection with the current File List must not extend
+beyond the paths listed in the pinned artifact. If the record is unavailable or
+differs, validation fails. The unavailable-record diagnostic names the full pinned
+revision to look for in a shallow checkout. An authorized historical overlap is
+reported as `listed-unowned` and explains the File List entry without granting ownership.
 
 `bootstrap-owned` is not a general grammar extension. It is accepted only when the
 validator itself authorizes the exact artifact, story ID, baseline, commit topology,
@@ -330,8 +339,7 @@ reconciliation evidence in either half.
 Merge rows contain the paths whose final Git entry differs from every parent.
 This includes edits made during the merge and automatic combinations of changes
 to the same file. Inherited paths remain on their original commit rows. A listed
-resolution can satisfy the File List under the usual ownership rules. A reasoned
-`shared` or `process` declaration can explain a nonmatching merge's resolution.
+resolution can satisfy the File List under the usual ownership rules. An authorized `shared` or `process` declaration can explain a nonmatching merge's resolution.
 A declaration on a merge with no resolution paths fails validation. A story-matching
 merge that resolves an unlisted, nonexcluded path still fails as `interleaved`.
 

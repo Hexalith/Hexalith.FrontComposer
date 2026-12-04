@@ -2013,15 +2013,11 @@ class CommitScopeEvidenceTests(unittest.TestCase):
             baseline = init_repo(root)
             shared = commit_files(root, "build: shared fixture", {"src/shared.txt": "shared\n"})
             process = commit_files(root, "docs: process fixture", {"src/process.txt": "process\n"})
-            owned = commit_files(
-                root,
-                "fix(9.7): own disposed paths",
-                {"src/shared.txt": "shared owned\n", "src/process.txt": "process owned\n"},
-            )
+            owned = commit_files(root, "fix(9.7): own delivery", {"src/owned.txt": "owned\n"})
             self.write_story(
                 root,
                 baseline,
-                ["src/shared.txt", "src/process.txt"],
+                ["src/owned.txt"],
                 dispositions=(
                     f"- `{shared}` | `shared` | shared infrastructure update\n"
                     f"- `{process}` | `process` | review transition"
@@ -2043,12 +2039,9 @@ class CommitScopeEvidenceTests(unittest.TestCase):
                 result.stdout.index(process_row) : result.stdout.index(owned_row)
             ]
             owned_report = result.stdout[result.stdout.index(owned_row) :]
-            self.assertIn("listed-unowned | src/shared.txt", shared_report)
-            self.assertIn("listed-unowned | src/process.txt", process_report)
-            self.assertNotIn("      - owned | src/shared.txt", shared_report)
-            self.assertNotIn("      - owned | src/process.txt", process_report)
-            self.assertIn("      - owned | src/shared.txt", owned_report)
-            self.assertIn("      - owned | src/process.txt", owned_report)
+            self.assertIn("      - unowned | src/shared.txt", shared_report)
+            self.assertIn("      - unowned | src/process.txt", process_report)
+            self.assertIn("      - owned | src/owned.txt", owned_report)
 
     def test_malformed_stale_or_empty_dispositions_fail_closed(self) -> None:
         declarations = (
@@ -2079,11 +2072,11 @@ class CommitScopeEvidenceTests(unittest.TestCase):
             root = Path(temp)
             baseline = init_repo(root)
             shared = commit_files(root, "build: shared fixture", {"src/shared.txt": "shared\n"})
-            commit_files(root, "fix(9.7): own shared path", {"src/shared.txt": "owned\n"})
+            commit_files(root, "fix(9.7): own delivery", {"src/owned.txt": "owned\n"})
             self.write_story(
                 root,
                 baseline,
-                ["src/shared.txt"],
+                ["src/owned.txt"],
                 dispositions=(
                     "These declarations keep non-owning commits visible in the report.\n\n"
                     f"- `{shared}` | `shared` | shared infrastructure update\n\n"
@@ -2231,14 +2224,14 @@ class CommitScopeEvidenceTests(unittest.TestCase):
             )
             commit_files(
                 root,
-                "fix(9.7): own shared path",
-                {"src/shared.txt": "owned\n"},
+                "fix(9.7): own delivery",
+                {"src/owned.txt": "owned\n"},
             )
             reason = "unsafe | line\u2028paragraph\u2029\x1b[31m disposition reason"
             self.write_story(
                 root,
                 baseline,
-                ["src/shared.txt"],
+                ["src/owned.txt"],
                 dispositions=f"- `{candidate}` | `shared` | {reason}",
             )
 
@@ -2461,8 +2454,10 @@ class CommitScopeEvidenceTests(unittest.TestCase):
             ("fix(9.7): resolve", "", True, "owned", "owned", 0),
             ("fix(9.7): resolve", "shared", False, "interleaved", "unowned", 1),
             ("Merge side", "", True, "unmapped", "listed-unowned", 1),
-            ("Merge side", "shared", True, "shared", "listed-unowned", 0),
-            ("Merge side", "process", True, "process", "listed-unowned", 0),
+            ("Merge side", "shared", True, "unmapped", "listed-unowned", 1),
+            ("Merge side", "process", True, "unmapped", "listed-unowned", 1),
+            ("Merge side", "shared", False, "shared", "unowned", 0),
+            ("Merge side", "process", False, "process", "unowned", 0),
         ]
         for subject, declaration, listed, classification, label, status in cases:
             with self.subTest(subject=subject, declaration=declaration, listed=listed), tempfile.TemporaryDirectory() as temp:
@@ -2508,7 +2503,8 @@ class CommitScopeEvidenceTests(unittest.TestCase):
                 self.assertNotIn("side.txt", merge_section)
                 if classification == "interleaved":
                     self.assertIn(f"ignored-declaration={declaration}", merge_section)
-                self.assertNotIn("File List entries with no matching", text.stderr)
+                if declaration and listed and classification == "unmapped":
+                    self.assertIn(f"unauthorized {declaration} disposition", text.stderr)
 
     def test_conflict_resolution_paths_must_differ_from_every_parent(self) -> None:
         for resolution, expected in (("third", ["README.md"]), ("main", []), ("side", [])):
@@ -3272,8 +3268,7 @@ class CommitScopeEvidenceTests(unittest.TestCase):
             self.assertNotIn("interleaved", result.stdout)
             self.assertNotIn("interleaved story commit", result.stderr)
 
-    def test_declared_non_owning_listed_paths_are_not_unexplained_extras(self) -> None:
-        """A declared non-owning commit explains its listed paths without owning them."""
+    def test_new_non_owning_disposition_cannot_explain_away_listed_overlap(self) -> None:
         for kind in ("shared", "process"):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
@@ -3290,14 +3285,65 @@ class CommitScopeEvidenceTests(unittest.TestCase):
                 )
 
                 result = self.validate(root)
+                excluded = self.validate(root, excludes=("src/declared.txt",))
 
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn("listed-unowned | src/declared.txt", result.stdout)
-                self.assertNotIn(
-                    "owned | src/declared.txt",
-                    result.stdout.replace("listed-unowned | src/declared.txt", ""),
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f"{declared} | story-id=no-match | disposition=unmapped", result.stdout)
+                self.assertIn(f"unauthorized {kind} disposition", result.stderr)
+                self.assertIn("unmapped story delivery commit", result.stderr)
+                self.assertNotEqual(excluded.returncode, 0, excluded.stdout + excluded.stderr)
+                self.assertIn(f"unauthorized {kind} disposition", excluded.stderr)
+                self.assertIn("excluded | src/declared.txt", excluded.stdout)
+
+    def test_historical_disposition_replays_only_the_archived_overlap(self) -> None:
+        for kind in ("shared", "process"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                original = init_repo(root)
+                baseline = commit_files(root, "docs: baseline marker", {"base.txt": "base"})
+                declared = commit_files(
+                    root, "build: non-owning fixture",
+                    {"src/declared.txt": "declared", "src/unlisted.txt": "unlisted"},
                 )
-                self.assertNotIn("no matching story-owned change", result.stderr)
+                self.write_story(
+                    root, baseline, ["src/declared.txt"],
+                    dispositions=f"- `{declared}` | `{kind}` | audited historical reason",
+                )
+                story = root / self.story_path
+                archived = commit_files(
+                    root, "docs: seal historical declarations",
+                    {self.story_path: story.read_text(encoding="utf-8")},
+                )
+                metadata = VALIDATOR_MODULE.parse_story_metadata(story)
+                copied_story = story.with_name("9-7-copy.md")
+                changes = (
+                    (archived, baseline, story, metadata, kind),
+                    ("0" * 40, baseline, story, metadata, "unmapped"),
+                    (archived, baseline, copied_story, metadata, "unmapped"),
+                    (archived, original, story, metadata, "unmapped"),
+                    (archived, baseline, story, replace(metadata, baseline_commit=baseline[:12]), "unmapped"),
+                    (archived, baseline, story, replace(metadata, story_id="9.8"), "unmapped"),
+                    (archived, baseline, story, replace(metadata,
+                        file_list={**metadata.file_list, "src/unlisted.txt": ""}), "unmapped"),
+                    (archived, baseline, story, replace(metadata,
+                        commit_scope_dispositions={declared: (kind, "edited reason")}), "unmapped"),
+                )
+                for pin, base, current_story, current_metadata, expected in changes:
+                    with mock.patch.object(VALIDATOR_MODULE, "NON_OWNING_DISPOSITION_HISTORY", pin):
+                        evidence, failures = VALIDATOR_MODULE.collect_commit_scope_evidence(
+                            root, base, declared, current_metadata, current_story,
+                        )
+                    self.assertIsNotNone(evidence, failures)
+                    decision = next(commit for commit in evidence.commits if commit.sha == declared)
+                    self.assertEqual(decision.classification, expected, failures)
+                    labels = dict(VALIDATOR_MODULE.labelled_commit_paths(decision, current_metadata.file_list))
+                    self.assertEqual(labels["src/declared.txt"], "listed-unowned")
+                    if expected == kind:
+                        self.assertEqual(failures, [])
+                    else:
+                        self.assertTrue(any(f"unauthorized {kind} disposition" in row for row in failures), failures)
+                    if pin != archived:
+                        self.assertIn(f"archived story unavailable at {pin}", "\n".join(failures))
 
     def test_strict_mode_without_a_derivable_story_identity_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

@@ -305,6 +305,9 @@ OWNERSHIP_CONTRIBUTING_CLASSIFICATIONS = frozenset(
 # accounted for — the story explained the commit — so it must not also be reported as a
 # File List entry with no matching change. It still contributes no ownership.
 NON_OWNING_DECLARED_CLASSIFICATIONS = frozenset({"shared", "process"})
+# One migration snapshot of the pre-policy declarations. The current story can
+# replay a declaration here but cannot add a historical authorization.
+NON_OWNING_DISPOSITION_HISTORY = "eceed0d8f1e513ee1643327642e715ceac5b701b"
 # Story 9.7 only. Follow the retirement trigger and replay in
 # docs/reference/story-artifact-validation.md#retiring-story-97-bootstrap-authorization.
 BOOTSTRAP_OWNED_STORY_ID = "9.7"
@@ -1815,10 +1818,14 @@ def parse_story_metadata(story: Path) -> StoryMetadata:
         # A story artifact this tool cannot read is a validation result, not a crash:
         # the same boundary already applied to commit subjects and NUL-delimited paths.
         return empty_story_metadata([f"story artifact cannot be read as UTF-8 text: {exc}"])
+    return parse_story_text_metadata(text, story.name)
+
+
+def parse_story_text_metadata(text: str, filename: str) -> StoryMetadata:
     frontmatter, frontmatter_failures, invalid_frontmatter_keys = extract_frontmatter(text)
     semantic_lines, structure_failures = scan_semantic_lines(text)
     body = index_story_body(semantic_lines)
-    story_id, story_id_failures = resolve_story_id(frontmatter, body.first_h1, story.name)
+    story_id, story_id_failures = resolve_story_id(frontmatter, body.first_h1, filename)
     if "story_id" in invalid_frontmatter_keys:
         story_id = ""
     checked_tasks, checked_task_failures, checked_task_notices = collect_checked_tasks(body.task_items)
@@ -2905,6 +2912,19 @@ def collect_commit_paths(root: Path, shas: list[str]) -> dict[str, list[str]]:
     return paths
 
 
+def load_non_owning_disposition_history(root: Path, story_path: str) -> StoryMetadata | None:
+    try:
+        archived = run_git_checked_bytes(
+            root,
+            ["git", "--no-replace-objects", "cat-file", "blob",
+             f"{NON_OWNING_DISPOSITION_HISTORY}:{story_path}"],
+            "reading the immutable non-owning disposition record",
+        )
+        return parse_story_text_metadata(archived.stdout.decode("utf-8"), Path(story_path).name)
+    except (RuntimeError, UnicodeDecodeError):
+        return None
+
+
 def collect_commit_scope_evidence(
     root: Path,
     base_ref: str,
@@ -3011,6 +3031,11 @@ def collect_commit_scope_evidence(
     merges: list[CommitEvidence] = []
     listed = set(metadata.file_list)
     story_path = story.relative_to(root).as_posix()
+
+    @lru_cache(maxsize=1)
+    def archived_non_owning_dispositions() -> StoryMetadata | None:
+        return load_non_owning_disposition_history(root, story_path)
+
     bootstrap_declaration_count = sum(
         1
         for kind, _ in metadata.commit_scope_dispositions.values()
@@ -3076,6 +3101,34 @@ def collect_commit_scope_evidence(
                 for failure in authorization_failures
             )
             historical_authorized = not authorization_failures
+
+        if (disposition and disposition[0] in NON_OWNING_DECLARED_CLASSIFICATIONS
+                and not matches and not historical_authorized):
+            # Exclusions affect reporting and reconciliation, not whether mutable
+            # story prose may explain away a listed path in the first place.
+            overlap = listed.intersection(paths)
+            if overlap:
+                archived = archived_non_owning_dispositions()
+                if not (
+                    archived is not None
+                    and not archived.metadata_failures
+                    and not archived.commit_scope_disposition_failures
+                    and archived.story_id == metadata.story_id
+                    and archived.baseline_commit == metadata.baseline_commit == baseline
+                    and archived.commit_scope_dispositions.get(sha) == disposition
+                    and overlap.issubset(archived.file_list)
+                ):
+                    failures.append(
+                        f"unauthorized {disposition[0]} disposition for {sha}: "
+                        "a non-owning declaration touching listed paths requires an exact "
+                        "immutable historical declaration with no expanded overlap: "
+                        + ", ".join(format_git_path(path) for path in sorted(overlap))
+                        + (
+                            f"; archived story unavailable at {NON_OWNING_DISPOSITION_HISTORY}"
+                            if archived is None else ""
+                        )
+                    )
+                    disposition = None
 
         if is_merge and not paths:
             classification = "no-resolution"
