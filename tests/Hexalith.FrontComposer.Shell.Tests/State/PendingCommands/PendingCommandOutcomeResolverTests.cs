@@ -81,6 +81,31 @@ public sealed class PendingCommandOutcomeResolverTests {
         entry.CreatedAt.ShouldBe(s_observedAt);
     }
 
+    /// <summary>Preserves the resolver's local fallback and server observation timestamps without sorting by them.</summary>
+    [Fact]
+    public void SnapshotOrdersHostAndServerObservationsByPublication()
+    {
+        const string secondMessageId = "01BRZ3NDEKTSV4RRFFQ69G5FAV";
+        ILifecycleStateService lifecycle = Substitute.For<ILifecycleStateService>();
+        FakeTimeProvider time = new(s_observedAt);
+        using NewItemIndicatorStateService indicators = new(time);
+        using PendingCommandOutcomeResolver sut = Create(lifecycle, out PendingCommandStateService state, indicators, time);
+        state.Register(Registration()).Status.ShouldBe(PendingCommandRegistrationStatus.Registered);
+        state.Register(Registration(SecondCorrelationId, secondMessageId, entityKey: "counter-2"))
+            .Status.ShouldBe(PendingCommandRegistrationStatus.Registered);
+
+        sut.Resolve(Outcome(MessageId)).Status.ShouldBe(PendingCommandOutcomeResolutionStatus.Resolved);
+        time.Advance(TimeSpan.FromSeconds(2));
+        DateTimeOffset skewedServerTime = s_observedAt.AddSeconds(-1);
+        sut.Resolve(Outcome(secondMessageId, skewedServerTime) with { EntityKey = "counter-2" })
+            .Status.ShouldBe(PendingCommandOutcomeResolutionStatus.Resolved);
+
+        indicators.Snapshot("counter-counts").ShouldBe([
+            new NewItemIndicatorEntry("counter-counts", "counter-1", MessageId, s_observedAt),
+            new NewItemIndicatorEntry("counter-counts", "counter-2", secondMessageId, skewedServerTime),
+        ]);
+    }
+
     [Fact]
     public void Resolve_DuplicateTerminalObservation_DoesNotResetIndicatorTtl() {
         ILifecycleStateService lifecycle = Substitute.For<ILifecycleStateService>();

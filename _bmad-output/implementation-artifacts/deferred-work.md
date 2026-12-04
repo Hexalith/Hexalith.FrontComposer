@@ -5946,7 +5946,8 @@ decision: 2026-11-29 Skipped. FluentDataGrid 5.1.0 owns row generation and has n
 origin: migrated from legacy ledger ("Deferred from: code review of story-9.2 (2026-07-05)"), 2026-08-27
 location: src/Hexalith.FrontComposer.Shell/State/PendingCommands/PendingCommandOutcomeResolver.cs:182
 reason: **CR-9-2-Def02 — `CreatedAt` ordering mixes trusted server `ObservedAt` with local clock:** indicators stamped from EventStore `ObservedAt` and indicators stamped from the local `TimeProvider` are sorted together in `Snapshot.OrderBy(CreatedAt)`; under EventStore↔host clock skew, badge display order can be slightly off. TTL is driven by the local timer regardless, so no correctness impact. Cosmetic. Owner: Shell state maintainer. Evidence: `src/Hexalith.FrontComposer.Shell/State/PendingCommands/PendingCommandOutcomeResolver.cs:182`.
-status: open
+status: done 2026-12-04
+resolution: Order active indicators by local acceptance while retaining original timestamps, scope, and expiry.
 
 ### DW-1571: Spurious indicator lingers ≤10s for an already-visible row / `IdempotentConfirmed` replay: the producer adds on any `Resolved`+`Confirmed`/`IdempotentConfirmed` outcome while dismissal is edge-triggered, so a badge can show for a row already on-screen until the 10s TTL. Self-heals; accepted (first-review Decision #2). Owner: Shell state maintainer. Evidence: `src/Hexalith.FrontComposer.Shell/State/PendingCommands/PendingCommandOutcomeResolver.cs:194`.
 

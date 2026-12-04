@@ -32,9 +32,10 @@ public interface INewItemIndicatorStateService : IDisposable {
     /// notification for that view.
     /// </para>
     /// <para>
-    /// The winner is whichever call enters the implementation's critical section first, not the one
-    /// carrying the earliest <see cref="NewItemIndicatorEntry.CreatedAt"/>. Producers decide
-    /// eligibility and publish outside their own locks, so decision order and arrival order can differ.
+    /// The winning call is the first to install its entry successfully inside the critical section,
+    /// not the one carrying the earliest <see cref="NewItemIndicatorEntry.CreatedAt"/>. Producers
+    /// decide eligibility and publish outside their own locks. Timer creation may also reenter the
+    /// state service before installation, so call order and acceptance order can differ.
     /// </para>
     /// <para>
     /// The row re-opens as soon as the active entry leaves the set — through lifetime expiry,
@@ -45,6 +46,13 @@ public interface INewItemIndicatorStateService : IDisposable {
     /// </remarks>
     void Add(NewItemIndicatorEntry entry);
 
+    /// <summary>Returns the active entries for the specified view.</summary>
+    /// <param name="viewKey">The view whose current entries are requested.</param>
+    /// <returns>The view's active indicator entries.</returns>
+    /// <remarks>
+    /// The built-in service returns entries in the order it accepted them into active state.
+    /// <see cref="NewItemIndicatorEntry.CreatedAt"/> remains observation provenance, not a sort key.
+    /// </remarks>
     IReadOnlyList<NewItemIndicatorEntry> Snapshot(string viewKey);
 
     void DismissForFilterChange(string viewKey);

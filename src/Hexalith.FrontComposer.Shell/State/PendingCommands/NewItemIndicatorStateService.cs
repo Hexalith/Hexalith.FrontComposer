@@ -19,6 +19,7 @@ public sealed class NewItemIndicatorStateService : INewItemIndicatorStateService
     private readonly SnapshotPublisher<IReadOnlyList<string>> _publisher;
     private (string Tenant, string User)? _scopeSnapshot;
     private long _generationCounter;
+    private long _publicationCounter;
     private bool _disposed;
 
     public NewItemIndicatorStateService(TimeProvider? time = null)
@@ -125,9 +126,12 @@ public sealed class NewItemIndicatorStateService : INewItemIndicatorStateService
                     // service, publish into a different scope, or displace a reentrant winner.
                     if (!_disposed && _scopeSnapshot == currentScope)
                     {
-                        suppressed = !_entries.TryAdd(key, new TrackedEntry(entry, uninstalledTimer, generation));
+                        // Sequence acceptance after any reentrant timer creation, not when it starts.
+                        long publicationOrder = _publicationCounter + 1;
+                        suppressed = !_entries.TryAdd(key, new TrackedEntry(entry, uninstalledTimer, generation, publicationOrder));
                         if (!suppressed)
                         {
+                            _publicationCounter = publicationOrder;
                             uninstalledTimer = null;
                             _ = affectedViewKeys.Add(entry.ViewKey);
                         }
@@ -189,9 +193,9 @@ public sealed class NewItemIndicatorStateService : INewItemIndicatorStateService
             else
             {
                 snapshot = [.. _entries.Values
-                    .Select(static tracked => tracked.Entry)
-                    .Where(entry => string.Equals(entry.ViewKey, viewKey, StringComparison.Ordinal))
-                    .OrderBy(static entry => entry.CreatedAt)];
+                    .Where(tracked => string.Equals(tracked.Entry.ViewKey, viewKey, StringComparison.Ordinal))
+                    .OrderBy(static tracked => tracked.PublicationOrder)
+                    .Select(static tracked => tracked.Entry)];
             }
         }
 
@@ -442,7 +446,7 @@ public sealed class NewItemIndicatorStateService : INewItemIndicatorStateService
         }
     }
 
-    private sealed record TrackedEntry(NewItemIndicatorEntry Entry, ITimer Timer, long Generation);
+    private sealed record TrackedEntry(NewItemIndicatorEntry Entry, ITimer Timer, long Generation, long PublicationOrder);
 
     private sealed record TimerState(
         NewItemIndicatorStateService Owner,

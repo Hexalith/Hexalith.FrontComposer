@@ -129,6 +129,81 @@ public sealed class FcNewItemIndicatorTests : LayoutComponentTestBase {
         notifications.ShouldBe(1);
     }
 
+    /// <summary>Source time remains provenance and does not sort or expire indicators.</summary>
+    [Fact]
+    public void SnapshotOrdersSkewedAndTiedTimestampsByPublication()
+    {
+        FakeTimeProvider time = new(new DateTimeOffset(2026, 4, 26, 12, 0, 0, TimeSpan.Zero));
+        using NewItemIndicatorStateService sut = new(time);
+        DateTimeOffset localTime = time.GetUtcNow();
+        NewItemIndicatorEntry first = new("view-1", "counter-1", "message-1", localTime);
+        NewItemIndicatorEntry skewed = new("view-1", "counter-2", "message-2", localTime.AddSeconds(-1));
+        NewItemIndicatorEntry tied = new("view-1", "counter-3", "message-3", localTime);
+
+        sut.Add(first);
+        time.Advance(TimeSpan.FromSeconds(2));
+        sut.Add(skewed);
+        sut.Add(tied);
+
+        sut.Snapshot("view-1").ShouldBe([first, skewed, tied]);
+        time.Advance(TimeSpan.FromSeconds(8));
+
+        sut.Snapshot("view-1").ShouldBe([skewed, tied]);
+        NewItemIndicatorEntry reopened = first with { MessageId = "message-4" };
+        sut.Add(reopened);
+        sut.Snapshot("view-1").ShouldBe([skewed, tied, reopened]);
+
+        time.Advance(TimeSpan.FromSeconds(2));
+        sut.Snapshot("view-1").ShouldBe([reopened]);
+        time.Advance(TimeSpan.FromSeconds(8));
+        sut.Snapshot("view-1").ShouldBeEmpty();
+    }
+
+    /// <summary>Reentrant additions are ordered by installation rather than the timer generation allocated at entry.</summary>
+    [Fact]
+    public void SnapshotOrdersReentrantAddByAcceptance()
+    {
+        RecordingTimerTimeProvider time = new(false, false);
+        using NewItemIndicatorStateService sut = new(time);
+        NewItemIndicatorEntry outer = new("view-1", "counter-1", "message-1", time.GetUtcNow());
+        NewItemIndicatorEntry inner = new("view-1", "counter-2", "message-2", time.GetUtcNow());
+
+        time.BeforeCreate = () =>
+        {
+            time.BeforeCreate = null;
+            sut.Add(inner);
+        };
+        sut.Add(outer);
+
+        sut.Snapshot("view-1").ShouldBe([inner, outer]);
+    }
+
+    /// <summary>Verifies that a nested install suppresses the outer add for the same row.</summary>
+    [Fact]
+    public void ReentrantSameRowKeepsTheInstalledWinner()
+    {
+        RecordingTimerTimeProvider time = new(false, false);
+        using NewItemIndicatorStateService sut = new(time);
+        NewItemIndicatorEntry outer = new("view-1", "counter-1", "message-1", time.GetUtcNow());
+        NewItemIndicatorEntry inner = outer with { MessageId = "message-2" };
+        int notifications = 0;
+        using IDisposable subscription = sut.Subscribe("view-1", () => notifications++);
+
+        time.BeforeCreate = () =>
+        {
+            time.BeforeCreate = null;
+            sut.Add(inner);
+        };
+        sut.Add(outer);
+
+        time.Timers.Count.ShouldBe(2);
+        time.Timers[0].DisposeCount.ShouldBe(0);
+        time.Timers[1].DisposeCount.ShouldBe(1);
+        time.Timers[1].Fire();
+        sut.Snapshot("view-1").ShouldHaveSingleItem().ShouldBe(inner);
+        notifications.ShouldBe(1);
+    }
+
     [Fact]
     public void State_SecondMessageForActiveRow_KeepsFirstProvenanceAndOriginalExpiry() {
         // Story 9.6 — first-wins: a later distinct material command targeting an already-active
