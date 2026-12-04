@@ -9640,9 +9640,18 @@ Reconfirmed existing open items without new ids: bind transition message IDs to 
 - source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-13-2-make-shell-navigation-and-route-focus-deterministic.md`
   summary: Supply a working sign-in challenge route for the Counter sample when its account menu is visible.
   evidence: Counter.Web has no authentication challenge endpoint, so the existing account menu sign-in link to `/authentication/challenge` fails in that sample; the link and sample authentication setup predate Story 13.2.
-- source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-13-2-make-shell-navigation-and-route-focus-deterministic.md`
-  summary: Hide an orphan navigation context's flyout when all registered entries are policy-hidden.
-  evidence: The pre-existing orphan branch in `FrontComposerNavigation.razor` renders a flyout trigger without checking whether any of its entries pass authorization; a policy-only orphan context can open an empty menu.
+### DW-2033: Hide an orphan navigation context's flyout when all registered entries are policy-hidden.
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-13-2-make-shell-navigation-and-route-focus-deterministic.md`
+reason: The pre-existing orphan branch in `FrontComposerNavigation.razor` renders a flyout trigger without checking whether any of its entries pass authorization; a policy-only orphan context can open an empty menu.
+status: done 2026-12-04
+resolution: Gate orphan menu, trigger and tooltip on the presence of a policy-visible entry. Preserve disabled explanations, mixed menus and the ungated direct-navigation path.
+
+- source_spec: `spec-dw-2033.md`
+  summary: Verify whether independently delayed child authorization can momentarily expose an empty navigation flyout.
+  evidence: The shared any-policy gate and item-level AuthorizeViews evaluate separately. A deliberately delayed nested policy handler in a real navigation host would settle whether the trigger is actionable before any allowed item is ready.
+
 - source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-12-2-select-a-substitute-adopter.md`
   summary: Restate PRD section 8.2 (Readiness Program Status) from `sprint-status.yaml`, including Epic 12 and the later epics it omits.
   evidence: The PRD section 10 risk mitigation says section 8.2 "is restated from `sprint-status.yaml` on every update", but section 8.2 still carries its 2026-09-22 snapshot and has no Epic 12 line. The 2026-09-26 and 2026-09-27 PRD updates did not restate it.

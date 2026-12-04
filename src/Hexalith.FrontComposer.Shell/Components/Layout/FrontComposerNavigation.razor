@@ -211,48 +211,53 @@
 
         @if (soleHref is null)
         {
-            <FluentMenu @key="@($"fc-nav-flyout-{orphanBc}")"
-                        id="@menuId"
-                        PersistOnItemClick="false">
-                <FluentMenuButton @key="@($"fc-nav-tile-{orphanBc}")"
-                                  id="@anchorId"
-                                  Appearance="@ButtonAppearance.Subtle"
-                                  Class="@ContextTileClass(activeContext)"
-                                  Title="@(iconOnly ? orphanBc : null)"
-                                  aria-label="@(iconOnly ? orphanBc : null)"
-                                  aria-current="@(activeContext ? "page" : null)"
-                                  data-testid="@($"fc-nav-context-{orphanBc}")"
-                                  data-active="@(activeContext ? "true" : "false")"
-                                  role="button"
-                                  tabindex="0"
-                                  OnClick="@(_ => OpenContextFlyoutAsync(menuId, anchorId))">
-                    <FluentStack Class="fc-navigation-rail__tile-content"
-                                 Orientation="Orientation.Vertical"
-                                 HorizontalAlignment="HorizontalAlignment.Center"
-                                 VerticalAlignment="VerticalAlignment.Center"
-                                 VerticalGap="2px"
-                                 Width="100%">
-                        <FluentIcon Value="@ResolveNavEntryIcon(null, activeContext)" Color="Color.Primary" />
-                        @if (!iconOnly)
+            @* Orphan menus can show disabled entries with their reasons, so gate on visibility rather than navigability. *@
+            <FcAnyAuthorized @key="orphanBc"
+                             HasPublicDestination="@(entries.Any(entry => string.IsNullOrWhiteSpace(entry.RequiredPolicy)))"
+                             Policies="@(entries.Where(entry => !string.IsNullOrWhiteSpace(entry.RequiredPolicy)).Select(entry => entry.RequiredPolicy!).ToArray())">
+                <FluentMenu @key="@($"fc-nav-flyout-{orphanBc}")"
+                            id="@menuId"
+                            PersistOnItemClick="false">
+                    <FluentMenuButton @key="@($"fc-nav-tile-{orphanBc}")"
+                                      id="@anchorId"
+                                      Appearance="@ButtonAppearance.Subtle"
+                                      Class="@ContextTileClass(activeContext)"
+                                      Title="@(iconOnly ? orphanBc : null)"
+                                      aria-label="@(iconOnly ? orphanBc : null)"
+                                      aria-current="@(activeContext ? "page" : null)"
+                                      data-testid="@($"fc-nav-context-{orphanBc}")"
+                                      data-active="@(activeContext ? "true" : "false")"
+                                      role="button"
+                                      tabindex="0"
+                                      OnClick="@(_ => OpenContextFlyoutAsync(menuId, anchorId))">
+                        <FluentStack Class="fc-navigation-rail__tile-content"
+                                     Orientation="Orientation.Vertical"
+                                     HorizontalAlignment="HorizontalAlignment.Center"
+                                     VerticalAlignment="VerticalAlignment.Center"
+                                     VerticalGap="2px"
+                                     Width="100%">
+                            <FluentIcon Value="@ResolveNavEntryIcon(null, activeContext)" Color="Color.Primary" />
+                            @if (!iconOnly)
+                            {
+                                <FluentText Class="fc-navigation-rail__label"
+                                            Size="TextSize.Size200"
+                                            Weight="@(activeContext ? TextWeight.Semibold : TextWeight.Regular)">@orphanBc</FluentText>
+                            }
+                        </FluentStack>
+                    </FluentMenuButton>
+                    <FluentMenuList data-testid="@($"fc-nav-flyout-{orphanBc}")"
+                                    role="menu"
+                                    aria-label="@orphanBc">
+                        @foreach (FrontComposerNavEntry entry in entries)
                         {
-                            <FluentText Class="fc-navigation-rail__label"
-                                        Size="TextSize.Size200"
-                                        Weight="@(activeContext ? TextWeight.Semibold : TextWeight.Regular)">@orphanBc</FluentText>
+                            @navEntry(entry)
                         }
-                    </FluentStack>
-                </FluentMenuButton>
-                <FluentMenuList data-testid="@($"fc-nav-flyout-{orphanBc}")"
-                                role="menu"
-                                aria-label="@orphanBc">
-                    @foreach (FrontComposerNavEntry entry in entries)
-                    {
-                        @navEntry(entry)
-                    }
-                </FluentMenuList>
-            </FluentMenu>
-            <FluentTooltip @key="@($"fc-nav-tooltip-{orphanBc}")" Anchor="@anchorId" Positioning="@Positioning.After" UseTooltipService="false">
-                @orphanBc
-            </FluentTooltip>
+                    </FluentMenuList>
+                </FluentMenu>
+                <FluentTooltip @key="@($"fc-nav-tooltip-{orphanBc}")" Anchor="@anchorId" Positioning="@Positioning.After" UseTooltipService="false">
+                    @orphanBc
+                </FluentTooltip>
+            </FcAnyAuthorized>
         }
         else
         {
