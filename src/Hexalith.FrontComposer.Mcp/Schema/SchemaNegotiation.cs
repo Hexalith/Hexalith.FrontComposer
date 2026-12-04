@@ -68,9 +68,6 @@ public static class McpSchemaNegotiator {
             return Result(
                 McpSchemaNegotiationResultKind.HiddenOrUnknown,
                 FrontComposerMcpFailureCategory.UnknownResource,
-                "unknown_resource",
-                "schema.hidden-or-unknown",
-                "HFC-MCP-UNKNOWN-RESOURCE",
                 false);
         }
 
@@ -78,9 +75,6 @@ public static class McpSchemaNegotiator {
             return Result(
                 McpSchemaNegotiationResultKind.StaleDescriptor,
                 FrontComposerMcpFailureCategory.StaleDescriptor,
-                "projection_unavailable",
-                "schema.stale-descriptor",
-                "HFC-MCP-STALE-DESCRIPTOR",
                 false);
         }
 
@@ -90,9 +84,6 @@ public static class McpSchemaNegotiator {
             return Result(
                 McpSchemaNegotiationResultKind.SchemaIntegrityMismatch,
                 FrontComposerMcpFailureCategory.SchemaIntegrityMismatch,
-                "schema-unavailable",
-                "schema.integrity-mismatch",
-                "HFC-SCHEMA-INTEGRITY-MISMATCH",
                 false);
         }
 
@@ -103,9 +94,6 @@ public static class McpSchemaNegotiator {
             return Result(
                 McpSchemaNegotiationResultKind.UnknownServerBaseline,
                 FrontComposerMcpFailureCategory.UnknownSchemaBaseline,
-                "schema-unavailable",
-                "schema.baseline.unknown",
-                "HFC-SCHEMA-UNKNOWN-BASELINE",
                 false);
         }
 
@@ -115,9 +103,6 @@ public static class McpSchemaNegotiator {
             return Result(
                 McpSchemaNegotiationResultKind.UnsupportedAlgorithm,
                 FrontComposerMcpFailureCategory.UnsupportedSchemaAlgorithm,
-                "unsupported-schema-fingerprint",
-                "schema.algorithm.unsupported",
-                "HFC-SCHEMA-UNSUPPORTED-ALGORITHM",
                 false);
         }
 
@@ -125,9 +110,6 @@ public static class McpSchemaNegotiator {
             return Result(
                 McpSchemaNegotiationResultKind.UnknownClientVersion,
                 FrontComposerMcpFailureCategory.UnsupportedSchema,
-                "unknown-version",
-                "schema.client-version.unknown",
-                "HFC-SCHEMA-UNKNOWN-CLIENT",
                 false);
         }
 
@@ -135,9 +117,6 @@ public static class McpSchemaNegotiator {
             return Result(
                 McpSchemaNegotiationResultKind.UnsupportedAlgorithm,
                 FrontComposerMcpFailureCategory.UnsupportedSchemaAlgorithm,
-                "unsupported-schema-fingerprint",
-                "schema.algorithm.unsupported",
-                "HFC-SCHEMA-UNSUPPORTED-ALGORITHM",
                 false);
         }
 
@@ -154,9 +133,6 @@ public static class McpSchemaNegotiator {
             return Result(
                 McpSchemaNegotiationResultKind.UnknownServerBaseline,
                 FrontComposerMcpFailureCategory.UnknownSchemaBaseline,
-                "schema-unavailable",
-                "schema.baseline.unknown",
-                "HFC-SCHEMA-UNKNOWN-BASELINE",
                 false);
         }
 
@@ -165,9 +141,6 @@ public static class McpSchemaNegotiator {
             return Result(
                 McpSchemaNegotiationResultKind.UnsupportedAlgorithm,
                 FrontComposerMcpFailureCategory.UnsupportedSchemaAlgorithm,
-                "unsupported-schema-fingerprint",
-                "schema.algorithm.unsupported",
-                "HFC-SCHEMA-UNSUPPORTED-ALGORITHM",
                 false);
         }
 
@@ -179,9 +152,6 @@ public static class McpSchemaNegotiator {
             return Result(
                 McpSchemaNegotiationResultKind.Incompatible,
                 FrontComposerMcpFailureCategory.SchemaMismatch,
-                "schema-mismatch",
-                "schema.incompatible",
-                "HFC-SCHEMA-MISMATCH",
                 false);
         }
 
@@ -189,9 +159,6 @@ public static class McpSchemaNegotiator {
             return Result(
                 McpSchemaNegotiationResultKind.Exact,
                 FrontComposerMcpFailureCategory.None,
-                "schema-exact",
-                "schema.exact",
-                "HFC-SCHEMA-EXACT",
                 true);
         }
 
@@ -199,9 +166,6 @@ public static class McpSchemaNegotiator {
             return Result(
                 McpSchemaNegotiationResultKind.Exact,
                 FrontComposerMcpFailureCategory.None,
-                "schema-exact",
-                "schema.exact",
-                "HFC-SCHEMA-EXACT",
                 true);
         }
 
@@ -213,9 +177,6 @@ public static class McpSchemaNegotiator {
             return Result(
                 McpSchemaNegotiationResultKind.CompatibleWarning,
                 FrontComposerMcpFailureCategory.None,
-                "schema-compatible-warning",
-                "schema.compatible-warning",
-                "HFC-SCHEMA-COMPATIBLE-WARNING",
                 true);
         }
 
@@ -223,18 +184,12 @@ public static class McpSchemaNegotiator {
             return Result(
                 McpSchemaNegotiationResultKind.CompatibleAdditive,
                 FrontComposerMcpFailureCategory.None,
-                "schema-compatible-warning",
-                "schema.compatible-additive",
-                "HFC-SCHEMA-COMPATIBLE-ADDITIVE",
                 true);
         }
 
         return Result(
             McpSchemaNegotiationResultKind.Incompatible,
             FrontComposerMcpFailureCategory.SchemaMismatch,
-            "schema-mismatch",
-            "schema.incompatible",
-            "HFC-SCHEMA-MISMATCH",
             false);
     }
 
@@ -247,12 +202,40 @@ public static class McpSchemaNegotiator {
         return delta.Decision;
     }
 
+    /// <summary>Gets the fixed protocol tags for the decision kind, also used to bound log fields.</summary>
+    /// <param name="kind">The schema negotiation decision.</param>
+    /// <returns>The canonical tags or fixed unknown labels when the kind has no tags.</returns>
+    internal static (string AgentCategory, string MessageKey, string DocsCode) GetDecisionTags(
+        McpSchemaNegotiationResultKind kind) =>
+        kind switch {
+            McpSchemaNegotiationResultKind.HiddenOrUnknown =>
+                ("unknown_resource", "schema.hidden-or-unknown", "HFC-MCP-UNKNOWN-RESOURCE"),
+            McpSchemaNegotiationResultKind.StaleDescriptor =>
+                ("projection_unavailable", "schema.stale-descriptor", "HFC-MCP-STALE-DESCRIPTOR"),
+            McpSchemaNegotiationResultKind.SchemaIntegrityMismatch =>
+                ("schema-unavailable", "schema.integrity-mismatch", "HFC-SCHEMA-INTEGRITY-MISMATCH"),
+            McpSchemaNegotiationResultKind.UnknownServerBaseline =>
+                ("schema-unavailable", "schema.baseline.unknown", "HFC-SCHEMA-UNKNOWN-BASELINE"),
+            McpSchemaNegotiationResultKind.UnsupportedAlgorithm =>
+                ("unsupported-schema-fingerprint", "schema.algorithm.unsupported", "HFC-SCHEMA-UNSUPPORTED-ALGORITHM"),
+            McpSchemaNegotiationResultKind.UnknownClientVersion =>
+                ("unknown-version", "schema.client-version.unknown", "HFC-SCHEMA-UNKNOWN-CLIENT"),
+            McpSchemaNegotiationResultKind.Incompatible =>
+                ("schema-mismatch", "schema.incompatible", "HFC-SCHEMA-MISMATCH"),
+            McpSchemaNegotiationResultKind.Exact =>
+                ("schema-exact", "schema.exact", "HFC-SCHEMA-EXACT"),
+            McpSchemaNegotiationResultKind.CompatibleWarning =>
+                ("schema-compatible-warning", "schema.compatible-warning", "HFC-SCHEMA-COMPATIBLE-WARNING"),
+            McpSchemaNegotiationResultKind.CompatibleAdditive =>
+                ("schema-compatible-warning", "schema.compatible-additive", "HFC-SCHEMA-COMPATIBLE-ADDITIVE"),
+            _ => ("unknown", "unknown", "unknown"),
+        };
+
     private static McpSchemaNegotiationResult Result(
         McpSchemaNegotiationResultKind kind,
         FrontComposerMcpFailureCategory category,
-        string agentCategory,
-        string messageKey,
-        string docsCode,
-        bool allowsSideEffects)
-        => new(kind, category, agentCategory, messageKey, docsCode, allowsSideEffects);
+        bool allowsSideEffects) {
+        (string agentCategory, string messageKey, string docsCode) = GetDecisionTags(kind);
+        return new(kind, category, agentCategory, messageKey, docsCode, allowsSideEffects);
+    }
 }

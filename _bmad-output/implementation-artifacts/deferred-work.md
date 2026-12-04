@@ -6902,7 +6902,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-18-fail-c
 location: src/Hexalith.FrontComposer.Mcp/FrontComposerMcpLog.cs:176-177
 source_spec: `_bmad-output/implementation-artifacts/11-18-fail-closed-security-log-sites.md`
 reason: summary: MCP `BoundedSchemaToken` returns its input verbatim when it is ≤64 chars and matches `[A-Za-z0-9._-]`, whereas the Shell `SanitizeIdentifier` pseudonymizes everything — an inconsistent redaction contract that would leak a short alphanumeric secret verbatim if the schema-decision fields ever became client/agent-sourced. evidence: `src/Hexalith.FrontComposer.Mcp/FrontComposerMcpLog.cs:176-177` (`SchemaNegotiationDecision` fields `AgentCategory`/`MessageKey`/`DocsCode`). No live leak: all three inputs are hardcoded static literals (`"schema.incompatible"`, `"HFC-SCHEMA-MISMATCH"`, …) verified at rev 3356ae7e, and `FrontComposerMcpLogTests` exercises only the coarse happy-path values. Latent only. Reopen trigger: any `SchemaNegotiationDecision` field becomes sourced from request/descriptor/agent input.
-status: open
+status: done 2026-12-04
+resolution: Emit only the canonical schema-decision tags for the logging decision kind, or a fixed unknown label, without changing protocol responses.
 
 ### DW-1695: `Reason` is baked into the message template for `AuthorizationMissingPolicyFailed`/`AuthorizationHandlerFailed` (e.g. `Reason=MissingPolicy`) instead of exposed as a structured `{Reason}` placeholder like sibling events (`AuthorizationBlocked`, `AuthorizationTenantContextFailed`, `DispatchBlocked`), so structured-log queries filtering on a `Reason` field will not match those two events.
 

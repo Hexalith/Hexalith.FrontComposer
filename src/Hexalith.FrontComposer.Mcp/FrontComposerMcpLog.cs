@@ -196,12 +196,11 @@ internal static partial class FrontComposerMcpLog {
             return;
         }
 
-        // CA1873: see CommandInvocationSchemaFailed — the bounded-token projections are already
-        // deferred behind the IsEnabled guard above and are bound to locals so the laziness is
-        // explicit. No behavioural change.
-        string boundedCategory = BoundedSchemaToken(category);
-        string boundedMessageKey = BoundedSchemaToken(messageKey);
-        string boundedDocsCode = BoundedSchemaToken(docsCode);
+        // Only the canonical tag for each field of this kind may reach the log sink.
+        var (knownCategory, knownMessageKey, knownDocsCode) = McpSchemaNegotiator.GetDecisionTags(decisionKind);
+        string boundedCategory = PreserveSchemaTag(category, knownCategory);
+        string boundedMessageKey = PreserveSchemaTag(messageKey, knownMessageKey);
+        string boundedDocsCode = PreserveSchemaTag(docsCode, knownDocsCode);
         string boundedDecisionKind = Enum.IsDefined(decisionKind) ? decisionKind.ToString() : "Unknown";
         LogSchemaNegotiationDecision(
             logger,
@@ -317,15 +316,8 @@ internal static partial class FrontComposerMcpLog {
     private static string BoundedCategory(FrontComposerMcpFailureCategory category)
         => Enum.IsDefined(category) ? category.ToString() : "Unknown";
 
-    private static string BoundedSchemaToken(string value) {
-        if (string.IsNullOrWhiteSpace(value) || value.Length > 64) {
-            return "unknown";
-        }
-
-        return value.All(static character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '_')
-            ? value
-            : "unknown";
-    }
+    private static string PreserveSchemaTag(string candidate, string known)
+        => string.Equals(candidate, known, StringComparison.Ordinal) ? known : "unknown";
 
     private static string ExceptionTypeOrDefault(string exceptionType)
         => string.IsNullOrWhiteSpace(exceptionType) ? "Exception" : exceptionType;

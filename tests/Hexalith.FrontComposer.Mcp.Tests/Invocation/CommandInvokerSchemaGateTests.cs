@@ -62,6 +62,10 @@ public sealed class CommandInvokerSchemaGateTests {
             "MessageKey",
             "{OriginalFormat}",
         ]);
+        entry.State["Category"].ShouldBe("schema-mismatch");
+        entry.State["MessageKey"].ShouldBe("schema.incompatible");
+        entry.State["DocsCode"].ShouldBe("HFC-SCHEMA-MISMATCH");
+        entry.State["DecisionKind"].ShouldBe("Incompatible");
         entry.Message.ShouldNotContain("stale-client");
     }
 

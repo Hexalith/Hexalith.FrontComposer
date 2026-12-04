@@ -43,9 +43,9 @@ public sealed class FrontComposerMcpLogTests
         ("SchemaNegotiationDecision", LogLevel.Information, 8318,
             static logger => FrontComposerMcpLog.SchemaNegotiationDecision(
                 logger,
-                "schema_warning",
+                "schema-compatible-warning",
                 "schema.compatible-warning",
-                "HFC-MCP-SCHEMA-WARNING",
+                "HFC-SCHEMA-COMPATIBLE-WARNING",
                 McpSchemaNegotiationResultKind.CompatibleWarning)),
     ];
 
@@ -91,9 +91,9 @@ public sealed class FrontComposerMcpLogTests
         FrontComposerMcpLog.CommandInvocationUnexpectedFailure(logger, typeof(InvalidOperationException).FullName!);
         FrontComposerMcpLog.SchemaNegotiationDecision(
             logger,
-            "schema_warning",
+            "schema-compatible-warning",
             "schema.compatible-warning",
-            "HFC-MCP-SCHEMA-WARNING",
+            "HFC-SCHEMA-COMPATIBLE-WARNING",
             McpSchemaNegotiationResultKind.CompatibleWarning);
 
         logger.Entries.Select(static entry => entry.EventId.Id).ShouldBe([8315, 8316, 8317, 8318]);
@@ -112,6 +112,103 @@ public sealed class FrontComposerMcpLogTests
         logger.Entries.ShouldAllBe(static entry => entry.Exception == null);
         logger.Entries.ShouldAllBe(entry => !entry.Message.Contains(ExceptionSentinel, StringComparison.Ordinal));
         logger.Entries[2].State["ExceptionType"].ShouldBe(typeof(InvalidOperationException).FullName);
+    }
+
+    [Theory]
+    [InlineData(McpSchemaNegotiationResultKind.Exact, "schema-exact", "schema.exact", "HFC-SCHEMA-EXACT")]
+    [InlineData(McpSchemaNegotiationResultKind.CompatibleWarning, "schema-compatible-warning", "schema.compatible-warning", "HFC-SCHEMA-COMPATIBLE-WARNING")]
+    [InlineData(McpSchemaNegotiationResultKind.CompatibleAdditive, "schema-compatible-warning", "schema.compatible-additive", "HFC-SCHEMA-COMPATIBLE-ADDITIVE")]
+    [InlineData(McpSchemaNegotiationResultKind.Incompatible, "schema-mismatch", "schema.incompatible", "HFC-SCHEMA-MISMATCH")]
+    [InlineData(McpSchemaNegotiationResultKind.UnknownClientVersion, "unknown-version", "schema.client-version.unknown", "HFC-SCHEMA-UNKNOWN-CLIENT")]
+    [InlineData(McpSchemaNegotiationResultKind.UnknownServerBaseline, "schema-unavailable", "schema.baseline.unknown", "HFC-SCHEMA-UNKNOWN-BASELINE")]
+    [InlineData(McpSchemaNegotiationResultKind.HiddenOrUnknown, "unknown_resource", "schema.hidden-or-unknown", "HFC-MCP-UNKNOWN-RESOURCE")]
+    [InlineData(McpSchemaNegotiationResultKind.StaleDescriptor, "projection_unavailable", "schema.stale-descriptor", "HFC-MCP-STALE-DESCRIPTOR")]
+    [InlineData(McpSchemaNegotiationResultKind.UnsupportedAlgorithm, "unsupported-schema-fingerprint", "schema.algorithm.unsupported", "HFC-SCHEMA-UNSUPPORTED-ALGORITHM")]
+    [InlineData(McpSchemaNegotiationResultKind.SchemaIntegrityMismatch, "schema-unavailable", "schema.integrity-mismatch", "HFC-SCHEMA-INTEGRITY-MISMATCH")]
+    public void SchemaDecisionKnownTagsPreserveStructuredAndRenderedContract(
+        McpSchemaNegotiationResultKind kind,
+        string category,
+        string messageKey,
+        string docsCode)
+    {
+        CapturingLogger<FrontComposerMcpLogTests> logger = new();
+
+        FrontComposerMcpLog.SchemaNegotiationDecision(logger, category, messageKey, docsCode, kind);
+
+        AssertSchemaDecision(logger, category, messageKey, docsCode, kind.ToString());
+    }
+
+    [Fact]
+    public void SchemaDecisionTokenShapedInputNeverReachesStructuredOrRenderedLogs()
+    {
+        CapturingLogger<FrontComposerMcpLogTests> logger = new();
+
+        FrontComposerMcpLog.SchemaNegotiationDecision(
+            logger,
+            "SyntheticToken123",
+            "schema.compatible-warning.SyntheticToken123",
+            "HFC-SCHEMA-COMPATIBLE-WARNING-SyntheticToken123",
+            McpSchemaNegotiationResultKind.CompatibleWarning);
+
+        AssertSchemaDecision(logger, "unknown", "unknown", "unknown", "CompatibleWarning");
+    }
+
+    [Theory]
+    [InlineData("schema-compatible-warning", "schema.compatible-additive", "hfc-schema-compatible-warning", true, false, false)]
+    [InlineData("schema-mismatch", "schema.compatible-warning", "HFC-SCHEMA-MISMATCH", false, true, false)]
+    [InlineData("Schema-Compatible-Warning", "schema.compatible-warning", "HFC-SCHEMA-COMPATIBLE-WARNING", false, true, true)]
+    [InlineData("schema-compatible-warning", "Schema.Compatible-Warning", "HFC-SCHEMA-COMPATIBLE-WARNING", true, false, true)]
+    public void SchemaDecisionMismatchedTagsRetainsOnlyExactKnownFields(
+        string category, string messageKey, string docsCode, bool keepCategory, bool keepMessageKey, bool keepDocsCode)
+    {
+        CapturingLogger<FrontComposerMcpLogTests> logger = new();
+
+        FrontComposerMcpLog.SchemaNegotiationDecision(
+            logger, category, messageKey, docsCode, McpSchemaNegotiationResultKind.CompatibleWarning);
+
+        AssertSchemaDecision(
+            logger,
+            keepCategory ? category : "unknown",
+            keepMessageKey ? messageKey : "unknown",
+            keepDocsCode ? docsCode : "unknown",
+            "CompatibleWarning");
+    }
+
+    [Theory]
+    [InlineData(McpSchemaNegotiationResultKind.Unavailable, "Unavailable")]
+    [InlineData((McpSchemaNegotiationResultKind)int.MaxValue, "Unknown")]
+    public void SchemaDecisionKindWithoutFrameworkTagsRedactsAllTags(
+        McpSchemaNegotiationResultKind kind,
+        string decisionKind)
+    {
+        CapturingLogger<FrontComposerMcpLogTests> logger = new();
+
+        FrontComposerMcpLog.SchemaNegotiationDecision(
+            logger, "schema-exact", "schema.exact", "HFC-SCHEMA-EXACT", kind);
+
+        AssertSchemaDecision(logger, "unknown", "unknown", "unknown", decisionKind);
+    }
+
+    private static void AssertSchemaDecision(
+        CapturingLogger<FrontComposerMcpLogTests> logger,
+        string category,
+        string messageKey,
+        string docsCode,
+        string decisionKind)
+    {
+        CapturedLogEntry entry = logger.Entries.ShouldHaveSingleItem();
+        entry.EventId.Id.ShouldBe(8318);
+        entry.EventId.Name.ShouldBe("McpSchemaDecision");
+        entry.Level.ShouldBe(LogLevel.Information);
+        entry.Exception.ShouldBeNull();
+        entry.State.Count.ShouldBe(5);
+        entry.State["Category"].ShouldBe(category);
+        entry.State["MessageKey"].ShouldBe(messageKey);
+        entry.State["DocsCode"].ShouldBe(docsCode);
+        entry.State["DecisionKind"].ShouldBe(decisionKind);
+        entry.State["{OriginalFormat}"].ShouldBe(
+            "MCP schema negotiation decision {Category} {MessageKey} {DocsCode} {DecisionKind}.");
+        entry.Message.ShouldBe($"MCP schema negotiation decision {category} {messageKey} {docsCode} {decisionKind}.");
     }
 
     /// <summary>
