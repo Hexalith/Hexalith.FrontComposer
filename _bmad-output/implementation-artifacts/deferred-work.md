@@ -10622,6 +10622,8 @@ archived: 2026-12-03
 - source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
   summary: Honor the fallback driver's per-read cancellation token in optimistic reconciliation.
   evidence: R5-B4: TryReconcileAsync ignores its argument and always uses the operation token; an already-canceled read token still reaches Reconcile. External callback contract, not introduced by CI adoption.
+  status: done 2026-12-04
+  resolution: Tracked and completed by DW-2017.
 
 - source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
   summary: Give optimistic reconciliation a terminal outcome when its Reconciled announcement callback throws.
@@ -10721,6 +10723,8 @@ Latest Story13.6 follow-up reconciliation at c2b925bae1c9b3bfa8c3a4698ad0104de02
 - source_spec: `_bmad-output/implementation-artifacts/spec-15-5-reconcile-the-published-compatibility-baseline.md`
   summary: Honor a fallback driver's per-read cancellation token in the reconciliation read.
   evidence: Full-history review B4; FcOptimisticReconciler.TryReconcileAsync(CancellationToken ignored) uses only the operation lifetime for gate/read; a driver cannot bound an individual read using its supplied token. Owner: existing feedback routine; no new runtime failure was exercised in this story.
+  status: done 2026-12-04
+  resolution: Duplicate tracking row closed by DW-2017.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-15-5-reconcile-the-published-compatibility-baseline.md`
   summary: Verify that disconnected fallback cannot mistake a pre-command current projection for operation confirmation.
@@ -11564,3 +11568,11 @@ source_spec: `_bmad-output/implementation-artifacts/spec-dw-1483-anchor-release-
 reason: The preparation CLI accepts a normalized bundle path independently of scanner layout, and classification does not confirm that the selected file still exists. Separately reconcile eligible placement and verify read failures without relaxing existing bounds.
 status: done 2026-12-04
 resolution: Require canonical, bounded selected-bundle coverage during preparation and both live classification routes, with explicit blockers for missing or unscannable bundles.
+
+### DW-2017: Honor the fallback driver's per-read cancellation token in optimistic reconciliation
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
+reason: R5-B4: TryReconcileAsync ignores its argument and always uses the operation token; an already-canceled read token still reaches Reconcile. External callback contract, not introduced by CI adoption.
+status: done 2026-12-04
+resolution: Cancel a single fallback read without ending the optimistic operation. Fence read and witness results even if linked cancellation notification is delayed.

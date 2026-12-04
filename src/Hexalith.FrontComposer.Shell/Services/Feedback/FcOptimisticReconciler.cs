@@ -33,9 +33,13 @@ public sealed class FcOptimisticReconciler
         bool accepted = false;
         bool commandStarted = false;
         int pendingConfirmation = 0;
-        async Task TryReconcileAsync(CancellationToken ignored)
+        async Task TryReconcileAsync(CancellationToken attemptToken)
         {
-            if (!Volatile.Read(ref commandStarted))
+            // A cancellation callback can delay propagation to the linked source.
+            // Check the original tokens before admitting work or publishing feedback.
+            bool IsCanceled() => token.IsCancellationRequested || attemptToken.IsCancellationRequested;
+
+            if (IsCanceled() || !Volatile.Read(ref commandStarted))
             {
                 return;
             }
@@ -47,18 +51,25 @@ public sealed class FcOptimisticReconciler
                     return;
                 }
             }
+
+            // Only fallback attempts carry independent cancellation. Confirmation and
+            // retry reads can reuse the operation token without allocating a source.
+            using CancellationTokenSource? attemptLifetime = attemptToken.CanBeCanceled && attemptToken != token
+                ? CancellationTokenSource.CreateLinkedTokenSource(token, attemptToken)
+                : null;
+            CancellationToken readToken = attemptLifetime?.Token ?? token;
             try
             {
-                await gate.WaitAsync(token).ConfigureAwait(false);
+                await gate.WaitAsync(readToken).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            catch (OperationCanceledException) when (IsCanceled())
             {
                 return;
             }
 
             try
             {
-                if (done || token.IsCancellationRequested)
+                if (done || IsCanceled())
                 {
                     return;
                 }
@@ -66,27 +77,32 @@ public sealed class FcOptimisticReconciler
                 FcFreshnessStatus freshness;
                 try
                 {
-                    freshness = await request.Reconcile(token).ConfigureAwait(false);
+                    freshness = await request.Reconcile(readToken).ConfigureAwait(false);
+                    if (IsCanceled())
+                    {
+                        return;
+                    }
+
                     if (freshness == FcFreshnessStatus.Current
-                        && (request.OperationWitness is { } witness && !await witness(token).ConfigureAwait(false)))
+                        && (request.OperationWitness is { } witness && !await witness(readToken).ConfigureAwait(false)))
                     {
                         freshness = FcFreshnessStatus.Stale;
                     }
                 }
-                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                catch (OperationCanceledException) when (IsCanceled())
                 {
                     return;
                 }
                 catch (Exception)
                 {
-                    if (!token.IsCancellationRequested)
+                    if (!IsCanceled())
                     {
                         request.ReadFailed?.Invoke();
                     }
                     return;
                 }
 
-                if (token.IsCancellationRequested)
+                if (IsCanceled())
                 {
                     return;
                 }
@@ -259,7 +275,7 @@ public sealed class FcOptimisticReconciler
             {
                 // The caller's driver observes connectivity for the whole operation, including reconnects.
                 await request.RunFallback(
-                    pollToken => token.IsCancellationRequested || request.IsConnected()
+                    pollToken => token.IsCancellationRequested || pollToken.IsCancellationRequested || request.IsConnected()
                         ? Task.CompletedTask : TryReconcileAsync(pollToken),
                     () => Volatile.Read(ref done), token).ConfigureAwait(false);
             }

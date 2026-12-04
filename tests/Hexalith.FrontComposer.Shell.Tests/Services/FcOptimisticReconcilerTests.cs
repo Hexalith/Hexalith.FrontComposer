@@ -356,6 +356,280 @@ public sealed class FcOptimisticReconcilerTests
     }
 
     [Fact]
+    public async Task Fallback_WhenAttemptAlreadyCanceled_SkipsReadAndAllowsNextAttemptAsync()
+    {
+        int reads = 0;
+        int readsAfterCanceledPoll = -1;
+        int connectivityChecks = 0;
+        int checksAfterCanceledPoll = -1;
+        int failures = 0;
+        var states = new List<FcReconcileState>();
+        var request = NewRequest(states) with
+        {
+            IsConnected = () =>
+            {
+                connectivityChecks++;
+                return false;
+            },
+            RunFallback = async (poll, _, token) =>
+            {
+                await poll(new CancellationToken(canceled: true)).ConfigureAwait(false);
+                readsAfterCanceledPoll = reads;
+                checksAfterCanceledPoll = connectivityChecks;
+                await poll(token).ConfigureAwait(false);
+            },
+            Reconcile = _ =>
+            {
+                reads++;
+                return Task.FromResult(FcFreshnessStatus.Current);
+            },
+            ReadFailed = () => failures++,
+        };
+
+        await new FcOptimisticReconciler().ExecuteAsync(request, TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        readsAfterCanceledPoll.ShouldBe(0);
+        checksAfterCanceledPoll.ShouldBe(0);
+        reads.ShouldBe(1);
+        failures.ShouldBe(0);
+        states.ShouldBe([FcReconcileState.Saving, FcReconcileState.Reconciled]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Fallback_WhenLinkedCancellationPropagationIsDelayed_SuppressesFeedbackAsync(bool readFaults)
+    {
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var attempt = new CancellationTokenSource();
+        using var releaseCancellation = new ManualResetEventSlim();
+        var blockingCallbackEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var read = new TaskCompletionSource<FcFreshnessStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attemptFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var states = new List<FcReconcileState>();
+        CancellationToken readToken = default;
+        int failures = 0;
+        var request = NewRequest(states) with
+        {
+            RunFallback = async (poll, _, _) =>
+            {
+                await poll(attempt.Token).ConfigureAwait(false);
+                attemptFinished.SetResult();
+            },
+            Reconcile = token =>
+            {
+                readToken = token;
+                return read.Task;
+            },
+            ReadFailed = () => failures++,
+        };
+        Task run = new FcOptimisticReconciler().ExecuteAsync(request, operation.Token);
+        // Register after the linked source so LIFO notification reaches this callback first.
+        using CancellationTokenRegistration registration = attempt.Token.Register(() =>
+        {
+            blockingCallbackEntered.SetResult();
+            _ = releaseCancellation.Wait(TimeSpan.FromSeconds(15));
+        });
+        Task cancel = attempt.CancelAsync();
+        try
+        {
+            await blockingCallbackEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), operation.Token);
+            attempt.IsCancellationRequested.ShouldBeTrue();
+            readToken.IsCancellationRequested.ShouldBeFalse();
+            if (readFaults)
+            {
+                read.SetException(new IOException("read transport stopped"));
+            }
+            else
+            {
+                read.SetResult(FcFreshnessStatus.Current);
+            }
+
+            await attemptFinished.Task.WaitAsync(TimeSpan.FromSeconds(5), operation.Token);
+            run.IsCompleted.ShouldBeFalse();
+            states.ShouldBe([FcReconcileState.Saving]);
+            failures.ShouldBe(0);
+        }
+        finally
+        {
+            releaseCancellation.Set();
+            read.TrySetResult(FcFreshnessStatus.Current);
+            await cancel.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await operation.CancelAsync();
+            await run.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task Fallback_WhenOperationCanceled_CancelsReadUsingIndependentAttemptTokenAsync()
+    {
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var attempt = new CancellationTokenSource();
+        var read = new TaskCompletionSource<FcFreshnessStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var states = new List<FcReconcileState>();
+        CancellationToken readToken = default;
+        var request = NewRequest(states) with
+        {
+            RunFallback = (poll, _, _) => poll(attempt.Token),
+            Reconcile = token =>
+            {
+                readToken = token;
+                return read.Task.WaitAsync(token);
+            },
+        };
+        Task run = new FcOptimisticReconciler().ExecuteAsync(request, operation.Token);
+        try
+        {
+            await operation.CancelAsync();
+            readToken.IsCancellationRequested.ShouldBeTrue();
+            attempt.IsCancellationRequested.ShouldBeFalse();
+            await run.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            states.ShouldBe([FcReconcileState.Saving]);
+        }
+        finally
+        {
+            read.TrySetResult(FcFreshnessStatus.Current);
+            await run.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Fallback_WhenActiveAttemptCanceled_DiscardsResultWithoutEndingOperationAsync(
+        bool cancelDuringWitness, bool honorsCancellation)
+    {
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var attempt = new CancellationTokenSource();
+        var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attemptFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retry = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var states = new List<FcReconcileState>();
+        int reads = 0;
+        int witnesses = 0;
+        int failures = 0;
+
+        Task PauseAttemptAsync(CancellationToken token)
+        {
+            entered.SetResult(token);
+            return honorsCancellation ? release.Task.WaitAsync(token) : release.Task;
+        }
+
+        var request = NewRequest(states) with
+        {
+            TimeProvider = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(),
+            RunFallback = async (poll, _, token) =>
+            {
+                await poll(attempt.Token).ConfigureAwait(false);
+                attemptFinished.SetResult();
+                await retry.Task.WaitAsync(token).ConfigureAwait(false);
+                await poll(token).ConfigureAwait(false);
+            },
+            Reconcile = async token =>
+            {
+                if (++reads == 1 && !cancelDuringWitness)
+                {
+                    await PauseAttemptAsync(token).ConfigureAwait(false);
+                }
+
+                return FcFreshnessStatus.Current;
+            },
+            OperationWitness = async token =>
+            {
+                witnesses++;
+                if (reads == 1 && cancelDuringWitness)
+                {
+                    await PauseAttemptAsync(token).ConfigureAwait(false);
+                }
+
+                return true;
+            },
+            ReadFailed = () => failures++,
+        };
+        Task run = new FcOptimisticReconciler().ExecuteAsync(request, operation.Token);
+        try
+        {
+            CancellationToken readToken = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), operation.Token);
+            await attempt.CancelAsync();
+            readToken.IsCancellationRequested.ShouldBeTrue();
+            operation.IsCancellationRequested.ShouldBeFalse();
+            if (!honorsCancellation)
+            {
+                release.SetResult();
+            }
+
+            await attemptFinished.Task.WaitAsync(TimeSpan.FromSeconds(5), operation.Token);
+            run.IsCompleted.ShouldBeFalse();
+            states.ShouldBe([FcReconcileState.Saving]);
+            failures.ShouldBe(0);
+            witnesses.ShouldBe(cancelDuringWitness ? 1 : 0);
+
+            retry.SetResult();
+            await run.WaitAsync(TimeSpan.FromSeconds(5), operation.Token);
+            reads.ShouldBe(2);
+            witnesses.ShouldBe(cancelDuringWitness ? 2 : 1);
+            states.ShouldBe([FcReconcileState.Saving, FcReconcileState.Reconciled]);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await operation.CancelAsync();
+            await run.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task Fallback_WhenWaitingAttemptCanceled_ReleasesWaitWithoutInterruptingActiveReadAsync()
+    {
+        using var operation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var waitingAttempt = new CancellationTokenSource();
+        var read = new TaskCompletionSource<FcFreshnessStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var states = new List<FcReconcileState>();
+        Func<CancellationToken, Task>? poll = null;
+        CancellationToken activeReadToken = default;
+        int reads = 0;
+        var request = NewRequest(states) with
+        {
+            RunFallback = (attempt, _, _) =>
+            {
+                poll = attempt;
+                return Task.CompletedTask;
+            },
+            Reconcile = token =>
+            {
+                reads++;
+                activeReadToken = token;
+                return read.Task;
+            },
+        };
+        Task run = new FcOptimisticReconciler().ExecuteAsync(request, operation.Token);
+        Task active = poll!(CancellationToken.None);
+        Task waiting = poll(waitingAttempt.Token);
+        try
+        {
+            waiting.IsCompleted.ShouldBeFalse();
+            await waitingAttempt.CancelAsync();
+            await waiting.WaitAsync(TimeSpan.FromSeconds(5), operation.Token);
+            active.IsCompleted.ShouldBeFalse();
+            activeReadToken.IsCancellationRequested.ShouldBeFalse();
+            reads.ShouldBe(1);
+            read.SetResult(FcFreshnessStatus.Current);
+            await run.WaitAsync(TimeSpan.FromSeconds(5), operation.Token);
+            states.ShouldBe([FcReconcileState.Saving, FcReconcileState.Reconciled]);
+        }
+        finally
+        {
+            read.TrySetResult(FcFreshnessStatus.Current);
+            await operation.CancelAsync();
+            await Task.WhenAll(active, waiting, run)
+                .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
     public async Task ConnectedDirectPollFallbackCannotReadOldCurrent()
     {
         using var cancellation = new CancellationTokenSource();

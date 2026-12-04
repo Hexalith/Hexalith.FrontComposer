@@ -47,6 +47,10 @@ public sealed record FcOptimisticReconcileRequest
     public required Func<bool> IsConnected { get; init; }
 
     /// <summary>Gets the fallback driver, supplied a re-read, completion predicate, and lifetime token. Observe connectivity until completion or cancellation, resuming reads on each disconnection.</summary>
+    /// <remarks>
+    /// The re-read also accepts a per-attempt cancellation token. Canceling it abandons that attempt without ending the operation.
+    /// Cancellation is cooperative. A read or witness that ignores cancellation keeps later reads waiting until it returns, and its result is discarded.
+    /// </remarks>
     public required Func<Func<CancellationToken, Task>, Func<bool>, CancellationToken, Task> RunFallback { get; init; }
 
     /// <summary>Gets optional coarse feedback for a retryable re-read failure; never log payloads.</summary>
