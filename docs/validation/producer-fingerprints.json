@@ -14,7 +14,7 @@
     {
       "story": "9-2-cli-inspection-and-migration-tools",
       "path": "docs/migrations/9.1-to-9.2.md",
-      "sha256": "ae34da01df4172483d46e6ff1541b42e8b0f2e2cc2075b7b81ee059d8a4db2f0"
+      "sha256": "42f38a5bee9da071fda39e63ac5ba232ddbe3e3dfd9266591107fac4252d2eae"
     },
     {
       "story": "9-3-ide-parity-and-developer-experience",

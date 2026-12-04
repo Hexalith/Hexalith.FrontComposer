@@ -10536,6 +10536,8 @@ archived: 2026-12-03
 - source_spec: `_bmad-output/implementation-artifacts/spec-15-3-align-migration-and-classification-guidance.md`
   summary: Add the Shell extension namespace import to the 9.1-to-9.2 migration New Code snippet.
   evidence: R2-BH-9 verified that AddFrontComposerDevMode is declared in Hexalith.FrontComposer.Shell.Extensions while the full New Code snippet imports only Microsoft.Extensions.DependencyInjection. That snippet is unchanged from baseline bf40b9276f440646e753a0636854595cc7d0affc; include the missing using and validate the complete example under its documented host prerequisites.
+  status: done 2026-12-04
+  resolution: Tracked and completed by DW-2022.
 
 ## Deferred from: code review of spec-13-6-verify-responsive-and-assistive-accessibility.md (2026-10-23, pass 6)
 
@@ -11618,3 +11620,11 @@ source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projectio
 reason: BH38-03 (medium): The unchanged release disposition classifier permits a historical `release / governed-release` name in job topology but excludes it from publisher detection. Historical audit classification can be wrong; this is separate pre-existing release governance.
 status: done 2026-12-04
 resolution: Recognize active historical governed publisher jobs with the existing AD-15 candidate check, preserve the skipped legacy sibling case, and reject competing publishers or malformed historic conclusions.
+
+### DW-2022: Add the Shell extension namespace import to the 9.1-to-9.2 migration New Code snippet
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `_bmad-output/implementation-artifacts/spec-15-3-align-migration-and-classification-guidance.md`
+reason: R2-BH-9 verified that AddFrontComposerDevMode is declared in Hexalith.FrontComposer.Shell.Extensions while the full New Code snippet imports only Microsoft.Extensions.DependencyInjection. That snippet is unchanged from baseline bf40b9276f440646e753a0636854595cc7d0affc; include the missing using and validate the complete example under its documented host prerequisites.
+status: done 2026-12-04
+resolution: Import the Shell extension on the published migration page, enroll the complete fence in docs snippet compilation, and keep the companion how-to and producer fingerprint in sync.

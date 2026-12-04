@@ -25,7 +25,7 @@ Old code:
 services.AddFrontComposerDebugOverlay();
 ```
 
-New code:
+New code, with `using Hexalith.FrontComposer.Shell.Extensions;` in the startup file:
 
 ```csharp no-compile reason="Host setup snippet requires the application service collection."
 services.AddFrontComposerDevMode();
