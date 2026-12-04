@@ -93,6 +93,31 @@ public sealed class SchemaMigrationDeltaPathTruncationTests {
         HasUnpairedSurrogate(path).ShouldBeFalse("an unpaired surrogate would encode non-deterministically downstream.");
     }
 
+    /// <summary>Verifies that a truncated path keeps a base character and combining marks together.</summary>
+    /// <param name="sequence">A base character followed by one or more combining marks.</param>
+    /// <param name="unitsBeforeBoundary">UTF-16 code units within the sequence before the nominal cut.</param>
+    /// <param name="isWholeSequenceRetained">Whether the complete sequence fits.</param>
+    [Theory]
+    [InlineData("e\u0301\u0323", 1, false)]
+    [InlineData("e\u0301\u0323", 2, false)]
+    [InlineData("e\u0301\u0323", 3, true)]
+    [InlineData("a\u20DD", 1, false)]
+    [InlineData("\u0915\u093E", 1, false)]
+    [InlineData("e\U0001D165", 1, false)]
+    [InlineData("e\U0001D165", 2, false)]
+    [InlineData("e\U0001D165", 3, true)]
+    [InlineData("\U00010400\u0301", 2, false)]
+    public void CompareKeepsCombiningMarksWithTheirBaseAtTruncationBoundary(
+        string sequence, int unitsBeforeBoundary, bool isWholeSequenceRetained)
+    {
+        string leading = new('a', _maxPathLength - PathPrefix.Length - unitsBeforeBoundary);
+        string path = RemovedFieldPath(leading + sequence + "Suffix");
+
+        string expectedSequence = isWholeSequenceRetained ? sequence : string.Empty;
+        path.ShouldBe(PathPrefix + leading + expectedSequence + TruncationMarker);
+        path.Length.ShouldBeLessThanOrEqualTo(_maxPathLength + TruncationMarker.Length);
+    }
+
     [Fact]
     public void Compare_FieldDeltaWithUnpairedLowSurrogatesAtCut_DropsMalformedSuffix()
     {

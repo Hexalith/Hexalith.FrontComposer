@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using Hexalith.FrontComposer.Contracts.Schema;
 
 namespace Hexalith.FrontComposer.Schema.Diagnostics;
@@ -58,7 +60,8 @@ public static class SchemaMigrationDeltaAnalyzer {
     /// <remarks>
     /// Each diagnostic path keeps at most 256 UTF-16 code units from the original path. A shortened path
     /// ends in three ASCII periods, so the complete path can occupy up to 259 UTF-16 code units.
-    /// The prefix is shortened further when the cut would leave an unpaired surrogate at its end.
+    /// The prefix is shortened further when the cut would split a base character from its combining
+    /// marks or leave an unpaired surrogate at its end.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxDeltaCount"/> is zero or negative.</exception>
     public static SchemaMigrationDeltaResult Compare(
@@ -396,11 +399,32 @@ public static class SchemaMigrationDeltaAnalyzer {
             return path;
         }
 
+        int cut = _maxPathLength;
+        if (char.IsSurrogatePair(path, cut - 1))
+        {
+            // Inspect the entire scalar if the nominal cut splits a surrogate pair.
+            cut--;
+        }
+
+        // If a combining mark is next, remove its base and any marks already retained.
+        // Ordinary ASCII boundaries need no category lookup or backward scan.
+        if (path[cut] > '\u007F' && IsCombiningMark(path, cut))
+        {
+            do
+            {
+                cut--;
+                if (cut > 0 && char.IsSurrogatePair(path, cut - 1))
+                {
+                    cut--;
+                }
+            }
+            while (cut > 0 && IsCombiningMark(path, cut));
+        }
+
         // P-45 (8-6a Group B): UTF-16 Substring at code-unit MaxPathLength can split a surrogate
         // pair and leave an unpaired high surrogate at the truncation boundary. Downstream JSON
         // and structured-log encoders would then emit U+FFFD or non-deterministic escape
         // sequences. Drop any unpaired surrogate at the end of the retained prefix.
-        int cut = _maxPathLength;
         while (cut > 0 && (char.IsHighSurrogate(path[cut - 1])
             || (char.IsLowSurrogate(path[cut - 1]) && (cut < 2 || !char.IsHighSurrogate(path[cut - 2]))))) {
             cut--;
@@ -414,4 +438,9 @@ public static class SchemaMigrationDeltaAnalyzer {
         return path.Substring(0, cut) + "...";
 #endif
     }
+
+    private static bool IsCombiningMark(string path, int scalarStart)
+        => CharUnicodeInfo.GetUnicodeCategory(path, scalarStart) is UnicodeCategory.NonSpacingMark
+            or UnicodeCategory.SpacingCombiningMark
+            or UnicodeCategory.EnclosingMark;
 }
