@@ -2314,3 +2314,13 @@ So that migration readiness reflects named owner judgment over the evidence actu
 **When** the decision is recorded
 **Then** receipts reference its artifacts and hashes rather than reproducing them
 **And** no additional evidence workflow is created solely for approval.
+
+## Approved dependency recovery and activation — 2026-12-04
+
+Jérôme Piquot (`jpiquot`) answered “approve” for the exact recovery tree `924a894b3b82e69bdabdb877ba6826b4186411bc` on base `fa6c3d9bf3bc638e38d8938b3b45dbe94a406b50` and accepted the expected first-push refusal under the existing Platform projection. He separately answered “yes” to publishing the seal and a documentation-only activation on `main` and verifying hosted CI and Quality. The first UTC clock read after that publication authorization was `2026-12-04T20:08:35Z`. Neither reply authorizes migration approval, a mutation dispatch, or product publication.
+
+The recovery restores the ten governed gitlinks from `abe01099ecf82857d0c0bacd867d4fb07a37f21f` and reseals the current consumer configuration without changing the product, workflow, or project bytes. The policy blob is `5546b64a4ccc1741d121aefa5e74f296329082fc`. All ten restored module SHAs resolved on GitHub before publication. Pinned Commitlint, the pre-commit guard, and exact seal graph validation passed, with 76 edges and nine selectors. The first push published [seal 9f58a61b](https://github.com/Hexalith/Hexalith.FrontComposer/commit/9f58a61b476cd435b1cf94a342fd2a66757a8c36) as the immediate child of the approved base.
+
+[Seal push CI](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/47415763121/attempts/1) passed build and tests and failed the mandated dependency-governance step with the approved refusal, `consumer source projection owner pin changed`. The [failure artifact](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/47415763121/artifacts/15884602780) matched GitHub’s archive SHA-256 `92c8dba8d46f46171b4cbd0518e7b9d22f78f137868129a6a6b149dcaa4f2755`.
+
+The commit containing this record is the separate documentation-only activation and is the immediate child of the seal. No dependency selector, consumer configuration, workflow, or policy bytes change in this activation. Hosted CI must produce the handoff on this exact push, and Quality must pass on the same commit. Story 16.3 and Epic 16 remain in progress. Fresh native mutation evidence and the separately authorized G-3 migration preflight and decisions remain outstanding.
