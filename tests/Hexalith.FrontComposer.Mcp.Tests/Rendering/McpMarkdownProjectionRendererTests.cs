@@ -498,6 +498,105 @@ public sealed class McpMarkdownProjectionRendererTests {
         CountOccurrences(result.Document.Text, "Output truncated by FrontComposer agent rendering limits.").ShouldBe(1);
     }
 
+    /// <summary>Verifies that row getters cannot replace or remove other rows from the current render.</summary>
+    /// <param name="strategy">The compatibility renderer's row-reading strategy.</param>
+    [Theory]
+    [InlineData(McpProjectionRenderStrategy.Default)]
+    [InlineData(McpProjectionRenderStrategy.StatusOverview)]
+    [InlineData(McpProjectionRenderStrategy.Timeline)]
+    public void RenderSnapshotsMembershipBeforeInvokingRowGetters(McpProjectionRenderStrategy strategy) {
+        // For timeline rows, the timestamps and stable keys tie. The nonalphabetical display
+        // labels make it observable that the input ordinal, not the label, breaks those ties.
+        bool isTimeline = strategy == McpProjectionRenderStrategy.Timeline;
+        string[] labels = isTimeline ? ["Third", "First", "Second"] : ["First", "Second", "Third"];
+        RenderMembershipProjection CreateRow(string label, Action? onRead = null)
+            => new(isTimeline ? "Shared key" : label, onRead, label);
+
+        List<object> source = [];
+        RenderMembershipProjection replacement = CreateRow("Replacement");
+        bool mutated = false;
+        source.Add(CreateRow(labels[0], () => {
+            if (!mutated) {
+                mutated = true;
+                source[1] = replacement;
+                source.RemoveAt(2);
+            }
+        }));
+        source.Add(CreateRow(labels[1]));
+        source.Add(CreateRow(labels[2]));
+
+        McpProjectionRenderResult result = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(MembershipDescriptor(strategy), source, TotalCount: 3),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        mutated.ShouldBeTrue();
+        source.Count.ShouldBe(2);
+        source[1].ShouldBeSameAs(replacement);
+        result.IsSuccess.ShouldBeTrue();
+        McpMarkdownProjectionDocument document = result.Document.ShouldNotBeNull();
+        document.IsTruncated.ShouldBeFalse();
+        document.Text.ShouldNotContain("Replacement");
+        int previous = -1;
+        foreach (string label in labels) {
+            int position = document.Text.IndexOf(label, StringComparison.Ordinal);
+            position.ShouldBeGreaterThan(previous);
+            previous = position;
+        }
+    }
+
+    /// <summary>Verifies that a table reads only its captured prefix and retains its truncation decision.</summary>
+    [Fact]
+    public void RenderTableKeepsCapturedTruncationWhenCallerClearsRows() {
+        List<object> source = [];
+        source.Add(new RenderMembershipProjection("First", source.Clear));
+        source.Add(new RenderMembershipProjection("Beyond limit"));
+        var guarded = new GuardedRenderRowList(source, readableCount: 1);
+
+        McpProjectionRenderResult result = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(MembershipDescriptor(McpProjectionRenderStrategy.Default), guarded, TotalCount: 2),
+            new FrontComposerMcpOptions { MaxRowsPerResource = 1 },
+            TestContext.Current.CancellationToken);
+
+        source.ShouldBeEmpty();
+        result.IsSuccess.ShouldBeTrue();
+        McpMarkdownProjectionDocument document = result.Document.ShouldNotBeNull();
+        document.Text.ShouldContain("First");
+        document.Text.ShouldNotContain("Beyond limit");
+        document.IsTruncated.ShouldBeTrue();
+    }
+
+    /// <summary>Verifies that a failed row snapshot produces only a sanitized failure.</summary>
+    [Fact]
+    public void RenderReturnsNoDocumentWhenRowSnapshotFails() {
+        bool rowFormatted = false;
+        var source = new GuardedRenderRowList([
+            new RenderMembershipProjection("First", () => rowFormatted = true),
+            new RenderMembershipProjection("Unreadable"),
+        ], readableCount: 1);
+
+        McpProjectionRenderResult result = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(MembershipDescriptor(McpProjectionRenderStrategy.Default), source, TotalCount: 2),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        rowFormatted.ShouldBeFalse();
+        result.IsSuccess.ShouldBeFalse();
+        result.Category.ShouldBe(FrontComposerMcpFailureCategory.DownstreamFailed);
+        result.Document.ShouldBeNull();
+    }
+
+    private static McpResourceDescriptor MembershipDescriptor(McpProjectionRenderStrategy strategy)
+        => Descriptor(renderStrategy: strategy) with {
+            ProjectionTypeName = typeof(RenderMembershipProjection).FullName!,
+            Fields = strategy == McpProjectionRenderStrategy.Timeline
+                ? [
+                    new McpParameterDescriptor(nameof(RenderMembershipProjection.Timestamp), "DateTimeOffset", "string", true, false, "Timestamp", null, [], false),
+                    new McpParameterDescriptor(nameof(RenderMembershipProjection.Label), "String", "string", true, false, "Label", null, [], false),
+                ]
+                : [new McpParameterDescriptor(nameof(RenderMembershipProjection.Id), "Enum", "string", true, false, "Row", null, [], false)],
+        };
+
     private static McpResourceDescriptor Descriptor(
         string title = "Invoices",
         McpProjectionRenderStrategy renderStrategy = McpProjectionRenderStrategy.Default,

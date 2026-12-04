@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
@@ -10,8 +11,13 @@ namespace Hexalith.FrontComposer.Mcp.Rendering;
 
 /// <summary>Renders bounded Markdown for MCP projection resources.</summary>
 /// <remarks>
+/// Callers must keep the source list stable from the row-count read through the synchronous
+/// copy of the needed row references. Later edits to the list, including edits from row getters,
+/// do not change the rows selected for formatting. The row objects themselves are not cloned.
+/// <para>
 /// Bearer redaction treats the word after a bearer prefix as a possible credential.
 /// For example, prose such as "Bearer authentication required" loses the word "authentication".
+/// </para>
 /// </remarks>
 public static class McpMarkdownProjectionRenderer {
     public static McpProjectionRenderResult Render(
@@ -83,7 +89,8 @@ public static class McpMarkdownProjectionRenderer {
         _ = sb.Append("## ").AppendLine(EscapeMarkdownText(RedactSensitiveText(descriptor.Title)));
         _ = sb.AppendLine();
 
-        if (items.Count == 0) {
+        int itemCount = items.Count;
+        if (itemCount == 0) {
             AppendEmptyState(sb, descriptor, suggestions, options);
             AppendTruncationMarkerIfNeeded(sb, options, requestIsTruncated);
             return BoundDocument(sb, options, markerAlreadyEmitted: requestIsTruncated);
@@ -101,21 +108,16 @@ public static class McpMarkdownProjectionRenderer {
         _ = sb.Append("| ").Append(string.Join(" | ", fields.Select(f => EscapeMarkdownText(f.Title)))).AppendLine(" |");
         _ = sb.Append("| ").Append(string.Join(" | ", fields.Select(_ => "---"))).AppendLine(" |");
 
-        int rendered = 0;
         int maxRows = Math.Max(1, options.MaxRowsPerResource);
-        foreach (object item in items) {
+        ReadOnlyCollection<object> snapshot = CaptureRows(items, Math.Min(itemCount, maxRows), cancellationToken);
+        foreach (object item in snapshot) {
             cancellationToken.ThrowIfCancellationRequested();
-            if (rendered >= maxRows) {
-                break;
-            }
-
             _ = sb.Append("| ");
             _ = sb.Append(string.Join(" | ", fields.Select(f => FormatCell(ReadPropertyValue(item, f.Name), f, options))));
             _ = sb.AppendLine(" |");
-            rendered++;
         }
 
-        bool isTruncated = requestIsTruncated || items.Count > rendered;
+        bool isTruncated = requestIsTruncated || itemCount > snapshot.Count;
         if (isTruncated) {
             _ = sb.AppendLine();
             _ = sb.AppendLine(EscapeMarkdownText(options.ProjectionTruncationMarker));
@@ -138,7 +140,8 @@ public static class McpMarkdownProjectionRenderer {
         _ = sb.AppendLine();
         _ = sb.Append("- Total: ").AppendLine(totalCount.ToString(CultureInfo.InvariantCulture));
 
-        if (items.Count == 0) {
+        int itemCount = items.Count;
+        if (itemCount == 0) {
             AppendEmptyState(sb, descriptor, suggestions, options);
             AppendTruncationMarkerIfNeeded(sb, options, requestIsTruncated);
             return BoundDocument(sb, options, markerAlreadyEmitted: requestIsTruncated);
@@ -164,8 +167,9 @@ public static class McpMarkdownProjectionRenderer {
 
         // Aggregate by slot first, with a stable label per slot derived from the first member
         // observed. Two enum members mapped to the same slot collapse into a single group.
+        ReadOnlyCollection<object> snapshot = CaptureRows(items, itemCount, cancellationToken);
         Dictionary<string, StatusGroup> groups = new(StringComparer.Ordinal);
-        foreach (object item in items) {
+        foreach (object item in snapshot) {
             cancellationToken.ThrowIfCancellationRequested();
             object? raw = ReadPropertyValue(item, statusField.Name);
             if (raw is null) {
@@ -239,7 +243,8 @@ public static class McpMarkdownProjectionRenderer {
         _ = sb.Append("## ").AppendLine(EscapeMarkdownText(RedactSensitiveText(descriptor.Title)));
         _ = sb.AppendLine();
 
-        if (items.Count == 0) {
+        int itemCount = items.Count;
+        if (itemCount == 0) {
             AppendEmptyState(sb, descriptor, suggestions, options);
             AppendTruncationMarkerIfNeeded(sb, options, requestIsTruncated);
             return BoundDocument(sb, options, markerAlreadyEmitted: requestIsTruncated);
@@ -256,7 +261,8 @@ public static class McpMarkdownProjectionRenderer {
         McpParameterDescriptor? titleField = renderableFields.FirstOrDefault(f => f != timestampField && f != statusField);
         int maxEntries = Math.Max(1, Math.Min(options.MaxRowsPerResource, options.MaxProjectionTimelineEntries));
 
-        TimelineEntry[] entries = [.. items.Select((item, index) => new TimelineEntry(
+        ReadOnlyCollection<object> snapshot = CaptureRows(items, itemCount, cancellationToken);
+        TimelineEntry[] entries = [.. snapshot.Select((item, index) => new TimelineEntry(
                 item,
                 index,
                 timestampField is null ? null : ReadDateTimeOffset(ReadPropertyValue(item, timestampField.Name)),
@@ -284,7 +290,7 @@ public static class McpMarkdownProjectionRenderer {
             _ = sb.AppendLine(title);
         }
 
-        bool isTruncated = requestIsTruncated || items.Count > entries.Length;
+        bool isTruncated = requestIsTruncated || itemCount > entries.Length;
         if (isTruncated) {
             _ = sb.AppendLine();
             _ = sb.AppendLine(EscapeMarkdownText(options.ProjectionTruncationMarker));
@@ -602,6 +608,21 @@ public static class McpMarkdownProjectionRenderer {
         }
 
         return string.Empty;
+    }
+
+    private static ReadOnlyCollection<object> CaptureRows(
+        IReadOnlyList<object> source,
+        int count,
+        CancellationToken cancellationToken) {
+        // Snapshot membership and order before invoking any adopter-owned row getters.
+        // Row objects remain the adopter's objects. A failed copy stays inside Render's safe failure boundary.
+        object[] snapshot = new object[count];
+        for (int i = 0; i < snapshot.Length; i++) {
+            cancellationToken.ThrowIfCancellationRequested();
+            snapshot[i] = source[i];
+        }
+
+        return Array.AsReadOnly(snapshot);
     }
 
     private static string TrimCell(string text, int maxLength) {
