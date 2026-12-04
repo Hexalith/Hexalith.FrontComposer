@@ -863,20 +863,22 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cannot resolve exact Builds execution commit"):
             HELPER._source_workflow_provenance(proof, "e" * 64, self.root, "f" * 40)
 
-    def test_current_provenance_accepts_unchanged_local_publisher_from_ancestor(self) -> None:
+    def _local_publisher_fixture(self) -> tuple[dict, dict, str]:
         caller_path = ".github/workflows/release.yml"
         publisher_path = ".github/workflows/release-publish.yml"
-        (self.root / caller_path).write_text(
-            "jobs:\n  publish:\n    uses: ./.github/workflows/release-publish.yml\n",
-            encoding="utf-8",
+        (self.root / caller_path).write_bytes(
+            b"jobs:\n  publish:\n    uses: ./.github/workflows/release-publish.yml\n",
         )
-        (self.root / publisher_path).write_text("name: local publisher\n", encoding="utf-8")
+        (self.root / publisher_path).write_bytes(b"name: local publisher\n")
         self._git("add", caller_path, publisher_path)
         self._git("commit", "-q", "-m", "test: introduce local publisher")
         publisher_commit = self._git("rev-parse", "HEAD").stdout.strip()
         (self.root / "later-source.txt").write_text("unchanged publisher\n", encoding="utf-8")
         self._git("add", "later-source.txt")
         self._git("commit", "-q", "-m", "test: advance caller")
+        (self.root / "later-provenance.txt").write_text("still unchanged publisher\n", encoding="utf-8")
+        self._git("add", "later-provenance.txt")
+        self._git("commit", "-q", "-m", "test: advance publisher fixture again")
         candidate = self._git("rev-parse", "HEAD").stdout.strip()
         caller_blob = hashlib.sha256(
             self._git("show", f"{candidate}:{caller_path}").stdout.encode("utf-8")
@@ -913,7 +915,13 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         evidence = self.root / "release-evidence/dependency-release-source.json"
         _write_json(evidence, handoff)
         evidence_sha256 = hashlib.sha256(evidence.read_bytes()).hexdigest()
+        return handoff, evaluator, evidence_sha256
 
+    def test_current_provenance_accepts_unchanged_local_publisher_from_ancestor(self) -> None:
+        handoff, evaluator, evidence_sha256 = self._local_publisher_fixture()
+        candidate = evaluator["caller"]["commit"]
+        self.assertNotEqual(candidate, evaluator["reusable"]["commit"])
+        self.assertNotEqual(self._git("rev-parse", f"{candidate}^").stdout.strip(), evaluator["reusable"]["commit"])
         provenance = HELPER._current_workflow_provenance(
             handoff, evidence_sha256, evaluator, self.root, self.builds_commit,
         )
@@ -924,7 +932,7 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         manifest = {
             "manifest_schema": HELPER.CURRENT_MANIFEST_SCHEMA,
             "commit_sha": candidate,
-            "dependency_graph": graph,
+            "dependency_graph": handoff["dependency_graph"],
             "dependency_policy": self.policy_projection,
             "workflow_provenance": provenance,
         }
@@ -935,6 +943,37 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reusable differs"):
             HELPER._current_workflow_provenance(
                 handoff, evidence_sha256, mismatched, self.root, self.builds_commit,
+            )
+
+    def test_current_provenance_rejects_unchanged_local_publisher_from_nonancestor(self) -> None:
+        handoff, evaluator, evidence_sha256 = self._local_publisher_fixture()
+        publisher = evaluator["reusable"]
+        ancestor = publisher["commit"]
+        candidate = evaluator["caller"]["commit"]
+        path = publisher["workflow_path"]
+        # A sibling reachable by a scratch ref has the same tree as the accepted ancestor
+        # but is not on the candidate's history. No workflow bytes or other coordinates change.
+        sibling = self._git("commit-tree", f"{ancestor}^{{tree}}", "-p", f"{ancestor}^",
+                            "-m", "test: synthesize sibling publisher history").stdout.strip()
+        scratch_ref = "refs/test-fixtures/dw-2015/sibling-publisher"
+        self._git("update-ref", scratch_ref, sibling)
+        self.assertEqual(sibling, self._git("rev-parse", f"{scratch_ref}^{{commit}}").stdout.strip())
+        self._git("merge-base", "--is-ancestor", ancestor, candidate)
+        nonancestor = _run("git", "merge-base", "--is-ancestor", sibling, candidate, cwd=self.root)
+        self.assertEqual(1, nonancestor.returncode, nonancestor.stderr)
+        original_blob = self._git("rev-parse", f"{ancestor}:{path}").stdout.strip()
+        for revision in (candidate, sibling):
+            self.assertEqual(
+                original_blob,
+                self._git("rev-parse", f"{revision}:{path}").stdout.strip(),
+            )
+
+        accepted = HELPER._current_workflow_provenance(handoff, evidence_sha256, evaluator, self.root, self.builds_commit)
+        self.assertEqual(candidate, accepted["release"]["reusable"]["commit"])
+        pinned_to_sibling = _evaluator(evaluator["caller"], {**publisher, "commit": sibling})
+        with self.assertRaisesRegex(ValueError, "^Release evaluator reusable differs from the exact publisher source$"):
+            HELPER._current_workflow_provenance(
+                handoff, evidence_sha256, pinned_to_sibling, self.root, self.builds_commit,
             )
 
     def test_source_provenance_rejects_missing_builds_gitlink(self) -> None:

@@ -9953,9 +9953,13 @@ resolution: Reject stale starts inside the atomic publisher and preserve equal-e
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
   summary: The unchanged release disposition classifier permits a historical `release / governed-release` name in job topology but excludes it from publisher detection.
   evidence: BH38-03 (medium): The unchanged release disposition classifier permits a historical `release / governed-release` name in job topology but excludes it from publisher detection. Historical audit classification can be wrong; this is separate pre-existing release governance.
-- source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
-  summary: The unchanged release-evidence test has an ancestor acceptance fixture but lacks the matching nonancestor rejection fixture.
-  evidence: BH38-10 (medium): The unchanged release-evidence test has an ancestor acceptance fixture but lacks the matching nonancestor rejection fixture. This is separate release-governance verification, outside the projection/command behavior.
+### DW-2015: The unchanged release-evidence test has an ancestor acceptance fixture but lacks the matching nonancestor rejection fixture.
+
+origin: migrated from legacy ledger (Deferred from: build review of spec-13-4-announce-projection-and-command-state-without-noise.md (2026-10-12, iteration 43))
+source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
+reason: BH38-10 (medium): The unchanged release-evidence test has an ancestor acceptance fixture but lacks the matching nonancestor rejection fixture. This is separate release-governance verification, outside the projection/command behavior.
+status: done 2026-12-04
+resolution: Exercise an exact-byte publisher at a valid but unrelated Git commit and require rejection by the live provenance checker.
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
   summary: Epic 13 context and accessibility verification guidance require dated manual assistive-technology and real-device evidence; the Story's recorded Chromium, axe, keyboard and visual runs do not supply it.
   evidence: BH38-11 (medium): Epic 13 context and accessibility verification guidance require dated manual assistive-technology and real-device evidence; the Story's recorded Chromium, axe, keyboard and visual runs do not supply it. This manual sign-off is an external Story 13.6/release gate; keep the automated claim explicit and do not invent a manual result.
