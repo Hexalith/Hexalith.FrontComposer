@@ -13,6 +13,19 @@ const generatedManifestRelativePaths = [
 
 export const staleSourceToolsFingerprintHeader = `${sourceToolsAlgorithm}:${'0'.repeat(64)}`;
 
+// Undefined means the manifest does not declare the command. Null means the matching command lacks a valid fingerprint.
+export const findGeneratedCommandFingerprint = (source: string, descriptorName: string): string | null | undefined => {
+  const nameArgument = `ProtocolName: ${JSON.stringify(descriptorName)},`;
+  const descriptors = source.split(/^[ \t]*new Mcp(?:Command|Resource)Descriptor\(\r?$/mu).slice(1);
+  const descriptor = descriptors.find((block) => block.trimStart().startsWith(nameArgument));
+  if (descriptor === undefined) {
+    return undefined;
+  }
+
+  const fingerprint = /^[ \t]*Fingerprint: new SchemaFingerprint\(AlgorithmId: "([^"\r\n]+)", Value: "([a-f0-9]{64})",[^\r\n]*\)\),\r?$/mu.exec(descriptor);
+  return fingerprint ? `${fingerprint[1]}:${fingerprint[2]}` : null;
+};
+
 export const getGeneratedSchemaFingerprintHeader = (descriptorName: string): string => {
   for (const relativePath of generatedManifestRelativePaths) {
     const manifestPath = resolve(repoRoot, relativePath);
@@ -20,19 +33,13 @@ export const getGeneratedSchemaFingerprintHeader = (descriptorName: string): str
       continue;
     }
 
-    const source = readFileSync(manifestPath, 'utf8');
-    const descriptorIndex = source.indexOf(`"${descriptorName}"`);
-    if (descriptorIndex < 0) {
-      continue;
-    }
-
-    const descriptorBlock = source.slice(descriptorIndex, descriptorIndex + 8_000);
-    const fingerprint = /new SchemaFingerprint\("([^"]+)", "([a-f0-9]{64})"/u.exec(descriptorBlock);
-    if (!fingerprint) {
+    const fingerprint = findGeneratedCommandFingerprint(readFileSync(manifestPath, 'utf8'), descriptorName);
+    if (fingerprint === null) {
       throw new Error(`Descriptor ${descriptorName} in ${relativePath} does not declare a schema fingerprint.`);
     }
-
-    return `${fingerprint[1]}:${fingerprint[2]}`;
+    if (fingerprint !== undefined) {
+      return fingerprint;
+    }
   }
 
   throw new Error(

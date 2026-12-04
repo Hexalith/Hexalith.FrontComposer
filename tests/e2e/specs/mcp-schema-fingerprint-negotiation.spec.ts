@@ -1,6 +1,7 @@
 import { expect, test } from '../fixtures/index.js';
 import { McpClient, type McpCallToolResult } from '../helpers/mcp-client.js';
 import {
+  findGeneratedCommandFingerprint,
   getGeneratedSchemaFingerprintHeader,
   staleSourceToolsFingerprintHeader,
 } from '../helpers/mcp-schema-fingerprints.js';
@@ -15,6 +16,32 @@ const commandArguments = {
   Note: 'QA story 5.5 schema negotiation',
   EffectiveDate: '2026-06-05T00:00:00Z',
 };
+
+test.describe('generated MCP fingerprints', () => {
+  const algorithm = 'frontcomposer.schema.sha256.v1.sourcetools-blob';
+  const hash = 'a'.repeat(64);
+  const fingerprint = `Fingerprint: new SchemaFingerprint(AlgorithmId: "${algorithm}", Value: "${hash}", CanonicalizerVersion: "v1", TestVectorId: "test")),`;
+  const target = 'Counter.Target.Execute';
+  const descriptor = (name: string, value: string) =>
+    `    new McpCommandDescriptor(\n        ProtocolName: "${name}",\n        ${value}\n`;
+
+  test('reads the exact command fingerprint from named constructor output', () => {
+    const source = descriptor('Counter.Other.Execute', fingerprint)
+      + descriptor(target, fingerprint.replace(hash, 'b'.repeat(64)));
+    expect(findGeneratedCommandFingerprint(source.replaceAll('\n', '\r\n'), target))
+      .toBe(`${algorithm}:${'b'.repeat(64)}`);
+    expect(findGeneratedCommandFingerprint(source, 'Counter.Missing.Execute')).toBeUndefined();
+  });
+
+  test('cannot borrow a fingerprint from another descriptor or the aggregate', () => {
+    const missing = descriptor(target, 'Fingerprint: null),');
+    const resource = `    new McpResourceDescriptor(\n        ProtocolUri: "mcp://counter",\n        ${fingerprint}\n`;
+    const aggregate = fingerprint.replace(/,$/u, ';');
+    for (const suffix of [descriptor('Counter.Other.Execute', fingerprint), resource, aggregate]) {
+      expect(findGeneratedCommandFingerprint(missing + suffix, target)).toBeNull();
+    }
+  });
+});
 
 test.describe('Story 5.5: MCP schema fingerprint negotiation', () => {
   test('allows a generated command call with the exact descriptor fingerprint', async ({ request }) => {

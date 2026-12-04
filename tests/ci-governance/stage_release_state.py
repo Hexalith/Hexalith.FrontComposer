@@ -294,11 +294,11 @@ def main() -> int:
             symbol_file.write_bytes(b"staged snupkg bytes for " + row["package_id"].encode("utf-8"))
             row["symbol_checksum"] = hashlib.sha256(symbol_file.read_bytes()).hexdigest()
 
-    bundle = manifest.get("attestation_bundle")
-    if isinstance(bundle, str) and bundle:
-        bundle_file = work_root / bundle
-        bundle_file.parent.mkdir(parents=True, exist_ok=True)
-        bundle_file.write_bytes(b"{}")
+    bundle_path = pathlib.PurePosixPath("release-evidence/attestations/staged-bundle.json")
+    bundle_file = work_root / bundle_path
+    bundle_file.parent.mkdir(parents=True, exist_ok=True)
+    bundle_file.write_bytes(b"{}")
+    manifest["attestation_bundle"] = helper._prepare_attestation_bundle(work_root, bundle_path.as_posix())
 
     manifest["release_definition_fingerprints"] = helper.release_definition_fingerprints(work_root)
     manifest["package_set_fingerprint"] = helper.package_set_fingerprint(work_root)

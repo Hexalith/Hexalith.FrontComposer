@@ -15,6 +15,8 @@ public sealed class ShellTypeOrganizationGovernanceTests
 {
     private const string ShellAssemblyName = "Hexalith.FrontComposer.Shell";
     private const string ShellNamespace = "Hexalith.FrontComposer.Shell";
+    private const string LinkedExceptionGuardPath = "Services/ExceptionGuard.cs";
+    private const string CounterSampleSymbol = "FRONTCOMPOSER_COUNTER_SAMPLE";
     private const string ShellRepositoryPathPrefix = "src/Hexalith.FrontComposer.Shell/";
 
     private static readonly IReadOnlyDictionary<string, string[]> ActionGroupExceptions
@@ -164,6 +166,30 @@ public sealed class ShellTypeOrganizationGovernanceTests
         sources.ShouldNotBeEmpty("the organization scan must cover handwritten Shell sources");
         sources.ShouldContain(source => source.Path.EndsWith(".razor.cs", StringComparison.Ordinal));
         FindOrganizationViolations(sources, ActionGroupExceptions, ShellRepositoryPathPrefix).ShouldBeEmpty();
+    }
+
+    /// <summary>Checks that only the exact linked declaration can share a Shell file owner.</summary>
+    [Theory]
+    [InlineData(LinkedExceptionGuardPath, "Counter.Web", CounterSampleSymbol, false, true)]
+    [InlineData(LinkedExceptionGuardPath, "Counter.Another", CounterSampleSymbol, false, false)]
+    [InlineData(LinkedExceptionGuardPath, "Counter.Web", "UNRELATED_SYMBOL", false, false)]
+    [InlineData(LinkedExceptionGuardPath, "Counter.Web", CounterSampleSymbol + " && !NET", false, false)]
+    [InlineData(LinkedExceptionGuardPath, "Counter.Web", null, false, false)]
+    [InlineData("Other/ExceptionGuard.cs", "Counter.Web", CounterSampleSymbol, false, false)]
+    [InlineData(LinkedExceptionGuardPath, "Counter.Web", CounterSampleSymbol, true, false)]
+    public void OrganizationGuard_LinkedExceptionGuard_RequiresExactNamespacePair(
+        string path, string counterNamespace, string? sampleCondition, bool separateDeclaration, bool allowed)
+    {
+        const string declaration = "internal static class ExceptionGuard { }";
+        string content = sampleCondition is null
+            ? $"namespace {ShellNamespace}.Services;\n{declaration}"
+            : $"#if {sampleCondition}\nnamespace {counterNamespace};\n"
+                + (separateDeclaration ? $"{declaration}\n" : string.Empty)
+                + $"#else\nnamespace {ShellNamespace}.Services;\n#endif\n{declaration}";
+        List<string> violations = FindOrganizationViolations(
+            [new SourceFile(path, content)], new Dictionary<string, string[]>(StringComparer.Ordinal));
+
+        (violations.Count == 0).ShouldBe(allowed);
     }
 
     /// <summary>Verifies that filename suffixes do not exempt handwritten files from the Shell census.</summary>
@@ -978,6 +1004,19 @@ public sealed class ShellTypeOrganizationGovernanceTests
             }
 
             DirectDeclaration[] declarations = declarationsByPath[source.Path];
+            if (source.Path == LinkedExceptionGuardPath)
+            {
+                DirectDeclaration? shell = ResolveLinkedExceptionGuard(source, declarations);
+                if (shell is null)
+                {
+                    violations.Add($"{reportPath}: the same internal ExceptionGuard must switch namespaces only with {CounterSampleSymbol}");
+                }
+                else
+                {
+                    declarations = [shell];
+                }
+            }
+
             if (declarations.Length > 1)
             {
                 violations.Add(
@@ -1025,6 +1064,46 @@ public sealed class ShellTypeOrganizationGovernanceTests
         return violations;
     }
 
+    private static DirectDeclaration? ResolveLinkedExceptionGuard(SourceFile source, DirectDeclaration[] declarations)
+    {
+        // Counter.Web source-links the same internal declaration, at the same identifier span.
+        if (declarations.Length != 2 || Array.Find(declarations, declaration =>
+            declaration.Identity == $"{ShellNamespace}.Services.ExceptionGuard"
+            && declaration is { Kind: "class", Modifiers: "internal static", Arity: 0 }) is not { } shell)
+        {
+            return null;
+        }
+
+        DirectDeclaration sample = shell with { Namespace = "Counter.Web", Identity = "Counter.Web.ExceptionGuard" };
+        if (!declarations.Contains(sample))
+        {
+            return null;
+        }
+
+        CSharpParseOptions options = new(LanguageVersion.Latest);
+        CompilationUnitSyntax root = CSharpSyntaxTree.ParseText(source.Content, options, source.Path).GetCompilationUnitRoot();
+        string[] conditionalSymbols = ReadConditionalSymbols(root);
+        if (!conditionalSymbols.Contains(CounterSampleSymbol, StringComparer.Ordinal))
+        {
+            return null;
+        }
+
+        // Test the dependency on the sample flag even when an SDK or configuration flag is also present.
+        for (int mask = 0; mask < (1 << conditionalSymbols.Length); mask++)
+        {
+            string[] symbols = [.. conditionalSymbols.Where((_, index) => (mask & (1 << index)) != 0)];
+            CompilationUnitSyntax variant = CSharpSyntaxTree.ParseText(
+                source.Content, options.WithPreprocessorSymbols(symbols), source.Path).GetCompilationUnitRoot();
+            DirectDeclaration expected = symbols.Contains(CounterSampleSymbol, StringComparer.Ordinal) ? sample : shell;
+            if (ReadDirectDeclarations(variant, source.Path) is not [var actual] || actual != expected)
+            {
+                return null;
+            }
+        }
+
+        return shell;
+    }
+
     private static SourceFile[] LoadShellSources()
         => LoadShellSources(Path.Combine(FindRepositoryRoot(), "src", ShellAssemblyName));
 
@@ -1050,17 +1129,7 @@ public sealed class ShellTypeOrganizationGovernanceTests
             source.Content,
             initialOptions,
             source.Path).GetCompilationUnitRoot();
-        string[] conditionalSymbols =
-        [
-            .. initialRoot.DescendantTrivia(descendIntoTrivia: true)
-                .Select(trivia => trivia.GetStructure())
-                .OfType<ConditionalDirectiveTriviaSyntax>()
-                .SelectMany(directive => directive.Condition.DescendantTokens())
-                .Where(token => token.IsKind(SyntaxKind.IdentifierToken))
-                .Select(token => token.ValueText)
-                .Distinct(StringComparer.Ordinal)
-                .OrderBy(symbol => symbol, StringComparer.Ordinal),
-        ];
+        string[] conditionalSymbols = ReadConditionalSymbols(initialRoot);
         conditionalSymbols.Length.ShouldBeLessThanOrEqualTo(
             8,
             $"{source.Path} has too many conditional symbols for exhaustive organization analysis");
@@ -1110,6 +1179,19 @@ public sealed class ShellTypeOrganizationGovernanceTests
                 .OrderBy(declaration => declaration.SpanStart),
         ];
     }
+
+    private static string[] ReadConditionalSymbols(CompilationUnitSyntax root)
+        =>
+        [
+            .. root.DescendantTrivia(descendIntoTrivia: true)
+                .Select(trivia => trivia.GetStructure())
+                .OfType<ConditionalDirectiveTriviaSyntax>()
+                .SelectMany(directive => directive.Condition.DescendantTokens())
+                .Where(token => token.IsKind(SyntaxKind.IdentifierToken))
+                .Select(token => token.ValueText)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(symbol => symbol, StringComparer.Ordinal),
+        ];
 
     private static DirectDeclaration[] ReadDirectDeclarations(CompilationUnitSyntax root, string path)
         => [.. root.DescendantNodes().OfType<MemberDeclarationSyntax>()

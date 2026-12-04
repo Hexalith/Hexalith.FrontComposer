@@ -367,6 +367,7 @@ public sealed class ReleaseModelGovernanceTests {
                 "classify-release",
                 "--root", workRoot,
                 "--evidence", Path.Combine(workRoot, "evidence.json"),
+                "--evidence-root", Path.Combine(workRoot, "release-evidence"),
                 "--require-publishable",
                 "--dry-run-clean-exit",
                 "--output", output,
