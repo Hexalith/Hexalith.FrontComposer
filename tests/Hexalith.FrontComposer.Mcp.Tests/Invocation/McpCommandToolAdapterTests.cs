@@ -1,12 +1,14 @@
 using System.Reflection;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using Hexalith.FrontComposer.Contracts.Communication;
 using Hexalith.FrontComposer.Contracts.Lifecycle;
 using Hexalith.FrontComposer.Contracts.Mcp;
 using Hexalith.FrontComposer.Mcp.Extensions;
 using Hexalith.FrontComposer.Mcp.Invocation;
+using Hexalith.FrontComposer.Mcp.Tests.Governance;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -131,6 +133,45 @@ public sealed class McpCommandToolAdapterTests {
         oneOf.GetArrayLength().ShouldBe(2);
         oneOf[0].GetProperty("required").EnumerateArray().Select(v => v.GetString()).ShouldBe(["correlationId"]);
         oneOf[1].GetProperty("required").EnumerateArray().Select(v => v.GetString()).ShouldBe(["messageId"]);
+    }
+
+    /// <summary>Verifies optional tool descriptions across the registered MCP SDK tools-list boundary.</summary>
+    [Fact]
+    public async Task ListToolsRoundTripsOptionalToolDescriptionsAsync()
+    {
+        const string description = "Pays an invoice.";
+        McpCommandDescriptor describedCommand = Descriptor() with { Description = description };
+        McpCommandDescriptor undescribedCommand = describedCommand with {
+            ProtocolName = "Billing.PayInvoiceCommand.Preview",
+            Description = null,
+        };
+        var manifest = new McpManifest("frontcomposer.mcp.v1", [describedCommand, undescribedCommand], []);
+        ServiceCollection services = [];
+        _ = services.AddSingleton<IFrontComposerMcpAgentContextAccessor>(new MutableAgentContextAccessor());
+        _ = services.AddSingleton<IFrontComposerMcpTenantToolGate, AllowAllMcpTenantToolGate>();
+        _ = services.AddSingleton<IFrontComposerMcpResourceVisibilityGate, AllowAllResourceVisibilityGate>();
+        _ = services.AddFrontComposerMcp(options => options.Manifests.Add(manifest));
+        using var logs = new McpAuditLoggerProvider();
+        McpSdkPipeSession session = await McpSdkPipeSession.StartAsync(
+            services, logs, TestContext.Current.CancellationToken).ConfigureAwait(true);
+        JsonRpcResponse response;
+        await using (session.ConfigureAwait(true)) {
+            response = await session.Client.SendRequestAsync(
+                new JsonRpcRequest { Method = RequestMethods.ToolsList }, session.Token).ConfigureAwait(true);
+        }
+
+        JsonObject wireResult = response.Result.ShouldBeOfType<JsonObject>();
+        JsonObject[] wireTools = wireResult["tools"].ShouldBeOfType<JsonArray>()
+            .Select(tool => tool.ShouldBeOfType<JsonObject>())
+            .ToArray();
+        JsonObject undescribedTool = wireTools.Single(tool => tool["name"]?.GetValue<string>() == undescribedCommand.ProtocolName);
+        undescribedTool.ContainsKey("description").ShouldBeFalse();
+        JsonObject describedTool = wireTools.Single(tool => tool["name"]?.GetValue<string>() == describedCommand.ProtocolName);
+        describedTool["description"].ShouldNotBeNull().GetValue<string>().ShouldBe(description);
+
+        ListToolsResult roundTripped = wireResult.Deserialize<ListToolsResult>(McpJsonUtilities.ProtocolOptions).ShouldNotBeNull();
+        roundTripped.Tools.Single(tool => tool.Name == undescribedCommand.ProtocolName).Description.ShouldBeNull();
+        roundTripped.Tools.Single(tool => tool.Name == describedCommand.ProtocolName).Description.ShouldBe(description);
     }
 
     [Fact]
