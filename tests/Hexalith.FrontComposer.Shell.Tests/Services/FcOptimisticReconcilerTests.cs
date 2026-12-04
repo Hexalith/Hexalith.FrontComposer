@@ -122,19 +122,53 @@ public sealed class FcOptimisticReconcilerTests
     [InlineData(true)]
     public async Task RejectionAndCommandFailureRevertOnce(bool throws)
     {
-        int reverts = 0;
-        int failures = 0;
+        const int originalCount = 3;
+        const int optimisticCount = 4;
+        int displayedCount = originalCount;
+        var observations = new List<(string Step, int Count)>();
+        var commandFailure = new InvalidOperationException("synthetic command failure");
+        Exception? reportedFailure = null;
         var request = NewRequest([]) with
         {
-            IssueCommand = _ => throws ? throw new InvalidOperationException("synthetic") : Task.FromResult(false),
-            Revert = () => reverts++,
-            Rejected = () => failures++,
-            Failed = _ => failures++,
+            ApplyOptimistic = () => displayedCount++,
+            Announce = state => observations.Add((state.ToString(), displayedCount)),
+            IssueCommand = _ =>
+            {
+                observations.Add(("dispatch", displayedCount));
+                return throws ? throw commandFailure : Task.FromResult(false);
+            },
+            Revert = () =>
+            {
+                displayedCount = originalCount;
+                observations.Add(("rollback", displayedCount));
+            },
+            Rejected = () => observations.Add(("rejected", displayedCount)),
+            Failed = exception =>
+            {
+                reportedFailure = exception;
+                observations.Add(("failed", displayedCount));
+            },
             Reconcile = _ => throw new InvalidOperationException("must not reconcile"),
         };
-        await new FcOptimisticReconciler().ExecuteAsync(request, TestContext.Current.CancellationToken).ConfigureAwait(true);
-        reverts.ShouldBe(1);
-        failures.ShouldBe(1);
+
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await new FcOptimisticReconciler().ExecuteAsync(request, token).WaitAsync(TimeSpan.FromSeconds(5), token);
+
+        observations.ShouldBe([
+            (nameof(FcReconcileState.Saving), optimisticCount),
+            ("dispatch", optimisticCount),
+            ("rollback", originalCount),
+            (throws ? "failed" : "rejected", originalCount),
+        ]);
+        displayedCount.ShouldBe(originalCount);
+        if (throws)
+        {
+            reportedFailure.ShouldBeSameAs(commandFailure);
+        }
+        else
+        {
+            reportedFailure.ShouldBeNull();
+        }
     }
 
     [Fact]

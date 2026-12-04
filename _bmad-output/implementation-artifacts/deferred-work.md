@@ -10671,6 +10671,8 @@ archived: 2026-12-03
 - source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
   summary: Verify actual optimistic state application and rejection rollback in feedback helper tests.
   evidence: R5-V1 pre-verified regression gap: all ApplyOptimistic fixtures are no-ops, so removing the production call leaves every assertion unchanged. Add observable mutable state and inspect it inside IssueCommand and after rejection; owning external feedback feature.
+  status: done 2026-12-04
+  resolution: Tracked and completed by DW-2023.
 
 - source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
   summary: Verify a browser download initiated through the public C# download service.
@@ -11628,3 +11630,11 @@ source_spec: `_bmad-output/implementation-artifacts/spec-15-3-align-migration-an
 reason: R2-BH-9 verified that AddFrontComposerDevMode is declared in Hexalith.FrontComposer.Shell.Extensions while the full New Code snippet imports only Microsoft.Extensions.DependencyInjection. That snippet is unchanged from baseline bf40b9276f440646e753a0636854595cc7d0affc; include the missing using and validate the complete example under its documented host prerequisites.
 status: done 2026-12-04
 resolution: Import the Shell extension on the published migration page, enroll the complete fence in docs snippet compilation, and keep the companion how-to and producer fingerprint in sync.
+
+### DW-2023: Verify actual optimistic state application and rejection rollback in feedback helper tests
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
+reason: R5-V1 pre-verified regression gap: all ApplyOptimistic fixtures are no-ops, so removing the production call leaves every assertion unchanged. Add observable mutable state and inspect it inside IssueCommand and after rejection; owning external feedback feature.
+status: done 2026-12-04
+resolution: Check the displayed value changes before dispatch and is restored once before rejection or command-fault feedback. Both rows fail when either callback is omitted.
