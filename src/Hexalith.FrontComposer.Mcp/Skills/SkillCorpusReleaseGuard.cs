@@ -25,12 +25,11 @@ public static class SkillCorpusReleaseGuard {
     }
 
     /// <summary>
-    /// P-41 / DN-5: compare the current snapshot against a baseline snapshot. Resources whose
-    /// public API references differ between baseline and current are treated as breaking changes
-    /// and require a migration owner; resources present only in the current snapshot are treated
-    /// as additive and skipped. Baseline-not-supplied is a no-op so a release pipeline that has
-    /// not yet wired the baseline does not block the build, but the absence is reported so the
-    /// gap is visible. A supplied baseline with errors fails before comparison.
+    /// Compares the current snapshot with its baseline. Retained resources with changed public
+    /// API references or versions require a migration owner. Current-only resources are additive.
+    /// A valid current snapshot must still contain every baseline URI because this comparison has
+    /// no way to approve an intentional removal. An absent baseline is advisory, and a supplied
+    /// baseline with errors fails before comparison.
     /// </summary>
     public static SkillCorpusValidationResult ValidateAgainstBaseline(
         SkillCorpusSnapshot current,
@@ -73,6 +72,20 @@ public static class SkillCorpusReleaseGuard {
                     SkillCorpusDiagnosticCategory.MigrationGuideMissing,
                     currentResource.SourceDoc,
                     $"Skill resource '{currentResource.ResourceUri}' has changed public API references or version vs baseline; migrationOwner must reference an owning story (e.g. 'Story 9-5')."));
+            }
+        }
+
+        // An invalid parse may omit resources. Keep its blocking diagnostics rather than
+        // interpreting incomplete input as an intentional removal.
+        if (current.Diagnostics.All(d => d.IsInformational)) {
+            HashSet<string> currentUris = current.Resources.Select(r => r.ResourceUri).ToHashSet(StringComparer.Ordinal);
+            foreach (SkillCorpusResource baselineResource in baseline.Resources) {
+                if (!currentUris.Contains(baselineResource.ResourceUri)) {
+                    diagnostics.Add(new SkillCorpusDiagnostic(
+                        SkillCorpusDiagnosticCategory.MigrationGuideMissing,
+                        baselineResource.SourceDoc,
+                        $"Skill resource '{baselineResource.ResourceUri}' is missing from the current corpus. Restore the baseline URI. Intentional removal requires separate migration review."));
+                }
             }
         }
 

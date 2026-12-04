@@ -88,6 +88,15 @@ If the generated directory cannot be enumerated, inspection exits with code 3.
 
 Skill-corpus evidence: `docs/skills/frontcomposer/migration/versioned-corpus-rules.md` remains the producer input.
 
+The skill-corpus baseline check is opt-in. The guard does not configure a baseline or wire the
+check into the release pipeline. When a pipeline calls the guard with valid baseline and current
+snapshots, every baseline URI must remain in the current corpus. Renaming a URI removes the old
+identity even when the replacement keeps the same skill ID. The guard reports
+`MigrationGuideMissing` for each missing URI. Restore the baseline URI while the removal is under
+review. Existing `migrationOwner` metadata does not authorize removal, and the guard has no removal
+override. Handle intentional removals through a separately reviewed migration before changing the
+baseline.
+
 Related links: [CLI inspect and migrate](../reference/cli.md), [diagnostics](../reference/diagnostics/index.md), and [executable migration guide](../migrations/9.1-to-9.2.md).
 
 For the Contracts/Contracts.UI package split, runtime/testing ownership moves, and composed-query

@@ -6558,7 +6558,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusReleaseGuard.cs:52-71
 source_spec: `_bmad-output/implementation-artifacts/11-17-mcp-runtime-split-and-benchmark-relocation.md`
 reason: summary: Treat baseline resources missing from the current corpus as migration-governed breaking changes. evidence: `ValidateAgainstBaseline` iterates only current resources at `src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusReleaseGuard.cs:52-71`, so removals are not compared; the story preserves this release-guard behavior by design.
-status: open
+status: done 2026-12-04
+resolution: Treat absent baseline skill URIs as migration-governed removals in the opt-in guard without accepting historical owner metadata as proof.
 
 ### DW-1650: Reject reserved manifest URIs and duplicate corpus IDs during corpus parsing.
 

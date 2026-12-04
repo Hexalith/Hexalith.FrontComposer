@@ -828,6 +828,108 @@ public sealed class SkillCorpusTests {
             && d.Message.Contains(indexResource.ResourceUri, StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("Story 9-5", false)]
+    [InlineData("Story 9-5", true)]
+    public void ReleaseGuardMissingBaselineUriCannotBeAuthorizedByOldOwner(string? baselineOwner, bool renamed) {
+        SkillCorpusSnapshot snapshot = SkillCorpusLoader.LoadEmbedded();
+        SkillCorpusResource original = snapshot.Resources.Single(r => r.ResourceUri == "frontcomposer://skills/index") with {
+            MigrationOwner = baselineOwner,
+        };
+        SkillCorpusSnapshot baseline = snapshot with { Resources = [original] };
+        // A URI rename remains an addition plus a removal, even with the same ID and an owner on both rows.
+        SkillCorpusSnapshot current = snapshot with {
+            Resources = renamed ? [original with { ResourceUri = "frontcomposer://skills/new-index" }] : [],
+        };
+
+        SkillCorpusValidationResult result = SkillCorpusReleaseGuard.ValidateAgainstBaseline(
+            current, new StubBaselineProvider(baseline));
+
+        result.IsValid.ShouldBeFalse();
+        SkillCorpusDiagnostic removal = result.Diagnostics.ShouldHaveSingleItem();
+        removal.Category.ShouldBe(SkillCorpusDiagnosticCategory.MigrationGuideMissing);
+        removal.Source.ShouldBe(original.SourceDoc);
+        removal.Message.ShouldContain(original.ResourceUri);
+        removal.Message.ShouldContain("Intentional removal requires separate migration review");
+        removal.IsInformational.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ReleaseGuardReportsEachMissingResourceWithItsBaselineSource() {
+        SkillCorpusSnapshot baseline = SkillCorpusLoader.LoadEmbedded();
+        SkillCorpusSnapshot current = baseline with { Resources = [] };
+
+        SkillCorpusValidationResult result = SkillCorpusReleaseGuard.ValidateAgainstBaseline(
+            current, new StubBaselineProvider(baseline));
+
+        result.IsValid.ShouldBeFalse();
+        result.Diagnostics.Select(d => d.Source).ShouldBe(baseline.Resources.Select(r => r.SourceDoc));
+        result.Diagnostics.ShouldAllBe(d => d.Category == SkillCorpusDiagnosticCategory.MigrationGuideMissing);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReleaseGuardReportsOnlyTheMissingUriWhenOtherResourcesRemain(bool hasAdvisory) {
+        SkillCorpusSnapshot snapshot = SkillCorpusLoader.LoadEmbedded();
+        SkillCorpusResource[] resources = snapshot.Resources.Take(3).ToArray();
+        SkillCorpusResource retained = resources[0];
+        SkillCorpusResource removed = resources[1];
+        SkillCorpusResource added = resources[2] with { MigrationOwner = null };
+        SkillCorpusDiagnostic advisory = new(
+            SkillCorpusDiagnosticCategory.BaselineMismatch,
+            added.SourceDoc,
+            "An advisory does not make the current corpus incomplete.") { IsInformational = true };
+        SkillCorpusSnapshot baseline = snapshot with { Resources = [retained, removed] };
+        SkillCorpusSnapshot current = snapshot with {
+            Resources = [retained, added],
+            Diagnostics = hasAdvisory ? [advisory] : [],
+        };
+
+        SkillCorpusValidationResult result = SkillCorpusReleaseGuard.ValidateAgainstBaseline(
+            current, new StubBaselineProvider(baseline));
+
+        result.IsValid.ShouldBeFalse();
+        result.Diagnostics.Where(d => d.IsInformational).ShouldBe(current.Diagnostics);
+        SkillCorpusDiagnostic removal = result.Diagnostics.Where(d => !d.IsInformational).ShouldHaveSingleItem();
+        removal.Category.ShouldBe(SkillCorpusDiagnosticCategory.MigrationGuideMissing);
+        removal.Source.ShouldBe(removed.SourceDoc);
+        removal.Message.ShouldContain(removed.ResourceUri);
+    }
+
+    [Theory]
+    [InlineData("1.0.0", null, true)]
+    [InlineData("0.9.0", "Story 9-5", true)]
+    [InlineData("0.9.0", null, false)]
+    public void ReleaseGuardStillAllowsAdditionsAndChecksVersionsOfRetainedResources(
+        string currentVersion, string? currentOwner, bool valid) {
+        SkillCorpusSnapshot snapshot = SkillCorpusLoader.LoadEmbedded();
+        SkillCorpusResource[] resources = snapshot.Resources.Take(2).ToArray();
+        SkillCorpusResource retained = resources[0] with { Version = "1.0.0", MigrationOwner = null };
+        SkillCorpusSnapshot baseline = snapshot with { Resources = [retained] };
+        SkillCorpusSnapshot current = snapshot with {
+            Resources = [
+                retained with { Version = currentVersion, MigrationOwner = currentOwner },
+                resources[1] with { MigrationOwner = null },
+            ],
+        };
+
+        SkillCorpusValidationResult result = SkillCorpusReleaseGuard.ValidateAgainstBaseline(
+            current, new StubBaselineProvider(baseline));
+
+        result.IsValid.ShouldBe(valid);
+        if (valid) {
+            result.Diagnostics.ShouldBeEmpty();
+        }
+        else {
+            SkillCorpusDiagnostic drift = result.Diagnostics.ShouldHaveSingleItem();
+            drift.Category.ShouldBe(SkillCorpusDiagnosticCategory.MigrationGuideMissing);
+            drift.Source.ShouldBe(retained.SourceDoc);
+            drift.Message.ShouldContain("has changed public API references or version");
+        }
+    }
+
     [Fact]
     public void ReleaseGuard_BaselineCompareEmitsBenignDiagnosticWhenNoBaselineConfigured() {
         // P-41: empty baseline provider returns a single benign diagnostic so the release
