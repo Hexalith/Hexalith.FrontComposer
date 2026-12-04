@@ -1235,20 +1235,74 @@ public sealed class CiGovernanceTests {
         appHostProgram.ShouldNotContain(
             "Hexalith.Commons.Aspire",
             customMessage: "Hexalith.Commons.Aspire is not published as a NuGet package, so AppHost Release builds must not depend on it.");
+    }
 
-        string catalogPath = new[] {
-            Path.Combine(root, "references", "Hexalith.Builds", "Props", "Directory.Packages.props"),
-            Path.Combine(root, "..", "Hexalith.Builds", "Props", "Directory.Packages.props"),
-            Path.Combine(root, "..", "..", "Hexalith.Builds", "Props", "Directory.Packages.props"),
-        }.First(File.Exists);
-        XDocument packages = XDocument.Load(catalogPath);
-        XElement eventStoreAspire = packages
-            .Descendants("PackageVersion")
-            .Single(e => string.Equals((string?)e.Attribute("Include"), "Hexalith.EventStore.Aspire", StringComparison.Ordinal));
-        XAttribute versionAttribute = eventStoreAspire.Attribute("Version").ShouldNotBeNull(
-            "Release builds consume the centrally imported Hexalith.Builds package pin, so the governance guard must still find a Version attribute on Hexalith.EventStore.Aspire.");
-        versionAttribute.Value.ShouldNotBeNullOrWhiteSpace(
-            "Release builds consume the centrally imported Hexalith.Builds package pin; this guard must not hard-code a sibling package patch version.");
+    /// <summary>
+    /// Pins the AppHost's evaluated Release dependency to the independently evaluated Builds catalog.
+    /// </summary>
+    [Fact]
+    public void AppHostReleaseEventStoreAspireVersionMatchesBuildsCatalog() {
+        const string packageId = "Hexalith.EventStore.Aspire";
+        const string catalogSelectors = "Hexalith1BuildPackageProps,Hexalith2BuildPackageProps,Hexalith3BuildPackageProps";
+        string root = RepositoryRoot();
+        string appHostPath = Path.Combine(root, "src", "Hexalith.FrontComposer.AppHost", "Hexalith.FrontComposer.AppHost.csproj");
+        StringComparison pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+        // Observe the natural wrapper resolution. Forcing DirectoryPackagesPropsPath here would
+        // hide a relocation away from the owning wrapper. The wrapper's catalog selectors can
+        // legitimately use an umbrella override or fall back to a sibling catalog.
+        using JsonDocument appHost = EvaluateItems(appHostPath, [
+            "-getItem:PackageVersion,PackageReference",
+            $"-getProperty:DirectoryPackagesPropsPath,ManagePackageVersionsCentrally,{catalogSelectors}",
+        ]);
+        JsonElement properties = appHost.RootElement.GetProperty("Properties");
+        string resolvedWrapper = properties.GetProperty("DirectoryPackagesPropsPath").GetString().ShouldNotBeNull();
+        resolvedWrapper.ShouldNotBeNullOrWhiteSpace("The SDK must resolve FrontComposer's central package wrapper.");
+        string packageWrapper = Path.Combine(root, "Directory.Packages.props");
+        string.Equals(Path.GetFullPath(resolvedWrapper, Path.GetDirectoryName(appHostPath)!), packageWrapper, pathComparison)
+            .ShouldBeTrue($"The Release AppHost must resolve the owning package wrapper '{packageWrapper}', not '{resolvedWrapper}'.");
+        string.Equals(properties.GetProperty("ManagePackageVersionsCentrally").GetString(), "true", StringComparison.OrdinalIgnoreCase)
+            .ShouldBeTrue("The Release AppHost must enforce the selected central package version.");
+        string catalogPath = catalogSelectors.Split(',')
+            .Select(name => properties.GetProperty(name).GetString())
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Select(path => Path.GetFullPath(path!, root))
+            .FirstOrDefault(File.Exists).ShouldNotBeNull("The repository or umbrella must supply the pinned Hexalith.Builds catalog.");
+
+        // Evaluate the pin from Builds alone. Do not let an inherited EventStore override
+        // change both the expected version and the observed AppHost version.
+        using JsonDocument catalog = EvaluateItems(catalogPath, ["-getItem:PackageVersion"],
+            ["HexalithEventStoreVersion", "HexalithCatalogEventStoreVersion"]);
+        JsonElement baseline = SelectPackage(catalog, "PackageVersion", packageId);
+        string expected = baseline.GetProperty("Version").GetString().ShouldNotBeNull();
+        expected.ShouldNotBeNullOrWhiteSpace();
+
+        JsonElement effective = SelectPackage(appHost, "PackageVersion", packageId);
+        effective.GetProperty("Version").GetString().ShouldBe(expected,
+            "The Release AppHost must use the Hexalith.Builds pin, not a local version preset or item override.");
+        string expectedOrigin = baseline.GetProperty("DefiningProjectFullPath").GetString().ShouldNotBeNull();
+        string definingProject = effective.GetProperty("DefiningProjectFullPath").GetString().ShouldNotBeNull();
+        string.Equals(Path.GetFullPath(definingProject), Path.GetFullPath(expectedOrigin), pathComparison)
+            .ShouldBeTrue($"The central item must originate in the pinned Builds catalog, not '{definingProject}'.");
+
+        JsonElement reference = SelectPackage(appHost, "PackageReference", packageId);
+        foreach (string metadataName in new[] { "Version", "VersionOverride" }) {
+            if (reference.TryGetProperty(metadataName, out JsonElement value)) {
+                string.IsNullOrEmpty(value.GetString()).ShouldBeTrue($"The Release AppHost must not set {metadataName} on {packageId}.");
+            }
+        }
+
+        JsonDocument EvaluateItems(string path, IReadOnlyList<string> evaluationArguments, IReadOnlyList<string>? clearedEnvironment = null) {
+            ProcessResult result = RunProcess(root, "dotnet", ["msbuild", path, "-p:Configuration=Release", "-nologo", .. evaluationArguments],
+                clearedEnvironment: clearedEnvironment);
+            result.ExitCode.ShouldBe(0, $"MSBuild could not evaluate '{path}'. {result.Error}");
+            return JsonDocument.Parse(result.Output);
+        }
+
+        static JsonElement SelectPackage(JsonDocument project, string itemName, string packageId) =>
+            project.RootElement.GetProperty("Items").GetProperty(itemName).EnumerateArray()
+                .Where(item => string.Equals(item.GetProperty("Identity").GetString(), packageId, StringComparison.OrdinalIgnoreCase))
+                .ShouldHaveSingleItem($"Exactly one evaluated {itemName} for {packageId} is required.");
     }
 
     [Fact]
@@ -4089,7 +4143,12 @@ public sealed class CiGovernanceTests {
     private static ProcessResult RunPwsh(string root, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string>? environment = null) =>
         RunProcess(root, "pwsh", arguments, environment);
 
-    private static ProcessResult RunProcess(string root, string executable, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string>? environment = null) {
+    private static ProcessResult RunProcess(
+        string root,
+        string executable,
+        IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string>? environment = null,
+        IReadOnlyList<string>? clearedEnvironment = null) {
         ProcessStartInfo startInfo = new(executable) {
             WorkingDirectory = root,
             RedirectStandardError = true,
@@ -4099,6 +4158,14 @@ public sealed class CiGovernanceTests {
 
         foreach (string argument in arguments) {
             startInfo.ArgumentList.Add(argument);
+        }
+
+        if (clearedEnvironment is not null) {
+            string[] inheritedNames = [.. startInfo.Environment.Keys
+                .Where(name => clearedEnvironment.Contains(name, StringComparer.OrdinalIgnoreCase))];
+            foreach (string name in inheritedNames) {
+                _ = startInfo.Environment.Remove(name);
+            }
         }
 
         foreach ((string name, string value) in environment ?? new Dictionary<string, string>()) {
