@@ -9740,9 +9740,17 @@ Reconfirmed existing open items without new ids: bind transition message IDs to 
 - source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-13-3-preserve-focus-and-input-through-command-safety-outcomes.md`
   summary: Confirm whether the focused field-mapped rejection summary must speak the rejection's own reason.
   evidence: Unverified medium (review iteration 10, AA10-06). `FcValidationSummary` names and describes a mapped rejection with the generic "Command rejected" copy, while the operation's reason renders only in the `fc-rejected-mapped` card, which the summary does not reference. AM-19 (`ux-design.md:184`) asks for "Rejected lifecycle message plus mapped field summary"; settle whether that means the canonical rejected copy or the server reason.
-- source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-13-3-preserve-focus-and-input-through-command-safety-outcomes.md`
-  summary: Surface a server `detail` when a validation field map contains only allowlisted fields with empty message lists.
-  evidence: Review iteration 10, E10-15 (low). `ServerValidationApplicator.ApplyMap` adds `detail` only when `ValidationErrors.Count == 0`, so `{ "Amount": [] }` plus a detail yields no field or form-level message and an empty summary. The baseline `Apply` used the same condition.
+- source_spec: `spec-dw-2032.md`
+  summary: Decide how whitespace-only validation messages affect the form-level detail fallback.
+  evidence: The validation path can treat a whitespace-only string in a nonempty field or global message list as a listed message. That can suppress useful detail. Preserve the empty-list fix while deciding whether blank listed values should be dropped by the parser or the applicator.
+
+### DW-2032: Surface a server `detail` when a validation field map contains only allowlisted fields with empty message lists.
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-13-3-preserve-focus-and-input-through-command-safety-outcomes.md`
+reason: Review iteration 10, E10-15 (low). `ServerValidationApplicator.ApplyMap` adds `detail` only when `ValidationErrors.Count == 0`, so `{ "Amount": [] }` plus a detail yields no field or form-level message and an empty summary. The baseline `Apply` used the same condition.
+status: done 2026-12-04
+resolution: Use a nonblank validation detail as form-level feedback when no mapped or global message was emitted, including from an empty field-message list.
 
 ## Deferred from: code review of spec-13-3-preserve-focus-and-input-through-command-safety-outcomes.md (2026-09-30, iteration 10 chunk 2a)
 

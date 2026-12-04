@@ -20,6 +20,37 @@ namespace Hexalith.FrontComposer.Shell.Tests.Generated;
 
 /// <summary>Exercises the asynchronous validation boundary in actual generated forms.</summary>
 public sealed class AsyncCommandFormValidationTests : CommandRendererTestBase {
+    [Fact]
+    public async Task ServerValidationDetailWithEmptyFieldMessagesAppearsWithoutFieldLinks() {
+        const string Detail = "Check that the amount is < 100.";
+        ProblemDetailsPayload problem = ProblemDetailsPayload.Empty with {
+            Title = "Validation failed",
+            Detail = Detail,
+            Status = 400,
+            ValidationErrors = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) {
+                [nameof(TwoFieldCompactCommand.Name)] = [],
+                [nameof(TwoFieldCompactCommand.Amount)] = [],
+            },
+        };
+        ICommandServiceWithLifecycleObservations service = Substitute.For<ICommandServiceWithLifecycleObservations>();
+        _ = service.DispatchAsync(Arg.Any<TwoFieldCompactCommand>(), Arg.Any<Action<CommandLifecycleObservation>?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<CommandResult>(new CommandValidationException(problem)));
+        Services.Replace(ServiceDescriptor.Scoped<ICommandService>(_ => service));
+        await InitializeStoreAsync();
+        IRenderedComponent<TwoFieldCompactCommandForm> cut = Render<TwoFieldCompactCommandForm>(parameters => parameters
+            .Add(component => component.InitialValue, new TwoFieldCompactCommand { Name = "Existing name", Amount = 7 }));
+
+        cut.Find("form").Submit();
+
+        cut.WaitForAssertion(() => {
+            AngleSharp.Dom.IElement summary = cut.Find("[data-testid='fc-validation-summary']");
+            summary.GetAttribute("data-fc-validation-kind").ShouldBe("client-validation");
+            AngleSharp.Dom.IElement entry = summary.QuerySelectorAll("li").ShouldHaveSingleItem();
+            entry.TextContent.Trim().ShouldBe(Detail);
+            summary.QuerySelectorAll("a").ShouldBeEmpty();
+        });
+    }
+
     [Theory]
     [InlineData("valid", true)]
     [InlineData("invalid", false)]

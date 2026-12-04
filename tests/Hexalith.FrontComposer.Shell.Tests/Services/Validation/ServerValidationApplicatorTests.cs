@@ -28,7 +28,7 @@ public class ServerValidationApplicatorTests {
         ICommandValidationFieldAllowlist allowlist = new ReflectionCommandValidationFieldAllowlist<SampleCommand>();
         CommandValidationException exception = new(NewProblem(
             field: "Quantity",
-            message: "must be > 0"));
+            message: "must be > 0") with { Detail = "Review the command." });
 
         IReadOnlyList<string> formLevel = ServerValidationApplicator.Apply(store, exception, allowlist, model);
 
@@ -58,11 +58,12 @@ public class ServerValidationApplicatorTests {
         EditContext context = new(model);
         ValidationMessageStore store = new(context);
         ICommandValidationFieldAllowlist allowlist = new ReflectionCommandValidationFieldAllowlist<SampleCommand>();
-        CommandValidationException exception = new(NewProblem(field: "DoesNotExist", message: "ghost field"));
+        CommandValidationException exception = new(
+            NewProblem(field: "DoesNotExist", message: "ghost field") with { Detail = "Review the command." });
 
         IReadOnlyList<string> formLevel = ServerValidationApplicator.Apply(store, exception, allowlist, model);
 
-        formLevel.ShouldContain("ghost field");
+        formLevel.Single().ShouldBe("ghost field");
     }
 
     [Fact]
@@ -84,18 +85,82 @@ public class ServerValidationApplicatorTests {
         EditContext context = new(model);
         ValidationMessageStore store = new(context);
         ICommandValidationFieldAllowlist allowlist = new ReflectionCommandValidationFieldAllowlist<SampleCommand>();
-        ProblemDetailsPayload problem = new(
-            Title: "Validation failed",
-            Detail: null,
-            Status: 400,
-            EntityLabel: null,
-            ValidationErrors: new Dictionary<string, IReadOnlyList<string>>(System.StringComparer.Ordinal),
-            GlobalErrors: GlobalPolicyErrors);
+        ProblemDetailsPayload problem = NewProblemWithEmptyFieldMessages("Review the command.") with { GlobalErrors = GlobalPolicyErrors };
         CommandValidationException exception = new(problem);
 
         IReadOnlyList<string> formLevel = ServerValidationApplicator.Apply(store, exception, allowlist, model);
 
-        formLevel.ShouldContain("tenant-wide policy block");
+        formLevel.ShouldBe(GlobalPolicyErrors);
+    }
+
+    [Theory]
+    [InlineData("Check the submitted quantity.", true)]
+    [InlineData("", false)]
+    [InlineData(" \t", false)]
+    [InlineData(null, false)]
+    public void ApplyEmptyFieldMessageListsUsesOnlyNonBlankDetail(string? detail, bool hasDetail) {
+        SampleCommand model = new();
+        EditContext context = new(model);
+        ValidationMessageStore store = new(context);
+        ICommandValidationFieldAllowlist allowlist = new ReflectionCommandValidationFieldAllowlist<SampleCommand>();
+        CommandValidationException exception = new(NewProblemWithEmptyFieldMessages(detail));
+
+        IReadOnlyList<string> formLevel = ServerValidationApplicator.Apply(store, exception, allowlist, model);
+
+        context.GetValidationMessages().ShouldBeEmpty();
+        if (hasDetail) {
+            formLevel.Single().ShouldBe(detail);
+        }
+        else {
+            formLevel.ShouldBeEmpty();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ApplyUsesDetailWhenNoAllowlistedFieldsCarryMessages(bool hasUnallowlistedKey) {
+        SampleCommand model = new();
+        EditContext context = new(model);
+        ValidationMessageStore store = new(context);
+        ICommandValidationFieldAllowlist allowlist = new ReflectionCommandValidationFieldAllowlist<SampleCommand>();
+        Dictionary<string, IReadOnlyList<string>> validationErrors = new(System.StringComparer.Ordinal);
+        if (hasUnallowlistedKey) {
+            validationErrors.Add("UnknownField", []);
+        }
+
+        const string Detail = "Review the command.";
+        CommandValidationException exception = new(ProblemDetailsPayload.Empty with {
+            Detail = Detail,
+            Status = 400,
+            ValidationErrors = validationErrors,
+        });
+
+        IReadOnlyList<string> formLevel = ServerValidationApplicator.Apply(store, exception, allowlist, model);
+
+        formLevel.Single().ShouldBe(Detail);
+        context.GetValidationMessages().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ApplyRejectionEmptyFieldMessageListsDoesNotMarkRejectionMapped() {
+        SampleCommand model = new();
+        EditContext context = new(model);
+        ValidationMessageStore store = new(context);
+        ICommandValidationFieldAllowlist allowlist = new ReflectionCommandValidationFieldAllowlist<SampleCommand>();
+        const string Detail = "Check the submitted quantity.";
+        ProblemDetailsPayload problem = NewProblemWithEmptyFieldMessages(Detail) with { Status = 409 };
+
+        ServerValidationApplicationResult result = ServerValidationApplicator.ApplyRejection(
+            store,
+            CommandRejectedException.FromProblem("Rejected", Detail, problem),
+            allowlist,
+            model);
+
+        result.HasMappedFieldErrors.ShouldBeFalse();
+        result.MappedFieldCount.ShouldBe(0);
+        result.UnmappedMessages.Single().ShouldBe(Detail);
+        context.GetValidationMessages().ShouldBeEmpty();
     }
 
     [Fact]
@@ -156,6 +221,17 @@ public class ServerValidationApplicatorTests {
             [field] = new[] { message },
         },
         GlobalErrors: System.Array.Empty<string>());
+
+    private static ProblemDetailsPayload NewProblemWithEmptyFieldMessages(string? detail) => new(
+        Title: "Validation failed",
+        Detail: detail,
+        Status: 400,
+        EntityLabel: null,
+        ValidationErrors: new Dictionary<string, IReadOnlyList<string>>(System.StringComparer.Ordinal) {
+            [nameof(SampleCommand.Quantity)] = [],
+            [nameof(SampleCommand.AggregateId)] = [],
+        },
+        GlobalErrors: []);
 
     public sealed class SampleCommand {
         public int Quantity { get; set; }

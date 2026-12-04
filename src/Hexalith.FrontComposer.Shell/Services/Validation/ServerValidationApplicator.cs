@@ -109,11 +109,9 @@ public sealed class ServerValidationApplicator {
             }
         }
 
-        if (formLevel.Count == 0
-            && detail is { Length: > 0 }
-            && validationErrors.Count == 0) {
-            // ProblemDetails carried no field map but did include a top-level detail string —
-            // surface it form-level so the user gets something actionable.
+        if (mappedFieldCount == 0 && formLevel.Count == 0 && !string.IsNullOrWhiteSpace(detail)) {
+            // A field map with empty message lists gives no feedback. Use the existing
+            // form-level detail fallback when neither a field nor the form received a message.
             formLevel.Add(detail);
         }
 
