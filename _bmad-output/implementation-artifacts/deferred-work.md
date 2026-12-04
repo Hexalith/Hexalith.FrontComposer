@@ -4808,7 +4808,8 @@ decision: 2026-11-29 Skipped. Story 10.2 preserves legacy diagnostic ownership. 
 origin: migrated from legacy ledger ("Deferred from: code review of story-11-2-diagnostic-registry-and-documentation-governance-follow-ups (2026-05-11)"), 2026-08-27
 location: compatibility-suppressions.json
 reason: `baselinePolicy` long-prose field in `compatibility-suppressions.json` is unvalidated (length, forbidden tokens, abs paths). Pre-existing, not in Story 11.2 schema scope. (edge)
-status: open
+status: done 2026-12-04
+resolution: Reject the obsolete baselinePolicy member at both live validation boundaries, including malformed duplicate-member input, without echoing its contents.
 
 ### DW-1394: HFC1601 `lifecycleNote` no longer references the specific Shell runtime emit class; if those classes are renamed, the structured `allowedExceptions.crossPackageRange` row still passes but traceability anchor is lost. Prose judgment call. (blind+edge)
 

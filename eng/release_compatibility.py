@@ -440,6 +440,11 @@ def validate_release_policy(
             f"{ledger_path}: compatibility suppression schemaVersion must be "
             f"{COMPATIBILITY_SUPPRESSIONS_SCHEMA_VERSION}"
         )
+    if "baselinePolicy" in payload:
+        raise ReleaseCompatibilityError(
+            f"{ledger_path}: obsolete baselinePolicy member is not supported in schema "
+            f"{COMPATIBILITY_SUPPRESSIONS_SCHEMA_VERSION}; remove it"
+        )
 
     current_value = payload.get("currentRelease")
     if not isinstance(current_value, str):
@@ -500,7 +505,7 @@ def _read_ledger(path: pathlib.Path) -> dict[str, object]:
         members: dict[str, object] = {}
         for key, value in pairs:
             if key in members:
-                raise ReleaseCompatibilityError(f"{path}: duplicate JSON member {key!r}")
+                raise ReleaseCompatibilityError(f"{path}: duplicate JSON member in compatibility suppression ledger")
             members[key] = value
         return members
 

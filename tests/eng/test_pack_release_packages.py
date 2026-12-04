@@ -265,6 +265,45 @@ class PackReleasePackagesTests(unittest.TestCase):
                     with self.assertRaisesRegex(ReleaseCompatibilityError, "duplicate JSON member"):
                         validate_release_policy(root, MAJOR_VERSION, **paths)
 
+    def test_policy_rejects_obsolete_baseline_prose_without_echoing_it(self) -> None:
+        prose = "Untrusted fixture baseline explanation."
+        for case, value in (("prose", prose), ("empty", ""), ("null", None)):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                root = pathlib.Path(directory)
+                payload = self.ledger()
+                paths = self.write_policy_fixture(root, payload)
+                self.assertEqual("v4.3", validate_release_policy(root, VERSION, **paths))
+
+                payload["baselinePolicy"] = value
+                self.write_policy_fixture(root, payload)
+                with self.assertRaisesRegex(ReleaseCompatibilityError, r"obsolete baselinePolicy member") as caught:
+                    validate_release_policy(root, VERSION, **paths)
+                self.assertNotIn(prose, str(caught.exception))
+
+    def test_policy_withholds_duplicate_member_names_inside_obsolete_baseline_policy(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            sentinel = "untrusted fixture duplicate member"
+            payload = self.ledger()
+            paths = self.write_policy_fixture(root, payload)
+            ledger = root / "compatibility-suppressions.json"
+            ledger.write_text(
+                json.dumps(payload)[:-1] + f', "baselinePolicy": {{"{sentinel}": 1, "{sentinel}": 2}}}}',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ReleaseCompatibilityError, r"duplicate JSON member") as caught:
+                validate_release_policy(root, VERSION, **paths)
+            self.assertNotIn(sentinel, str(caught.exception))
+
+    def test_unsupported_ledger_schema_precedes_the_obsolete_baseline_policy_check(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            payload = {**self.ledger(), "schemaVersion": "1.0", "baselinePolicy": "legacy schema prose"}
+            paths = self.write_policy_fixture(root, payload)
+            with self.assertRaisesRegex(ReleaseCompatibilityError, r"schemaVersion must be 2\.0") as caught:
+                validate_release_policy(root, VERSION, **paths)
+            self.assertNotIn("baselinePolicy", str(caught.exception))
+
     def test_checked_in_policy_keeps_the_baseline_current_with_the_planned_release(self) -> None:
         # The checked-in baseline is no longer compared against a literal restated by this test.
         # The static repository rule fails closed as soon as the ledger's planned release line

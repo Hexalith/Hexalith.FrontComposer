@@ -845,7 +845,6 @@ public sealed partial class DiagnosticRegistryTests {
             {
               "schemaVersion": "2.0",
               "currentRelease": "v2.0",
-              "baselinePolicy": "fixture",
               "suppressions": [
                 {
                   "package": "Hexalith.FrontComposer.Contracts",
@@ -893,6 +892,39 @@ public sealed partial class DiagnosticRegistryTests {
         }
 
         ValidateCompatibilitySuppressionsJson(json).ShouldContain(expectedCategory);
+    }
+
+    [Theory]
+    [InlineData("Untrusted fixture baseline explanation.")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void CompatibilitySuppressionValidatorRejectsObsoleteBaselinePolicy(string? value) {
+        JsonObject json = JsonNode.Parse("""
+            {
+              "schemaVersion": "2.0",
+              "currentRelease": "v6.4",
+              "suppressions": []
+            }
+            """)!.AsObject();
+        ValidateCompatibilitySuppressionsJson(json).ShouldBeEmpty();
+
+        json["baselinePolicy"] = value;
+
+        ValidateCompatibilitySuppressionsJson(json).ShouldBe(["compatibility-obsolete-baseline-policy"]);
+    }
+
+    [Fact]
+    public void CompatibilitySuppressionValidatorRejectsUnsupportedSchemaBeforeObsoletePolicy() {
+        JsonObject json = JsonNode.Parse("""
+            {
+              "schemaVersion": "1.0",
+              "currentRelease": "v6.4",
+              "suppressions": [],
+              "baselinePolicy": "legacy schema prose"
+            }
+            """)!.AsObject();
+
+        ValidateCompatibilitySuppressionsJson(json).ShouldBe(["compatibility-unsupported-schema"]);
     }
 
     [Theory]
@@ -2362,7 +2394,6 @@ public sealed partial class DiagnosticRegistryTests {
             {
               "schemaVersion": "2.0",
               "currentRelease": "v2.0",
-              "baselinePolicy": "fixture",
               "suppressions": [
                 {
                   "package": "Hexalith.FrontComposer.Contracts",
@@ -2395,6 +2426,11 @@ public sealed partial class DiagnosticRegistryTests {
         if (!TryGetString(json, "schemaVersion", out string? schemaVersion)
             || schemaVersion != CompatibilitySuppressionsSchemaVersion) {
             yield return "compatibility-unsupported-schema";
+            yield break;
+        }
+
+        if (json.ContainsKey("baselinePolicy")) {
+            yield return "compatibility-obsolete-baseline-policy";
             yield break;
         }
 
