@@ -278,6 +278,80 @@ public sealed class ReconnectionReconciliationCoordinatorTests {
         state.Current.Status.ShouldBe(ReconnectionReconciliationStatus.Reconciling);
     }
 
+    [Fact]
+    public void StaleStartDoesNotReplaceNewerReconciliation() {
+        ReconnectionReconciliationStateService state = NewState();
+        List<(long Epoch, ReconnectionReconciliationStatus Status)> notifications = [];
+        using IDisposable subscription = state.Subscribe(snapshot => notifications.Add((snapshot.Epoch, snapshot.Status)), replay: false);
+
+        state.Start(2);
+        state.Start(1);
+
+        state.Current.Epoch.ShouldBe(2);
+        state.Current.Status.ShouldBe(ReconnectionReconciliationStatus.Reconciling);
+
+        state.Complete(2, changed: true);
+        state.Start(1);
+
+        state.Current.Epoch.ShouldBe(2);
+        state.Current.Status.ShouldBe(ReconnectionReconciliationStatus.Refreshed);
+        state.Current.Changed.ShouldBeTrue();
+        notifications.ShouldBe([(2L, ReconnectionReconciliationStatus.Reconciling), (2L, ReconnectionReconciliationStatus.Refreshed)]);
+    }
+
+    [Fact]
+    public async Task EarlierStartPausedBeforePublicationCannotReplaceCompletedNewerEpoch() {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+        HeldReconciliationTimeProvider clock = new(FixedNow);
+        ReconnectionReconciliationStateService state = new(clock, NullLogger<ReconnectionReconciliationStateService>.Instance);
+        List<(long Epoch, ReconnectionReconciliationStatus Status)> notifications = [];
+        using IDisposable subscription = state.Subscribe(snapshot => notifications.Add((snapshot.Epoch, snapshot.Status)), replay: false);
+
+        clock.HoldNextRead();
+        Task older = Task.Run(() => state.Start(1), cancellationToken);
+        try {
+            await clock.ReadEntered.WaitAsync(timeout, cancellationToken);
+            await Task.Run(() => {
+                state.Start(2);
+                state.Complete(2, changed: true);
+            }, cancellationToken).WaitAsync(timeout, cancellationToken);
+        }
+        finally {
+            clock.ReleaseRead();
+            await older.WaitAsync(timeout, cancellationToken);
+        }
+
+        state.Current.Epoch.ShouldBe(2);
+        state.Current.Status.ShouldBe(ReconnectionReconciliationStatus.Refreshed);
+        notifications.ShouldBe([(2L, ReconnectionReconciliationStatus.Reconciling), (2L, ReconnectionReconciliationStatus.Refreshed)]);
+    }
+
+    [Fact]
+    public void ResetKeepsEpochAndAllowsSameEpochToRestartWithoutDuplicateNotifications() {
+        ReconnectionReconciliationStateService state = NewState();
+        List<(long Epoch, ReconnectionReconciliationStatus Status)> notifications = [];
+        using IDisposable subscription = state.Subscribe(snapshot => notifications.Add((snapshot.Epoch, snapshot.Status)), replay: false);
+
+        state.Start(2);
+        state.Start(2);
+        state.Reset(expectedEpoch: 2);
+        state.Start(1);
+
+        state.Current.Epoch.ShouldBe(2);
+        state.Current.Status.ShouldBe(ReconnectionReconciliationStatus.Idle);
+
+        state.Start(2);
+        state.Start(2);
+
+        state.Current.Status.ShouldBe(ReconnectionReconciliationStatus.Reconciling);
+        notifications.ShouldBe([
+            (2L, ReconnectionReconciliationStatus.Reconciling),
+            (2L, ReconnectionReconciliationStatus.Idle),
+            (2L, ReconnectionReconciliationStatus.Reconciling),
+        ]);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

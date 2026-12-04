@@ -31,12 +31,17 @@ public sealed class ReconnectionReconciliationStateService(
     public IDisposable Subscribe(Action<ReconnectionReconciliationSnapshot> handler, bool replay = true)
         => _publisher.Subscribe(handler, replay);
 
-    public void Start(long epoch)
-        => Apply(new ReconnectionReconciliationSnapshot(
+    /// <inheritdoc />
+    public void Start(long epoch) {
+        ReconnectionReconciliationSnapshot candidate = new(
             ReconnectionReconciliationStatus.Reconciling,
             epoch,
             Changed: false,
-            timeProvider.GetUtcNow()) { DataRead = false });
+            timeProvider.GetUtcNow()) { DataRead = false };
+
+        // A coordinator can publish allocated epochs out of order. Check under the same lock as publication.
+        _publisher.Apply(current => epoch < current.Epoch || IsLogicalDuplicate(current, candidate) ? null : candidate);
+    }
 
     /// <summary>Completes a successful reconciliation using the original public contract.</summary>
     public void Complete(long epoch, bool changed) => Complete(epoch, changed, succeeded: true, dataRead: true);
@@ -60,6 +65,7 @@ public sealed class ReconnectionReconciliationStateService(
         });
     }
 
+    /// <inheritdoc />
     public void Reset(long? expectedEpoch = null) {
         // P14 — read the latest epoch and publish under the same lock. A stale Reset that races with a
         // fresh Start cannot clobber the new pass because the snapshot it builds carries the
@@ -77,9 +83,6 @@ public sealed class ReconnectionReconciliationStateService(
             return IsLogicalDuplicate(current, candidate) ? null : candidate;
         });
     }
-
-    private void Apply(ReconnectionReconciliationSnapshot snapshot)
-        => _publisher.Apply(current => IsLogicalDuplicate(current, snapshot) ? null : snapshot);
 
     private static bool IsLogicalDuplicate(ReconnectionReconciliationSnapshot current, ReconnectionReconciliationSnapshot next)
         => current.Status == next.Status

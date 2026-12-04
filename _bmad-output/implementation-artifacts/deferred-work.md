@@ -9927,9 +9927,13 @@ Reconfirmed existing open items without new ids: AA25-01 (Story 13.4 AM-14 hand-
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
   summary: The unchanged legacy adapter evicts the oldest buffered preaccept terminal when capacity is one, so Confirmed then Rejected for the same MessageId can deliver Rejected at acceptance.
   evidence: BH32-05 (medium): The unchanged legacy adapter evicts the oldest buffered preaccept terminal when capacity is one, so Confirmed then Rejected for the same MessageId can deliver Rejected at acceptance. This first-terminal defect predates the Story diff and needs separate legacy-adapter correction.
-- source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
-  summary: `ReconnectionReconciliationStateService.Start` has no monotonic epoch check; concurrent coordinator calls can publish epoch 2 then delayed epoch 1, leaving epoch-2 completion ignored.
-  evidence: BH32-07 (medium): `ReconnectionReconciliationStateService.Start` has no monotonic epoch check; concurrent coordinator calls can publish epoch 2 then delayed epoch 1, leaving epoch-2 completion ignored. This Start behavior predates the Story change and needs a separate concurrency correction.
+### DW-2011: `ReconnectionReconciliationStateService.Start` has no monotonic epoch check; concurrent coordinator calls can publish epoch 2 then delayed epoch 1, leaving epoch-2 completion ignored.
+
+origin: migrated from legacy ledger (Deferred from: build review of spec-13-4-announce-projection-and-command-state-without-noise.md (2026-10-12, iteration 43))
+source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
+reason: BH32-07 (medium): `ReconnectionReconciliationStateService.Start` has no monotonic epoch check; concurrent coordinator calls can publish epoch 2 then delayed epoch 1, leaving epoch-2 completion ignored. This Start behavior predates the Story change and needs a separate concurrency correction.
+status: done 2026-12-04
+resolution: Reject stale starts inside the atomic publisher and preserve equal-epoch deduplication and restart behavior.
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
   summary: The unchanged public `LifecycleStateService.TransitionObserved` samples `ScopeGeneration` at call time, so an external delayed old-scope producer can bind an observation to the new scope.
   evidence: BH32-09 (medium): The unchanged public `LifecycleStateService.TransitionObserved` samples `ScopeGeneration` at call time, so an external delayed old-scope producer can bind an observation to the new scope. The generated form uses captured-scope guards; this public producer contract predates Story 13.4 and needs separate origin capture.

@@ -6,6 +6,9 @@ public interface IReconnectionReconciliationState {
 
     IDisposable Subscribe(Action<ReconnectionReconciliationSnapshot> handler, bool replay = true);
 
+    /// <summary>Starts reconciliation unless the epoch is older than the current epoch.</summary>
+    /// <param name="epoch">The epoch of the reconciliation pass.</param>
+    /// <remarks>An older start is silently ignored. Repeating the current epoch while it is reconciling does not publish a new snapshot.</remarks>
     void Start(long epoch);
 
     /// <summary>Completes a successful reconciliation using the original public contract.</summary>
@@ -26,5 +29,7 @@ public interface IReconnectionReconciliationState {
         }
     }
 
+    /// <summary>Returns reconciliation to idle without lowering the current epoch.</summary>
+    /// <param name="expectedEpoch">When specified, reset only if this epoch is still current.</param>
     void Reset(long? expectedEpoch = null);
 }
