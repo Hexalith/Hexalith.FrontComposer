@@ -19,7 +19,7 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
-from typing import Any
+from typing import Any, NamedTuple
 
 
 # CR-12-4-P215 (round-8, from CR-12-4-D16): explicit semantic version for the release
@@ -57,14 +57,11 @@ assert __version__ and re.fullmatch(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$", _
     f"__version__ must be a non-empty semver string (got {__version__!r})"
 )
 
-# CR-12-4-P256 (round-11, edge): single-source the candidate-evidence blocker
-# template so the dry-run carve-out (`classify_release_payload`) and the
-# `--dry-run-clean-exit` allowlist gate (`classify_release`) cannot drift out of
-# sync. The two sites previously embedded the same f-string literal; a future
-# broadening of the carve-out (e.g., to add `rerun-review`) without updating the
-# allowlist (or vice versa) would silently produce exit-1 with JSON saying
-# `classification=ready`. The template is materialized once per call site.
 _CANDIDATE_BLOCKER_TEMPLATE = "candidate evidence from {context_class} cannot authorize publishing"
+_DRY_RUN_CARVE_OUT_STATES = {
+    "ready": "dry-run-carve-out:ready",
+    "fallback-approved": "dry-run-carve-out:fallback-approved",
+}
 
 PACKAGE_COLLAPSE_MARKER = "<!-- frontcomposer:package-count-collapse -->"
 MAX_FIELD = 600
@@ -2229,12 +2226,14 @@ def safe_run_attempt(value: Any) -> tuple[int, str | None]:
     return coerced, None
 
 
-def classify_context(context: dict[str, Any]) -> tuple[str, list[str]]:
-    """Classify a release context and surface typed diagnostics for unrecognized inputs.
+class _ReleaseContext(NamedTuple):
+    context_class: str
+    dry_run: bool | None
+    diagnostics: tuple[str, ...]
 
-    Returns (context_class, diagnostics). Diagnostics fail-close downstream by feeding
-    `helper_state`/`blocking` so silent fail-open of security flags is impossible.
-    """
+
+def classify_context(context: dict[str, Any]) -> _ReleaseContext:
+    """Classify a release context and preserve invalid dry-run flags as None."""
     diagnostics: list[str] = []
     event_name = str(context.get("event_name", "local"))
     ref = str(context.get("ref", "local"))
@@ -2244,9 +2243,10 @@ def classify_context(context: dict[str, Any]) -> tuple[str, list[str]]:
     from_fork, diag = parse_strict_bool(context.get("from_fork"), field="from_fork")
     if diag:
         diagnostics.append(diag)
-    dry_run, diag = parse_strict_bool(context.get("dry_run"), field="dry_run")
-    if diag:
-        diagnostics.append(diag)
+    dry_run_value, dry_run_diagnostic = parse_strict_bool(context.get("dry_run"), field="dry_run")
+    dry_run = dry_run_value if dry_run_diagnostic is None else None
+    if dry_run_diagnostic:
+        diagnostics.append(dry_run_diagnostic)
     run_attempt, diag = safe_run_attempt(context.get("run_attempt", 1))
     if diag:
         diagnostics.append(diag)
@@ -2261,23 +2261,24 @@ def classify_context(context: dict[str, Any]) -> tuple[str, list[str]]:
         partial_publish = "none"
     # Fork status takes precedence over rerun status: remediation paths differ.
     if from_fork:
-        return "fork-pr", diagnostics
-    if partial_publish != "none":
-        return "rerun-review", diagnostics
-    if run_attempt > 1:
+        context_class = "fork-pr"
+    elif partial_publish != "none":
+        context_class = "rerun-review"
+    elif run_attempt > 1:
         if event_name in {"local", ""}:
             diagnostics.append("run_attempt greater than 1 requires a hosted release event")
-            return "local-candidate", diagnostics
-        return "rerun-review", diagnostics
-    if event_name in {"pull_request", "pull_request_target"}:
-        return "pr-same-repo", diagnostics
-    if dry_run or event_name in {"local", ""} or ref == "local":
-        return "local-candidate", diagnostics
-    trusted_event = event_name in {"push", "workflow_dispatch", "workflow_run", "schedule"}
-    trusted_ref = protected or ref in {"refs/heads/main", "main"} or ref.startswith("refs/tags/v")
-    if trusted_event and trusted_ref:
-        return "trusted-main-or-release", diagnostics
-    return "local-candidate", diagnostics
+            context_class = "local-candidate"
+        else:
+            context_class = "rerun-review"
+    elif event_name in {"pull_request", "pull_request_target"}:
+        context_class = "pr-same-repo"
+    elif dry_run or event_name in {"local", ""} or ref == "local":
+        context_class = "local-candidate"
+    else:
+        trusted_event = event_name in {"push", "workflow_dispatch", "workflow_run", "schedule"}
+        trusted_ref = protected or ref in {"refs/heads/main", "main"} or ref.startswith("refs/tags/v")
+        context_class = "trusted-main-or-release" if trusted_event and trusted_ref else "local-candidate"
+    return _ReleaseContext(context_class, dry_run, tuple(diagnostics))
 
 
 def release_definition_fingerprints(root: pathlib.Path) -> dict[str, str]:
@@ -2542,8 +2543,8 @@ def evidence_section(evidence: dict[str, Any], name: str, diagnostics: list[str]
     # deliberately-empty dict is semantically distinct from missing/malformed AND
     # was inconsistent with the `manifest_raw` branch which never went through
     # `evidence_section`. The empty diagnostic also multiplied blockers for
-    # sparse-evidence dry-runs and could prevent the carve-out's `len(blocking)==1`
-    # check from firing for legitimate sparse-evidence cases. Sections that need
+    # sparse-evidence dry-runs and could prevent the carve-out from firing for
+    # legitimate sparse-evidence cases. Sections that need
     # required fields (e.g., `checks.concurrent_same_version`) still fail closed
     # via the security-flag loop and P237's `parse_strict_bool(None)` diagnostic.
     if name not in evidence:
@@ -2589,7 +2590,8 @@ def classify_release_payload(
     else:
         manifest = {}
         section_diagnostics.append("manifest section must be an object")
-    context_class, context_diagnostics = classify_context(context if isinstance(context, dict) else {})
+    release_context = classify_context(context)
+    context_class = release_context.context_class
     blocking: list[str] = []
     fallback_reasons: list[str] = []
     bool_diagnostics: list[str] = []
@@ -2626,7 +2628,7 @@ def classify_release_payload(
     if raw_concurrent is not None and not isinstance(raw_concurrent, bool):
         bool_diagnostics.append(f"concurrent_same_version must be a JSON boolean, not a string; actual={sanitize(raw_concurrent)}")
 
-    for diag in context_diagnostics:
+    for diag in release_context.diagnostics:
         blocking.append(f"context: {diag}")
     for diag in section_diagnostics:
         blocking.append(f"evidence: {diag}")
@@ -2639,8 +2641,13 @@ def classify_release_payload(
     elif check_diagnostics:
         blocking.append("evidence: checks.diagnostics must be an array")
 
-    if context_class != "trusted-main-or-release":
-        blocking.append(_CANDIDATE_BLOCKER_TEMPLATE.format(context_class=context_class))
+    # Keep the candidate blocker separate until the other gates finish, and retain
+    # its original position in reports that do not qualify for the carve-out.
+    candidate_blocker = (
+        _CANDIDATE_BLOCKER_TEMPLATE.format(context_class=context_class)
+        if context_class != "trusted-main-or-release" else None
+    )
+    candidate_blocker_index = len(blocking)
     if not approval_approved or not approval.get("approver"):
         blocking.append("explicit release-owner approval is required before side effects")
 
@@ -2879,75 +2886,28 @@ def classify_release_payload(
         actual = describe_evidence_status(status) if "status" in attestation else "missing"
         blocking.append(f"attestation status must be attested or approved-unsupported; actual={actual}")
 
-    classification = "blocked" if blocking else ("fallback-approved" if fallback_reasons else "ready")
-    # CR-12-4-P247 (round-10, D21/BH-F2/EC-1): dry-run carve-out. Round-9 P217/P218
-    # made the `--dry-run-clean-exit` path structurally unreachable: any dry-run
-    # always classifies as `local-candidate` (line 1474-1475 above), which appends
-    # the candidate-evidence blocker, which forces `classification = "blocked"`,
-    # which fails the P218 gate `classification in {ready, fallback-approved}`.
-    # Without this carve-out, every healthy dry-run reports red on the workflow
-    # step status — defeating P214's "healthy dry-run reports green" intent.
-    #
-    # Carve-out conditions (must ALL hold):
-    #   1. `context.dry_run` is True (the run is a dry-run dispatch);
-    #      [CR-12-4-P255 round-11: the source field is `context.dry_run`, NOT
-    #      `checks.dry_run` — `classify_context` reads from the context section
-    #      at L1229 and `--dry-run` CLI flag is injected into the context block
-    #      at L2423. The prior comment incorrectly named `checks.dry_run` and
-    #      could mislead a future refactor.]
-    #   2. `context_class == "local-candidate"` (the only context dry-runs reach);
-    #   3. `blocking == [candidate-evidence-blocker]` (no OTHER blockers — a real
-    #      defect like missing tests must keep classification=blocked);
-    #   4. NOT mutually exclusive with the fallback path — CR-12-4-P264 (round-11,
-    #      from D25) added a second arm: when fallback_reasons is non-empty AND
-    #      the only blocker is the candidate evidence blocker, classification is
-    #      reclassified to `fallback-approved` so the production attestation
-    #      fallback path (Def14: ATTESTATION_UNSUPPORTED=true) can reach the
-    #      dry-run-clean-exit gate.
-    #
-    # When EITHER arm fires, `classification` is promoted but `publish_authorized`
-    # stays False (the gate at line 1750 requires `trusted-main-or-release` context;
-    # local-candidate fails that). AC23 was reworded in round-11 (CR-12-4-D24/D21)
-    # to explicitly permit this combination — see the AC23 row text and CR-12-4-P263.
-    # A typed `helper_state` note records the carve-out for auditors (CR-12-4-P251
-    # round-11), and the blocking list is rewritten so the typed contract is
-    # internally consistent (no `classification=ready` + non-empty blocking).
-    # Parse dry_run from the context section (where `classify_context` reads it from).
-    # Re-parsing is safe: any diagnostic was already added by `classify_context` and
-    # surfaced via `context_diagnostics`, so the carve-out check sees the value
-    # without double-counting forensic noise.
-    dry_run_flag, _ = parse_strict_bool(context.get("dry_run"), field="dry_run")
-    candidate_blocker = _CANDIDATE_BLOCKER_TEMPLATE.format(context_class=context_class)
-    _dry_run_pre = (
-        dry_run_flag
+    # P247/P264: valid dry-run evidence may report readiness (including approved
+    # fallback) when its only remaining restriction is the local candidate context.
+    # The candidate restriction remains an advisory and cannot authorize publication.
+    dry_run_carve_out = (
+        release_context.dry_run is True
         and context_class == "local-candidate"
-        and classification == "blocked"
-        and len(blocking) == 1
-        and blocking[0] == candidate_blocker
+        and not blocking
     )
-    dry_run_ready_carve_out = _dry_run_pre and not fallback_reasons
-    dry_run_fallback_carve_out = _dry_run_pre and bool(fallback_reasons)
-    dry_run_carve_out = dry_run_ready_carve_out or dry_run_fallback_carve_out
-    if dry_run_ready_carve_out:
-        classification = "ready"
-    elif dry_run_fallback_carve_out:
-        classification = "fallback-approved"
-    # CR-12-4-P251 (round-11, edge+auditor): when the carve-out fires, also rewrite
-    # `blocking` so the typed contract is internally consistent. A `classification=
-    # ready` (or `fallback-approved`) record alongside non-empty `grouped_reasons.
-    # blocking` previously violated D17 ("single typed classification contract").
-    # Move the candidate-evidence blocker out of `blocking` and into a separate
-    # `carve_out_advisory` field so audit trails preserve the trail without
-    # contradicting the headline classification.
     carve_out_advisory: list[str] = []
-    if dry_run_carve_out:
-        carve_out_advisory = list(blocking)  # preserve trail
-        blocking = []
+    if candidate_blocker is not None:
+        if dry_run_carve_out:
+            carve_out_advisory.append(candidate_blocker)
+        else:
+            blocking.insert(candidate_blocker_index, candidate_blocker)
+    classification = "blocked" if blocking else ("fallback-approved" if fallback_reasons else "ready")
+    dry_run_ready_carve_out = dry_run_carve_out and classification == "ready"
+    dry_run_fallback_carve_out = dry_run_carve_out and classification == "fallback-approved"
     publish_authorized = classification in {"ready", "fallback-approved"} and context_class == "trusted-main-or-release" and approval_approved
     next_action = "publish may proceed with approved owner action" if publish_authorized else "resolve blocking release gates before publishing"
     if context_class == "rerun-review":
         next_action = "rerun-review contexts are never publish-authorized; create a fresh dispatch or new tag to retry"
-    elif classification == "blocked" and not dry_run_flag:
+    elif classification == "blocked" and release_context.dry_run is not True:
         if context_class == "fork-pr":
             next_action = (
                 "fork PR evidence cannot authorize publishing; "
@@ -2972,11 +2932,7 @@ def classify_release_payload(
 
     # CR-12-4-P251 (round-11): emit `helper_state` for the carve-out so auditors can
     # see the trail without inferring it from `classification` + `grouped_reasons`.
-    helper_state_value = None
-    if dry_run_ready_carve_out:
-        helper_state_value = "dry-run-carve-out:ready"
-    elif dry_run_fallback_carve_out:
-        helper_state_value = "dry-run-carve-out:fallback-approved"
+    helper_state_value = _DRY_RUN_CARVE_OUT_STATES[classification] if dry_run_carve_out else None
 
     return {
         "approval": {
@@ -3930,6 +3886,7 @@ def classify_release(args: argparse.Namespace) -> int:
         args.recursive_submodule_command = parse_cli_bool(args.recursive_submodule_command, field="recursive_submodule_command")
         args.release_definition_drift = parse_cli_bool(args.release_definition_drift, field="release_definition_drift")
         args.trx_present = parse_cli_bool(args.trx_present, field="trx_present")
+        # Validate flag text at the CLI boundary so malformed input keeps exit 2.
         args.dry_run = parse_cli_bool(args.dry_run, field="dry_run")
         args.from_fork = parse_cli_bool(args.from_fork, field="from_fork")
         args.ref_protected = parse_cli_bool(args.ref_protected, field="ref_protected")
@@ -3961,7 +3918,7 @@ def classify_release(args: argparse.Namespace) -> int:
                 "status": args.attestation_status,
             },
             "checks": checks,
-            # Raw values flow through; classify_context parses and emits typed diagnostics.
+            # Boolean flags are normalized above; other context inputs are still raw.
             "context": {
                 "dry_run": args.dry_run,
                 "event_name": args.event_name,
@@ -4081,44 +4038,22 @@ def classify_release(args: argparse.Namespace) -> int:
         print(_FALLBACK_APPROVAL_SKEW_NOTE, file=sys.stderr)
     if args.require_publishable and not decision["publish_authorized"]:
         blocking = decision["grouped_reasons"]["blocking"]
-        # CR-12-4-P214 (round-8, from CR-12-4-D14): when the only remaining blockers
-        # are the dry-run / local-candidate context (i.e., the underlying evidence
-        # would classify as `ready` / `fallback-approved` in a trusted-write-capable
-        # context), exit 0 so release owners see a healthy dry-run as green. The
-        # typed readiness JSON still records the blocker for auditability; only the
-        # workflow EXIT code differs.
-        # CR-12-4-P217/P218 (round-9, BH-005/EC-1/EC-2/EC-3): tightened from
-        # prefix-match to an exact-string allowlist AND gated on
-        # `classification in {"ready", "fallback-approved"}`. A future blocking reason
-        # like "dry-run side-effect attempt detected" would have falsely matched the
-        # prior `startswith("dry-run")` predicate and slipped past the exit-0 gate.
-        # CR-12-4-P247 (round-10, D21/BH-F2/EC-1): the P218 gate had made this path
-        # structurally dead because dry-runs always classified as `blocked`. The
-        # corresponding carve-out in `classify_release_payload` now reclassifies
-        # healthy dry-runs as `classification="ready"` (with `publish_authorized=false`),
-        # so the gate fires when intended. Also dropped the dead allowlist literal
-        # `"dry-run dispatch cannot authorize publishing"` — only the f-string
-        # `f"candidate evidence from {context_class} ..."` is emitted by the
-        # classifier, and only the `local-candidate` instance is allowed here.
-        if getattr(args, "dry_run_clean_exit", False):
-            # CR-12-4-P256 (round-11, edge): allowlist materialized from the
-            # module-level template so it cannot drift from the carve-out emitter.
-            # REL-3 (2026-07-18): the P247 carve-out reclassifies a HEALTHY dry-run and
-            # leaves `blocking` empty, so the prior `and blocking` guard made the clean
-            # exit unreachable for exactly the case it was built for. An empty blocking
-            # list satisfies the allowlist check (`all([])`); classification gating below
-            # still restricts the exit-0 path to ready/fallback-approved dry-runs.
-            allowed_blockers = {
-                _CANDIDATE_BLOCKER_TEMPLATE.format(context_class="local-candidate"),
-            }
-            classification_ready = decision["classification"] in {"ready", "fallback-approved"}
-            if classification_ready and all(b in allowed_blockers for b in blocking):
-                print(
-                    "Classification: would-be-publishable in trusted context "
-                    "(dry-run; publish blocked pending owner approval)",
-                    file=sys.stderr,
-                )
-                return 0
+        # A healthy dry-run can exit cleanly without permission to publish. Use the
+        # explicit classifier outcome and keep any remaining blocker fatal.
+        carve_out_state = _DRY_RUN_CARVE_OUT_STATES.get(decision["classification"])
+        if (
+            getattr(args, "dry_run_clean_exit", False)
+            and decision["context_class"] == "local-candidate"
+            and carve_out_state is not None
+            and decision["helper_state"] == carve_out_state
+            and not blocking
+        ):
+            print(
+                "Classification: would-be-publishable in trusted context "
+                "(dry-run; publish blocked pending owner approval)",
+                file=sys.stderr,
+            )
+            return 0
         print("; ".join(blocking) or decision["classification"], file=sys.stderr)
         return 1
     return 0

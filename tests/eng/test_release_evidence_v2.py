@@ -1016,6 +1016,49 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         self.assertCountEqual(fallback_gate["evidence_fields"], decision["fallback_record"].keys())
         skew_note = "fallback approved_at is ahead of the release clock and was accepted within the five-minute tolerance"
         self.assertNotIn(skew_note, positive.stderr)
+
+        with self.subTest(case="approved fallback dry-run opt-in"):
+            evidence_dir = source.parent
+            staged_manifest = evidence_dir / "staged-dry-run-manifest.json"
+            _write_json(staged_manifest, manifest)
+            _write_json(evidence_dir / "package-inventory.json", {"status": "valid"})
+            verify = _run(
+                "python3", str(REPOSITORY_ROOT / "eng/release_evidence.py"), "verify-manifest",
+                "--root", str(self.root), "--graph-root", str(self.root), "--manifest", str(staged_manifest),
+                "--output", str(evidence_dir / "release-verification.json"), cwd=REPOSITORY_ROOT,
+            )
+            self.assertEqual(0, verify.returncode, verify.stdout + verify.stderr)
+            results = evidence_dir / "test-results.json"
+            _write_json(results, {"status": "valid", "test_count": 1, "trx_present": True})
+            dry_run_command = (
+                "python3", str(REPOSITORY_ROOT / "eng/release_evidence.py"), "classify-release",
+                "--manifest", str(staged_manifest), "--test-results", str(results),
+                "--root", str(self.root), "--evidence-root", str(evidence_dir), "--output", str(output),
+                "--event-name", "workflow_dispatch", "--ref", "refs/heads/main", "--ref-protected", "true",
+                "--run-attempt", "1", "--dry-run", "true", "--require-publishable",
+                "--concurrent-same-version", "false", "--semantic-release-state", "matches",
+                "--owner-approved", "true", "--approver", "release-owner", "--approval-mechanism", "fixture",
+                "--attestation-status", "approved-unsupported",
+                *(argument for name, value in evidence["attestation"]["fallback"].items()
+                  for argument in (f"--fallback-{name.replace('_', '-')}", value)),
+            )
+
+            opted_in = _run(*dry_run_command, "--dry-run-clean-exit", cwd=REPOSITORY_ROOT)
+            self.assertEqual(0, opted_in.returncode, opted_in.stdout + opted_in.stderr)
+            dry_run_decision = json.loads(output.read_text())
+            self.assertEqual("fallback-approved", dry_run_decision["classification"])
+            self.assertEqual("dry-run-carve-out:fallback-approved", dry_run_decision["helper_state"])
+            self.assertIs(dry_run_decision["publish_authorized"], False)
+            self.assertEqual([], dry_run_decision["grouped_reasons"]["blocking"])
+            self.assertEqual(owner_digest, dry_run_decision["fallback_record"]["approved_against_fingerprints_sha256"])
+            self.assertIn("would-be-publishable", opted_in.stderr)
+
+            opted_out = _run(*dry_run_command, cwd=REPOSITORY_ROOT)
+            self.assertEqual(1, opted_out.returncode, opted_out.stdout + opted_out.stderr)
+            self.assertNotIn("would-be-publishable", opted_out.stderr)
+            self.assertEqual(dry_run_decision, json.loads(output.read_text()))
+            self.assertEqual(manifest, json.loads(staged_manifest.read_text()))
+
         for minutes, accepted in ((4, True), (10, False)):
             with self.subTest(future_skew_minutes=minutes):
                 changed = copy.deepcopy(evidence)
@@ -1425,6 +1468,90 @@ class ReleaseEvidenceCliInputTests(unittest.TestCase):
                 self.assertIs(decision["publish_authorized"], False)
                 self.assertEqual([], decision["carve_out_advisory"])
                 self.assertCountEqual(blockers, decision["grouped_reasons"]["blocking"])
+
+    def test_release_context_distinguishes_invalid_and_validated_dry_run_flags(self) -> None:
+        for dry_run_context, expected, diagnostics in (
+            ({}, None, ("dry_run must be true or false; actual=<missing>",)),
+            ({"dry_run": None}, None, ("dry_run must be true or false; actual=<missing>",)),
+            ({"dry_run": "not-a-bool"}, None, ("dry_run must be true or false; actual=not-a-bool",)),
+            ({"dry_run": False}, False, ()),
+            ({"dry_run": True}, True, ()),
+        ):
+            with self.subTest(dry_run_context=dry_run_context):
+                context = HELPER.classify_context({
+                    "ref_protected": False, "from_fork": False, **dry_run_context,
+                })
+                self.assertIs(context.dry_run, expected)
+                self.assertEqual(diagnostics, context.diagnostics)
+
+    def test_invalid_cli_dry_run_flag_still_returns_transport_error(self) -> None:
+        result = self.run_cli(
+            "classify-release", "--root", str(self.root), "--output", str(self.output),
+            "--dry-run", "not-a-bool", "--require-publishable", "--dry-run-clean-exit",
+        )
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("classify-release: invalid --dry-run", result.stderr)
+        self.assertNotIn("would-be-publishable", result.stderr)
+        decision = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual("blocked", decision["classification"])
+        self.assertIs(decision["publish_authorized"], False)
+
+    def test_dry_run_uses_single_validated_flag_and_preserves_blocker_order(self) -> None:
+        fixtures = REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json"
+        base = json.loads(fixtures.read_text(encoding="utf-8"))["base_evidence"]
+        candidate_blocker = "candidate evidence from local-candidate cannot authorize publishing"
+        cases = (
+            ({}, "&lt;missing&gt;"),
+            ({"dry_run": None}, "&lt;missing&gt;"),
+            ({"dry_run": "not-a-bool"}, "not-a-bool"),
+        )
+        for dry_run_context, actual in cases:
+            with self.subTest(dry_run_context=dry_run_context):
+                evidence = copy.deepcopy(base)
+                evidence["context"].pop("dry_run")
+                evidence["context"].update({"event_name": "local", "ref": "local", **dry_run_context})
+                evidence["checks"].update({"diagnostics": ["reported check blocker"], "test_count": 0})
+                with unittest.mock.patch.object(HELPER, "parse_strict_bool", wraps=HELPER.parse_strict_bool) as parse:
+                    decision = HELPER.classify_release_payload(evidence, self.root, verify_drift=False)
+                parsed_dry_run = [call for call in parse.call_args_list if call.kwargs.get("field") == "dry_run"]
+                self.assertEqual(1, len(parsed_dry_run))
+                self.assertEqual("local-candidate", decision["context_class"])
+                self.assertEqual("blocked", decision["classification"])
+                self.assertIs(decision["publish_authorized"], False)
+                self.assertEqual([], decision["carve_out_advisory"])
+                self.assertEqual([
+                    f"context: dry_run must be true or false; actual={actual}",
+                    "evidence: reported check blocker",
+                    candidate_blocker,
+                    "release tests must record at least one executed test",
+                ], decision["grouped_reasons"]["blocking"])
+
+    def test_dry_run_clean_exit_requires_the_carve_out_state_and_no_other_blockers(self) -> None:
+        evidence = self.root / "evidence.json"
+        _write_json(evidence, {})
+        args = argparse.Namespace(
+            evidence=str(evidence), evidence_root=None, concurrency_guard=None,
+            root=str(self.root), output=str(self.output), require_publishable=True, dry_run_clean_exit=True,
+        )
+        for classification, context_class, helper_state, blockers, exit_code in (
+            ("ready", "local-candidate", "dry-run-carve-out:ready", [], 0),
+            ("fallback-approved", "local-candidate", "dry-run-carve-out:fallback-approved", [], 0),
+            ("ready", "local-candidate", None, [], 1),
+            ("ready", "local-candidate", "dry-run-carve-out:fallback-approved", [], 1),
+            ("ready", "pr-same-repo", "dry-run-carve-out:ready", [], 1),
+            ("ready", "local-candidate", "dry-run-carve-out:ready", ["release TRX evidence is required"], 1),
+        ):
+            with self.subTest(classification=classification, context_class=context_class, helper_state=helper_state, blockers=blockers):
+                decision = {
+                    "classification": classification,
+                    "context_class": context_class,
+                    "helper_state": helper_state,
+                    "publish_authorized": False,
+                    "grouped_reasons": {"blocking": blockers, "fallback": []},
+                }
+                with unittest.mock.patch.object(HELPER, "classify_release_payload", return_value=decision):
+                    self.assertEqual(exit_code, HELPER.classify_release(args))
+                self.assertEqual(decision, json.loads(self.output.read_text(encoding="utf-8")))
 
     def test_classify_release_blocks_malformed_test_result_status(self) -> None:
         results = self.root / "test-results.json"

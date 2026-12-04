@@ -5869,7 +5869,8 @@ resolution: Degraded concurrency probes now replace the decision, grouped reason
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-20, round 11)"), 2026-08-27
 location: eng/release_evidence.py:1238
 reason: **CR-12-4-Def98 — P247 carve-out tightly coupled to upstream diagnostic emission order in `classify_context`:** Edge Case Hunter EH-R10-8 — a future refactor that defers the `dry_run` diagnostic in `classify_context` would create a window where the carve-out fires on missing `dry_run`. Defense intact via fail-closed today; fragile if upstream is reordered. Pick up alongside a typed-context refactor. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:1238` + carve-out at `:1713-1722`.
-status: open
+status: done 2026-12-04
+resolution: Determine non-publishing dry-run readiness from validated context and independent blockers while preserving diagnostic order and the readiness contract.
 
 ### DW-1558: P240 rate-limit branch and transient-error branch both emit operator messages on rate-limit hit: Edge Case Hunter EH-R10-6 — when rate-limit is detected, the subsequent `[ $same_version_rc -ne 0 ]` branch also fires with empty stderr → confusing forensic message. Fail-closed direction is correct; stylistic. Pick up alongside P254 detector rewrite. Owner: workflow maintainer. Evidence: `.releaserc.json:12`.
 
