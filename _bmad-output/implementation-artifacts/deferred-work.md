@@ -7136,7 +7136,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-
 location: n/a
 source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
 reason: summary: Analyzer-policy ledger re-seal remains an opaque SHA paste with narrative-only token provenance. evidence: Chunk C lands `6221→6226` / new `testInventorySha256` beside five new underscore-bearing facts without an inventory dump or delta assertion of which tokens moved. Same paste-back failure mode prior reviews deferred. Reopen trigger: ledger seal includes a mutation-verified token delta, or Governance pins the exact added identifiers.
-status: open
+status: done 2026-12-04
+resolution: Emit exact reviewed identifier deltas from a Git-bound prior seal and pin the historical reseal receipt.
 
 ### DW-1728: Story-artifact unit suite still unwired from Gate 2b while promotion cites its green counts.
 

@@ -7,6 +7,10 @@
   <ItemGroup>
     <Compile Include="../../tests/Hexalith.FrontComposer.Shell.Tests/Governance/AnalyzerIdentifierInventory.cs"
              Link="AnalyzerIdentifierInventory.cs" />
+    <Compile Include="../../tests/Hexalith.FrontComposer.Shell.Tests/Governance/AnalyzerIdentifierInventoryDelta.cs"
+             Link="AnalyzerIdentifierInventoryDelta.cs" />
+    <Compile Include="../../tests/Hexalith.FrontComposer.Shell.Tests/Governance/GovernanceProcessRunner.cs"
+             Link="GovernanceProcessRunner.cs" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
   </ItemGroup>
 </Project>

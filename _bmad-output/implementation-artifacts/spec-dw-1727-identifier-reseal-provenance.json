@@ -1,0 +1,39 @@
+{
+  "baselineRevision": "07e487fc6f7797b252d611d5c521de5cd6ae0755",
+  "candidateRevision": "eceed0d8f1e513ee1643327642e715ceac5b701b",
+  "identifierInventory": {
+    "testPublicDeclarationIdentifiers": 3683,
+    "testInventorySha256": "9279dd56f052a4b886fe1f88f931303856c2a236b464ae2cbabf1efd3e754a6b",
+    "contractsPublicDeclarationIdentifiers": 90,
+    "contractsInventorySha256": "f34cb1763f2e1c5439c154972a5c428150a4e0325413e56d59be152b9699beb2"
+  },
+  "changes": {
+    "tests": {
+      "beforeCount": 3676,
+      "beforeSha256": "08d0c0992db2e311746216bb0bab010607f46044b44fe97e9691724ad319ea79",
+      "afterCount": 3683,
+      "afterSha256": "9279dd56f052a4b886fe1f88f931303856c2a236b464ae2cbabf1efd3e754a6b",
+      "added": [
+        "tests/Hexalith.FrontComposer.SourceTools.Tests/Drift/Baseline/DriftBaselineTrustFailureTests.cs|Method|DuplicateIdentityAcrossLongPaths_KeepsUsefulNamesAndValidUnicode",
+        "tests/Hexalith.FrontComposer.SourceTools.Tests/Drift/Baseline/DriftBaselineTrustFailureTests.cs|Method|DuplicateIdentityAcrossUntrustedBaselinePaths_OnlyReportsSafeFileNames",
+        "tests/Hexalith.FrontComposer.SourceTools.Tests/Drift/Baseline/DriftBaselineTrustFailureTests.cs|Method|MalformedBomBaseline_FailsClosed",
+        "tests/Hexalith.FrontComposer.SourceTools.Tests/Drift/Baseline/DriftBaselineTrustFailureTests.cs|Method|Utf8Bom_OnValidBaseline_ReportsExpectedNullabilityDrift",
+        "tests/Hexalith.FrontComposer.SourceTools.Tests/Drift/Comparison/DriftComparisonServiceTests.cs|Method|CaseOnlyRenameAndMatchedTypeChange_BothProduceDiagnostics",
+        "tests/Hexalith.FrontComposer.SourceTools.Tests/Drift/Comparison/DriftComparisonServiceTests.cs|Method|MatchedChangesAndUnmatchedProperties_KeepOrdinalOrderAtCap",
+        "tests/Hexalith.FrontComposer.SourceTools.Tests/Drift/Comparison/DriftComparisonServiceTests.cs|Method|MatchedPropertiesInDifferentOrders_EmitNoDiagnostics",
+        "tests/Hexalith.FrontComposer.SourceTools.Tests/Drift/Diagnostics/DriftDiagnosticDescriptorReuseTests.cs|Method|GetDescriptor_ReusesSeverityVariantAndPreservesCanonicalMetadata"
+      ],
+      "removed": [
+        "tests/Hexalith.FrontComposer.SourceTools.Tests/Drift/Baseline/DriftBaselineTrustFailureTests.cs|Method|Utf8Bom_OnValidBaseline_ParsesAsValid_NoTrustFailure"
+      ]
+    },
+    "contracts": {
+      "beforeCount": 90,
+      "beforeSha256": "f34cb1763f2e1c5439c154972a5c428150a4e0325413e56d59be152b9699beb2",
+      "afterCount": 90,
+      "afterSha256": "f34cb1763f2e1c5439c154972a5c428150a4e0325413e56d59be152b9699beb2",
+      "added": [],
+      "removed": []
+    }
+  }
+}

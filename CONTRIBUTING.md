@@ -24,13 +24,26 @@ dotnet run --project eng/analyzer-identifier-inventory -c Release -- .
 ```
 
 The command prints JSON and does not edit the ledger. Add `--entries` after the dot to print
-the sorted declarations alongside the seal for a before-and-after comparison. It reads
-working-tree contents for paths tracked by Git, so new test paths must already be in the
-index to appear. Missing or unmerged source files in either scope must be resolved first.
-Review the intended declaration changes and then copy only the affected
-fields into `identifierInventory` in
-`_bmad-output/contracts/analyzer-policy-exception-ledger-v1.json`. Run the Shell test
-`AnalyzerPolicy_IdentifierInventory_MatchesSeal` to verify the result.
+the sorted declarations alongside the seal. To re-seal, compare with a clean checkout of the
+last revision that reproduced the existing seal.
+
+```bash
+dotnet run --project eng/analyzer-identifier-inventory -c Release -- . --compare /path/to/previous-sealed-checkout
+```
+
+Comparison resolves the baseline's full Git revision and reads its committed ledger,
+ignoring local ledger edits and Git replacement objects. It refuses to report a delta
+unless the baseline source reproduces both seals from that commit. For each scope, the
+JSON gives the before and after counts and hashes plus exact ordinally sorted additions
+and removals, including repeated declaration identities. Review and retain the output
+with its recorded baseline revision as re-seal evidence. Only then copy
+the affected fields from the candidate `identifierInventory` into
+`_bmad-output/contracts/analyzer-policy-exception-ledger-v1.json` and run the Shell test
+`AnalyzerPolicy_IdentifierInventory_MatchesSeal`.
+
+The tool reads working-tree contents for paths tracked by Git, so new test paths must
+already be in the index to appear. Resolve missing or unmerged source files in either
+scope before running the comparison.
 
 ## Source Generator Debugging
 

@@ -2670,7 +2670,7 @@ public sealed partial class AnalyzerPolicyGovernanceTests
 
         if (errors.Count != 0)
         {
-            errors.Add("Review the declaration changes with dotnet run --project eng/analyzer-identifier-inventory -c Release -- . --entries");
+            errors.Add("Review the declaration changes with dotnet run --project eng/analyzer-identifier-inventory -c Release -- . --compare <sealed-baseline-root>");
         }
 
         return [.. errors];
