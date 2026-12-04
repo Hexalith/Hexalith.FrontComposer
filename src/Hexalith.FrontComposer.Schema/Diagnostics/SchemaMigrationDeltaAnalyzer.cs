@@ -105,6 +105,7 @@ public static class SchemaMigrationDeltaAnalyzer {
         }
 
         List<SchemaDelta> deltas = [];
+        System.Runtime.CompilerServices.ConditionalWeakTable<SchemaDelta, SchemaDeltaPath>? literalPaths = null;
         if (!string.Equals(baseline.Document.ProtocolIdentifier, current.Document.ProtocolIdentifier, StringComparison.Ordinal)) {
             deltas.Add(Delta(SchemaDeltaKind.ProtocolIdentifierChanged, SchemaCompatibilityDecision.Breaking, "$.ProtocolIdentifier", "schema.delta.protocol-id-changed"));
         }
@@ -114,7 +115,7 @@ public static class SchemaMigrationDeltaAnalyzer {
 
         foreach (string name in oldFields.Keys) {
             if (!newFields.ContainsKey(name)) {
-                deltas.Add(Delta(SchemaDeltaKind.RemovedField, SchemaCompatibilityDecision.Breaking, "$.Fields." + name, "schema.delta.field-removed"));
+                deltas.Add(MemberDelta(SchemaDeltaKind.RemovedField, SchemaCompatibilityDecision.Breaking, "$.Fields", name, "schema.delta.field-removed", ref literalPaths));
             }
         }
 
@@ -123,39 +124,41 @@ public static class SchemaMigrationDeltaAnalyzer {
                 SchemaCompatibilityDecision decision = newFields[name].IsRequired
                     ? SchemaCompatibilityDecision.Breaking
                     : SchemaCompatibilityDecision.AdditiveCompatible;
-                deltas.Add(Delta(
+                deltas.Add(MemberDelta(
                     newFields[name].IsRequired ? SchemaDeltaKind.AddedRequiredField : SchemaDeltaKind.AddedOptionalField,
                     decision,
-                    "$.Fields." + name,
-                    newFields[name].IsRequired ? "schema.delta.required-field-added" : "schema.delta.optional-field-added"));
+                    "$.Fields",
+                    name,
+                    newFields[name].IsRequired ? "schema.delta.required-field-added" : "schema.delta.optional-field-added",
+                    ref literalPaths));
                 continue;
             }
 
             SchemaFieldContract newField = newFields[name];
             if (!string.Equals(oldField.JsonType, newField.JsonType, StringComparison.Ordinal)
                 || !string.Equals(oldField.TypeName, newField.TypeName, StringComparison.Ordinal)) {
-                deltas.Add(Delta(SchemaDeltaKind.TypeChanged, SchemaCompatibilityDecision.Breaking, "$.Fields." + name + ".Type", "schema.delta.type-changed"));
+                deltas.Add(MemberDelta(SchemaDeltaKind.TypeChanged, SchemaCompatibilityDecision.Breaking, "$.Fields", name, "schema.delta.type-changed", ref literalPaths, ".Type"));
             }
 
             if (!SequenceEqual(oldField.EnumValues, newField.EnumValues)) {
-                deltas.Add(Delta(SchemaDeltaKind.EnumChanged, SchemaCompatibilityDecision.CompatibleWarning, "$.Fields." + name + ".EnumValues", "schema.delta.enum-changed"));
+                deltas.Add(MemberDelta(SchemaDeltaKind.EnumChanged, SchemaCompatibilityDecision.CompatibleWarning, "$.Fields", name, "schema.delta.enum-changed", ref literalPaths, ".EnumValues"));
             }
 
             if (!DictionaryEqual(oldField.ValidationConstraints, newField.ValidationConstraints)) {
-                deltas.Add(Delta(SchemaDeltaKind.ValidationConstraintChanged, SchemaCompatibilityDecision.CompatibleWarning, "$.Fields." + name + ".ValidationConstraints", "schema.delta.validation-changed"));
+                deltas.Add(MemberDelta(SchemaDeltaKind.ValidationConstraintChanged, SchemaCompatibilityDecision.CompatibleWarning, "$.Fields", name, "schema.delta.validation-changed", ref literalPaths, ".ValidationConstraints"));
             }
         }
 
         foreach (KeyValuePair<string, string> oldMeta in baseline.Document.Metadata.OrderBy(p => p.Key, StringComparer.Ordinal)) {
             if (!current.Document.Metadata.TryGetValue(oldMeta.Key, out string? newValue)
                 || !string.Equals(oldMeta.Value, newValue, StringComparison.Ordinal)) {
-                AddMetadataDelta(oldMeta.Key, deltas);
+                AddMetadataDelta(oldMeta.Key, deltas, ref literalPaths);
             }
         }
 
         foreach (KeyValuePair<string, string> newMeta in current.Document.Metadata.OrderBy(p => p.Key, StringComparer.Ordinal)) {
             if (!baseline.Document.Metadata.ContainsKey(newMeta.Key)) {
-                AddMetadataDelta(newMeta.Key, deltas);
+                AddMetadataDelta(newMeta.Key, deltas, ref literalPaths);
             }
         }
 
@@ -217,7 +220,47 @@ public static class SchemaMigrationDeltaAnalyzer {
             }
         }
 
+        // Quoted paths are display strings. Keep the existing sort and cap based on the
+        // original bounded paths, including the encounter order of identical keys.
+        if (literalPaths is not null)
+        {
+            for (int i = 0; i < deltas.Count; i++)
+            {
+                SchemaDelta delta = deltas[i];
+                if (literalPaths.TryGetValue(delta, out SchemaDeltaPath? literalPath) && literalPath is not null)
+                {
+                    string prefix = literalPath.BuildQuotedPrefix(_maxPathLength, out int splitEscapeStart);
+                    string displayPath = TruncatePath(prefix);
+                    if (splitEscapeStart >= 0 && displayPath.Length > splitEscapeStart + 3)
+                    {
+                        // An abbreviated display path must not retain an incomplete escape.
+                        displayPath = displayPath.Remove(splitEscapeStart, displayPath.Length - splitEscapeStart - 3);
+                    }
+
+                    deltas[i] = delta with { Path = displayPath };
+                }
+            }
+        }
+
         return Result(aggregate, deltas, truncated);
+    }
+
+    private static SchemaDelta MemberDelta(
+        SchemaDeltaKind kind,
+        SchemaCompatibilityDecision decision,
+        string prefix,
+        string name,
+        string messageKey,
+        ref System.Runtime.CompilerServices.ConditionalWeakTable<SchemaDelta, SchemaDeltaPath>? literalPaths,
+        string suffix = "")
+    {
+        SchemaDelta delta = Delta(kind, decision, string.Concat(prefix, ".", name, suffix), messageKey);
+        if (SchemaDeltaPath.RequiresQuoting(name))
+        {
+            (literalPaths ??= new()).Add(delta, new SchemaDeltaPath(prefix, name, suffix));
+        }
+
+        return delta;
     }
 
     private static SchemaDelta MigrationGuideMarker()
@@ -260,30 +303,31 @@ public static class SchemaMigrationDeltaAnalyzer {
         }
     }
 
-    private static void AddMetadataDelta(string key, List<SchemaDelta> deltas) {
-        string path = "$.Metadata." + key;
-
+    private static void AddMetadataDelta(
+        string key,
+        List<SchemaDelta> deltas,
+        ref System.Runtime.CompilerServices.ConditionalWeakTable<SchemaDelta, SchemaDeltaPath>? literalPaths) {
         if (_rendererCapabilityKeys.Contains(key)) {
-            deltas.Add(Delta(SchemaDeltaKind.RendererCapabilityChanged, SchemaCompatibilityDecision.Breaking, path, "schema.delta.renderer-contract-changed"));
+            deltas.Add(MemberDelta(SchemaDeltaKind.RendererCapabilityChanged, SchemaCompatibilityDecision.Breaking, "$.Metadata", key, "schema.delta.renderer-contract-changed", ref literalPaths));
             return;
         }
 
         foreach (string prefix in _boundsKeyPrefixes) {
             if (key.StartsWith(prefix, StringComparison.Ordinal)) {
-                deltas.Add(Delta(SchemaDeltaKind.BoundsChanged, SchemaCompatibilityDecision.CompatibleWarning, path, "schema.delta.bounds-changed"));
+                deltas.Add(MemberDelta(SchemaDeltaKind.BoundsChanged, SchemaCompatibilityDecision.CompatibleWarning, "$.Metadata", key, "schema.delta.bounds-changed", ref literalPaths));
                 return;
             }
         }
 
         if (_skillCorpusKeys.Contains(key)) {
-            deltas.Add(Delta(SchemaDeltaKind.SkillCorpusResourceChanged, SchemaCompatibilityDecision.CompatibleWarning, path, "schema.delta.skill-corpus-changed"));
+            deltas.Add(MemberDelta(SchemaDeltaKind.SkillCorpusResourceChanged, SchemaCompatibilityDecision.CompatibleWarning, "$.Metadata", key, "schema.delta.skill-corpus-changed", ref literalPaths));
             return;
         }
 
         // P-6: catch-all so authorization-policy / description / title / etc. changes are
         // surfaced rather than silently dropped. CompatibleWarning by default; if the key
         // semantically demands Breaking, map it explicitly above.
-        deltas.Add(Delta(SchemaDeltaKind.MetadataChanged, SchemaCompatibilityDecision.CompatibleWarning, path, "schema.delta.metadata-changed"));
+        deltas.Add(MemberDelta(SchemaDeltaKind.MetadataChanged, SchemaCompatibilityDecision.CompatibleWarning, "$.Metadata", key, "schema.delta.metadata-changed", ref literalPaths));
     }
 
     private static SchemaCompatibilityDecision ComputeAggregate(List<SchemaDelta> deltas)

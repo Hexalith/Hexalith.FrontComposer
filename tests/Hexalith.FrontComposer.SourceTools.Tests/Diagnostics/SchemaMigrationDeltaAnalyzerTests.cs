@@ -37,6 +37,131 @@ public sealed class SchemaMigrationDeltaAnalyzerTests {
             .Decision.ShouldBe(SchemaCompatibilityDecision.Unknown);
     }
 
+    /// <summary>Checks that field names containing dots do not merge with diagnostic member suffixes.</summary>
+    [Fact]
+    public void CompareDistinguishesLiteralFieldNamesFromDiagnosticMembers()
+    {
+        SchemaFieldContract price = new("Price", "String", "string", true, false);
+        SchemaFieldContract subtotal = price with
+        {
+            Name = "Sub.Total",
+            EnumValues = ["before"],
+            ValidationConstraints = new Dictionary<string, string> { ["min"] = "1" },
+        };
+        SchemaBaselineSnapshot baseline = Snapshot([price, price with { Name = "Price.Type" }, subtotal]);
+        SchemaBaselineSnapshot current = Snapshot([
+            price with { TypeName = "Int32", JsonType = "number" },
+            subtotal with
+            {
+                TypeName = "Int32",
+                JsonType = "number",
+                EnumValues = ["after"],
+                ValidationConstraints = new Dictionary<string, string> { ["min"] = "2" },
+            },
+            price with { Name = "Required.Field" },
+            price with { Name = "Optional.Field", IsRequired = false },
+        ]);
+
+        SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, current);
+
+        result.Decision.ShouldBe(SchemaCompatibilityDecision.Breaking);
+        result.Deltas.Select(delta => (delta.Kind, delta.Path)).ShouldBe([
+            (SchemaDeltaKind.RemovedField, """$.Fields["Price.Type"]"""),
+            (SchemaDeltaKind.TypeChanged, "$.Fields.Price.Type"),
+            (SchemaDeltaKind.AddedRequiredField, """$.Fields["Required.Field"]"""),
+            (SchemaDeltaKind.TypeChanged, """$.Fields["Sub.Total"].Type"""),
+            (SchemaDeltaKind.MissingMigrationGuide, "$.Provenance.RequiresMigrationGuide"),
+            (SchemaDeltaKind.EnumChanged, """$.Fields["Sub.Total"].EnumValues"""),
+            (SchemaDeltaKind.ValidationConstraintChanged, """$.Fields["Sub.Total"].ValidationConstraints"""),
+            (SchemaDeltaKind.AddedOptionalField, """$.Fields["Optional.Field"]"""),
+        ]);
+    }
+
+    /// <summary>Checks that metadata keys retain their categories while escaped as one literal member.</summary>
+    [Fact]
+    public void CompareEscapesLiteralMetadataKeysWithoutChangingCategories()
+    {
+        const string literalName = "customer[\"id\"]\\path\nkind";
+        SchemaBaselineSnapshot baseline = Snapshot([], new Dictionary<string, string>
+        {
+            ["bounds.min"] = "before",
+            ["ordinaryKey"] = "before",
+        });
+        SchemaBaselineSnapshot current = Snapshot([], new Dictionary<string, string>
+        {
+            ["bounds.min"] = "after",
+            [literalName] = "present",
+        });
+
+        SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, current);
+
+        result.Decision.ShouldBe(SchemaCompatibilityDecision.CompatibleWarning);
+        result.Deltas.Select(delta => (delta.Kind, delta.Path)).ShouldBe([
+            (SchemaDeltaKind.BoundsChanged, """$.Metadata["bounds.min"]"""),
+            (SchemaDeltaKind.MetadataChanged, """$.Metadata["customer[\"id\"]\\path\u000akind"]"""),
+            (SchemaDeltaKind.MetadataChanged, "$.Metadata.ordinaryKey"),
+        ]);
+    }
+
+    /// <summary>Checks that bracket notation uses the same diagnostic path budget.</summary>
+    [Fact]
+    public void CompareBoundsTheFormattedLiteralPath()
+    {
+        string name = new string('a', 250) + ".suffix";
+        SchemaBaselineSnapshot baseline = Snapshot([]);
+        SchemaBaselineSnapshot current = Snapshot([new SchemaFieldContract(name, "String", "string", false, true)]);
+
+        SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, current);
+
+        string expectedPrefix = ("$.Fields[\"" + name + "\"]")[..256];
+        result.Deltas.ShouldHaveSingleItem().Path.ShouldBe(expectedPrefix + "...");
+        result.IsTruncated.ShouldBeFalse();
+    }
+
+    /// <summary>Checks that display quoting cannot change the legacy ordinal path selected by the cap.</summary>
+    [Fact]
+    public void CompareSelectsCappedMetadataBeforeFormattingPaths()
+    {
+        SchemaBaselineSnapshot baseline = Snapshot([], new Dictionary<string, string>
+        {
+            ["bounds.min"] = "before",
+            ["ordinaryKey"] = "before",
+        });
+        SchemaBaselineSnapshot current = Snapshot([], new Dictionary<string, string>
+        {
+            ["bounds.min"] = "after",
+            ["ordinaryKey"] = "after",
+        });
+
+        SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, current, maxDeltaCount: 1);
+
+        result.IsTruncated.ShouldBeTrue();
+        SchemaDelta selected = result.Deltas.ShouldHaveSingleItem();
+        selected.Kind.ShouldBe(SchemaDeltaKind.BoundsChanged);
+        selected.Path.ShouldBe("""$.Metadata["bounds.min"]""");
+    }
+
+    /// <summary>Checks that clipped display paths stop before a split escape and retain complete escapes.</summary>
+    [Theory]
+    [InlineData('"', 1, "")]
+    [InlineData('"', 2, "\\\"")]
+    [InlineData('\\', 1, "")]
+    [InlineData('\n', 1, "")]
+    [InlineData('\n', 5, "")]
+    [InlineData('\n', 6, "\\u000a")]
+    public void CompareDoesNotSplitEscapesAtTheDisplayPathLimit(char escapedCharacter, int escapeUnitsBeforeLimit, string retainedEscape)
+    {
+        const string prefix = "$.Fields[\"";
+        string leadingName = new('a', 256 - prefix.Length - escapeUnitsBeforeLimit);
+        string name = leadingName + escapedCharacter + ".suffix";
+        SchemaBaselineSnapshot baseline = Snapshot([]);
+        SchemaBaselineSnapshot current = Snapshot([new SchemaFieldContract(name, "String", "string", false, true)]);
+
+        SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, current);
+
+        result.Deltas.ShouldHaveSingleItem().Path.ShouldBe(prefix + leadingName + retainedEscape + "...");
+    }
+
     [Fact]
     public void MetadataCategoriesArePairwiseDisjoint()
     {
@@ -57,7 +182,9 @@ public sealed class SchemaMigrationDeltaAnalyzerTests {
             .GetValue(null) as IEnumerable<string>
             ?? throw new InvalidOperationException($"SchemaMigrationDeltaAnalyzer.{fieldName} is unavailable.");
 
-    private static SchemaBaselineSnapshot Snapshot(IReadOnlyList<SchemaFieldContract> fields) {
+    private static SchemaBaselineSnapshot Snapshot(
+        IReadOnlyList<SchemaFieldContract> fields,
+        IReadOnlyDictionary<string, string>? metadata = null) {
         var document = new SchemaContractDocument(
             "frontcomposer.schema.contract.v1",
             SchemaContractFamily.ProjectionResource,
@@ -68,7 +195,7 @@ public sealed class SchemaMigrationDeltaAnalyzerTests {
             "frontcomposer://Sales/projections/OrderQueue",
             fields,
             [new SchemaCollectionContract("fields", SchemaCollectionOrder.NonStructuralSorted, "name")],
-            new Dictionary<string, string>());
+            metadata ?? new Dictionary<string, string>());
         SchemaCanonicalPayload payload = CanonicalSchemaMaterial.CreatePayload(document);
         return new SchemaBaselineSnapshot(
             new SchemaBaselineProvenance(

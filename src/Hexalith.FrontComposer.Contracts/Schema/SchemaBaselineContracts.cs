@@ -109,6 +109,12 @@ public enum SchemaDeltaKind {
     MissingMigrationGuide,
 }
 
+/// <summary>One finding from comparing two schema snapshots.</summary>
+/// <param name="Kind">The kind of schema change.</param>
+/// <param name="Decision">The change's effect on compatibility.</param>
+/// <param name="Path">The diagnostic location for display. An abbreviated path ending in three periods is not a lookup expression.</param>
+/// <param name="MessageKey">The stable diagnostic message key.</param>
+/// <param name="Parameters">Optional message parameters.</param>
 public sealed record SchemaDelta(
     SchemaDeltaKind Kind,
     SchemaCompatibilityDecision Decision,
