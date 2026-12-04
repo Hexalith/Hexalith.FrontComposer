@@ -20,7 +20,8 @@ public sealed partial class FatalExceptionGuardGovernanceTests {
     // DW-1187 preserves fatal causes before redacting both projection parse failures.
     // DW-1576 guards asynchronous cancellation and resource teardown.
     // DW-1590 guards best-effort inline popover closing and error reporting.
-    private const int ExpectedCatchFilterCount = 93;
+    // DW-2018 guards operation cleanup and module disposal without masking earlier download failures.
+    private const int ExpectedCatchFilterCount = 97;
     private const string ExceptionGuardPath = "Services/ExceptionGuard.cs";
     private static readonly HashSet<string> FatalTypeNames = new(StringComparer.Ordinal) {
         nameof(OutOfMemoryException),

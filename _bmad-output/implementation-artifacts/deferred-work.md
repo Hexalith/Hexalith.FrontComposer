@@ -10638,10 +10638,12 @@ archived: 2026-12-03
 
 - source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
   summary: Attempt browser-download module disposal even when operation cleanup times out.
-  status: partially-resolved
+  prior-status: partially-resolved
   reconciled_at: c2b925bae1c9b3bfa8c3a4698ad0104de02ed5a4
   reconciliation: "External c2b925bae1c9b3bfa8c3a4698ad0104de02ed5a4 guarantees disposal through nested finally. Remaining: cleanup TaskCanceledException still replaces an earlier transfer fault; exact-source reproduction verifies disposal once with original transfer failure lost."
   evidence: R5-B7/E4: TaskCanceledException from cancelDownload bypasses the following DisposeAsync and can replace a transfer exception; copied-source reproduction records zero module disposals. External download implementation from813b9c70/b633c07e.
+  status: done 2026-12-04
+  resolution: Tracked and completed by DW-2018.
 
 - source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
   summary: Initialize typed-name accessibility when RequiredName mounts the editor after the first render.
@@ -11576,3 +11578,12 @@ source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
 reason: R5-B4: TryReconcileAsync ignores its argument and always uses the operation token; an already-canceled read token still reaches Reconcile. External callback contract, not introduced by CI adoption.
 status: done 2026-12-04
 resolution: Cancel a single fallback read without ending the optimistic operation. Fence read and witness results even if linked cancellation notification is delayed.
+
+### DW-2018: Attempt browser-download module disposal even when operation cleanup times out
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
+reason: R5-B7/E4: TaskCanceledException from cancelDownload bypasses the following DisposeAsync and can replace a transfer exception; copied-source reproduction records zero module disposals. External download implementation from813b9c70/b633c07e.
+status: done 2026-12-04
+resolution: Preserve the original transfer failure or cancellation across later nonfatal cleanup and disposal failures, while surfacing standalone teardown faults and leaving the caller stream open.
+prior-evidence: status: partially-resolved reconciled_at: c2b925bae1c9b3bfa8c3a4698ad0104de02ed5a4 reconciliation: "External c2b925bae1c9b3bfa8c3a4698ad0104de02ed5a4 guarantees disposal through nested finally. Remaining: cleanup TaskCanceledException still replaces an earlier transfer fault; exact-source reproduction verifies disposal once with original transfer failure lost."

@@ -38,6 +38,7 @@ public sealed class FcBrowserDownloadService(IJSRuntime jsRuntime) : IFcBrowserD
             throw;
         }
         string operationId = Guid.NewGuid().ToString("N");
+        bool transferCompleted = false;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -46,6 +47,7 @@ public sealed class FcBrowserDownloadService(IJSRuntime jsRuntime) : IFcBrowserD
             using var reference = new DotNetStreamReference(stream, leaveOpen: true);
             await module.InvokeVoidAsync("downloadStream", cancellationToken, operationId, fileName, contentType, reference).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            transferCompleted = true;
         }
         catch (JSException)
         {
@@ -54,10 +56,16 @@ public sealed class FcBrowserDownloadService(IJSRuntime jsRuntime) : IFcBrowserD
         }
         finally
         {
+            bool cleanupCompleted = false;
             try
             {
                 // Also clean a beginDownload that completed as its caller cancelled.
                 await CleanupAsync(module, operationId).ConfigureAwait(false);
+                cleanupCompleted = true;
+            }
+            catch (Exception exception) when (!transferCompleted && !ExceptionGuard.IsFatal(exception))
+            {
+                // Preserve the original transfer failure, including caller cancellation.
             }
             finally
             {
@@ -65,9 +73,13 @@ public sealed class FcBrowserDownloadService(IJSRuntime jsRuntime) : IFcBrowserD
                 {
                     await module.DisposeAsync().ConfigureAwait(false);
                 }
-                catch (JSDisconnectedException)
+                catch (JSDisconnectedException exception) when (!ExceptionGuard.IsFatal(exception))
                 {
                     // The circuit has already released its browser resources.
+                }
+                catch (Exception exception) when ((!transferCompleted || !cleanupCompleted) && !ExceptionGuard.IsFatal(exception))
+                {
+                    // Disposal must not replace the first failure.
                 }
             }
         }
@@ -90,7 +102,7 @@ public sealed class FcBrowserDownloadService(IJSRuntime jsRuntime) : IFcBrowserD
         {
             await module.InvokeVoidAsync("cancelDownload", operationId).ConfigureAwait(false);
         }
-        catch (JSException)
+        catch (JSException exception) when (!ExceptionGuard.IsFatal(exception))
         {
             // Operation-owned DOM resources are cleaned by the module's own finally block.
         }

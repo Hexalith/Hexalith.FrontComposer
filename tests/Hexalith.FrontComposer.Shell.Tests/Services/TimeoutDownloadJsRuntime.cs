@@ -2,9 +2,14 @@ using Microsoft.JSInterop;
 
 namespace Hexalith.FrontComposer.Shell.Tests.Services;
 
-internal sealed class TimeoutDownloadJsRuntime : IJSRuntime, IJSObjectReference
+internal sealed class TimeoutDownloadJsRuntime(
+    Func<Exception>? transferFailure = null,
+    Exception? disposalFailure = null,
+    bool cleanupTimesOut = true) : IJSRuntime, IJSObjectReference
 {
-    public bool Disposed { get; private set; }
+    public int CleanupAttempts { get; private set; }
+
+    public int DisposalAttempts { get; private set; }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Blazor", "BL0016", Justification = "Test-only JS fake forwarding; faults and cancellation must propagate unchanged so the component or service caller handles them under test.")]
     public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
@@ -20,16 +25,26 @@ internal sealed class TimeoutDownloadJsRuntime : IJSRuntime, IJSObjectReference
     }
 
     public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
-        => identifier switch
+    {
+        if (identifier == "cancelDownload")
+        {
+            CleanupAttempts++;
+            return cleanupTimesOut
+                ? ValueTask.FromException<TValue>(new TaskCanceledException("interop timeout"))
+                : ValueTask.FromResult(default(TValue)!);
+        }
+
+        return identifier switch
         {
             "import" => ValueTask.FromResult((TValue)(object)this),
-            "cancelDownload" => ValueTask.FromException<TValue>(new TaskCanceledException("interop timeout")),
+            "downloadStream" when transferFailure is not null => ValueTask.FromException<TValue>(transferFailure()),
             _ => ValueTask.FromResult(default(TValue)!),
         };
+    }
 
     public ValueTask DisposeAsync()
     {
-        Disposed = true;
-        return ValueTask.CompletedTask;
+        DisposalAttempts++;
+        return disposalFailure is null ? ValueTask.CompletedTask : ValueTask.FromException(disposalFailure);
     }
 }

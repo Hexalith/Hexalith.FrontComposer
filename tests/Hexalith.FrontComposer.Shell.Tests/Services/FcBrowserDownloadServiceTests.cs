@@ -7,13 +7,62 @@ namespace Hexalith.FrontComposer.Shell.Tests.Services;
 
 public sealed class FcBrowserDownloadServiceTests : BunitContext
 {
-    [Fact]
-    public async Task CleanupTimeoutStillDisposesTheModule()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CleanupTimeoutAfterSuccessfulTransferStillDisposesTheModule(bool disposalAlsoFails)
     {
-        var runtime = new TimeoutDownloadJsRuntime();
+        var runtime = new TimeoutDownloadJsRuntime(disposalFailure: disposalAlsoFails ? new JSException("disposal failed") : null);
         await Should.ThrowAsync<TaskCanceledException>(() => new FcBrowserDownloadService(runtime)
             .DownloadJsonAsync(new byte[] { 123, 125 }, "safe.json", Xunit.TestContext.Current.CancellationToken));
-        runtime.Disposed.ShouldBeTrue();
+        runtime.CleanupAttempts.ShouldBe(1);
+        runtime.DisposalAttempts.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TransferFailureSurvivesCleanupTimeoutAndDisposal(bool disposalAlsoFails)
+    {
+        var original = new JSException("transfer failed");
+        var runtime = new TimeoutDownloadJsRuntime(() => original, disposalAlsoFails ? new JSException("disposal failed") : null);
+        using var stream = new MemoryStream(new byte[] { 1, 2 });
+        var failure = await Should.ThrowAsync<JSException>(() => new FcBrowserDownloadService(runtime)
+            .DownloadStreamAsync(stream, "safe.bin", "application/octet-stream", Xunit.TestContext.Current.CancellationToken));
+        failure.ShouldBeSameAs(original);
+        runtime.CleanupAttempts.ShouldBe(1);
+        runtime.DisposalAttempts.ShouldBe(1);
+        stream.CanRead.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task CallerCancellationSurvivesCleanupTimeout()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var runtime = new TimeoutDownloadJsRuntime(() =>
+        {
+            cancellation.Cancel();
+            return new JSException("transfer aborted");
+        });
+        using var stream = new MemoryStream(new byte[] { 1, 2 });
+        var failure = await Should.ThrowAsync<OperationCanceledException>(() => new FcBrowserDownloadService(runtime)
+            .DownloadStreamAsync(stream, "safe.bin", "application/octet-stream", cancellation.Token));
+        failure.CancellationToken.ShouldBe(cancellation.Token);
+        runtime.CleanupAttempts.ShouldBe(1);
+        runtime.DisposalAttempts.ShouldBe(1);
+        stream.CanRead.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task StandaloneDisposalFailureAfterSuccessfulCleanupRemainsObservable()
+    {
+        var original = new JSException("disposal failed");
+        var runtime = new TimeoutDownloadJsRuntime(disposalFailure: original, cleanupTimesOut: false);
+        var failure = await Should.ThrowAsync<JSException>(() => new FcBrowserDownloadService(runtime)
+            .DownloadJsonAsync(new byte[] { 123, 125 }, "safe.json", Xunit.TestContext.Current.CancellationToken));
+        failure.ShouldBeSameAs(original);
+        runtime.CleanupAttempts.ShouldBe(1);
+        runtime.DisposalAttempts.ShouldBe(1);
     }
 
     [Fact]
