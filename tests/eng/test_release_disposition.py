@@ -126,6 +126,94 @@ class ReleaseDispositionTests(unittest.TestCase):
         self.assertTrue(result["governed_attempt"])
         self.assertEqual(result["status"], "governed-publication-attempt")
 
+    def test_historical_governed_publisher_is_an_attempt_with_legacy_sibling_skipped(self) -> None:
+        for conclusion in ("success", "failure", "cancelled"):
+            for include_legacy_sibling in (False, True):
+                with self.subTest(conclusion=conclusion, include_legacy_sibling=include_legacy_sibling):
+                    jobs = [
+                        _job("verify-source", "success"),
+                        _job("plan-release", "success"),
+                        _job("release / governed-release", conclusion),
+                        _job("emit-verification-handoff", conclusion),
+                    ]
+                    if include_legacy_sibling:
+                        jobs.append(_job("release / release", "skipped"))
+                    result = rd.classify_release_run(
+                        run=self._run(conclusion),
+                        jobs=jobs,
+                        expected_run_id=42,
+                        expected_run_attempt=1,
+                        expected_conclusion=conclusion,
+                        expected_head_sha=SHA,
+                        ad15_candidate=SHA,
+                    )
+                    self.assertTrue(result["governed_attempt"])
+                    self.assertEqual(result["status"], "governed-publication-attempt")
+                    self.assertEqual(result["candidate"], SHA)
+
+    def test_historical_governed_publisher_requires_matching_ad15_candidate(self) -> None:
+        jobs = [
+            _job("verify-source", "success"),
+            _job("plan-release", "success"),
+            _job("release / governed-release", "success"),
+            _job("emit-verification-handoff", "success"),
+        ]
+        for candidate, diagnostic in (
+            (None, "lacks its authenticated AD-15 candidate"),
+            ("b" * 40, "differs from the authenticated Release head SHA"),
+        ):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(rd.DispositionError, diagnostic):
+                rd.classify_release_run(
+                    run=self._run(),
+                    jobs=jobs,
+                    expected_run_id=42,
+                    expected_run_attempt=1,
+                    expected_conclusion="success",
+                    expected_head_sha=SHA,
+                    ad15_candidate=candidate,
+                )
+
+    def test_historical_governed_publisher_rejects_competing_publishers(self) -> None:
+        for competing_job in ("release / release", "release / publish"):
+            with self.subTest(competing_job=competing_job), self.assertRaisesRegex(
+                rd.DispositionError, "more than one publisher job"
+            ):
+                rd.classify_release_run(
+                    run=self._run(),
+                    jobs=[
+                        _job("verify-source", "success"),
+                        _job("plan-release", "success"),
+                        _job("release / governed-release", "success"),
+                        _job(competing_job, "success"),
+                        _job("emit-verification-handoff", "success"),
+                    ],
+                    expected_run_id=42,
+                    expected_run_attempt=1,
+                    expected_conclusion="success",
+                    expected_head_sha=SHA,
+                    ad15_candidate=SHA,
+                )
+
+    def test_historical_governed_publisher_rejects_malformed_conclusions(self) -> None:
+        for conclusion in ([], {}, 1, True):
+            with self.subTest(conclusion=conclusion), self.assertRaisesRegex(
+                rd.DispositionError, "historical governed publisher conclusion is malformed"
+            ):
+                rd.classify_release_run(
+                    run=self._run(),
+                    jobs=[
+                        _job("verify-source", "success"),
+                        _job("plan-release", "success"),
+                        {**_job("release / governed-release", "success"), "conclusion": conclusion},
+                        _job("emit-verification-handoff", "success"),
+                    ],
+                    expected_run_id=42,
+                    expected_run_attempt=1,
+                    expected_conclusion="success",
+                    expected_head_sha=SHA,
+                    ad15_candidate=SHA,
+                )
+
     def test_two_publisher_jobs_are_rejected_as_ambiguous(self) -> None:
         jobs = [
             _job("verify-source", "success"),

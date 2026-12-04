@@ -9953,6 +9953,8 @@ resolution: Reject stale starts inside the atomic publisher and preserve equal-e
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
   summary: The unchanged release disposition classifier permits a historical `release / governed-release` name in job topology but excludes it from publisher detection.
   evidence: BH38-03 (medium): The unchanged release disposition classifier permits a historical `release / governed-release` name in job topology but excludes it from publisher detection. Historical audit classification can be wrong; this is separate pre-existing release governance.
+  status: done 2026-12-04
+  resolution: Tracked and completed by DW-2021.
 ### DW-2015: The unchanged release-evidence test has an ancestor acceptance fixture but lacks the matching nonancestor rejection fixture.
 
 origin: migrated from legacy ledger (Deferred from: build review of spec-13-4-announce-projection-and-command-state-without-noise.md (2026-10-12, iteration 43))
@@ -11608,3 +11610,11 @@ source_spec: `_bmad-output/implementation-artifacts/spec-epic-13-retrospective-f
 reason: BH-1/EC-1: baseline and current awaited import can overwrite the first module when two renders overlap; compiled probe at /tmp/fc-edge-import-xyv699j0 observed disposal counts 0/1. Preserve the completed R-1 held-import/disposal fix; prove acquisition and cleanup across overlapping renders before changing ownership.
 status: done 2026-12-04
 resolution: Keep one in-flight focus module import per renderer owner, focus the newest route, and preserve retries and balanced disposal.
+
+### DW-2021: The unchanged release disposition classifier permits a historical `release / governed-release` name in job topology but excludes it from publisher detection
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
+reason: BH38-03 (medium): The unchanged release disposition classifier permits a historical `release / governed-release` name in job topology but excludes it from publisher detection. Historical audit classification can be wrong; this is separate pre-existing release governance.
+status: done 2026-12-04
+resolution: Recognize active historical governed publisher jobs with the existing AD-15 candidate check, preserve the skipped legacy sibling case, and reject competing publishers or malformed historic conclusions.

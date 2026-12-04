@@ -18,6 +18,7 @@ from typing import Any
 import dependency_handoff as dh
 from dependency_graph import GraphError
 
+HISTORICAL_GOVERNED_PUBLISHER = "release / governed-release"
 KNOWN_JOB_NAMES = frozenset({
     "verify-source",
     "plan-release",
@@ -25,7 +26,7 @@ KNOWN_JOB_NAMES = frozenset({
     "release",
     "release / publish",
     "release / release",
-    "release / governed-release",
+    HISTORICAL_GOVERNED_PUBLISHER,
     "verify-publication",
     "emit-verification-handoff",
 })
@@ -88,6 +89,18 @@ def classify_release_run(
         if required not in by_name:
             raise DispositionError(f"Release job topology lacks {required}")
     publishers = [by_name[name] for name in ("release / publish", "release / release") if name in by_name]
+    historical_publisher = by_name.get(HISTORICAL_GOVERNED_PUBLISHER)
+    historical_conclusion = historical_publisher.get("conclusion") if historical_publisher is not None else None
+    if historical_conclusion is not None and not isinstance(historical_conclusion, str):
+        raise DispositionError("historical governed publisher conclusion is malformed")
+    if historical_publisher is not None and historical_conclusion not in {"skipped", None}:
+        # The historical Builds workflow reported both mutually exclusive siblings.
+        # Its skipped legacy sibling is not a competing publisher.
+        publishers = [
+            job for job in publishers
+            if job["name"] != "release / release" or job.get("conclusion") != "skipped"
+        ]
+        publishers.append(historical_publisher)
     if len(publishers) > 1:
         raise DispositionError("Release run contains more than one publisher job")
     governed = publishers[0] if publishers else None
