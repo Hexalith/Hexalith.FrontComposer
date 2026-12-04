@@ -11374,9 +11374,13 @@ decision: 2026-11-29 Skipped. The pinned .NET 11.0.100 watcher still reproduces 
 
 ## Deferred from: review pass 2 of spec-17-2-publish-and-exercise-the-release-incident-runbook.md (2026-11-28)
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md`
-  summary: Broaden anchor and heading regexes in `DocsSiteValidationTests.AuthenticationGuideCoversEveryValidatorHelpAnchor` to accept digits, hyphens, and punctuation.
-  evidence: Pre-existing defect at `tests/Hexalith.FrontComposer.SourceTools.Tests/Docs/DocsSiteValidationTests.cs:52-61` introduced by unrelated commit `793b9566`; `\"#([a-z][a-z-]+)\"` and `(?m)^## ([A-Za-z ]+)\r?$` silently skip anchors or headings containing digits (e.g., `#saml2-handler`).
+### DW-2003: Broaden anchor and heading regexes in `DocsSiteValidationTests.AuthenticationGuideCoversEveryValidatorHelpAnchor` to accept digits, hyphens, and punctuation.
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `_bmad-output/implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md`
+reason: Pre-existing defect at `tests/Hexalith.FrontComposer.SourceTools.Tests/Docs/DocsSiteValidationTests.cs:52-61` introduced by unrelated commit `793b9566`; `\"#([a-z][a-z-]+)\"` and `(?m)^## ([A-Za-z ]+)\r?$` silently skip anchors or headings containing digits (e.g., `#saml2-handler`).
+status: done 2026-12-04
+resolution: Validate actual authentication help arguments against visible heading slugs with digits, hyphens and punctuation. Report malformed and missing fragments instead of dropping them.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md`
   summary: Refresh `_bmad-output/implementation-artifacts/epic-17-context.md` with the 2026-11-17/19 literal-`false` emergency-stop observations, governance IDs in the Stories list, canonical runbook path, GOV-H asset-name constraint, and Story 17.15 sample-host assumption.

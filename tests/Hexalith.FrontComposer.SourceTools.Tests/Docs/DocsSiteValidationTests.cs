@@ -1,6 +1,11 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 using Shouldly;
 
@@ -49,17 +54,228 @@ public sealed partial class DocsSiteValidationTests {
         validator.ShouldContain("https://github.com/Hexalith/Hexalith.FrontComposer/blob/main/docs/how-to/authentication.md");
         File.ReadAllText(Path.Combine(docs, "toc.yml")).ShouldContain("href: how-to/authentication.md");
 
-        string[] anchors = Regex.Matches(validator, "\"#([a-z][a-z-]+)\"")
-            .Select(match => match.Groups[1].Value)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
-        anchors.ShouldNotBeEmpty();
-
-        HashSet<string> headings = Regex.Matches(guide, @"(?m)^## ([A-Za-z ]+)\r?$")
-            .Select(match => match.Groups[1].Value.ToLowerInvariant().Replace(' ', '-'))
-            .ToHashSet(StringComparer.Ordinal);
-        anchors.ShouldAllBe(anchor => headings.Contains(anchor));
+        MissingAuthenticationHelpAnchors(validator, guide).ShouldBeEmpty();
     }
+
+    [Theory]
+    [InlineData("## SAML2 Handler!", "#saml2-handler")]
+    [InlineData("## SAML2 Handler (v2) ##", "#saml2-handler-v2")]
+    [InlineData("  ### SAML2-ready: Handler?", "#saml2-ready-handler")]
+    [InlineData("## [SAML2_Handler](https://example.test/guide) (v2)", "#saml2_handler-v2")]
+    public void AuthenticationHeadingSupportsDigitsHyphensAndPunctuation(string guide, string anchor)
+    {
+        string validator = AuthenticationValidatorFixture($$"""Fail("what", "expected", "got", "{{anchor}}");""");
+
+        MissingAuthenticationHelpAnchors(validator, guide).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("```markdown", "```")]
+    [InlineData("<!--", "-->")]
+    public void HiddenAuthenticationHeadingCannotMaskMissingAnchor(string startHidden, string endHidden)
+    {
+        string validator = AuthenticationValidatorFixture("""
+            Fail("what", "expected", "got", "#single-provider");
+            Fail("what", "expected", "got", @"#saml2-handler");
+            Fail("what", "expected", "got", "#after-hidden");
+            """);
+        string guide = $$"""
+            ## Single provider
+
+            {{startHidden}}
+            ## SAML2 Handler!
+            {{endHidden}}
+
+            ## After hidden
+            """;
+
+        MissingAuthenticationHelpAnchors(validator, guide).ShouldBe(["#saml2-handler"]);
+    }
+
+    [Theory]
+    [InlineData("""Fail("what", "expected", "got", "saml2-handler");""", "Fail")]
+    [InlineData("""FailWithId(docsAnchor: "saml2-handler", what: "#not-a-help-argument", expected: "expected", got: "got", id: "id");""", "FailWithId")]
+    public void MalformedAuthenticationHelpArgumentIsReported(string invocation, string helper)
+    {
+        string validator = AuthenticationValidatorFixture($$"""
+            Fail("what", "expected", "got", "#single-provider");
+            {{invocation}}
+            """);
+
+        MissingAuthenticationHelpAnchors(validator, "## Single provider\n\n## SAML2 Handler!")
+            .ShouldBe([$"""{helper} docsAnchor must be a non-empty '#' fragment, found "saml2-handler"."""]);
+    }
+
+    private static string AuthenticationValidatorFixture(string invocations)
+        => $$"""
+            class Validator
+            {
+                void Validate()
+                {
+                    {{invocations}}
+                }
+
+                string Fail(string what, string expected, string got, string docsAnchor)
+                    => FailWithId("id", what, expected, got, docsAnchor);
+
+                string FailWithId(string id, string what, string expected, string got, string docsAnchor)
+                    => "docs" + docsAnchor;
+            }
+            """;
+
+    private static string[] MissingAuthenticationHelpAnchors(string validator, string guide)
+    {
+        SyntaxNode root = CSharpSyntaxTree.ParseText(validator).GetRoot();
+        Dictionary<string, int> anchorPositions = root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .SelectMany(method => method.ParameterList.Parameters
+                .Select((parameter, index) => (parameter, index))
+                .Where(entry => entry.parameter.Identifier.ValueText == "docsAnchor")
+                .Select(entry => (method.Identifier.ValueText, entry.index)))
+            .ToDictionary(entry => entry.ValueText, entry => entry.index, StringComparer.Ordinal);
+
+        HashSet<string> headingSlugs = AuthenticationHeadingSlugs(guide);
+        List<string> failures = [];
+        int literalCount = 0;
+        foreach (InvocationExpressionSyntax invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
+        {
+            if (invocation.Expression is not IdentifierNameSyntax target
+                || !anchorPositions.TryGetValue(target.Identifier.ValueText, out int index))
+            {
+                continue;
+            }
+
+            SeparatedSyntaxList<ArgumentSyntax> arguments = invocation.ArgumentList.Arguments;
+            ArgumentSyntax? argument = arguments.FirstOrDefault(
+                argument => argument.NameColon?.Name.Identifier.ValueText == "docsAnchor");
+            if (argument is null && index < arguments.Count && arguments[index].NameColon is null)
+            {
+                argument = arguments[index];
+            }
+
+            if (argument?.Expression is IdentifierNameSyntax { Identifier.ValueText: "docsAnchor" }
+                && invocation.Ancestors().OfType<MethodDeclarationSyntax>().FirstOrDefault()?.ParameterList.Parameters
+                    .Any(parameter => parameter.Identifier.ValueText == "docsAnchor") == true)
+            {
+                continue; // Existing helper-to-helper forwarding preserves the caller's checked fragment.
+            }
+
+            if (argument?.Expression is not LiteralExpressionSyntax literal || !literal.IsKind(SyntaxKind.StringLiteralExpression))
+            {
+                failures.Add($"{target.Identifier.ValueText} docsAnchor must be a string literal or a forwarded docsAnchor parameter.");
+                continue;
+            }
+
+            literalCount++;
+            string anchor = literal.Token.ValueText;
+            if (anchor.Length < 2 || !anchor.StartsWith('#'))
+            {
+                failures.Add($"{target.Identifier.ValueText} docsAnchor must be a non-empty '#' fragment, found {literal.Token.Text}.");
+            }
+            else if (!headingSlugs.Contains(anchor[1..]))
+            {
+                failures.Add(anchor);
+            }
+        }
+
+        if (literalCount == 0)
+        {
+            failures.Add("The validator must supply at least one help fragment.");
+        }
+
+        return [.. failures.Distinct(StringComparer.Ordinal)];
+    }
+
+    private static HashSet<string> AuthenticationHeadingSlugs(string guide)
+    {
+        HashSet<string> headings = new(StringComparer.Ordinal);
+        string? openFence = null;
+        bool insideHtmlComment = false;
+        using StringReader reader = new(guide);
+        while (reader.ReadLine() is { } line)
+        {
+            if (openFence is null)
+            {
+                line = StripAuthenticationHtmlComments(line, ref insideHtmlComment);
+            }
+
+            Match fence = AuthenticationGuideFence().Match(line);
+            if (fence.Success)
+            {
+                string run = fence.Groups["run"].Value;
+                string tail = fence.Groups["tail"].Value;
+                if (openFence is null && (run[0] == '~' || !tail.Contains('`')))
+                {
+                    openFence = run;
+                }
+                else if (openFence is not null && run.StartsWith(openFence, StringComparison.Ordinal) && string.IsNullOrWhiteSpace(tail))
+                {
+                    openFence = null;
+                }
+            }
+
+            if (openFence is not null)
+            {
+                continue;
+            }
+
+            Match heading = AuthenticationGuideHeading().Match(line);
+            if (!heading.Success)
+            {
+                continue;
+            }
+
+            string visibleText = AuthenticationHeadingInlineLink().Replace(heading.Groups["text"].Value, "${label}");
+            if (visibleText.Contains("](", StringComparison.Ordinal)
+                || visibleText.Contains("][", StringComparison.Ordinal)
+                || visibleText.Contains("![", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"Unsupported Markdown link syntax in authentication heading: {line}");
+            }
+
+            // This models the guide's basic ATX headings, not the full GitHub renderer.
+            string slug = string.Concat(visibleText.Trim().ToLowerInvariant()
+                .Where(character => char.IsLetterOrDigit(character) || character is ' ' or '-' or '_')
+                .Select(character => character == ' ' ? '-' : character));
+            string uniqueSlug = slug;
+            for (int suffix = 1; !headings.Add(uniqueSlug); suffix++)
+            {
+                uniqueSlug = slug + "-" + suffix.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+
+        return headings;
+    }
+
+    private static string StripAuthenticationHtmlComments(string line, ref bool insideComment)
+    {
+        bool discardLine = insideComment || line.TrimStart().StartsWith("<!--", StringComparison.Ordinal);
+        while (true)
+        {
+            int start = insideComment ? 0 : line.IndexOf("<!--", StringComparison.Ordinal);
+            if (start < 0)
+            {
+                return discardLine ? string.Empty : line;
+            }
+
+            int end = line.IndexOf("-->", insideComment ? 0 : start + 4, StringComparison.Ordinal);
+            insideComment = end < 0;
+            if (insideComment)
+            {
+                return discardLine ? string.Empty : line[..start];
+            }
+
+            line = line.Remove(start, end + 3 - start);
+        }
+    }
+
+    [GeneratedRegex(@"^ {0,3}(?<run>`{3,}|~{3,})(?<tail>.*)$")]
+    private static partial Regex AuthenticationGuideFence();
+
+    [GeneratedRegex(@"^ {0,3}#{1,6}[ \t]+(?<text>.+?)(?:[ \t]+#+)?[ \t]*$")]
+    private static partial Regex AuthenticationGuideHeading();
+
+    [GeneratedRegex(@"(?<!!)\[(?<label>[^\[\]]+)\]\([^\s()]+\)")]
+    private static partial Regex AuthenticationHeadingInlineLink();
 
     [Fact]
     public void ContentPagesDeclareRequiredFrontMatterAndStableIdentities() {
