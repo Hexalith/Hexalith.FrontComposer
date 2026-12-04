@@ -37,9 +37,11 @@ public partial class FcFormAbandonmentGuard : ComponentBase, IDisposable {
     private DateTimeOffset? _firstEditAt;
     private bool _showingWarning;
     private string? _pendingTarget;
+    private LifecycleRestartRequest? _pendingRestart;
     private bool _isLeaving;
     private int _disposed;
     private int _editedOriginCaptureSequence;
+    private LifecycleRestartNavigation? _registeredAncestorRestart;
 
     // The field whose editor is the current captured origin. A capture round trip runs only when the
     // edited field changes, so typing in one field does not import the focus module per keystroke.
@@ -109,8 +111,26 @@ public partial class FcFormAbandonmentGuard : ComponentBase, IDisposable {
 
     /// <inheritdoc />
     protected override void OnParametersSet() {
-        _guardRestart.GuardCorrelationId = CorrelationId;
-        if (!ReferenceEquals(EditContext, _subscribedEditContext)) {
+        bool editContextChanged = !ReferenceEquals(EditContext, _subscribedEditContext);
+        bool ancestorChanged = !ReferenceEquals(_registeredAncestorRestart, AncestorRestart);
+        if (editContextChanged || ancestorChanged || !string.Equals(_guardRestart.GuardCorrelationId, CorrelationId, StringComparison.Ordinal)) {
+            _guardRestart.AdvanceEditRevision();
+            if (_pendingRestart is not null) {
+                DismissPendingRestart();
+                _pendingTarget = null;
+                _showingWarning = false;
+                _stayFocusPending = false;
+            }
+        }
+
+        _guardRestart.BindGuard(_instanceId, CorrelationId);
+        if (ancestorChanged) {
+            _registeredAncestorRestart?.DetachGuard(_guardRestart);
+            _registeredAncestorRestart = AncestorRestart;
+            _registeredAncestorRestart?.AttachGuard(_guardRestart);
+        }
+
+        if (editContextChanged) {
             UnsubscribeFromEditContext();
             // Story 13.3 BH3-14 — a new EditContext belongs to a new form model, so the next edit
             // must capture its origin again even when it names the same field.
@@ -130,6 +150,8 @@ public partial class FcFormAbandonmentGuard : ComponentBase, IDisposable {
         if (_disposed != 0) {
             return;
         }
+
+        _guardRestart.AdvanceEditRevision();
 
         // Keep the timer anchored to the first edit while refreshing the deterministic focus
         // origin to the most recently edited control.
@@ -153,24 +175,24 @@ public partial class FcFormAbandonmentGuard : ComponentBase, IDisposable {
     }
 
     private async Task HandleNavigationChangingAsync(LocationChangingContext context) {
+        if (_disposed != 0 || context.CancellationToken.IsCancellationRequested) {
+            return;
+        }
+
+        LifecycleRestartRequest? restart = LifecycleRestartNavigation.Observe(Nav, context);
+
         // D24 — `_isLeaving` is consumed on first re-entry: we set it in OnLeaveClickedAsync
         // before calling NavigateTo, and clear it here once the resulting LocationChanging
-        // event has arrived. This works whether the navigation pipeline runs synchronously
-        // (WebAssembly) or asynchronously (Server circuits) — review 2026-04-17 P4.
+        // event has arrived. A Start over continuation is authorized separately.
         if (_isLeaving) {
             _isLeaving = false;
-            return;
+            if (restart is null) {
+                return;
+            }
         }
 
-        if (_disposed != 0) {
-            return;
-        }
-
-        // Yield only for the owning wrapper's explicit reload or the custom cascade.
-        if ((!context.IsNavigationIntercepted
-                && string.Equals(context.TargetLocation, LifecycleRestartNavigation.GetReloadTarget(Nav.Uri), StringComparison.Ordinal)
-                && (_guardRestart.TryConsume(CorrelationId, context.HistoryEntryState)
-                    || AncestorRestart?.TryConsume(CorrelationId, context.HistoryEntryState) == true))
+        // Only the owning guard or a form that explicitly approved this restart may yield.
+        if (restart?.TryConsume(_guardRestart, AncestorRestart, CorrelationId, _instanceId, _guardRestart.EditRevision) == true
             || WrapperInitiatedNavigation)
         {
             FrontComposerDiagnosticLog.AbandonmentGuardWrapperNavigationYielded(
@@ -208,7 +230,19 @@ public partial class FcFormAbandonmentGuard : ComponentBase, IDisposable {
             }
         }
 
+        if (context.CancellationToken.IsCancellationRequested) {
+            return;
+        }
+
+        if (restart is not null && !LifecycleRestartNavigation.Hold(Nav, restart, _instanceId, context.CancellationToken)) {
+            // An already-vetoed attempt can never authorize a later callback, even if a
+            // continuation inherited its execution context. Keep the existing prompt intact.
+            context.PreventNavigation();
+            return;
+        }
+
         _pendingTarget = context.TargetLocation;
+        _pendingRestart = restart;
         _showingWarning = true;
         _stayFocusPending = true;
         // A shell activation waiting for this route must settle as cancelled, so an open command
@@ -242,6 +276,7 @@ public partial class FcFormAbandonmentGuard : ComponentBase, IDisposable {
     private async Task OnStayClickedAsync() {
         _showingWarning = false;
         _pendingTarget = null;
+        DismissPendingRestart();
         await InvokeAsync(StateHasChanged);
         await RestoreEditedOriginAsync();
     }
@@ -252,8 +287,17 @@ public partial class FcFormAbandonmentGuard : ComponentBase, IDisposable {
         // which may be asynchronous under Blazor Server). On exception we still clear it so a
         // failed NavigateTo never leaks the bypass to an unrelated later nav (D24 / Red Team #3).
         string? target = _pendingTarget;
+        LifecycleRestartRequest? restart = _pendingRestart;
         _showingWarning = false;
         _pendingTarget = null;
+        _pendingRestart = null;
+
+        if (restart is not null) {
+            // The navigation callback cannot tell us the options for arbitrary navigation.
+            // Only a captured framework restart can continue with its original reload mode.
+            LifecycleRestartNavigation.Continue(Nav, restart, _instanceId, _guardRestart.EditRevision);
+            return Task.CompletedTask;
+        }
 
         if (string.IsNullOrEmpty(target)) {
             return Task.CompletedTask;
@@ -319,10 +363,18 @@ public partial class FcFormAbandonmentGuard : ComponentBase, IDisposable {
         _subscribedEditContext = null;
     }
 
+    private void DismissPendingRestart() {
+        if (_pendingRestart is { } restart) {
+            _pendingRestart = null;
+            _ = LifecycleRestartNavigation.Dismiss(Nav, restart);
+        }
+    }
+
     private void ResetFirstEditAnchor() {
         _firstEditAt = null;
         _showingWarning = false;
         _pendingTarget = null;
+        DismissPendingRestart();
 
         if (_disposed != 0 || EditContext is null) {
             return;
@@ -341,6 +393,8 @@ public partial class FcFormAbandonmentGuard : ComponentBase, IDisposable {
             return;
         }
 
+        DismissPendingRestart();
+        _registeredAncestorRestart?.DetachGuard(_guardRestart);
         UnsubscribeFromEditContext();
         GC.SuppressFinalize(this);
     }

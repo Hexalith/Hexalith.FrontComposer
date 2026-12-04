@@ -11665,9 +11665,21 @@ reason: Round-6 review (R6-E7+B1) found `OnStartOverClicked` (src/Hexalith.Front
 status: done 2026-12-04
 resolution: Recognize only the correlated, one-use Start over reload in the owning guard, preserve other guards, and force a new document when the URL contains a fragment.
 
-- source_spec: `spec-dw-2024.md`
-  summary: Preserve the original navigation intent when Leave anyway follows a different form guard’s veto.
-  evidence: The existing guard saves only the URL, then calls NavigateTo without the original navigation options. If an unrelated guard vetoes Start over, its ordinary continuation can still prompt the owning dirty form instead of completing the reload. Address intent preservation for multiple guards without weakening their protection.
+### DW-2031: Preserve the original navigation intent when Leave anyway follows a different form guard’s veto.
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `spec-dw-2024.md`
+reason: The existing guard saves only the URL, then calls NavigateTo without the original navigation options. If an unrelated guard vetoes Start over, its ordinary continuation can still prompt the owning dirty form instead of completing the reload. Address intent preservation for multiple guards without weakening their protection.
+status: done 2026-12-04
+resolution: Continue a vetoed Start over as the original forced reload, bind each consent to its form and edit revision, and invalidate stale or competing attempts.
+
+- source_spec: `spec-dw-2031.md`
+  summary: Verify restart marker lifetime under a custom navigation-handler veto before all Shell handlers.
+  evidence: Blind review identified an unverified case in which a host callback may retain an inherited restart context without a Shell guard observing the original veto. An actual host callback reproduction would establish whether a stale marker can alter navigation.
+
+- source_spec: `spec-dw-2031.md`
+  summary: Provide explicit focus ownership when a competing navigation supersedes a pending Start over prompt.
+  evidence: The competing-navigation regression confirms that the stale Leave action does not navigate. Automatic clearing or focus restoration would need to distinguish the current prompt across multiple guards so it does not steal focus.
 
 ### DW-2025: Preserve LoadPageEffects named-argument source compatibility while retaining the restored binary constructor.
 
