@@ -335,6 +335,46 @@ resolution can satisfy the File List under the usual ownership rules. A reasoned
 A declaration on a merge with no resolution paths fails validation. A story-matching
 merge that resolves an unlisted, nonexcluded path still fails as `interleaved`.
 
+## Retiring Story 9.7 bootstrap authorization
+
+Keep the exact Story 9.7 exception until the repository maintainer records that
+historical replay works from the pinned delivery checkout and that no active
+caller requires the current validator to authorize Story 9.7. Move any remaining
+historical caller, including the unit test that uses today's validator against
+the pinned Story 9.7 checkout, to the archived replay before removing the
+exception. Age, an unavailable Git object, or a skipped test is not a retirement
+trigger.
+
+Replay from the root of a clean detached checkout of delivery commit
+`743618d5e933f18c0d22cab78d675e96ffc251b1`. Run the separately pinned validator
+from `496fe0e96f8922cc8524b328764814debd343dba`, which retains the authorization
+and adds complete JSON evidence. Do not copy the validator or story from current
+`main`.
+
+```bash
+(
+  set -o pipefail
+  git show 496fe0e96f8922cc8524b328764814debd343dba:eng/validate-story-artifacts.py |
+    python3 - --story _bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md \
+      --candidate 743618d5e933f18c0d22cab78d675e96ffc251b1 --skip-sentinel --json
+)
+```
+
+Record a passing report with baseline `ceae00a4f9788222ed19153acfc05d68d0bc85d1`.
+The row for `fd04bdd97fbdd4976a0f213e46a316be199fd8a9` must classify as
+`bootstrap-owned` and show 13 owned paths, including both validator guard
+paths, and one visible unowned path. This is historical ownership evidence,
+not an approval for a current review.
+
+Once the trigger is met, remove the Story 9.7 tuple, its authorization branch,
+and `bootstrap-owned` from the live declaration and ownership vocabularies in
+the same change. Migrate the bootstrap-specific tests and documentation to the
+pinned replay. Do not edit the historical story or rewrite its commits. As a
+negative test, run the new strict validator against the same pinned artifact
+and range and require failure with no bootstrap ownership granted. Verify that
+ordinary commit-scope tests and the independent Story 13.7 historical recovery
+still pass, and that the archived replay still produces the original ownership.
+
 ## Story 13.7 historical recovery
 
 The maintainer approved a dedicated code-only recovery for the canonical artifact

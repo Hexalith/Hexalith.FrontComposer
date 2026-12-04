@@ -305,6 +305,8 @@ OWNERSHIP_CONTRIBUTING_CLASSIFICATIONS = frozenset(
 # accounted for — the story explained the commit — so it must not also be reported as a
 # File List entry with no matching change. It still contributes no ownership.
 NON_OWNING_DECLARED_CLASSIFICATIONS = frozenset({"shared", "process"})
+# Story 9.7 only. Follow the retirement trigger and replay in
+# docs/reference/story-artifact-validation.md#retiring-story-97-bootstrap-authorization.
 BOOTSTRAP_OWNED_STORY_ID = "9.7"
 BOOTSTRAP_OWNED_BASELINE = "ceae00a4f9788222ed19153acfc05d68d0bc85d1"
 BOOTSTRAP_OWNED_COMMIT = "fd04bdd97fbdd4976a0f213e46a316be199fd8a9"

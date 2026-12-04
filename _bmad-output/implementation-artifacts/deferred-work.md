@@ -8087,7 +8087,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add
 location: BOOTSTRAP_OWNED_STORY_ID
 source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
 reason: summary: Define a retirement path for the hard-coded Story 9.7 bootstrap authorization. evidence: `BOOTSTRAP_OWNED_STORY_ID`, `_BASELINE`, `_COMMIT`, `_STORY_PATH`, `_GUARD_PATHS`, and the twelve-entry `_PATHS` frozenset are permanent constants in a general-purpose validator, with no expiry and no test asserting eventual removal. History-coupled tests now skip when the immutable commits are unavailable, but the production authorization still embeds repository-specific history without a retirement trigger.
-status: open
+status: done 2026-12-04
+resolution: Define a pinned historical replay, an explicit retirement trigger and post-retirement checks without changing the live grant.
 decision: 2026-12-03 DW-1871 clarified the current retirement surface. The original twelve-entry count above is historical. The exact `BOOTSTRAP_OWNED_PATHS` set in `eng/validate-story-artifacts.py` has 13 entries, including the `references/Hexalith.Tenants` gitlink, which was added to the authorization set in review loop 5 (`bcc4d8ca340fc398d651791aa0e7c24fe234e53d`). DW-1854 remains open to define a trigger and retirement path for the full Story 9.7 `bootstrap-owned` authorization.
 
 ### DW-1855: Mirror the Gate 2a package-validation baseline properties on the Gate 1 restore.
