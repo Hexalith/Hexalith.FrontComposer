@@ -1268,8 +1268,8 @@ public sealed class CiGovernanceTests {
     [Fact]
     public void ToolchainPins_MatchApprovedDotnetAndAspireVersions() {
         const string expectedDotnetSdk = "11.0.100";
-        const string expectedAspire = "17.0.0";
-        const string expectedAspireHosting = "17.0.0";
+        const string expectedAspire = "17.0.1";
+        const string expectedAspireHosting = "17.0.1";
         const string expectedDaprCli = "1.18.0";
         const string expectedDaprRuntime = "1.18.2";
         string root = RepositoryRoot();
