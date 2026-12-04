@@ -7659,7 +7659,8 @@ origin: migrated from legacy ledger ("Deferred from: Story 11.24 owner decision 
 location: architecture.md
 source_spec: `_bmad-output/implementation-artifacts/spec-actions-31716385563-fix-cicd.md`
 reason: summary: Document the two-phase AD-13 Builds pin pre-authorization pattern in architecture/project-context so future pin bumps do not soft-defer create-ci. evidence: Review of the 31716385563 fix noted architecture.md/project-context.md only swap the SHA and omit the active-base policy pre-auth lesson that this incident required.
-status: open
+status: done 2026-12-04
+resolution: Record policy-first Builds execution pin activation, exact push-base verification, distinct evaluator authority, and current fail-closed behavior.
 
 ### DW-1797: Fix Hexalith.Memories integration-fast failures in AccessTelemetry Aspire Dapr clock sidecar startup and OpenBao sidecar secret readiness (CI run 31719611315).
 

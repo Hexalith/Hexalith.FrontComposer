@@ -333,6 +333,45 @@ The target v4 manifest binds the FrontComposer caller and local publisher workfl
 4. **Selected Builds actions revision:** EXT-BUILDS-1 requires exact owner acceptance and AD-16 activation. Upstream implementation on a branch or a dependency pull supplies neither.
 5. **Candidate identities:** each is bound to the evidence that names it. None is selected for G-8.
 
+<a id="ad-13-builds-pin-activation"></a>
+
+**Two-phase AD-13 activation for Builds execution pins.** Push CI evaluates the candidate's CI
+workflow against `eng/dependency-graph-policy.json` at the exact nonzero `github.event.before`.
+Policy added by that candidate cannot authorize its own evaluator.
+
+1. **Land policy first.** Prepare the proposed workflow changes in a disposable candidate commit.
+   For CI, independently collect the future closure with `collect_workflow_source_closure` in
+   [`eng/workflow_source_closure.py`](../../eng/workflow_source_closure.py). Use the exact candidate
+   caller, the literal `domain-ci.yml` pin, and trusted local Git object stores. Project that closure
+   with `project_policy_authorization` to derive the reviewed `ci` row. Keep current and historical
+   authorizations. Land the policy change on `main` while leaving active workflow bytes, execution
+   pins, and the Builds catalog gitlink unchanged. The existing CI caller must still be authorized.
+   Under the [adopted AD-12 exact-blob rules](architecture/architecture-gov-1-2026-07-19/ARCHITECTURE-SPINE.md#ad-12--adopted-one-versioned-trust-and-semantic-policy),
+   include the future caller bytes as a committed fixture in `tests/ci-governance/fixtures/` when they
+   are absent from the policy commit's caller path. A changed same-repository `release-publish.yml`
+   reusable has no fixture fallback. Land its new blob on `main` without release eligibility first,
+   then cite that merged revision in the separate authorization change.
+2. **Move the pins in a later push.** Verify the exact pin-change candidate against the committed
+   policy at the tip of `main` that will be the new push's `before`, not against the candidate's
+   policy. For CI, run `python3 eng/dependency_handoff.py draft-evaluator --stage ci` with the
+   future `--caller-commit`, `--caller-workflow .github/workflows/ci.yml`, the actual
+   `--policy-commit`, and an `--output` path for the draft evaluator. Exit 0 only means the draft was
+   written. Require `authorized_draft: true` on stdout and compare the output closure to the independent
+   collection from phase 1, since the draft copies reusable and action references from the policy row.
+   Update all references to each changed execution coordinate together. Separate commits bundled into
+   one push do not activate the new policy for that push. If `main` advances, recheck the actual base.
+
+A CI draft does not authorize Release or post-release. Release inherits the policy commit from its
+authenticated CI handoff and checks the Release evaluator separately. The adopted post-release rule
+selects its own prior-base policy (normally the authenticated `main` run head's first parent).
+The checked-in post-release verifier does not yet enforce that authorization (NC-6 above).
+
+A catalog-only Builds gitlink advance follows the dependency graph's semantic checks and does not
+move the workflow execution pins. The historical incident could soft-defer for an unauthorized
+evaluator. Today `create-ci` returns exit 1 for an authority failure, and push CI treats every
+nonzero status, including a legacy exit 2, as a failure with no AD-13 handoff. The diagnostic source
+proof cannot substitute for that handoff. See [the handoff authority checks](../../eng/dependency-governance.md#legacy-release-denial-checks).
+
 **Active implementation (NC-34).** The checked-in `release.yml` already delegates to FrontComposer’s `release-publish.yml`. Its protected `production` job checks out the candidate, runs the Builds preparation action and invokes Semantic Release. G-8 requires that candidate execution move into the separate read-only builder. The same workflow filename and OIDC identity alone cannot establish that isolation. [Protected workflow](../../.github/workflows/release-publish.yml)
 
 Under the G-8 design, every authenticated Release run uploads `hexalith.release-verification-handoff.v3` under `if: always()` (or, solely when no CI handoff was authenticated, the closed coordinate-checked `hexalith.release-verification-handoff-deferred.v1` sentinel `release-verification-handoff.deferred.json`; malformed or mismatched sentinels follow AD-15’s Priority 3 conditions for `missing-artifact` after the higher-priority incident and authenticated deferral checks), while the protected publisher separately owns run-bound `publication-started-*` and `if: always()` `release-publisher-evidence-*` artifacts so failure outcomes survive dropped `workflow_call.outputs`.
