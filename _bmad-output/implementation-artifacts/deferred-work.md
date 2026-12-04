@@ -11472,9 +11472,13 @@ archived: 2026-12-03
 
 ## Deferred from: DW-1822 review (2026-12-03)
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1822-validate-existing-sanctum.md`
-  summary: Make wake consistently reject an incomplete runtime sanctum.
-  evidence: The existing wake template checks only CREED.md and MEMORY.md and can report successful waking without the full identity inventory that the initializer now checks.
+### DW-2008: Make wake consistently reject an incomplete runtime sanctum.
+
+origin: migrated from legacy ledger (Deferred from: DW-1822 review (2026-12-03))
+source_spec: `_bmad-output/implementation-artifacts/spec-dw-1822-validate-existing-sanctum.md`
+reason: The existing wake template checks only CREED.md and MEMORY.md and can report successful waking without the full identity inventory that the initializer now checks.
+status: done 2026-12-04
+resolution: Validate the full UTF-8 identity before waking, require Pulse when requested, and stop the generated bootloader on failure.
 
 ### DW-1995: Publish fresh sanctum scaffolding after all copies and writes succeed.
 
