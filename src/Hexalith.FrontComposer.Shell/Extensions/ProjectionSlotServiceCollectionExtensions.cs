@@ -15,8 +15,10 @@ namespace Hexalith.FrontComposer.Shell.Extensions;
 /// Public Level 3 field-slot registration extensions.
 /// </summary>
 /// <remarks>
-/// These extensions register one <see cref="ProjectionSlotDescriptorSource"/> per call so the
-/// runtime registry observes every override. They also call
+/// These extensions share a <see cref="ProjectionSlotDescriptorSource"/> across overrides
+/// until a separate unkeyed source is registered. This preserves the registry's descriptor order.
+/// Resolving one unkeyed source directly returns the last registration, which may contain a
+/// group of overrides. These extensions also call
 /// <see cref="ServiceCollectionDescriptorExtensions.TryAddSingleton{TService, TImplementation}(IServiceCollection)"/>
 /// for <see cref="IProjectionSlotRegistry"/> so adopters who only call <c>AddSlotOverride</c>
 /// without invoking the framework's main bootstrap extension still get a working registry.
@@ -87,7 +89,30 @@ public static class ProjectionSlotServiceCollectionExtensions {
         // without calling the framework's main bootstrap extension still gets a working
         // registry. TryAddSingleton is idempotent and harmless when the bootstrap also runs.
         services.TryAddSingleton<IProjectionSlotRegistry, ProjectionSlotRegistry>();
-        _ = services.AddSingleton(new ProjectionSlotDescriptorSource([descriptor]));
+        RegisterDescriptor(services, descriptor);
         return services;
+    }
+
+    private static void RegisterDescriptor(IServiceCollection services, ProjectionSlotDescriptor descriptor)
+    {
+        for (int i = services.Count - 1; i >= 0; i--)
+        {
+            ServiceDescriptor registration = services[i];
+            if (registration.ServiceType != typeof(ProjectionSlotDescriptorSource) || registration.IsKeyedService)
+            {
+                continue;
+            }
+
+            // Do not move an override ahead of an independently supplied source.
+            if (registration is ProjectionSlotOverrideRegistration ownedRegistration)
+            {
+                services[i] = ownedRegistration.Append(descriptor);
+                return;
+            }
+
+            break;
+        }
+
+        services.Add(ProjectionSlotOverrideRegistration.Create(descriptor));
     }
 }

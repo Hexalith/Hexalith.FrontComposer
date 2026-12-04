@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 using Hexalith.FrontComposer.Contracts.Rendering;
 
 namespace Hexalith.FrontComposer.Shell.Services.ProjectionSlots;
@@ -30,6 +32,17 @@ public sealed class ProjectionSlotDescriptorSource {
         Descriptors = copy;
     }
 
-    /// <summary>Gets the immutable defensive-copied slot descriptors supplied by one registration source.</summary>
+    private ProjectionSlotDescriptorSource(ImmutableList<ProjectionSlotDescriptor> descriptors)
+    {
+        Descriptors = descriptors;
+    }
+
+    /// <summary>Gets the immutable slot descriptors supplied by one registration source.</summary>
     public IReadOnlyList<ProjectionSlotDescriptor> Descriptors { get; }
+
+    /// <summary>Creates a source from the extension's immutable descriptor snapshot.</summary>
+    /// <param name="descriptors">Validated descriptors produced by the slot override extension.</param>
+    /// <returns>The descriptor source for this registration.</returns>
+    internal static ProjectionSlotDescriptorSource FromOverrides(ImmutableList<ProjectionSlotDescriptor> descriptors)
+        => new(descriptors);
 }

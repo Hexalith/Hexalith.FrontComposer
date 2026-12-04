@@ -29,6 +29,106 @@ public sealed class ProjectionSlotServiceCollectionExtensionsTests {
     }
 
     [Fact]
+    public void AddSlotOverrideAggregatesBothOverloadsInRegistrationOrder()
+    {
+        ServiceCollection services = NewServices();
+
+        _ = services.AddSlotOverride<SlotProjection, int, AnyPrioritySlot>(p => p.Priority);
+        ProjectionSlotDescriptorSource keyed = new([]);
+        _ = services.AddKeyedSingleton("independent", keyed);
+        _ = services.AddSlotOverride<SlotProjection, int>(p => p.Priority, typeof(SecondPrioritySlot), ProjectionRole.DetailRecord);
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        ProjectionSlotDescriptorSource source = provider.GetServices<ProjectionSlotDescriptorSource>().ShouldHaveSingleItem();
+        source.Descriptors.Select(descriptor => descriptor.ComponentType).ShouldBe([typeof(AnyPrioritySlot), typeof(SecondPrioritySlot)]);
+        provider.GetRequiredKeyedService<ProjectionSlotDescriptorSource>("independent").ShouldBeSameAs(keyed);
+
+        IProjectionSlotRegistry registry = provider.GetRequiredService<IProjectionSlotRegistry>();
+        registry.Resolve(typeof(SlotProjection), null, nameof(SlotProjection.Priority))?.ComponentType.ShouldBe(typeof(AnyPrioritySlot));
+        registry.Resolve(typeof(SlotProjection), ProjectionRole.DetailRecord, nameof(SlotProjection.Priority))?.ComponentType.ShouldBe(typeof(SecondPrioritySlot));
+    }
+
+    [Fact]
+    public void AddSlotOverridePreservesSeparateSourceOrderAndConflicts()
+    {
+        ServiceCollection services = NewServices();
+        _ = services.AddSlotOverride<SlotProjection, int, AnyPrioritySlot>(p => p.Priority);
+        ProjectionSlotDescriptorSource explicitSource = new([
+            new ProjectionSlotDescriptor(typeof(SlotProjection), nameof(SlotProjection.Priority), typeof(int), null,
+                typeof(SecondPrioritySlot), ProjectionSlotContractVersion.Current),
+        ]);
+        _ = services.AddSingleton(_ => explicitSource);
+        _ = services.AddSlotOverride<SlotProjection, int, SecondPrioritySlot>(p => p.Priority, ProjectionRole.DetailRecord);
+        _ = services.AddSlotOverride<SlotProjection, int, AnyPrioritySlot>(p => p.Priority, ProjectionRole.Timeline);
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        ProjectionSlotDescriptorSource[] sources = provider.GetServices<ProjectionSlotDescriptorSource>().ToArray();
+        sources.Length.ShouldBe(3);
+        sources[0].Descriptors.ShouldHaveSingleItem().ComponentType.ShouldBe(typeof(AnyPrioritySlot));
+        sources[1].ShouldBeSameAs(explicitSource);
+        sources[2].Descriptors.Select(descriptor => descriptor.Role).ShouldBe(new ProjectionRole?[] { ProjectionRole.DetailRecord, ProjectionRole.Timeline });
+        provider.GetRequiredService<ProjectionSlotDescriptorSource>().ShouldBeSameAs(sources[2]);
+
+        IProjectionSlotRegistry registry = provider.GetRequiredService<IProjectionSlotRegistry>();
+        registry.Resolve(typeof(SlotProjection), null, nameof(SlotProjection.Priority)).ShouldBeNull();
+        registry.Resolve(typeof(SlotProjection), ProjectionRole.DetailRecord, nameof(SlotProjection.Priority))?.ComponentType.ShouldBe(typeof(SecondPrioritySlot));
+    }
+
+    [Fact]
+    public void AddSlotOverrideKeepsAnAmbiguousExactRoleFromFallingBack()
+    {
+        ServiceCollection services = NewServices();
+        _ = services.AddSlotOverride<SlotProjection, int, AnyPrioritySlot>(p => p.Priority);
+        _ = services.AddSlotOverride<SlotProjection, int, AnyPrioritySlot>(p => p.Priority, ProjectionRole.DetailRecord);
+        _ = services.AddSlotOverride<SlotProjection, int, SecondPrioritySlot>(p => p.Priority, ProjectionRole.DetailRecord);
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        provider.GetServices<ProjectionSlotDescriptorSource>().ShouldHaveSingleItem().Descriptors.Count.ShouldBe(3);
+
+        IProjectionSlotRegistry registry = provider.GetRequiredService<IProjectionSlotRegistry>();
+        registry.Resolve(typeof(SlotProjection), ProjectionRole.DetailRecord, nameof(SlotProjection.Priority)).ShouldBeNull();
+        registry.Resolve(typeof(SlotProjection), ProjectionRole.ActionQueue, nameof(SlotProjection.Priority))?.ComponentType.ShouldBe(typeof(AnyPrioritySlot));
+    }
+
+    [Fact]
+    public void AddSlotOverrideKeepsAnExplicitlyReusedSourceSeparate()
+    {
+        ServiceCollection originalServices = NewServices();
+        _ = originalServices.AddSlotOverride<SlotProjection, int, AnyPrioritySlot>(p => p.Priority);
+        using ServiceProvider original = originalServices.BuildServiceProvider();
+        ProjectionSlotDescriptorSource reusedSource = original.GetRequiredService<ProjectionSlotDescriptorSource>();
+
+        ServiceCollection services = NewServices();
+        _ = services.AddSingleton(reusedSource);
+        _ = services.AddSlotOverride<SlotProjection, int, SecondPrioritySlot>(p => p.Priority, ProjectionRole.DetailRecord);
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        ProjectionSlotDescriptorSource[] sources = provider.GetServices<ProjectionSlotDescriptorSource>().ToArray();
+        sources.Length.ShouldBe(2);
+        sources[0].ShouldBeSameAs(reusedSource);
+        sources[1].Descriptors.ShouldHaveSingleItem().Role.ShouldBe(ProjectionRole.DetailRecord);
+    }
+
+    [Fact]
+    public void AddSlotOverrideKeepsAnEarlierProviderSnapshot()
+    {
+        ServiceCollection services = NewServices();
+        _ = services.AddSlotOverride<SlotProjection, int, AnyPrioritySlot>(p => p.Priority);
+        using ServiceProvider earlier = services.BuildServiceProvider();
+
+        _ = services.AddSlotOverride<SlotProjection, int, SecondPrioritySlot>(p => p.Priority, ProjectionRole.DetailRecord);
+        using ServiceProvider later = services.BuildServiceProvider();
+
+        earlier.GetRequiredService<ProjectionSlotDescriptorSource>().Descriptors.ShouldHaveSingleItem().Role.ShouldBeNull();
+        later.GetRequiredService<ProjectionSlotDescriptorSource>().Descriptors.Count.ShouldBe(2);
+
+        IProjectionSlotRegistry earlierRegistry = earlier.GetRequiredService<IProjectionSlotRegistry>();
+        IProjectionSlotRegistry laterRegistry = later.GetRequiredService<IProjectionSlotRegistry>();
+        earlierRegistry.Resolve(typeof(SlotProjection), ProjectionRole.DetailRecord, nameof(SlotProjection.Priority))?.ComponentType.ShouldBe(typeof(AnyPrioritySlot));
+        laterRegistry.Resolve(typeof(SlotProjection), ProjectionRole.DetailRecord, nameof(SlotProjection.Priority))?.ComponentType.ShouldBe(typeof(SecondPrioritySlot));
+    }
+
+    [Fact]
     public void AddSlotOverride_RegistersDescriptorWithExpectedShape() {
         ServiceCollection services = NewServices();
         _ = services.AddSlotOverride<SlotProjection, int, AnyPrioritySlot>(
