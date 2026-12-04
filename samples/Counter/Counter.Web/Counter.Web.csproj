@@ -1,10 +1,16 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+<Project Sdk="Microsoft.NET.Sdk.Web" TreatAsLocalProperty="DefineConstants">
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <IsPackable>false</IsPackable>
+    <!-- Append the linked-source symbol even when callers supply DefineConstants globally. -->
+    <DefineConstants>$(DefineConstants);FRONTCOMPOSER_COUNTER_SAMPLE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Hexalith.FrontComposer.Shell.Tests" />
+    <!-- Keep the sample on the canonical fatal policy without exposing Shell internals.
+         Use the sample namespace so tests referencing both assemblies see distinct types. -->
+    <Compile Include="..\..\..\src\Hexalith.FrontComposer.Shell\Services\ExceptionGuard.cs"
+             Link="ExceptionGuard.cs" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\Hexalith.FrontComposer.Contracts.UI\Hexalith.FrontComposer.Contracts.UI.csproj" />

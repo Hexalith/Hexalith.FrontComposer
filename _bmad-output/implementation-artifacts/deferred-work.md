@@ -8922,9 +8922,14 @@ archived: 2026-11-29
   summary: EventStore query envelopes allow a missing success flag while throwing on a bad totalCount.
   evidence: EnsureSuccessfulEnvelope returns when success is absent; ReadTotalCountValue throws on non-integer or negative totalCount. Callers can accept an incomplete envelope and then fail closed only on paging.
 
-- source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-bump-dotnet-sdk-packages-and-submodules.md`
-  summary: Counter catch-up Publish swallows every subscriber Exception, including process-fatal failures.
-  evidence: CounterCommandProjectionCatchUpChannel.cs:104-107 empty-catches Exception so a live handler failure cannot abort later subscribers and fatal exceptions never surface.
+### DW-1996: Counter catch-up Publish swallows every subscriber Exception, including process-fatal failures.
+
+origin: migrated from legacy deferred ledger
+location: samples/Counter/Counter.Web/CounterCommandProjectionCatchUpChannel.cs
+source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-bump-dotnet-sdk-packages-and-submodules.md`
+reason: CounterCommandProjectionCatchUpChannel.cs:104-107 empty-catches Exception so a live handler failure cannot abort later subscribers and fatal exceptions never surface.
+status: done 2026-12-04
+resolution: Use Shell's fatal classifier in Counter catch-up delivery while keeping ordinary subscriber isolation.
 
 - source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-bump-dotnet-sdk-packages-and-submodules.md`
   summary: Two source-generator files were saved with a UTF-8 BOM against charset=utf-8.

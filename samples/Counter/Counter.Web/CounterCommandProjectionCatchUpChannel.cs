@@ -101,7 +101,7 @@ internal sealed class CounterCommandProjectionCatchUpChannel
             {
                 ((Action<string, string, string, TCommand>)subscriber)(tenantId, userId, messageId, snapshot);
             }
-            catch (Exception)
+            catch (Exception ex) when (!ExceptionGuard.IsFatal(ex))
             {
                 // A stale sample subscriber has no authority to abort delivery to live subscribers.
             }

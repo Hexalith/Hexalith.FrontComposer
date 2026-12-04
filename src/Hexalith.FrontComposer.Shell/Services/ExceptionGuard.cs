@@ -1,7 +1,11 @@
+#if FRONTCOMPOSER_COUNTER_SAMPLE
+namespace Counter.Web;
+#else
 namespace Hexalith.FrontComposer.Shell.Services;
+#endif
 
 /// <summary>
-/// Classifies exceptions that must bypass Shell fallback, retry, and fault-isolation paths.
+/// Classifies exceptions that must bypass fallback, retry, and fault-isolation paths.
 /// </summary>
 internal static class ExceptionGuard {
     /// <summary>

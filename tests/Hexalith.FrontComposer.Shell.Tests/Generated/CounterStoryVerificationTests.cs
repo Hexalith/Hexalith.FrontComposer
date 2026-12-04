@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 
 using AngleSharp.Html.Dom;
@@ -369,6 +370,61 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         currentCircuitNotifications.ShouldBe(1);
         staleChannel.PublishedCount.ShouldBe(1);
         currentChannel.PublishedCount.ShouldBe(1);
+    }
+
+    /// <summary>Verifies that subscriber isolation cannot absorb process-fatal causes.</summary>
+    /// <param name="isUpdate">Whether to publish an update instead of a create confirmation.</param>
+    /// <param name="wrapFailure">Whether the fatal cause is nested behind a nonfatal aggregate cause.</param>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void CounterCatchUpChannelPropagatesFatalSubscriberFailures(bool isUpdate, bool wrapFailure)
+    {
+        CounterCommandProjectionCatchUpChannel channel = new();
+        var fatal = (OutOfMemoryException)RuntimeHelpers.GetUninitializedObject(typeof(OutOfMemoryException));
+        Exception failure = wrapFailure
+            ? new AggregateException(new InvalidOperationException("Ordinary cause"), new TargetInvocationException(fatal))
+            : fatal;
+        int laterNotifications = 0;
+        Action<string?>? captured;
+        if (isUpdate)
+        {
+            channel.UpdateConfirmed += (_, _, _, _) => throw failure;
+            channel.UpdateConfirmed += (_, _, _, _) => laterNotifications++;
+            captured = channel.Capture(
+                new UpdateCounterCommand
+                {
+                    MessageId = "update-fatal-message",
+                    TenantId = "test-tenant",
+                    CounterId = "fatal-counter",
+                    Amount = 1,
+                },
+                "test-tenant",
+                "test-user");
+        }
+        else
+        {
+            channel.CreateConfirmed += (_, _, _, _) => throw failure;
+            channel.CreateConfirmed += (_, _, _, _) => laterNotifications++;
+            captured = channel.Capture(
+                new CreateCounterCommand
+                {
+                    MessageId = "create-fatal-message",
+                    TenantId = "test-tenant",
+                    CounterId = "fatal-counter",
+                    InitialValue = 1,
+                },
+                "test-tenant",
+                "test-user");
+        }
+
+        Action<string?> publish = captured.ShouldNotBeNull();
+        Exception? observed = Record.Exception(() => publish("fatal-correlation"));
+
+        observed.ShouldBeSameAs(failure);
+        laterNotifications.ShouldBe(0);
     }
 
     [Fact]
