@@ -16,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.FluentUI.AspNetCore.Components;
+using Microsoft.JSInterop;
 
 using Shouldly;
 
@@ -78,6 +79,36 @@ public sealed class FcCommandPaletteTests : LayoutComponentTestBase {
             KeyboardModule.Invocations.Count.ShouldBeGreaterThan(invocationsBefore);
             KeyboardModule.Invocations.Any(i => i.Identifier == "focusElement").ShouldBeTrue();
         });
+    }
+
+    /// <summary>A pending first render must not refocus a palette that has been disposed.</summary>
+    [Fact]
+    public async Task DisposalWhileInstallingFocusContainmentPreventsSearchFocusAsync()
+    {
+        HeldPaletteFocusModule focus = new();
+        _ = Services.AddSingleton<IJSRuntime>(new PaletteFocusRuntime(JSInterop.JSRuntime, focus));
+
+        Task firstRender;
+        try
+        {
+            IRenderedComponent<AwaitableCommandPalette> cut = Render<AwaitableCommandPalette>();
+            firstRender = cut.Instance.FirstRender;
+            focus.ContainmentCalls.ShouldBe(1);
+            KeyboardModule.VerifyInvoke("registerPaletteKeyFilter", 1);
+            firstRender.IsCompleted.ShouldBeFalse();
+
+            await DisposeComponentsAsync();
+            // Disposing through the renderer must have run the palette teardown before release.
+            KeyboardModule.VerifyInvoke("unregisterPaletteKeyFilter", 1);
+            firstRender.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            _ = focus.Containment.TrySetResult();
+        }
+
+        await firstRender.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        KeyboardModule.VerifyNotInvoke("focusElement");
     }
 
     [Fact]

@@ -10242,7 +10242,13 @@ Review follow-up for the PNG-integrity resolution adds a separate 33,554,432-byt
 
 ## Deferred from: code review of spec-13-6-stabilize-remaining-automated-verification.md (2026-10-18)
 
-- Palette `OnAfterRenderAsync` `_disposed` guards (`FcCommandPalette.razor.cs:113,119`) have no test: add a bUnit case that holds keyboard/focus interop pending, disposes, releases, and asserts `focusElement` is not invoked. Narrow harm; ordering covered by the e2e palette-dismissal test.
+### DW-2006: Verify disposal prevents the command palette from focusing after interop resumes.
+
+origin: migrated from legacy ledger (Deferred from: code review of spec-13-6-stabilize-remaining-automated-verification.md (2026-10-18))
+source_spec: `_bmad-output/implementation-artifacts/spec-13-6-stabilize-remaining-automated-verification.md`
+reason: Palette `OnAfterRenderAsync` `_disposed` guards (`FcCommandPalette.razor.cs:113,119`) have no test: add a bUnit case that holds keyboard/focus interop pending, disposes, releases, and asserts `focusElement` is not invoked. Narrow harm; ordering covered by the e2e palette-dismissal test.
+status: done 2026-12-04
+resolution: Hold first-render containment, dispose the palette through bUnit, resume interop, and verify no search-focus invocation.
 - Native-dialog listener registration race in `containDialogFocus` is already tracked above (Fluent native initialization after containment); no new entry.
 
 ## Deferred from: code review of spec-13-6-verify-responsive-and-assistive-accessibility.md (2026-10-18, pass 3 `src/` + `samples/Counter`)
