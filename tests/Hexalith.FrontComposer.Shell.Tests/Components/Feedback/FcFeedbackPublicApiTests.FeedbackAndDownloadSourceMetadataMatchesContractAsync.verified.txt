@@ -1,0 +1,108 @@
+﻿Hexalith.FrontComposer.Contracts.Downloads.IFcBrowserDownloadService
+    System.Threading.Tasks.Task DownloadFileAsync(System.ReadOnlyMemory<System.Byte> content, System.String fileName, System.String contentType, optional System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+    System.Threading.Tasks.Task DownloadJsonAsync(System.ReadOnlyMemory<System.Byte> utf8Json, System.String fileName, optional System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+    System.Threading.Tasks.Task DownloadStreamAsync(System.IO.Stream stream, System.String fileName, System.String contentType, optional System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+Hexalith.FrontComposer.Contracts.Freshness.FcFreshnessStatus
+    Hexalith.FrontComposer.Contracts.Freshness.FcFreshnessStatus Current = 0
+    Hexalith.FrontComposer.Contracts.Freshness.FcFreshnessStatus Degraded = 2
+    Hexalith.FrontComposer.Contracts.Freshness.FcFreshnessStatus Stale = 1
+Hexalith.FrontComposer.Contracts.Freshness.FcLiveRegionPoliteness
+    Hexalith.FrontComposer.Contracts.Freshness.FcLiveRegionPoliteness Assertive = 2
+    Hexalith.FrontComposer.Contracts.Freshness.FcLiveRegionPoliteness None = 0
+    Hexalith.FrontComposer.Contracts.Freshness.FcLiveRegionPoliteness Polite = 1
+Hexalith.FrontComposer.Contracts.Freshness.FcOptimisticReconcileRequest
+    .ctor()
+    System.Action? ReadFailed { get; init; }
+    System.Boolean Equals(Hexalith.FrontComposer.Contracts.Freshness.FcOptimisticReconcileRequest? other)
+    System.Boolean Equals(System.Object? obj)
+    System.Boolean op_Equality(Hexalith.FrontComposer.Contracts.Freshness.FcOptimisticReconcileRequest? left, Hexalith.FrontComposer.Contracts.Freshness.FcOptimisticReconcileRequest? right)
+    System.Boolean op_Inequality(Hexalith.FrontComposer.Contracts.Freshness.FcOptimisticReconcileRequest? left, Hexalith.FrontComposer.Contracts.Freshness.FcOptimisticReconcileRequest? right)
+    System.Func<System.IDisposable,System.Threading.CancellationToken,System.Threading.Tasks.Task>? WaitForSubscriptionAsync { get; init; }
+    System.Func<System.Int64>? RecoveryGeneration { get; init; }
+    System.Func<System.Threading.CancellationToken,System.Threading.Tasks.Task<System.Boolean>>? OperationWitness { get; init; }
+    System.Int32 GetHashCode()
+    System.String ToString()
+    System.TimeProvider TimeProvider { get; init; }
+    System.TimeSpan RetryInterval { get; init; }
+    required System.Action ApplyOptimistic { get; init; }
+    required System.Action Rejected { get; init; }
+    required System.Action Revert { get; init; }
+    required System.Action<Hexalith.FrontComposer.Contracts.Freshness.FcReconcileState> Announce { get; init; }
+    required System.Action<System.Exception> Failed { get; init; }
+    required System.Func<System.Action,System.IDisposable> Subscribe { get; init; }
+    required System.Func<System.Boolean> IsConnected { get; init; }
+    required System.Func<System.Func<System.Threading.CancellationToken,System.Threading.Tasks.Task>,System.Func<System.Boolean>,System.Threading.CancellationToken,System.Threading.Tasks.Task> RunFallback { get; init; }
+    required System.Func<System.Threading.CancellationToken,System.Threading.Tasks.Task<Hexalith.FrontComposer.Contracts.Freshness.FcFreshnessStatus>> Reconcile { get; init; }
+    required System.Func<System.Threading.CancellationToken,System.Threading.Tasks.Task<System.Boolean>> IssueCommand { get; init; }
+Hexalith.FrontComposer.Contracts.Freshness.FcReconcileState
+    Hexalith.FrontComposer.Contracts.Freshness.FcReconcileState Degraded = 2
+    Hexalith.FrontComposer.Contracts.Freshness.FcReconcileState Reconciled = 1
+    Hexalith.FrontComposer.Contracts.Freshness.FcReconcileState Saving = 0
+Hexalith.FrontComposer.Contracts.Freshness.FcRecordFreshness
+    .ctor(Hexalith.FrontComposer.Contracts.Freshness.FcFreshnessStatus Status, optional System.DateTimeOffset? AsOf = null)
+    Hexalith.FrontComposer.Contracts.Freshness.FcFreshnessStatus Status { get; init; }
+    System.Boolean Equals(Hexalith.FrontComposer.Contracts.Freshness.FcRecordFreshness? other)
+    System.Boolean Equals(System.Object? obj)
+    System.Boolean op_Equality(Hexalith.FrontComposer.Contracts.Freshness.FcRecordFreshness? left, Hexalith.FrontComposer.Contracts.Freshness.FcRecordFreshness? right)
+    System.Boolean op_Inequality(Hexalith.FrontComposer.Contracts.Freshness.FcRecordFreshness? left, Hexalith.FrontComposer.Contracts.Freshness.FcRecordFreshness? right)
+    System.DateTimeOffset? AsOf { get; init; }
+    System.Int32 GetHashCode()
+    System.String ToString()
+    void Deconstruct(out Hexalith.FrontComposer.Contracts.Freshness.FcFreshnessStatus Status, out System.DateTimeOffset? AsOf)
+Hexalith.FrontComposer.Shell.Components.Feedback.FcFreshnessIndicator
+    .ctor()
+    Hexalith.FrontComposer.Contracts.Freshness.FcRecordFreshness? Freshness { get; set; }
+    System.String CurrentLabel { get; set; }
+    System.String DegradedLabel { get; set; }
+    System.String StaleLabel { get; set; }
+Hexalith.FrontComposer.Shell.Components.Feedback.FcLiveRegion
+    .ctor()
+    Hexalith.FrontComposer.Contracts.Freshness.FcLiveRegionPoliteness Politeness { get; set; }
+    Microsoft.AspNetCore.Components.RenderFragment? ChildContent { get; set; }
+    System.String? Message { get; set; }
+Hexalith.FrontComposer.Shell.Components.Forms.FcDestructiveConfirmationDialog
+    .ctor()
+    Microsoft.AspNetCore.Components.EventCallback OnCancel { get; set; }
+    Microsoft.AspNetCore.Components.EventCallback OnConfirm { get; set; }
+    Microsoft.AspNetCore.Components.EventCallback<System.String?> TypedNameChanged { get; set; }
+    Microsoft.FluentUI.AspNetCore.Components.IDialogInstance? Dialog { get; set; }
+    System.Boolean Disabled { get; set; }
+    System.String ConfirmationInputLabel { get; set; }
+    System.String? Body { get; set; }
+    System.String? CancelLabel { get; set; }
+    System.String? ConfirmationHelp { get; set; }
+    System.String? ConfirmationReadyMessage { get; set; }
+    System.String? DestructiveLabel { get; set; }
+    System.String? RequiredName { get; set; }
+    System.String? Title { get; set; }
+Hexalith.FrontComposer.Shell.Extensions.FrontComposerFeedbackServiceExtensions
+    Microsoft.Extensions.DependencyInjection.IServiceCollection AddFrontComposerFeedback(Microsoft.Extensions.DependencyInjection.IServiceCollection services)
+Hexalith.FrontComposer.Shell.Services.Downloads.FcBrowserDownloadService
+    .ctor(Microsoft.JSInterop.IJSRuntime jsRuntime)
+    System.Threading.Tasks.Task DownloadFileAsync(System.ReadOnlyMemory<System.Byte> content, System.String fileName, System.String contentType, optional System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+    System.Threading.Tasks.Task DownloadJsonAsync(System.ReadOnlyMemory<System.Byte> utf8Json, System.String fileName, optional System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+    System.Threading.Tasks.Task DownloadStreamAsync(System.IO.Stream stream, System.String fileName, System.String contentType, optional System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+Hexalith.FrontComposer.Shell.Services.Feedback.CommandFeedbackPublisher
+    .ctor()
+    System.IDisposable Subscribe(System.Action<Hexalith.FrontComposer.Shell.Services.Feedback.CommandFeedbackWarning> handler)
+    void PublishWarning(Hexalith.FrontComposer.Shell.Services.Feedback.CommandFeedbackWarning warning)
+Hexalith.FrontComposer.Shell.Services.Feedback.CommandFeedbackWarning
+    .ctor(Hexalith.FrontComposer.Contracts.Communication.CommandWarningKind Kind, System.String? Title, System.String? Detail, System.String? EntityLabel, System.TimeSpan? RetryAfter)
+    Hexalith.FrontComposer.Contracts.Communication.CommandWarningKind Kind { get; init; }
+    System.Boolean Equals(Hexalith.FrontComposer.Shell.Services.Feedback.CommandFeedbackWarning? other)
+    System.Boolean Equals(System.Object? obj)
+    System.Boolean op_Equality(Hexalith.FrontComposer.Shell.Services.Feedback.CommandFeedbackWarning? left, Hexalith.FrontComposer.Shell.Services.Feedback.CommandFeedbackWarning? right)
+    System.Boolean op_Inequality(Hexalith.FrontComposer.Shell.Services.Feedback.CommandFeedbackWarning? left, Hexalith.FrontComposer.Shell.Services.Feedback.CommandFeedbackWarning? right)
+    System.Int32 GetHashCode()
+    System.String ToString()
+    System.String? Detail { get; init; }
+    System.String? EntityLabel { get; init; }
+    System.String? Title { get; init; }
+    System.TimeSpan? RetryAfter { get; init; }
+    void Deconstruct(out Hexalith.FrontComposer.Contracts.Communication.CommandWarningKind Kind, out System.String? Title, out System.String? Detail, out System.String? EntityLabel, out System.TimeSpan? RetryAfter)
+Hexalith.FrontComposer.Shell.Services.Feedback.FcOptimisticReconciler
+    .ctor()
+    System.Threading.Tasks.Task ExecuteAsync(Hexalith.FrontComposer.Contracts.Freshness.FcOptimisticReconcileRequest request, optional System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+Hexalith.FrontComposer.Shell.Services.Feedback.ICommandFeedbackPublisher
+    System.IDisposable Subscribe(System.Action<Hexalith.FrontComposer.Shell.Services.Feedback.CommandFeedbackWarning> handler)
+    void PublishWarning(Hexalith.FrontComposer.Shell.Services.Feedback.CommandFeedbackWarning warning)

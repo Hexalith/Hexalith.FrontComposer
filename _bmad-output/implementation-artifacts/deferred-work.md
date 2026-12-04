@@ -10770,6 +10770,8 @@ Latest Story13.6 follow-up reconciliation at c2b925bae1c9b3bfa8c3a4698ad0104de02
 - source_spec: `_bmad-output/implementation-artifacts/spec-15-5-reconcile-the-published-compatibility-baseline.md`
   summary: Cover default values, nullability and property accessor/init contracts for feedback and download public APIs.
   evidence: Full-history review B9; FcFeedbackPublicApiTests records parameter types and accessor existence only. Those source-compatibility aspects can change without changing the snapshot; existing ApiCompat remains independently required. Owner: existing public-surface verification work.
+  status: done 2026-12-04
+  resolution: Tracked and completed by DW-2030.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-15-5-reconcile-the-published-compatibility-baseline.md`
   summary: Document feedback/download registration, ownership, cancellation, renderer dispatch and reconciliation fallback lifetimes for adopters.
@@ -11703,3 +11705,11 @@ source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
 reason: C2-V1, source-inspected verification gap in independent external feature work. New callback-fault tests use a one-shot RunFallback that ignores the documented completion predicate. A fallback fixture consuming the predicate must terminate after throwing ReadFailed or Degraded announcements. No mutant test execution or new production defect is claimed.
 status: done 2026-12-04
 resolution: Drive the actual completion predicate through inline and in-flight ReadFailed and Degraded faults, preserving the original exception and verifying cleanup.
+
+### DW-2030: Cover default values, nullability and property accessor/init contracts for feedback and download public APIs.
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `_bmad-output/implementation-artifacts/spec-15-5-reconcile-the-published-compatibility-baseline.md`
+reason: Full-history review B9; FcFeedbackPublicApiTests records parameter types and accessor existence only. Those source-compatibility aspects can change without changing the snapshot; existing ApiCompat remains independently required. Owner: existing public-surface verification work.
+status: done 2026-12-04
+resolution: Pin source metadata for feedback and download callers separately from the shipped CLR shape, with focused default, nullability, and accessor controls.
