@@ -5410,7 +5410,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 8 verification (2026-05-19)"), 2026-08-27
 location: eng/release_evidence.py:1159-1167
 reason: **CR-12-4-Def44 — Unbounded `unresolved_candidate.parents` walk on adversarial `artifact_path`:** Depth-bomb scenario for `manifest_diagnostics` path inspection. Operator-controlled inputs are already constrained via `normalize_under_root`. Pick up if a depth-bomb threat surfaces. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:1159-1167`.
-status: open
+status: done 2026-12-04
+resolution: Reject malformed package paths before probing the filesystem and bound valid link checks to the package directory and leaf. Preserve symbol and checksum verification.
 
 ### DW-1488: `os.replace` retry loop missing for Windows antivirus / open-handle interference: Windows runner support is not in scope (CI runs on Ubuntu). Pick up if Windows runners are added. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:732-747`.
 
@@ -11473,3 +11474,9 @@ status: done 2026-12-03
 origin: migrated from legacy ledger (Deferred from: DW-1828 review (2026-12-03))
 source_spec: `_bmad-output/implementation-artifacts/spec-dw-1828-require-complete-trigger-evidence.md`
 archived: 2026-12-03
+
+## Deferred from: DW-1487 review (2026-12-04)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1487-bound-manifest-artifact-path-checks.md`
+  summary: Convert filesystem races during sealed artifact verification into package diagnostics without aborting validation of later rows.
+  evidence: The validator can raise OSError if a valid artifact disappears or loses read access between the existence, stat, and hash operations. An invalid path is rejected before this stage.

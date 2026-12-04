@@ -44,7 +44,8 @@ from typing import Any, NamedTuple
 # 4.4.1: record the actual archive filenames for non-publishing versions with build metadata.
 # 4.4.2: distinguish the next owner action for blocked PR and local contexts.
 # 4.4.3: record accepted fallback approval clock skew in readiness evidence.
-__version__ = "4.4.3"
+# 4.4.4: reject invalid artifact paths before filesystem inspection.
+__version__ = "4.4.4"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -1712,49 +1713,27 @@ def manifest_diagnostics(
         if str(row.get("checksum", "")).startswith("pending-") or not looks_like_sha256(row.get("checksum")):
             diagnostics.append(f"{row.get('package_id')}: checksum must be a concrete sha256")
         normalized_artifact_path = str(row.get("artifact_path", "")).replace("\\", "/")
-        artifact_parts = pathlib.PurePosixPath(normalized_artifact_path).parts
         expected_directory = "nupkgs-signed" if legacy_signed_row else "nupkgs"
         if (
-            not _valid_path(normalized_artifact_path)
+            not normalized_artifact_path.startswith(f"{expected_directory}/")
+            or normalized_artifact_path.count("/") != 1
             or not normalized_artifact_path.endswith(".nupkg")
-            or len(artifact_parts) != 2
-            or artifact_parts[0] != expected_directory
+            or not _valid_path(normalized_artifact_path)
         ):
             diagnostics.append(
                 f"{row.get('package_id')}: manifest artifact must be a normalized {expected_directory}/*.nupkg path"
             )
-        if root is not None:
-            artifact_path = str(row.get("artifact_path", ""))
-            # CR-12-4-P93 (round-5): the symlink-rejection check MUST happen on the
-            # unresolved candidate path. `normalize_under_root` calls `.resolve()` which
-            # follows symlinks; calling `is_symlink()` on the resolved path always
-            # returns False, so the previous guard was dead code. Check the unresolved
-            # `root / artifact_path` (or any parent component) first; only then resolve
-            # for the existence/size/checksum checks.
+        elif root is not None:
+            # The validated path has exactly one parent beneath the root. Check it
+            # first so an artifact lookup cannot traverse a known symlink or junction.
+            # Both checks must use unresolved paths: resolve() follows redirects.
+            directory = root / expected_directory
+            unresolved_candidate = root / normalized_artifact_path
+            if any(path.is_symlink() or _is_reparse_point(path) for path in (directory, unresolved_candidate)):
+                diagnostics.append(f"{row.get('package_id')}: sealed artifact must not be a symlink or NTFS junction")
+                continue
             try:
-                unresolved_candidate = (root / artifact_path) if not os.path.isabs(artifact_path) else None
-                if unresolved_candidate is None:
-                    diagnostics.append(f"{row.get('package_id')}: artifact path invalid: evidence path must be relative")
-                    continue
-                # CR-12-4-P158 (round-7): NTFS junctions and reparse points are not
-                # symlinks per pathlib; on Windows runners a junctioned artifact tree
-                # silently bypassed this guard. Use `_is_reparse_point` (which already
-                # exists for evidence files) on the unresolved candidate AND every
-                # parent up to the root so a junctioned intermediate directory is also
-                # caught.
-                # Walk parents to catch symlinked or junctioned intermediate directories.
-                symlinked = unresolved_candidate.is_symlink() or _is_reparse_point(unresolved_candidate)
-                if not symlinked:
-                    for parent in unresolved_candidate.parents:
-                        if parent == root or parent == root.resolve():
-                            break
-                        if parent.exists() and (parent.is_symlink() or _is_reparse_point(parent)):
-                            symlinked = True
-                            break
-                if symlinked:
-                    diagnostics.append(f"{row.get('package_id')}: sealed artifact must not be a symlink or NTFS junction")
-                    continue
-                artifact = normalize_under_root(root, artifact_path)
+                artifact = normalize_under_root(root, normalized_artifact_path)
             except SystemExit as exc:
                 diagnostics.append(f"{row.get('package_id')}: artifact path invalid: {exc}")
             else:

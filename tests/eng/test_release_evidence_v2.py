@@ -1171,6 +1171,162 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         self.assertIn("cannot be sealed", reseal.stdout)
 
 
+class ManifestArtifactPathTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = pathlib.Path(temporary.name)
+
+    def test_invalid_artifact_paths_are_not_probed_or_resolved(self) -> None:
+        for schema, directory in ((HELPER.CURRENT_MANIFEST_SCHEMA, "nupkgs"), (HELPER.MANIFEST_SCHEMA, "nupkgs-signed")):
+            for path in (
+                f"{directory}/nested/package.nupkg",
+                "unexpected/package.nupkg",
+                f"{directory}/package.txt",
+                f"{directory}/package\t.nupkg",
+                f"{directory}/paquet-é.nupkg",
+            ):
+                with (
+                    self.subTest(schema=schema, path=path),
+                    unittest.mock.patch.object(pathlib.Path, "is_symlink") as is_symlink,
+                    unittest.mock.patch.object(HELPER, "_is_reparse_point") as is_reparse_point,
+                    unittest.mock.patch.object(HELPER, "normalize_under_root", wraps=HELPER.normalize_under_root) as resolve,
+                ):
+                    diagnostics = HELPER.manifest_diagnostics(
+                        {"manifest_schema": schema, "packages": [{"package_id": "Fixture", "artifact_path": path}]},
+                        self.root,
+                        enforce_v2=False,
+                    )
+
+                    self.assertIn(f"Fixture: manifest artifact must be a normalized {directory}/*.nupkg path", diagnostics)
+                    is_symlink.assert_not_called()
+                    is_reparse_point.assert_not_called()
+                    resolve.assert_not_called()
+
+    def test_rejects_artifact_directory_and_leaf_links_before_resolution(self) -> None:
+        directory = self.root / "nupkgs"
+        leaf = directory / "package.nupkg"
+        for linked_path in (directory, leaf):
+            for link_probe in ("symlink", "reparse"):
+                with (
+                    self.subTest(path=linked_path, probe=link_probe),
+                    unittest.mock.patch.object(
+                        pathlib.Path, "is_symlink", autospec=True,
+                        side_effect=lambda path: link_probe == "symlink" and path == linked_path,
+                    ) as symlink,
+                    unittest.mock.patch.object(
+                        HELPER, "_is_reparse_point",
+                        side_effect=lambda path: link_probe == "reparse" and path == linked_path,
+                    ) as reparse,
+                    unittest.mock.patch.object(HELPER, "normalize_under_root") as resolve,
+                ):
+                    diagnostics = HELPER.manifest_diagnostics(
+                        {
+                            "manifest_schema": HELPER.CURRENT_MANIFEST_SCHEMA,
+                            "packages": [{
+                                "package_id": "Fixture",
+                                "artifact_path": "nupkgs/package.nupkg",
+                                "symbol_artifact": "nupkgs/package.snupkg",
+                                "symbol_checksum": "0" * 64,
+                            }],
+                        },
+                        self.root,
+                        enforce_v2=False,
+                    )
+
+                    self.assertIn("Fixture: sealed artifact must not be a symlink or NTFS junction", diagnostics)
+                    expected = [unittest.mock.call(directory)]
+                    if linked_path == leaf:
+                        expected.append(unittest.mock.call(leaf))
+                    self.assertEqual(expected, symlink.call_args_list)
+                    self.assertEqual(expected if link_probe == "reparse" else expected[:-1], reparse.call_args_list)
+                    resolve.assert_not_called()
+
+    def test_real_artifact_directory_and_leaf_symlinks_are_rejected_even_inside_root(self) -> None:
+        for directory_is_linked in (True, False):
+            with self.subTest(directory_is_linked=directory_is_linked), tempfile.TemporaryDirectory(dir=self.root) as temporary:
+                root = pathlib.Path(temporary)
+                real_directory = root / "targets"
+                real_directory.mkdir()
+                target = real_directory / "package.nupkg"
+                target.write_bytes(b"fixture artifact")
+                directory = root / "nupkgs"
+                try:
+                    if directory_is_linked:
+                        directory.symlink_to(real_directory, target_is_directory=True)
+                    else:
+                        directory.mkdir()
+                        (directory / target.name).symlink_to(target)
+                except (NotImplementedError, OSError) as exc:
+                    self.skipTest(f"cannot create fixture symlink on this system: {exc}")
+
+                diagnostics = HELPER.manifest_diagnostics(
+                    {
+                        "manifest_schema": HELPER.CURRENT_MANIFEST_SCHEMA,
+                        "packages": [{
+                            "package_id": "Fixture",
+                            "artifact_path": "nupkgs/package.nupkg",
+                            "checksum": HELPER.sha256_file(target),
+                        }],
+                    },
+                    root,
+                    enforce_v2=False,
+                )
+
+                self.assertIn("Fixture: sealed artifact must not be a symlink or NTFS junction", diagnostics)
+
+    def test_invalid_artifact_does_not_skip_symbol_verification(self) -> None:
+        symbol = self.root / "nupkgs" / "package.snupkg"
+        symbol.parent.mkdir()
+        symbol.write_bytes(b"fixture symbols")
+        manifest = {
+            "manifest_schema": HELPER.CURRENT_MANIFEST_SCHEMA,
+            "packages": [{
+                "package_id": "Fixture",
+                "artifact_path": "nupkgs/nested/package.nupkg",
+                "symbol_artifact": "nupkgs/package.snupkg",
+                "symbol_checksum": "0" * 64,
+            }],
+        }
+
+        with unittest.mock.patch.object(HELPER, "normalize_under_root", wraps=HELPER.normalize_under_root) as resolve:
+            diagnostics = HELPER.manifest_diagnostics(manifest, self.root, enforce_v2=False)
+
+        self.assertIn("Fixture: manifest artifact must be a normalized nupkgs/*.nupkg path", diagnostics)
+        self.assertIn("Fixture: sealed symbol checksum does not match on-disk symbol package", diagnostics)
+        resolve.assert_called_once_with(self.root, "nupkgs/package.snupkg")
+
+    def test_normalized_paths_preserve_artifact_and_symbol_checksum_validation(self) -> None:
+        for schema, directory in ((HELPER.CURRENT_MANIFEST_SCHEMA, "nupkgs"), (HELPER.MANIFEST_SCHEMA, "nupkgs-signed")):
+            artifact = self.root / directory / "package.nupkg"
+            symbol = self.root / directory / "package.snupkg"
+            artifact.parent.mkdir()
+            artifact.write_bytes(b"fixture artifact")
+            symbol.write_bytes(b"fixture symbols")
+            for separator in ("/", "\\"):
+                with self.subTest(schema=schema, separator=separator):
+                    row = {
+                        "package_id": "Fixture",
+                        "artifact_path": separator.join((directory, artifact.name)),
+                        "checksum": HELPER.sha256_file(artifact),
+                        "symbol_artifact": separator.join((directory, symbol.name)),
+                        "symbol_checksum": HELPER.sha256_file(symbol),
+                        "attestation_status": "approved-unsupported",
+                        "signing_status": "verified",
+                        "timestamp_status": "verified",
+                    }
+                    manifest = {"manifest_schema": schema, "packages": [row]}
+
+                    valid = HELPER.manifest_diagnostics(manifest, self.root, enforce_v2=False)
+                    self.assertFalse(any("artifact" in diagnostic or "symbol" in diagnostic for diagnostic in valid), valid)
+
+                    row["checksum"] = "0" * 64
+                    row["symbol_checksum"] = "1" * 64
+                    invalid = HELPER.manifest_diagnostics(manifest, self.root, enforce_v2=False)
+                    self.assertIn("Fixture: sealed artifact checksum does not match on-disk artifact", invalid)
+                    self.assertIn("Fixture: sealed symbol checksum does not match on-disk symbol package", invalid)
+
+
 class ReleaseEvidenceCliInputTests(unittest.TestCase):
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
