@@ -69,9 +69,9 @@ public sealed class CounterViewTests : FrontComposerTestBase
 }
 ```
 
-Generated projection reducers accept a direct `LoadedAction` or `LoadFailedAction` only before any load request has been dispatched, as in the example above. **Breaking change:** once a request exists, a mismatched correlation is dropped, including push-style direct `LoadedAction` and `LoadFailedAction` values. After `ScopeChangedAction`, stamp `OriginScopeGeneration` from `state.ScopeGeneration`. Stamp `ScopeTenantId` and `ScopeUserId` from the resolved tenant context (`ProjectionStateScopeOwnership.ResolveCurrentScope`), the same source generated Retry uses. A scope change clears tenant and user on projection state, so those two fields cannot come from that state. Then dispatch a new `LoadRequestedAction` before `LoadedAction` or `LoadFailedAction`. Every result must carry that request's correlation. A result without a matching request is discarded so a late response from the prior tenant cannot refill the view. The adopter owns the request and its result; a scope change does not start a load automatically.
+Generated projection reducers accept a direct `LoadedAction` or `LoadFailedAction` only before the first load request or scope change, as in the example above. After a request or scope change, complete the [request and result flow](#seed-projection-state-before-the-first-load) instead. A result without a matching request is discarded so a late response from the prior tenant cannot refill the view. The adopter owns the request and its result. A scope change does not start a load automatically.
 
-Non-grid Retry, and grid Retry when the only failure is `state.Error`, dispatches `{Type}LoadRequestedAction` with `OperatorInitiated: true`. No framework effect fetches on that action. An adopter whose projection can fail must answer the operator-initiated request: reload, then dispatch `Loaded` or `LoadFailed` with the same correlation, `OriginScopeGeneration` from `state.ScopeGeneration`, and tenant and user from the resolved tenant context.
+Non-grid Retry, and grid Retry when the only failure is `state.Error`, dispatches `{Type}LoadRequestedAction` with `OperatorInitiated: true`. No framework effect fetches on that action. An adopter whose projection can fail must answer the operator-initiated request: reload, then dispatch `Loaded` or `LoadFailed` with the request's correlation and its original tenant, user, and `OriginScopeGeneration`.
 
 ## Compose the host directly
 
@@ -109,6 +109,51 @@ public sealed class CommandDispatchTests
 ```
 
 The fake providers keep evidence per test context. They do not open EventStore, SignalR, DAPR, browser storage, or a running app host. Use `TestProjectionPageLoader.SucceedWith(...)` or `TestProjectionPageLoader.NotModified(...)` for server-side virtualization paths, `TestQueryService.SucceedWith<T>(...)` or `TestQueryService.NotModifiedWith<T>(...)` for query seams, and `TestFaultEvidenceRecorder` to record deterministic drop, delay, partial delivery, reorder, and reconnect-nudge evidence. Evidence formatting redacts configured tenant/user values and token, secret, password, authorization, API-key, cookie, private-key, connection-string, JWT, tenant-payload, stack-trace, backend-metadata, email, phone, address, person, or full-name keyed values before truncation and assertion output. Redaction matches key names, not arbitrary values; keep personal data out of neutrally named test payload fields.
+
+### Seed projection state before the first load
+
+If your test dispatches a generated `LoadedAction` directly, set `ScopeTenantId` and `ScopeUserId` from `host.UserContext` when using the default test host context. If you replace the registered user or tenant context accessor, call `ProjectionStateScopeOwnership.ResolveCurrentScope` with the registered `IFrontComposerTenantContextAccessor` and use the resolved IDs instead, as in the inherited-host example. The generated view filters out rows that do not belong to its active tenant and user, so dispatching an unscoped seed can leave the view visibly empty even when the store contains items.
+
+```csharp no-compile reason="Generated Counter sample types require the sample domain project."
+using System.Threading.Tasks;
+using Bunit;
+using Counter.Domain;
+using Fluxor;
+using Hexalith.FrontComposer.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+public sealed class CounterProjectionSeedTests
+{
+    [Fact]
+    public async Task InitialSeedRendersInActiveTestScope()
+    {
+        await using BunitContext context = new();
+        using FrontComposerTestHostBuilder host = context.Services.AddFrontComposerTestHost(context);
+        _ = host.AddDomainAssembly<CounterDomain>();
+        await context.Services.GetRequiredService<IStore>().InitializeAsync();
+
+        context.Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction(
+            "counter-initial-read-001",
+            [new CounterProjection { Id = "counter-1", Count = 12 }])
+        {
+            ScopeTenantId = host.UserContext.TenantId,
+            ScopeUserId = host.UserContext.UserId,
+        });
+
+        IRenderedComponent<CounterProjectionView> cut = context.Render<CounterProjectionView>();
+        cut.WaitForAssertion(() =>
+        {
+            GeneratedProjectionAssertions.AssertDataGridEnvelope(cut, "Counter");
+            Assert.Contains(cut.FindAll("[role='gridcell']"), cell => cell.TextContent.Trim() == "counter-1");
+        });
+    }
+}
+```
+
+Use this direct seed only before the first load request or scope change. If a test simulates a tenant or user switch by changing context properties directly, dispatch `ScopeChangedAction` from `Hexalith.FrontComposer.Shell.State.Navigation` afterward. Changing the properties alone does not reset projection state. If you exercise the application's scope-switch path and it already dispatches the action, let that path reset state instead of dispatching it twice.
+
+Resolve the new tenant and user from the active context, not projection state, which clears both IDs on a scope change. When dispatching the new `LoadRequestedAction`, capture its correlation, those IDs, and the current `state.ScopeGeneration`. Set `OriginScopeGeneration` to that captured generation. Use the same captured values on the corresponding `LoadedAction` or `LoadFailedAction`, even if the active context or generation changes while the load is in flight.
 
 ## Assert failure UX with canonical identities
 

@@ -10290,9 +10290,13 @@ reason: Review round 3 finding R3-B17. tests/Hexalith.FrontComposer.Testing.Test
 status: done 2026-12-04
 resolution: Evaluate selected dependency versions from the Release catalog and assert the resulting detached consumer, packed nuspec, and restored assets.
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-13-7-provide-reusable-ux-assertions-for-adopters.md`
-  summary: Document for Testing-package adopters that directly dispatched projection-loaded actions must carry ScopeTenantId and ScopeUserId from host.UserContext (pre-existing since the 13.1 scope gate, medium).
-  evidence: Review round 3 finding R3-B17. FrontComposerTestHostTests had to stamp ScopeTenantId/ScopeUserId on CounterProjectionLoadedAction before the projection view rendered its seed. Neither src/Hexalith.FrontComposer.Testing/README.md nor docs/how-to/test-generated-components.md mentions this, so an adopter who seeds Fluxor state directly gets a scope-filtered view with no explanation. Add the requirement and a host.UserContext example to the adopter docs.
+### DW-2016: Document for Testing-package adopters that directly dispatched projection-loaded actions must carry ScopeTenantId and ScopeUserId from host.UserContext (pre-existing since the 13.1 scope gate, medium).
+
+origin: migrated from legacy ledger (Deferred from: code review of spec-13-6-make-browser-accessibility-verification-repeatable (2026-10-18))
+source_spec: `_bmad-output/implementation-artifacts/spec-13-7-provide-reusable-ux-assertions-for-adopters.md`
+reason: Review round 3 finding R3-B17. FrontComposerTestHostTests had to stamp ScopeTenantId/ScopeUserId on CounterProjectionLoadedAction before the projection view rendered its seed. Neither src/Hexalith.FrontComposer.Testing/README.md nor docs/how-to/test-generated-components.md mentions this, so an adopter who seeds Fluxor state directly gets a scope-filtered view with no explanation. Add the requirement and a host.UserContext example to the adopter docs.
+status: done 2026-12-04
+resolution: Document the composed test host scope stamps and show the verified generated-projection seed pattern.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-7-provide-reusable-ux-assertions-for-adopters.md`
   summary: Align the pre-existing 4.7.0 package-validation baseline across quality.yml and Contracts.UI/SourceTools governance tests.
