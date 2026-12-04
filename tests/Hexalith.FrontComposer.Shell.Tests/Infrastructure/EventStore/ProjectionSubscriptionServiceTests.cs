@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using System.Runtime.CompilerServices;
 using System.Security.Claims;
 
@@ -24,6 +25,7 @@ using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Telemetry;
 
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Connections.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -441,7 +443,8 @@ public sealed class ProjectionSubscriptionServiceTests {
     public async Task Subscribe_CapturesCircuitTokenProvider_ForSignalRReconnectAfterCircuitContextClears() {
         DateTimeOffset now = new(2026, 7, 5, 12, 0, 0, TimeSpan.Zero);
         FrontComposerUserTokenStore store = new(new FixedTimeProvider(now));
-        store.Set(new FrontComposerTokenSession("session-1", "user-1", "acme"), "stored-token", now.AddMinutes(5));
+        FrontComposerTokenSession session = new("session-1", "user-1", "acme");
+        store.Set(session, "stored-token", now.AddMinutes(5));
         CircuitServicesAccessor circuitServices = new() {
             Services = new ServiceCollection()
                 .AddScoped<AuthenticationStateProvider>(_ => new StubAuthenticationStateProvider(
@@ -473,15 +476,21 @@ public sealed class ProjectionSubscriptionServiceTests {
             NullLogger<ProjectionSubscriptionService>.Instance,
             frontComposerAccessTokenProvider: tokenProvider,
             userContextAccessor: new MutableUserContextAccessor("acme", "user-1"));
+        await using ConfiguredAsyncDisposable subscriptionLifetime = sut.ConfigureAwait(true);
+        connection.StartOverride = async _ => {
+            string? firstToken = await connection.AccessTokenProvider!(CancellationToken.None).ConfigureAwait(false);
+            (firstToken == "stored-token").ShouldBeTrue();
+        };
 
         await sut.SubscribeAsync("orders", "acme", TestContext.Current.CancellationToken);
         store.Set(new FrontComposerTokenSession("session-2", "user-1", "other"), "other-session-token", now.AddMinutes(5));
         circuitServices.Services = null;
+        store.Set(session, "rotated-token", now.AddMinutes(5));
 
         string? token = await connection.AccessTokenProvider!(TestContext.Current.CancellationToken);
 
-        (token == "stored-token").ShouldBeTrue("SignalR reconnect must retain its original session after another sign-in");
-        store.Remove(new FrontComposerTokenSession("session-1", "user-1", "acme"));
+        (token == "rotated-token").ShouldBeTrue("SignalR reconnect must fetch the fresh token for its original session");
+        store.Remove(session);
         _ = await Should.ThrowAsync<FrontComposerAuthenticationException>(() => connection.AccessTokenProvider!(TestContext.Current.CancellationToken).AsTask());
     }
 
@@ -972,6 +981,109 @@ public sealed class ProjectionSubscriptionServiceTests {
     }
 
     [Fact]
+    public async Task SubscribeReusesPreflightTokenForProductionSignalRNegotiate() {
+        int tokenRequests = 0;
+        using ProjectionNegotiateTestHandler handler = new();
+        SignalRProjectionHubConnectionFactory connectionFactory = new(logger: null, (builder, ignoredTokenProvider) => {
+            _ = builder.Services.Configure<HttpConnectionOptions>(options => options.HttpMessageHandlerFactory = _ => handler);
+        });
+        ProjectionSubscriptionService sut = new(
+            global::Microsoft.Extensions.Options.Options.Create(new EventStoreOptions {
+                BaseAddress = new Uri("https://eventstore.test"),
+                RequireAccessToken = true,
+                AccessTokenProvider = _ => ValueTask.FromResult<string?>($"token-{++tokenRequests}"),
+                ProjectionChangesHubPath = "/hubs/projection-changes",
+            }),
+            connectionFactory,
+            new TestProjectionConnectionState(),
+            new TestRefreshScheduler(),
+            new TestNotifier(),
+            NullLogger<ProjectionSubscriptionService>.Instance,
+            userContextAccessor: new MutableUserContextAccessor("acme", "user-1"));
+        await using ConfiguredAsyncDisposable subscriptionLifetime = sut.ConfigureAwait(true);
+
+        HttpRequestException error = await Should.ThrowAsync<HttpRequestException>(
+            () => sut.SubscribeAsync("orders", "acme", TestContext.Current.CancellationToken)).ConfigureAwait(true);
+
+        error.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        tokenRequests.ShouldBe(1);
+        handler.RequestUri.ShouldNotBeNull().AbsolutePath.ShouldBe("/hubs/projection-changes/negotiate");
+        handler.UsedPreflightToken.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task SubscribeReusesPreflightTokenOnceAndRefetchesForReconnect() {
+        FakeProjectionHubConnection connection = new();
+        int tokenRequests = 0;
+        ProjectionSubscriptionService sut = Create(connection, new TestNotifier(), "/hubs/projection-changes",
+            new TestProjectionConnectionState(), accessTokenProvider: _ => ValueTask.FromResult<string?>($"token-{++tokenRequests}"));
+        await using ConfiguredAsyncDisposable subscriptionLifetime = sut.ConfigureAwait(true);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        connection.StartOverride = async _ => {
+            // SignalR calls the token provider on the transport path, which can suspend during startup.
+            await Task.Yield();
+            string? negotiationToken = await connection.AccessTokenProvider!(CancellationToken.None).ConfigureAwait(false);
+            (negotiationToken == "token-1").ShouldBeTrue();
+            tokenRequests.ShouldBe(1);
+
+            string? followUpToken = await connection.AccessTokenProvider!(CancellationToken.None).ConfigureAwait(false);
+            (followUpToken == "token-2").ShouldBeTrue();
+        };
+
+        await sut.SubscribeAsync("orders", "acme", cancellationToken).ConfigureAwait(true);
+
+        string? reconnectToken = await connection.AccessTokenProvider!(CancellationToken.None).ConfigureAwait(true);
+        (reconnectToken == "token-3").ShouldBeTrue();
+        tokenRequests.ShouldBe(3);
+        connection.JoinedGroups.ShouldBe(["orders:acme"]);
+    }
+
+    [Fact]
+    public async Task SubscribeRetriesWithNewHandoffWhenStartFailsBeforeTokenCallback() {
+        FakeProjectionHubConnection connection = new();
+        int tokenRequests = 0;
+        ProjectionSubscriptionService sut = Create(connection, new TestNotifier(), "/hubs/projection-changes",
+            new TestProjectionConnectionState(), accessTokenProvider: _ => ValueTask.FromResult<string?>($"token-{++tokenRequests}"));
+        await using ConfiguredAsyncDisposable subscriptionLifetime = sut.ConfigureAwait(true);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource letCallbackContinue = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<string?>? delayedCallback = null;
+        connection.StartOverride = _ => {
+            delayedCallback = ReadTokenAfterFailureAsync();
+            throw new InvalidOperationException("transport start failed before requesting a token");
+        };
+
+        try {
+            _ = await Should.ThrowAsync<InvalidOperationException>(
+                () => sut.SubscribeAsync("orders", "acme", cancellationToken)).ConfigureAwait(true);
+            connection.JoinedGroups.ShouldBeEmpty();
+            connection.StartOverride = async _ => {
+                // This old callback resumes while the retry's one-use preflight token is ready.
+                letCallbackContinue.SetResult();
+                string? oldContextToken = await delayedCallback.ShouldNotBeNull().ConfigureAwait(false);
+                (oldContextToken == "token-3").ShouldBeTrue();
+
+                string? retryToken = await connection.AccessTokenProvider!(CancellationToken.None).ConfigureAwait(false);
+                (retryToken == "token-2").ShouldBeTrue();
+            };
+
+            await sut.SubscribeAsync("orders", "acme", cancellationToken).ConfigureAwait(true);
+        }
+        finally {
+            _ = letCallbackContinue.TrySetResult();
+        }
+
+        tokenRequests.ShouldBe(3);
+        connection.StartCount.ShouldBe(2);
+        connection.JoinedGroups.ShouldBe(["orders:acme"]);
+
+        async Task<string?> ReadTokenAfterFailureAsync() {
+            await letCallbackContinue.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await connection.AccessTokenProvider!(CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    [Fact]
     public async Task Subscribe_WhenAccessTokenProviderReturnsEmpty_DoesNotStartSignalRConnection() {
         FakeProjectionHubConnection connection = new();
         TestNotifier notifier = new();
@@ -999,30 +1111,44 @@ public sealed class ProjectionSubscriptionServiceTests {
     [Fact]
     public async Task Subscribe_WhenTokenAcquisitionIsCanceled_DoesNotStartSignalRConnection() {
         FakeProjectionHubConnection connection = new();
-        TestNotifier notifier = new();
-        using CancellationTokenSource cts = new();
-        await cts.CancelAsync();
-        ProjectionSubscriptionService sut = new(
-            global::Microsoft.Extensions.Options.Options.Create(new EventStoreOptions {
-                BaseAddress = new Uri("https://eventstore.test"),
-                RequireAccessToken = true,
-                AccessTokenProvider = token => {
-                    token.ThrowIfCancellationRequested();
-                    return ValueTask.FromResult<string?>("token");
-                },
-                ProjectionChangesHubPath = "/hubs/projection-changes",
-            }),
-            new FakeProjectionHubConnectionFactory(connection, "https://eventstore.test/hubs/projection-changes"),
-            new TestProjectionConnectionState(),
-            new TestRefreshScheduler(),
-            notifier,
-            NullLogger<ProjectionSubscriptionService>.Instance,
-            userContextAccessor: new MutableUserContextAccessor("acme", "user-1"));
+        using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        int tokenRequests = 0;
+        ProjectionSubscriptionService sut = Create(connection, new TestNotifier(), "/hubs/projection-changes",
+            new TestProjectionConnectionState(), accessTokenProvider: async _ => {
+                tokenRequests++;
+                await cts.CancelAsync().ConfigureAwait(false);
+                return "token";
+            });
+        await using ConfiguredAsyncDisposable subscriptionLifetime = sut.ConfigureAwait(true);
 
         _ = await Should.ThrowAsync<OperationCanceledException>(
-            async () => await sut.SubscribeAsync("orders", "acme", cts.Token).ConfigureAwait(true)).ConfigureAwait(true);
+            () => sut.SubscribeAsync("orders", "acme", cts.Token)).ConfigureAwait(true);
 
+        tokenRequests.ShouldBe(1);
         connection.StartCount.ShouldBe(0);
+        connection.JoinedGroups.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task SubscribeDoesNotReturnPreflightTokenWhenStartIsCanceled() {
+        FakeProjectionHubConnection connection = new();
+        using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        int tokenRequests = 0;
+        ProjectionSubscriptionService sut = Create(connection, new TestNotifier(), "/hubs/projection-changes",
+            new TestProjectionConnectionState(), accessTokenProvider: _ => ValueTask.FromResult<string?>($"token-{++tokenRequests}"));
+        await using ConfiguredAsyncDisposable subscriptionLifetime = sut.ConfigureAwait(true);
+        connection.StartOverride = async startToken => {
+            startToken.ShouldBe(cts.Token);
+            await cts.CancelAsync().ConfigureAwait(false);
+            _ = await connection.AccessTokenProvider!(CancellationToken.None).ConfigureAwait(false);
+        };
+
+        OperationCanceledException error = await Should.ThrowAsync<OperationCanceledException>(
+            () => sut.SubscribeAsync("orders", "acme", cts.Token)).ConfigureAwait(true);
+
+        error.CancellationToken.ShouldBe(cts.Token);
+        tokenRequests.ShouldBe(1);
+        connection.StartCount.ShouldBe(1);
         connection.JoinedGroups.ShouldBeEmpty();
     }
 
@@ -1208,11 +1334,13 @@ public sealed class ProjectionSubscriptionServiceTests {
         IProjectionChangeNotifier notifier,
         string hubPath,
         IProjectionConnectionState connectionState,
-        IProjectionFallbackRefreshScheduler? refreshScheduler = null)
+        IProjectionFallbackRefreshScheduler? refreshScheduler = null,
+        Func<CancellationToken, ValueTask<string?>>? accessTokenProvider = null)
         => new(
             global::Microsoft.Extensions.Options.Options.Create(new EventStoreOptions {
                 BaseAddress = new Uri("https://eventstore.test"),
-                RequireAccessToken = false,
+                RequireAccessToken = accessTokenProvider is not null,
+                AccessTokenProvider = accessTokenProvider,
                 ProjectionChangesHubPath = hubPath,
             }),
             new FakeProjectionHubConnectionFactory(connection, $"https://eventstore.test{hubPath}"),

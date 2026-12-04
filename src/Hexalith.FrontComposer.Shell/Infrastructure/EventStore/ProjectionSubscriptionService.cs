@@ -38,6 +38,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
     private readonly Func<CancellationToken, ValueTask<string?>>? _configuredAccessTokenProvider;
     private readonly FrontComposerAccessTokenProvider? _frontComposerAccessTokenProvider;
     private readonly bool _requireAccessToken;
+    private readonly AsyncLocal<ProjectionStartAccessToken?> _initialHandshakeAccessToken = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _connectionEpochSync = new();
     private readonly ConcurrentDictionary<GroupKey, GroupState> _activeGroups = new();
@@ -235,9 +236,9 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
 
             if (phase is ProjectionHubConnectionPhase.Disconnected) {
                 try {
-                    await EnsureRequiredAccessTokenAvailableAsync(cancellationToken).ConfigureAwait(false);
+                    string? preflightAccessToken = await PrepareConnectionAccessTokenAsync(cancellationToken).ConfigureAwait(false);
                     ThrowIfDisposed();
-                    await _connection.StartAsync(cancellationToken).ConfigureAwait(false);
+                    await StartInitialConnectionAsync(preflightAccessToken, cancellationToken).ConfigureAwait(false);
                 }
                 catch {
                     if (!IsDisposed) {
@@ -750,7 +751,7 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
                         return;
                     }
 
-                    await EnsureRequiredAccessTokenAvailableAsync(token).ConfigureAwait(false);
+                    _ = await PrepareConnectionAccessTokenAsync(token).ConfigureAwait(false);
 
                     // Phase, not IsConnected: IsConnected is also false while SignalR owns an
                     // automatic reconnect, and starting then is the illegal second StartAsync.
@@ -940,19 +941,39 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
         static void ThrowDisposed() => throw new ObjectDisposedException(nameof(ProjectionSubscriptionService));
     }
 
-    private async ValueTask EnsureRequiredAccessTokenAvailableAsync(CancellationToken cancellationToken) {
+    private async ValueTask<string?> PrepareConnectionAccessTokenAsync(CancellationToken cancellationToken) {
         if (_configuredAccessTokenProvider is null) {
             if (_requireAccessToken) {
                 throw new InvalidOperationException("EventStore access token provider is required.");
             }
 
-            return;
+            return null;
         }
 
         await EnsureConnectionAccessTokenProviderCapturedAsync(cancellationToken).ConfigureAwait(false);
 
-        if (_requireAccessToken) {
-            _ = await GetConnectionAccessTokenAsync(cancellationToken).ConfigureAwait(false);
+        return _requireAccessToken
+            ? await FetchConnectionAccessTokenAsync(cancellationToken).ConfigureAwait(false)
+            : null;
+    }
+
+    private async Task StartInitialConnectionAsync(string? preflightAccessToken, CancellationToken cancellationToken) {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (preflightAccessToken is null) {
+            await _connection.StartAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        // Only the first provider callback in this start's execution context can consume the
+        // preflight token. Closing the handoff also covers any child context that outlives StartAsync.
+        ProjectionStartAccessToken handoff = new(preflightAccessToken, cancellationToken);
+        _initialHandshakeAccessToken.Value = handoff;
+        try {
+            await _connection.StartAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally {
+            handoff.Clear();
+            _initialHandshakeAccessToken.Value = null;
         }
     }
 
@@ -973,7 +994,15 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
         _connectionAccessTokenProvider = _configuredAccessTokenProvider;
     }
 
-    private async ValueTask<string?> GetConnectionAccessTokenAsync(CancellationToken cancellationToken) {
+    private ValueTask<string?> GetConnectionAccessTokenAsync(CancellationToken cancellationToken) {
+        if (_initialHandshakeAccessToken.Value?.Take(cancellationToken) is { } token) {
+            return ValueTask.FromResult<string?>(token);
+        }
+
+        return FetchConnectionAccessTokenAsync(cancellationToken);
+    }
+
+    private async ValueTask<string?> FetchConnectionAccessTokenAsync(CancellationToken cancellationToken) {
         Func<CancellationToken, ValueTask<string?>>? provider = _connectionAccessTokenProvider ?? _configuredAccessTokenProvider;
         return provider is null
             ? null
