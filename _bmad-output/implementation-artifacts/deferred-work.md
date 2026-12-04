@@ -10655,10 +10655,12 @@ archived: 2026-12-03
 
 - source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
   summary: Refresh native description proxies when explicit references or external description text change.
-  status: partially-resolved
+  prior-status: partially-resolved
   reconciled_at: c2b925bae1c9b3bfa8c3a4698ad0104de02ed5a4
   reconciliation: "External c2b925bae1c9b3bfa8c3a4698ad0104de02ed5a4 observes external description text present at registration. Remaining: aria-describedby changes and new/replaced referenced elements do not refresh synchronization/subscriptions; native browser proof remains absent."
   evidence: R5-E5: the observer filters out aria-describedby and observes text only inside its root; external character-data changes are not covered by the document child-list observer. External fc-focus projection feature from5b6b55ca.
+  status: done 2026-12-04
+  resolution: Tracked and completed by DW-2019.
 
 - source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
   summary: Verify actual optimistic state application and rejection rollback in feedback helper tests.
@@ -11587,3 +11589,12 @@ reason: R5-B7/E4: TaskCanceledException from cancelDownload bypasses the followi
 status: done 2026-12-04
 resolution: Preserve the original transfer failure or cancellation across later nonfatal cleanup and disposal failures, while surfacing standalone teardown faults and leaving the caller stream open.
 prior-evidence: status: partially-resolved reconciled_at: c2b925bae1c9b3bfa8c3a4698ad0104de02ed5a4 reconciliation: "External c2b925bae1c9b3bfa8c3a4698ad0104de02ed5a4 guarantees disposal through nested finally. Remaining: cleanup TaskCanceledException still replaces an earlier transfer fault; exact-source reproduction verifies disposal once with original transfer failure lost."
+
+### DW-2019: Refresh native description proxies when explicit references or external description text change
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `spec-13-6-adopt-reviewed-ci-workflow.md`
+reason: R5-E5: the observer filters out aria-describedby and observes text only inside its root; external character-data changes are not covered by the document child-list observer. External fc-focus projection feature from5b6b55ca.
+status: done 2026-12-04
+resolution: Keep the native input description in sync with IDREF and referenced-text changes. Rebind the external observer and prevent detached callbacks from reviving old subscriptions.
+prior-evidence: status: partially-resolved reconciled_at: c2b925bae1c9b3bfa8c3a4698ad0104de02ed5a4 reconciliation: "External c2b925bae1c9b3bfa8c3a4698ad0104de02ed5a4 observes external description text present at registration. Remaining: aria-describedby changes and new/replaced referenced elements do not refresh synchronization/subscriptions; native browser proof remains absent."

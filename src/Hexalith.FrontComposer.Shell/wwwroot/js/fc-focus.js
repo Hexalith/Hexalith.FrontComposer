@@ -418,6 +418,7 @@ export function focusValidationTarget(summaryId, targetId) {
 // "{editor id}-error" id for the control's description relationship. Validation summary links
 // target the editor id itself, not this error id.
 const fieldAccessibilityObservers = new WeakMap();
+const explicitDescriptionHostSelector = '[data-fc-validation-field][data-fc-description-proxy]';
 
 const fieldControlSelector = [
     'input:not([type="hidden"])',
@@ -433,35 +434,74 @@ const fieldControlSelector = [
 export function observeFieldAccessibility(rootId) {
     const root = typeof rootId === 'string' ? document.getElementById(rootId) : rootId;
     if (!(root instanceof HTMLElement)) return false;
-    if (fieldAccessibilityObservers.has(root)) {
-        syncFieldAccessibility(root);
+    const refreshExisting = fieldAccessibilityObservers.get(root);
+    if (refreshExisting) {
+        refreshExisting();
         return true;
     }
 
     let scheduled = false;
+    let explicitDescriptions = new Map();
+    let descriptionObserver;
+    const canRefresh = () => root.isConnected && fieldAccessibilityObservers.get(root) === refresh;
     const schedule = () => {
-        if (scheduled) return;
+        if (scheduled || !canRefresh()) return;
         scheduled = true;
         queueMicrotask(() => {
             scheduled = false;
-            if (root.isConnected) syncFieldAccessibility(root);
+            if (canRefresh()) refresh();
         });
     };
-    const explicitDescriptions = Array.from(root.querySelectorAll('[data-fc-description-proxy]'))
-        .flatMap((host) => (host.getAttribute('aria-describedby') ?? '').split(/\s+/))
-        .filter(Boolean).map((id) => document.getElementById(id))
-        .filter((element) => element instanceof HTMLElement);
     const observer = new MutationObserver((records) => {
         if (!root.isConnected) {
             observer.disconnect();
+            descriptionObserver?.disconnect();
             fieldAccessibilityObservers.delete(root);
             return;
         }
-        if (records.some((record) => record.target instanceof Node
-            && (root.contains(record.target) || explicitDescriptions.some((description) => description.contains(record.target))))) {
+        const fieldChanged = records.some(({ attributeName, target }) =>
+            root.contains(target) && (attributeName === null
+                || attributeName === 'data-fc-invalid'
+                || (attributeName === 'aria-describedby' && target instanceof HTMLElement
+                    && target.matches(explicitDescriptionHostSelector))));
+        if (fieldChanged || Array.from(explicitDescriptions).some(([id, current]) =>
+            document.getElementById(id) !== current)) {
             schedule();
         }
     });
+    const refresh = () => {
+        const next = new Map(Array.from(root.querySelectorAll(explicitDescriptionHostSelector))
+            .flatMap(explicitDescriptionIds)
+            .map((id) => [id, document.getElementById(id)]));
+        if (next.size !== explicitDescriptions.size
+            || Array.from(next).some(([id, target]) => explicitDescriptions.get(id) !== target)) {
+            if (Boolean(next.size) !== Boolean(explicitDescriptions.size)) {
+                observeDocument(next.size > 0);
+            }
+            explicitDescriptions = next;
+            descriptionObserver?.disconnect();
+            // Typed-name guidance can be a sibling of the field root. Watch the current
+            // referenced nodes' text and release any nodes no longer referenced.
+            if (next.size > 0) {
+                descriptionObserver ??= new MutationObserver(schedule);
+                for (const description of new Set(next.values())) {
+                    if (description instanceof HTMLElement) {
+                        descriptionObserver.observe(description, { subtree: true, childList: true, characterData: true });
+                    }
+                }
+            }
+        }
+        syncFieldAccessibility(root);
+    };
+    const observeDocument = (watchReferenceIds) => {
+        // Route removal can detach the form and all of its ancestors. Detached or newly
+        // mounted IDREF targets also need to be detected at the document boundary.
+        observer.observe(document, {
+            childList: true,
+            subtree: true,
+            ...(watchReferenceIds ? { attributes: true, attributeFilter: ['id'] } : {}),
+        });
+    };
     // characterData — an error message whose text changes in place must refresh the aria-description
     // fallback of engines without ARIA element reflection, not keep announcing the previous error.
     observer.observe(root, {
@@ -469,26 +509,25 @@ export function observeFieldAccessibility(rootId) {
         childList: true,
         characterData: true,
         attributes: true,
-        attributeFilter: ['data-fc-invalid'],
+        attributeFilter: ['data-fc-invalid', 'aria-describedby'],
     });
-    // Typed-name warning copy is a sibling of its field root. Only explicit proxy
-    // callers observe that referenced text; generated-field behavior stays local.
-    for (const description of explicitDescriptions) {
-        observer.observe(description, { subtree: true, childList: true, characterData: true });
-    }
-    // Route removal can detach both the form and its parent. Observe removals at the document
-    // boundary so that removing any ancestor releases the form and its accessibility observer.
-    observer.observe(document, { childList: true, subtree: true });
-    fieldAccessibilityObservers.set(root, observer);
-    syncFieldAccessibility(root);
+    observeDocument(false);
+    fieldAccessibilityObservers.set(root, refresh);
+    refresh();
     // Fluent editors upgrade asynchronously; project again once each editor's shadow control exists.
     const pendingTags = new Set(Array.from(root.querySelectorAll('[data-fc-validation-field]'))
         .filter((host) => host.localName.includes('-') && !host.shadowRoot)
         .map((host) => host.localName));
     for (const tag of pendingTags) {
-        customElements.whenDefined(tag).then(() => requestAnimationFrame(schedule));
+        customElements.whenDefined(tag).then(() => {
+            if (canRefresh()) requestAnimationFrame(schedule);
+        });
     }
     return true;
+}
+
+function explicitDescriptionIds(host) {
+    return (host.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
 }
 
 export function syncFieldAccessibility(root) {
@@ -509,9 +548,9 @@ export function syncFieldAccessibility(root) {
         const description = host.id ? document.getElementById(`${host.id}-description`) : null;
         // Explicit caller-owned descriptions (including typed-name warnings) need the
         // same projection across a Fluent editor's shadow boundary as generated fields.
-        const explicitDescriptions = host.hasAttribute('data-fc-description-proxy')
-            ? (host.getAttribute('aria-describedby') ?? '').split(/\s+/)
-                .filter(Boolean).map((id) => document.getElementById(id))
+        const hasExplicitDescription = host.hasAttribute('data-fc-description-proxy');
+        const explicitDescriptions = hasExplicitDescription
+            ? explicitDescriptionIds(host).map((id) => document.getElementById(id))
             : [];
         const describedBy = [...new Set([description, ...explicitDescriptions, error]
             .filter((element) => element instanceof HTMLElement))];
@@ -522,9 +561,16 @@ export function syncFieldAccessibility(root) {
             control.removeAttribute('aria-invalid');
         }
 
+        if (hasExplicitDescription && control === host) {
+            // Until the editor upgrades, the caller's relationship already lives on this
+            // element. ARIA element reflection would clear the source aria-describedby.
+            synced++;
+            continue;
+        }
+
         const text = describedBy.map((element) => element.textContent?.trim()).filter(Boolean).join(' ');
         const controlRoot = control.getRootNode();
-        if (host.hasAttribute('data-fc-description-proxy') && controlRoot instanceof ShadowRoot) {
+        if (hasExplicitDescription && controlRoot instanceof ShadowRoot) {
             // A native input's IDREF resolves within its own shadow root. Keep a text-only
             // description there for callers requiring an explicit native aria-describedby.
             const proxyId = `${host.id}-accessible-description`;
