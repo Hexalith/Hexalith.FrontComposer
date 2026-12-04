@@ -11,7 +11,6 @@ using Hexalith.FrontComposer.Shell.Services.Diagnostics;
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
-using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -40,7 +39,7 @@ public sealed class FcProjectionViewOverrideHost<TProjection> : ComponentBase, I
 #if DEBUG
     private readonly string _annotationInstanceKey = Guid.NewGuid().ToString("N");
 #endif
-    private ErrorBoundary? _boundary;
+    private FcCustomizationErrorBoundary? _boundary;
     private ProjectionViewOverrideDescriptor? _previousDescriptor;
     private RenderContext? _previousRenderContext;
     private int _consecutiveFailures;
@@ -100,10 +99,10 @@ public sealed class FcProjectionViewOverrideHost<TProjection> : ComponentBase, I
             return;
         }
 
-        builder.OpenComponent<ErrorBoundary>(0);
+        builder.OpenComponent<FcCustomizationErrorBoundary>(0);
         builder.AddAttribute(1, "ChildContent", (RenderFragment)RenderReplacement);
         builder.AddAttribute(2, "ErrorContent", (RenderFragment<Exception>)RenderFailure);
-        builder.AddComponentReferenceCapture(3, component => _boundary = (ErrorBoundary)component);
+        builder.AddComponentReferenceCapture(3, component => _boundary = (FcCustomizationErrorBoundary)component);
         builder.CloseComponent();
     }
 

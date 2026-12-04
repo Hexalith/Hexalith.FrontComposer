@@ -8,7 +8,6 @@ using Hexalith.FrontComposer.Shell.Services.Diagnostics;
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
-using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -19,7 +18,7 @@ namespace Hexalith.FrontComposer.Shell.Components.Rendering;
 /// </summary>
 /// <typeparam name="TProjection">Projection type being rendered.</typeparam>
 public sealed class FcProjectionTemplateHost<TProjection> : ComponentBase {
-    private ErrorBoundary? _boundary;
+    private FcCustomizationErrorBoundary? _boundary;
     private bool _publishedFault;
 
     [Parameter, EditorRequired]
@@ -41,10 +40,10 @@ public sealed class FcProjectionTemplateHost<TProjection> : ComponentBase {
             return;
         }
 
-        builder.OpenComponent<ErrorBoundary>(0);
+        builder.OpenComponent<FcCustomizationErrorBoundary>(0);
         builder.AddAttribute(1, "ChildContent", (RenderFragment)RenderTemplate);
         builder.AddAttribute(2, "ErrorContent", (RenderFragment<Exception>)RenderFailure);
-        builder.AddComponentReferenceCapture(3, component => _boundary = (ErrorBoundary)component);
+        builder.AddComponentReferenceCapture(3, component => _boundary = (FcCustomizationErrorBoundary)component);
         builder.CloseComponent();
     }
 

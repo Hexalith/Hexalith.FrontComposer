@@ -353,10 +353,12 @@ public sealed partial class FcProjectionViewOverrideHostTests : BunitContext {
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task Render_ThrowingGeneratedFallback_IsContainedWithoutRecursiveRecovery(bool childThrows, bool templateThrows)
+    public void Render_ThrowingGeneratedFallback_IsContainedWithoutRecursiveRecovery(bool childThrows, bool templateThrows)
     {
         IErrorBoundaryLogger boundaryLogger = Substitute.For<IErrorBoundaryLogger>();
         Services.AddSingleton(boundaryLogger);
+        ListLogger<FcProjectionTemplateHost<ViewProjection>> templateLogger = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<FcProjectionTemplateHost<ViewProjection>>>(templateLogger));
         InMemoryDiagnosticSink sink = new(capacity: 8);
         Services.AddSingleton<IDiagnosticSink>(sink);
         if (templateThrows)
@@ -387,11 +389,33 @@ public sealed partial class FcProjectionViewOverrideHostTests : BunitContext {
         cut.Markup.ShouldContain("Data could not be loaded.");
         cut.Markup.ShouldNotContain("SensitiveFallbackPayload");
         cut.Markup.ShouldNotContain("SensitiveRow");
-        _logger.Entries.ShouldHaveSingleItem().Message.ShouldNotContain("SensitiveFallbackPayload");
-        await boundaryLogger.Received(templateThrows ? 2 : 1).LogErrorAsync(Arg.Any<Exception>()).ConfigureAwait(true);
-        await boundaryLogger.DidNotReceive().LogErrorAsync(Arg.Is<Exception>(error => error.Message.Contains("SensitiveFallbackPayload", StringComparison.Ordinal))).ConfigureAwait(true);
+        cut.Markup.ShouldNotContain("SensitiveTokenSentinel");
+        cut.Markup.ShouldNotContain("raw replacement message");
+        var warning = _logger.Entries.ShouldHaveSingleItem();
+        warning.Exception.ShouldBeNull();
+        warning.Message.ShouldContain(FcDiagnosticIds.HFC2121_ProjectionViewOverrideRenderFault);
+        warning.Message.ShouldNotContain("raw replacement message");
+        warning.Message.ShouldNotContain("SensitiveFallbackPayload");
+        if (templateThrows)
+        {
+            var templateWarning = templateLogger.Entries.ShouldHaveSingleItem();
+            templateWarning.Level.ShouldBe(LogLevel.Warning);
+            templateWarning.Exception.ShouldBeNull();
+            templateWarning.Message.ShouldContain(FcDiagnosticIds.HFC2115_CustomizationOverrideRenderFault);
+            templateWarning.Message.ShouldNotContain("SensitiveTokenSentinel");
+            templateWarning.Message.ShouldNotContain("SensitiveRow");
+        }
+        else
+        {
+            templateLogger.Entries.ShouldBeEmpty();
+        }
+        boundaryLogger.ReceivedCalls().ShouldBeEmpty();
         sink.RecentEvents.Count.ShouldBe(ExpectedDiagnosticCount * (templateThrows ? 2 : 1));
-        sink.RecentEvents.ShouldAllBe(entry => !entry.Message.Contains("SensitiveFallbackPayload", StringComparison.Ordinal));
+        sink.RecentEvents.Count(entry => entry.Code == FcDiagnosticIds.HFC2115_CustomizationOverrideRenderFault)
+            .ShouldBe(templateThrows ? ExpectedDiagnosticCount : 0);
+        sink.RecentEvents.ShouldAllBe(entry => !entry.Message.Contains("SensitiveFallbackPayload", StringComparison.Ordinal)
+            && !entry.Message.Contains("SensitiveTokenSentinel", StringComparison.Ordinal)
+            && !entry.Message.Contains("raw replacement message", StringComparison.Ordinal));
     }
 
     private static int ExpectedDiagnosticCount

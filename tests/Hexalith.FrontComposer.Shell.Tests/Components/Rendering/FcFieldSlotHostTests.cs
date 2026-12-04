@@ -8,6 +8,9 @@ using Hexalith.FrontComposer.Contracts.DevMode;
 using Hexalith.FrontComposer.Shell.Services.DevMode;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Components.DevMode;
+#if DEBUG
+using Hexalith.FrontComposer.Shell.Components.Diagnostics;
+#endif
 using Hexalith.FrontComposer.Shell.Components.Rendering;
 using Hexalith.FrontComposer.Shell.Services;
 using Hexalith.FrontComposer.Shell.Services.ProjectionSlots;
@@ -226,7 +229,8 @@ public sealed class FcFieldSlotHostTests : BunitContext {
                     ContractVersion: ProjectionSlotContractVersion.Current),
             ])]);
         Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(registry));
-        Services.AddSingleton(Substitute.For<IErrorBoundaryLogger>());
+        IErrorBoundaryLogger boundaryLogger = Substitute.For<IErrorBoundaryLogger>();
+        Services.AddSingleton(boundaryLogger);
 
         RenderFragment defaultChild = builder =>
         {
@@ -251,6 +255,7 @@ public sealed class FcFieldSlotHostTests : BunitContext {
             .Add(p => p.RenderDefault, DefaultFragment));
 
         cut.Markup.ShouldBe("Generated field fault");
+        _ = boundaryLogger.ReceivedCalls().ShouldHaveSingleItem();
 
         cut.Render(parameters => parameters.Add(p => p.ProjectionRole, ProjectionRole.DetailRecord));
 
@@ -334,7 +339,9 @@ public sealed class FcFieldSlotHostTests : BunitContext {
     }
 
     [Fact]
-    public void Render_ThrowingSlot_IsolatesFault_DoesNotLeakItemPayloadOrException() {
+    public async Task Render_ThrowingSlot_IsolatesFault_DoesNotLeakItemPayloadOrException() {
+        IErrorBoundaryLogger boundaryLogger = Substitute.For<IErrorBoundaryLogger>();
+        Services.AddSingleton(boundaryLogger);
         // P7 — Level 3 redaction adversarial test (mirrors Level 4 pattern). The slot
         // component throws with sensitive-looking text and the parent projection carries a
         // value that must not appear in the diagnostic panel or log output.
@@ -366,12 +373,14 @@ public sealed class FcFieldSlotHostTests : BunitContext {
         AssertDiagnosticVisibility(cut.Markup, "role=\"alert\"");
 
         // Log entry redaction.
-        var (_, _, Message) = _logger.Entries
+        var (_, _, Message, Exception) = _logger.Entries
             .Where(e => e.Message.Contains(FcDiagnosticIds.HFC2115_CustomizationOverrideRenderFault))
             .ShouldHaveSingleItem();
         Message.ShouldContain("HFC2115");
         Message.ShouldNotContain("PayloadValueMustNotLog");
         Message.ShouldNotContain("raw slot exception");
+        Exception.ShouldBeNull();
+        await boundaryLogger.DidNotReceive().LogErrorAsync(Arg.Any<Exception>()).ConfigureAwait(true);
 
         // Sink event redaction.
 #if DEBUG
@@ -384,6 +393,14 @@ public sealed class FcFieldSlotHostTests : BunitContext {
         evt.Message.ShouldContain("DocsLink:");
         evt.Message.ShouldNotContain("PayloadValueMustNotLog");
         evt.Message.ShouldNotContain("raw slot exception");
+
+        await cut.InvokeAsync(() => cut.FindComponent<FcCustomizationDiagnosticPanel>().Instance.OnRetry.InvokeAsync()).ConfigureAwait(true);
+        _logger.Entries.Count.ShouldBe(2);
+        _logger.Entries.ShouldAllBe(warning => warning.Exception == null
+            && !warning.Message.Contains("raw slot exception", StringComparison.Ordinal));
+        sink.RecentEvents.Count.ShouldBe(2);
+        sink.RecentEvents.ShouldAllBe(diagnostic => !diagnostic.Message.Contains("raw slot exception", StringComparison.Ordinal));
+        boundaryLogger.ReceivedCalls().ShouldBeEmpty();
 #else
         sink.RecentEvents.ShouldBeEmpty();
 #endif
@@ -483,7 +500,7 @@ public sealed class FcFieldSlotHostTests : BunitContext {
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Render_ThrowingGeneratedFallback_IsContainedWithoutRecursiveRecovery(bool childThrows)
+    public void Render_ThrowingGeneratedFallback_IsContainedWithoutRecursiveRecovery(bool childThrows)
     {
         IErrorBoundaryLogger boundaryLogger = Substitute.For<IErrorBoundaryLogger>();
         Services.AddSingleton(boundaryLogger);
@@ -516,10 +533,14 @@ public sealed class FcFieldSlotHostTests : BunitContext {
         cut.Markup.ShouldContain("Data could not be loaded.");
         cut.Markup.ShouldNotContain("SensitiveFallbackPayload");
         cut.Markup.ShouldNotContain("SensitiveRow");
-        _logger.Entries.ShouldHaveSingleItem().Message.ShouldNotContain("SensitiveFallbackPayload");
-        await boundaryLogger.Received(1).LogErrorAsync(Arg.Any<Exception>()).ConfigureAwait(true);
+        var warning = _logger.Entries.ShouldHaveSingleItem();
+        warning.Exception.ShouldBeNull();
+        warning.Message.ShouldNotContain("raw slot exception");
+        warning.Message.ShouldNotContain("SensitiveFallbackPayload");
+        boundaryLogger.ReceivedCalls().ShouldBeEmpty();
         sink.RecentEvents.Count.ShouldBe(ExpectedDiagnosticCount);
-        sink.RecentEvents.ShouldAllBe(entry => !entry.Message.Contains("SensitiveFallbackPayload", StringComparison.Ordinal));
+        sink.RecentEvents.ShouldAllBe(entry => !entry.Message.Contains("SensitiveFallbackPayload", StringComparison.Ordinal)
+            && !entry.Message.Contains("raw slot exception", StringComparison.Ordinal));
     }
 
     private static int ExpectedDiagnosticCount
@@ -599,7 +620,7 @@ public sealed class FcFieldSlotHostTests : BunitContext {
     }
 
     private sealed class ListLogger<T> : ILogger<T> {
-        public List<(LogLevel Level, EventId EventId, string Message)> Entries { get; } = [];
+        public List<(LogLevel Level, EventId EventId, string Message, Exception? Exception)> Entries { get; } = [];
 
         public IDisposable BeginScope<TState>(TState state) where TState : notnull => NullScope.Instance;
 
@@ -611,7 +632,7 @@ public sealed class FcFieldSlotHostTests : BunitContext {
             TState state,
             Exception? exception,
             Func<TState, Exception?, string> formatter)
-            => Entries.Add((logLevel, eventId, formatter(state, exception)));
+            => Entries.Add((logLevel, eventId, formatter(state, exception), exception));
 
         private sealed class NullScope : IDisposable {
             public static readonly NullScope Instance = new();

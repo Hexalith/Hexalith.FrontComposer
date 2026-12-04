@@ -12,7 +12,6 @@ using Hexalith.FrontComposer.Shell.Services.Diagnostics;
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
-using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -27,7 +26,7 @@ public sealed class FcFieldSlotHost<TProjection, TField> : ComponentBase {
 #if DEBUG
     private readonly string _annotationInstanceKey = Guid.NewGuid().ToString("N");
 #endif
-    private ErrorBoundary? _boundary;
+    private FcCustomizationErrorBoundary? _boundary;
     private bool _publishedFault;
 
     /// <summary>Gets or sets the registry used to resolve slot descriptors.</summary>
@@ -129,10 +128,10 @@ public sealed class FcFieldSlotHost<TProjection, TField> : ComponentBase {
             return;
         }
 
-        builder.OpenComponent<ErrorBoundary>(0);
+        builder.OpenComponent<FcCustomizationErrorBoundary>(0);
         builder.AddAttribute(1, "ChildContent", (RenderFragment)(slotBuilder => RenderSlot(slotBuilder, descriptor, context)));
         builder.AddAttribute(2, "ErrorContent", (RenderFragment<Exception>)(exception => RenderFailure(exception, descriptor, context)));
-        builder.AddComponentReferenceCapture(3, component => _boundary = (ErrorBoundary)component);
+        builder.AddComponentReferenceCapture(3, component => _boundary = (FcCustomizationErrorBoundary)component);
         builder.CloseComponent();
     }
 

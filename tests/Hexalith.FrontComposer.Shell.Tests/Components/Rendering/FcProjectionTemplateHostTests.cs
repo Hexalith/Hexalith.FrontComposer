@@ -2,6 +2,9 @@ using Bunit;
 
 using Hexalith.FrontComposer.Contracts.Diagnostics;
 using Hexalith.FrontComposer.Contracts.Rendering;
+#if DEBUG
+using Hexalith.FrontComposer.Shell.Components.Diagnostics;
+#endif
 using Hexalith.FrontComposer.Shell.Components.Rendering;
 using Hexalith.FrontComposer.Shell.Services;
 
@@ -54,7 +57,9 @@ public sealed class FcProjectionTemplateHostTests : BunitContext {
     }
 
     [Fact]
-    public void Render_ThrowingTemplate_IsolatesFault_DoesNotLeakItemPayloadOrException() {
+    public async Task Render_ThrowingTemplate_IsolatesFault_DoesNotLeakItemPayloadOrException() {
+        IErrorBoundaryLogger boundaryLogger = Substitute.For<IErrorBoundaryLogger>();
+        Services.AddSingleton(boundaryLogger);
         // P7 — Level 2 redaction adversarial test. The template throws with sensitive-looking
         // text and the projection carries a value that must not appear in panel output or logs.
         InMemoryDiagnosticSink sink = new(capacity: 4);
@@ -74,6 +79,8 @@ public sealed class FcProjectionTemplateHostTests : BunitContext {
         entry.Message.ShouldContain(FcDiagnosticIds.HFC2115_CustomizationOverrideRenderFault);
         entry.Message.ShouldNotContain("PayloadValueMustNotLog");
         entry.Message.ShouldNotContain("raw template exception");
+        entry.Exception.ShouldBeNull();
+        await boundaryLogger.DidNotReceive().LogErrorAsync(Arg.Any<Exception>()).ConfigureAwait(true);
 
 #if DEBUG
         DevDiagnosticEvent evt = sink.RecentEvents.ShouldHaveSingleItem();
@@ -85,6 +92,14 @@ public sealed class FcProjectionTemplateHostTests : BunitContext {
         evt.Message.ShouldContain("DocsLink:");
         evt.Message.ShouldNotContain("PayloadValueMustNotLog");
         evt.Message.ShouldNotContain("raw template exception");
+
+        await cut.InvokeAsync(() => cut.FindComponent<FcCustomizationDiagnosticPanel>().Instance.OnRetry.InvokeAsync()).ConfigureAwait(true);
+        _logger.Entries.Count.ShouldBe(2);
+        _logger.Entries.ShouldAllBe(warning => warning.Exception == null
+            && !warning.Message.Contains("raw template exception", StringComparison.Ordinal));
+        sink.RecentEvents.Count.ShouldBe(2);
+        sink.RecentEvents.ShouldAllBe(diagnostic => !diagnostic.Message.Contains("raw template exception", StringComparison.Ordinal));
+        boundaryLogger.ReceivedCalls().ShouldBeEmpty();
 #else
         sink.RecentEvents.ShouldBeEmpty();
 #endif
@@ -163,7 +178,7 @@ public sealed class FcProjectionTemplateHostTests : BunitContext {
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Render_ThrowingGeneratedFallback_IsContainedWithoutRecursiveRecovery(bool childThrows)
+    public void Render_ThrowingGeneratedFallback_IsContainedWithoutRecursiveRecovery(bool childThrows)
     {
         IErrorBoundaryLogger boundaryLogger = Substitute.For<IErrorBoundaryLogger>();
         Services.AddSingleton(boundaryLogger);
@@ -189,10 +204,14 @@ public sealed class FcProjectionTemplateHostTests : BunitContext {
         cut.Markup.ShouldContain("Data could not be loaded.");
         cut.Markup.ShouldNotContain("SensitiveFallbackPayload");
         cut.Markup.ShouldNotContain("SensitiveRow");
-        _logger.Entries.ShouldHaveSingleItem().Message.ShouldNotContain("SensitiveFallbackPayload");
-        await boundaryLogger.Received(1).LogErrorAsync(Arg.Any<Exception>()).ConfigureAwait(true);
+        var warning = _logger.Entries.ShouldHaveSingleItem();
+        warning.Exception.ShouldBeNull();
+        warning.Message.ShouldNotContain("raw template exception");
+        warning.Message.ShouldNotContain("SensitiveFallbackPayload");
+        boundaryLogger.ReceivedCalls().ShouldBeEmpty();
         sink.RecentEvents.Count.ShouldBe(ExpectedDiagnosticCount);
-        sink.RecentEvents.ShouldAllBe(entry => !entry.Message.Contains("SensitiveFallbackPayload", StringComparison.Ordinal));
+        sink.RecentEvents.ShouldAllBe(entry => !entry.Message.Contains("SensitiveFallbackPayload", StringComparison.Ordinal)
+            && !entry.Message.Contains("raw template exception", StringComparison.Ordinal));
     }
 
     private static int ExpectedDiagnosticCount

@@ -164,6 +164,7 @@ This additive classification preserves the accepted scan above. Adopter rows res
 | `FcCommandBlockedOutcome` | adopter | `docs/reference/components/command-lifecycle.md` | FrontComposer |
 | `FcCommandPalette` | infrastructure | `docs/reference/components/front-composer-shell.md` | FrontComposer |
 | `FcContentLabel` | infrastructure | `docs/reference/components/page-patterns.md` | FrontComposer |
+| `FcCustomizationErrorBoundary` | infrastructure | `docs/reference/components/customization.md` | FrontComposer |
 | `FcCustomizationFallbackBoundary` | infrastructure | `docs/reference/components/customization.md` | FrontComposer |
 | `FcCustomizationDiagnosticPanel` | infrastructure | `docs/reference/components/customization.md` | FrontComposer |
 | `FcDensityAnnouncer` | infrastructure | `docs/reference/components/settings.md` | FrontComposer |
