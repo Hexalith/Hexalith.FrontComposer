@@ -959,16 +959,79 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         await cut.WaitForAssertionAsync(() => cut.Find($"{count} .counter-count-slot__value").TextContent.ShouldBe("1,234"));
     }
 
+    /// <summary>Verifies that refreshing a Counter row and changing the scope's render policy reach its slot.</summary>
+    [Fact]
+    public async Task CounterProjectionViewPassesCurrentRenderContextAndParentToCountSlot()
+    {
+        UseFakeTime(s_fixedNow);
+        using CultureScope culture = new(CultureInfo.GetCultureInfo("en-US"));
+        _ = Services.AddSlotOverride<CounterProjection, int, CounterCountSlot>(row => row.Count);
+        await InitializeStoreAsync();
+        IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
+        CounterProjection first = new() { Id = "counter-1", Count = 1234, LastUpdated = s_lastUpdated };
+        DispatchRow("first-slot-read", first);
+
+        RenderContext original = new("test-tenant", "test-user", FcRenderMode.Server, DensityLevel.Comfortable, IsReadOnly: false);
+        IRenderedComponent<CascadingValue<RenderContext>> cut = Render<CascadingValue<RenderContext>>(parameters => parameters
+            .Add(cascade => cascade.Value, original)
+            .AddChildContent<CounterProjectionView>());
+        await FillGridViewportAsync<CounterProjection>(cut.FindComponent<CounterProjectionView>());
+
+        await cut.WaitForAssertionAsync(() => AssertSlot(original, first, "1,234"));
+        CounterCountSlot slot = cut.FindComponent<CounterCountSlot>().Instance;
+        FieldSlotContext<CounterProjection, int> initial = slot.Context;
+
+        RenderContext updated = original with { Mode = FcRenderMode.Auto, IsReadOnly = true };
+        await cut.InvokeAsync(() => cut.Render(parameters => parameters
+            .Add(cascade => cascade.Value, updated)
+            .AddChildContent<CounterProjectionView>()));
+        await cut.WaitForAssertionAsync(() =>
+        {
+            cut.FindComponent<CounterCountSlot>().Instance.ShouldBeSameAs(slot);
+            AssertSlot(updated, first, "1,234");
+        });
+
+        CounterProjection refreshed = new() { Id = first.Id, Count = 9876, LastUpdated = s_lastUpdated.AddDays(1) };
+        await cut.InvokeAsync(() => DispatchRow("second-slot-read", refreshed));
+        await cut.WaitForAssertionAsync(() =>
+        {
+            cut.FindComponent<CounterCountSlot>().Instance.ShouldBeSameAs(slot);
+            AssertSlot(updated, refreshed, "9,876");
+        });
+        initial.RenderContext.ShouldBeSameAs(original);
+        initial.Parent.ShouldBeSameAs(first);
+        initial.Value.ShouldBe(1234);
+
+        void DispatchRow(string correlationId, CounterProjection row)
+            => dispatcher.Dispatch(new CounterProjectionLoadedAction(correlationId, [row])
+            {
+                ScopeTenantId = "test-tenant",
+                ScopeUserId = "test-user",
+            });
+
+        void AssertSlot(RenderContext expected, CounterProjection parent, string count)
+        {
+            FieldSlotContext<CounterProjection, int> context = cut.FindComponents<CounterCountSlot>().ShouldHaveSingleItem().Instance.Context;
+            context.RenderContext.ShouldBeSameAs(expected);
+            context.IsReadOnly.ShouldBe(expected.IsReadOnly);
+            context.Parent.ShouldBeSameAs(parent);
+            context.Value.ShouldBe(parent.Count);
+            cut.FindAll(".counter-count-slot__value").ShouldHaveSingleItem().TextContent.ShouldBe(count);
+        }
+    }
+
     [Theory]
-    [InlineData("en-US", "Current count", "fr-FR", "Compteur actuel")]
-    [InlineData("fr-FR", "Compteur actuel", "en-US", "Current count")]
-    [InlineData("de-DE", "Count", "fr-FR", "Compteur actuel")]
-    [InlineData("es-ES", "Count", "en-US", "Current count")]
+    [InlineData("en-US", "Current count", "fr-FR", "Compteur actuel", "fr-FR")]
+    [InlineData("fr-FR", "Compteur actuel", "en-US", "Current count", "en-US")]
+    [InlineData("de-DE", "Count", "fr-FR", "Compteur actuel", "fr-FR")]
+    [InlineData("es-ES", "Count", "en-US", "Current count", "en-US")]
+    [InlineData("en-US", "Current count", "fr-FR", "Compteur actuel", "de-DE")]
     public async Task CounterProjectionView_Level3Slot_UsesDomainCultureAndPreservesExplicitLabel(
         string cultureName,
         string expectedCountLabel,
-        string nextCultureName,
-        string nextCountLabel) {
+        string nextUiCultureName,
+        string nextCountLabel,
+        string nextFormattingCultureName) {
         using CultureScope culture = new(CultureInfo.GetCultureInfo(cultureName));
         IStringLocalizer<CounterProjection> localizer = Substitute.For<IStringLocalizer<CounterProjection>>();
         localizer[nameof(CounterProjection.Count)].Returns(static _ => CultureInfo.CurrentUICulture.Name switch {
@@ -984,8 +1047,9 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         _ = Services.AddSlotOverride<CounterProjection, DateTimeOffset, CounterTimestampLabelSlot>(row => row.LastUpdated);
 
         await InitializeStoreAsync();
+        const int count = 1234;
         Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction(
-            "localized-fields", [new CounterProjection { Id = "counter-1", Count = 2, LastUpdated = s_lastUpdated }]) {
+            "localized-fields", [new CounterProjection { Id = "counter-1", Count = count, LastUpdated = s_lastUpdated }]) {
             ScopeTenantId = "test-tenant",
             ScopeUserId = "test-user",
         });
@@ -993,13 +1057,15 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         IRenderedComponent<CounterProjectionView> cut = await RenderVirtualizedAsync<CounterProjectionView, CounterProjection>();
         await cut.WaitForAssertionAsync(() => {
             cut.Find(".counter-count-slot__label").TextContent.ShouldBe(expectedCountLabel);
+            cut.Find(".counter-count-slot__value").TextContent.ShouldBe(count.ToString("N0", CultureInfo.GetCultureInfo(cultureName)));
             cut.Find(".counter-timestamp-slot-label").TextContent.ShouldBe("Last changed");
             FindColumnHeaderLabels(cut).ShouldContain("Count");
         });
         CounterCountSlot countSlot = cut.FindComponent<CounterCountSlot>().Instance;
         CounterTimestampLabelSlot timestampSlot = cut.FindComponent<CounterTimestampLabelSlot>().Instance;
+        CultureInfo nextFormattingCulture = CultureInfo.GetCultureInfo(nextFormattingCultureName);
         await cut.InvokeAsync(() => {
-            using CultureScope nextCulture = new(CultureInfo.GetCultureInfo(nextCultureName));
+            using CultureScope nextCulture = new(nextFormattingCulture, CultureInfo.GetCultureInfo(nextUiCultureName));
             cut.Render();
         });
 
@@ -1007,6 +1073,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
             cut.FindComponent<CounterCountSlot>().Instance.ShouldBeSameAs(countSlot);
             cut.FindComponent<CounterTimestampLabelSlot>().Instance.ShouldBeSameAs(timestampSlot);
             cut.Find(".counter-count-slot__label").TextContent.ShouldBe(nextCountLabel);
+            cut.Find(".counter-count-slot__value").TextContent.ShouldBe(count.ToString("N0", nextFormattingCulture));
             cut.Find(".counter-timestamp-slot-label").TextContent.ShouldBe("Last changed");
         });
         _ = localizer.DidNotReceive()[nameof(CounterProjection.LastUpdated)];
@@ -1507,11 +1574,11 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         private readonly CultureInfo _originalCulture;
         private readonly CultureInfo _originalUICulture;
 
-        public CultureScope(CultureInfo culture) {
+        public CultureScope(CultureInfo culture, CultureInfo? uiCulture = null) {
             _originalCulture = CultureInfo.CurrentCulture;
             _originalUICulture = CultureInfo.CurrentUICulture;
             CultureInfo.CurrentCulture = culture;
-            CultureInfo.CurrentUICulture = culture;
+            CultureInfo.CurrentUICulture = uiCulture ?? culture;
         }
 
         public void Dispose() {
