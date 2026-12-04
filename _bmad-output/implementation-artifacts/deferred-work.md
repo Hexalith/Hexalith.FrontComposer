@@ -11409,9 +11409,13 @@ resolution: Validate actual authentication help arguments against visible headin
   summary: Update the `ARCHITECTURE-SPINE.md` Deferred incident-preservation link from the superseded November 17 runbook approval receipt to the current approved Story 17.2 receipt during the next governed source-reconciliation update.
   evidence: Verified at `_bmad-output/planning-artifacts/architecture/architecture-gov-1-2026-07-19/ARCHITECTURE-SPINE.md:1196`; deferred so Story 17.2 does not alter a `GOV-SRC-1` digest-sealed planning authority outside governed source reconciliation (`GOV-ACCEPT-2`).
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md`
-  summary: Add negative end-to-end test coverage for `eng/validate-docs.ps1:1273` invoking `Build-DocsSite` without `-SkipDocFx`.
-  evidence: Pre-verified verification gap (VG2-3): `DocsSiteValidationTests.RenderedReleaseRunbookRequiresPageAndBothNavigationLinksAsync` invokes `Build-DocsSite` via `RunDocsCheckAsync`, while `AssertFluentPublicationAsync` passes `-SkipDocFx`. Testing the non-`-SkipDocFx` script path negatively requires separating full Release solution build + `docfx metadata` from site rendering in `eng/validate-docs.ps1`.
+### DW-2013: Add negative end-to-end test coverage for `eng/validate-docs.ps1:1273` invoking `Build-DocsSite` without `-SkipDocFx`.
+
+origin: migrated from legacy ledger (Deferred from: review pass 2 of spec-17-2-publish-and-exercise-the-release-incident-runbook.md (2026-11-28))
+source_spec: `_bmad-output/implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md`
+reason: Pre-verified verification gap (VG2-3): `DocsSiteValidationTests.RenderedReleaseRunbookRequiresPageAndBothNavigationLinksAsync` invokes `Build-DocsSite` via `RunDocsCheckAsync`, while `AssertFluentPublicationAsync` passes `-SkipDocFx`. Testing the non-`-SkipDocFx` script path negatively requires separating full Release solution build + `docfx metadata` from site rendering in `eng/validate-docs.ps1`.
+status: done 2026-12-04
+resolution: Execute the actual DocFX-enabled validator against an isolated build fixture, prove fresh metadata and alternate site output, and require the specific stale-output rejection.
 
 ## Owner-approved SourceTools mutation deferrals (2026-11-28)
 

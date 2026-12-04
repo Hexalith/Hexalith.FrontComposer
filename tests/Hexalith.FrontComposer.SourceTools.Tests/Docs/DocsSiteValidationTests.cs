@@ -882,6 +882,13 @@ public sealed partial class DocsSiteValidationTests {
         finally { DeleteFluentFixture(root); }
     }
 
+    /// <summary>Rejects stale runbook output through the validator's full DocFX entry point.</summary>
+    [Fact]
+    public async Task RenderedRunbookInWrongDestinationFailsFullValidationAsync()
+    {
+        await AssertFluentPublicationAsync("RunbookWrongDestination");
+    }
+
     [Theory]
     [InlineData("RecursiveMarkdownExclusion")]
     [InlineData("ExactDocfxExclusion")]
@@ -1081,6 +1088,13 @@ public sealed partial class DocsSiteValidationTests {
                 text.ShouldContain(original);
                 File.WriteAllText(howToIndex, text.Replace(original, replacement, StringComparison.Ordinal));
             }
+            bool useDocfx = scenario == "RunbookWrongDestination";
+            string alternateSite = "_unexpected-site-" + Guid.NewGuid().ToString("N");
+            if (useDocfx)
+            {
+                Path.Exists(Path.Combine(root, "docs", alternateSite)).ShouldBeFalse();
+                PrepareFullDocfxFixture(root, alternateSite);
+            }
             IReadOnlyDictionary<string, string>? environment = null;
             if (scenario == "EmptyDocfxCache")
             {
@@ -1088,13 +1102,32 @@ public sealed partial class DocsSiteValidationTests {
                 _ = Directory.CreateDirectory(cache);
                 environment = new Dictionary<string, string> { ["NUGET_PACKAGES"] = cache };
             }
-            (int exitCode, string output, string error) = await RunFluentProcessWithEnvironmentAsync(root, "pwsh", environment, "-NoProfile", "-File", "eng/validate-docs.ps1", "-SkipDocFx", "-SkipSnippetBuild").ConfigureAwait(false);
-            using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "artifacts", "docs", "validation-manifest.json")));
+            string[] arguments = useDocfx
+                ? ["-NoProfile", "-File", "eng/validate-docs.ps1", "-SkipSnippetBuild"]
+                : ["-NoProfile", "-File", "eng/validate-docs.ps1", "-SkipDocFx", "-SkipSnippetBuild"];
+            TimeSpan deadline = TimeSpan.FromSeconds(useDocfx ? 180 : 90);
+            (int exitCode, string output, string error) = await RunFluentProcessWithTimeoutAsync(root, "pwsh", environment, deadline, arguments).ConfigureAwait(false);
+            string manifestPath = Path.Combine(root, "artifacts", "docs", "validation-manifest.json");
+            File.Exists(manifestPath).ShouldBeTrue(output + error);
+            using var manifest = JsonDocument.Parse(File.ReadAllText(manifestPath));
             string[] inputRoots = manifest.RootElement.GetProperty("inputRoots").EnumerateArray().Select(value => value.GetString()!).ToArray();
             inputRoots.ShouldContain("docs/fluent-ui-v5-contingency.md");
             inputRoots.ShouldContain("docs/release-incident-response.md");
             string[] failures = manifest.RootElement.GetProperty("blockingFailures").EnumerateArray().Select(value => value.GetString()!).ToArray();
-            if (scenario is "Match" or "UnrelatedDocfxExclusion" or "RunbookIndexReferenceLink")
+            if (useDocfx)
+            {
+                exitCode.ShouldBe(1, output + error);
+                failures.ShouldBe([
+                    "docs/_site/release-incident-response.html was not generated.",
+                    "docs/_site/toc.json was not generated.",
+                    "docs/_site/toc.html was not generated.",
+                    "docs/_site/how-to/index.html was not generated."
+                ]);
+                File.Exists(Path.Combine(root, "docs", alternateSite, "release-incident-response.html")).ShouldBeTrue();
+                string metadata = Path.Combine(root, "docs", "reference", "api", "FixtureApi.SampleApi.yml");
+                File.ReadAllText(metadata).ShouldContain("uid: FixtureApi.SampleApi");
+            }
+            else if (scenario is "Match" or "UnrelatedDocfxExclusion" or "RunbookIndexReferenceLink")
             {
                 exitCode.ShouldBe(0, output + error);
                 failures.ShouldBeEmpty();
@@ -1140,6 +1173,54 @@ public sealed partial class DocsSiteValidationTests {
             }
         }
         finally { DeleteFluentFixture(root); }
+    }
+
+    private static void PrepareFullDocfxFixture(string root, string alternateSite)
+    {
+        // The real validator still builds the solution, resolves project references, and generates API metadata.
+        // A two-project fixture exercises those stages without rebuilding FrontComposer in a test.
+        _ = Directory.CreateDirectory(Path.Combine(root, "FixtureApi"));
+        _ = Directory.CreateDirectory(Path.Combine(root, "FixtureDependency"));
+        File.WriteAllText(Path.Combine(root, "Hexalith.FrontComposer.slnx"), """
+            <Solution>
+              <Project Path="FixtureApi/FixtureApi.csproj" />
+              <Project Path="FixtureDependency/FixtureDependency.csproj" />
+            </Solution>
+            """);
+        File.WriteAllText(Path.Combine(root, "FixtureApi", "FixtureApi.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../FixtureDependency/FixtureDependency.csproj" /></ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(root, "FixtureDependency", "FixtureDependency.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(root, "FixtureApi", "SampleApi.cs"), """
+            namespace FixtureApi;
+            public sealed class SampleApi { public FixtureDependency.Result Read() => new(); }
+            """);
+        File.WriteAllText(Path.Combine(root, "FixtureDependency", "Result.cs"), """
+            namespace FixtureDependency;
+            public sealed class Result { }
+            """);
+
+        string docs = Path.Combine(root, "docs");
+        string configPath = Path.Combine(docs, "docfx.json");
+        System.Text.Json.Nodes.JsonNode config = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(configPath))!;
+        config["metadata"]![0]!["src"]![0]!["files"] = new System.Text.Json.Nodes.JsonArray("FixtureApi/bin/Release/net11.0/FixtureApi.dll");
+        config["build"]!["dest"] = alternateSite;
+        File.WriteAllText(configPath, config.ToJsonString());
+        File.WriteAllText(Path.Combine(docs, "validation", "api-summary-baseline.txt"), "# No FrontComposer API types in this fixture.");
+
+        string site = Path.Combine(docs, "_site");
+        Directory.CreateDirectory(Path.Combine(site, "how-to"));
+        File.WriteAllText(Path.Combine(site, "release-incident-response.html"), "<h1>Stale runbook</h1>");
+        File.WriteAllText(Path.Combine(site, "toc.json"), """{"items":[{"name":"How-to","items":[{"name":"Runbook","href":"release-incident-response.html"}]}]}""");
+        File.WriteAllText(Path.Combine(site, "toc.html"), """<div id="toc"><ul><li><a>How-to</a><ul><li><a href="release-incident-response.html">Runbook</a></li></ul></li></ul></div>""");
+        File.WriteAllText(Path.Combine(site, "how-to", "index.html"), """<article data-uid="how-to"><a href="../release-incident-response.html">Runbook</a></article>""");
     }
 
     private static string FluentCatalog(string components, string icons) => $"""
