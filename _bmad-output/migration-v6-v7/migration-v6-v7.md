@@ -1,7 +1,7 @@
 ---
 type: migration
 title: FrontComposer BMad Method v6 to v7 migration plan
-status: in-progress
+status: done
 created: 2026-12-04
 ---
 
@@ -57,7 +57,7 @@ Source snapshot `26e62843352389622b9633a6a79d7fbfcb9ccbfd`. Backup `.v6-v7-migra
 
 ## Verification record
 
-All cutover checks below are pending. The backup and baseline validator checks above have run.
+This table records the planned proof. The completed results and inherited exceptions follow the appendices.
 
 | Check | Expected proof |
 | --- | --- |
@@ -1394,3 +1394,86 @@ The user approved this migration and the validator and BMad Loop compatibility w
 During rehearsal, Story 11.25's evidence-reconciliation file was found explicitly superseded. The crosswalk uses the active done record `spec-11-25-current-eventstore-release-identity-and-evidence.md` as primary and preserves `spec-11-25-eventstore-3-106-evidence-reconciliation.md` in the archive and prior-build history. Identity, status, and planned location did not change.
 
 The same explicit supersession correction applies to 11.5, 11.11, 11.15, 11.22 and 11.23. The successor remains primary, and the superseded record and its original provenance remain in prior builds.
+
+
+## Completed cutover and verification
+
+Compatibility checkpoint `0443a274ee95790cba93113542a11a2e9c7d358f`. Atomic cutover `5c1740532b112b5a5f3e281cf9fb9ae7073711c7`.
+Both commits passed repository-pinned commitlint 21.2.4 (0 problems, 0 warnings).
+Nothing was pushed.
+
+| Check | Result |
+| --- | --- |
+| Source accounting | Passed. 915 files reconciled against the backup. 547 moved, 368 stayed. The 368 unmoved files and 57 archived originals were byte-identical to their source copies. |
+| Document layout and historical editions | Passed. Main documents or routers are present for all moved runs, dated names retained, historical archive bytes unchanged, and the empty store-root archive and backlog have `.gitkeep`. |
+| Ticket totals, identity and lifecycle | Passed. Native `tickets.py status` resolves 17 epics and 142 entries with no reported problems. All 142 `find` calls matched status and leaf/plan disposition. There are 126 plans, six minimal plans for missing numbered records, and no fabricated epic leaf files. 124 done, 16 backlog, 16.3 in progress and 17.2 in review. |
+| Evidence and history | Passed. Retrospectives are beside their owning epics. Explicitly superseded records remain in prior builds or the archive. Full prior bodies for 13.6 are retained as unchanged linked archive files so its live plan stays below the repository cap. Git follows archived `epics.md` past the cutover. Rewritten plans also carry their exact v6 source identity when present. |
+| Requirements | Passed. Native `tickets.py trace` reported clean coverage with no unmapped or dangling requirements. |
+| Embedded spec migration | Not applicable. No pre-release embedded spec was present in the source. GOV-1 moved as a standalone document run, not as a ticket fold. |
+| Live links and fragments | 1180 distinct rewrites applied, no reported new fragment failures. The auditor found 37 pre-existing or external unresolved paths, listed below. No frozen block was changed to obtain a link pass. |
+| Active initiative and module paths | Passed. A pathless `tickets.py status` resolves `initiative-frontcomposer`. The output store and TEA config paths were unchanged. |
+| Git, backup and size | Passed. Same owning repository, no reference submodule or workflow changed. The backup remains ignored and unchanged. `bash eng/check-committed-files.sh` passed (7,475 tracked objects checked at cutover); diffs passed whitespace checks. |
+| Story validator | Passed on the live v7 tree. The validator suite completed 256 tests with 2 history-dependent skips. Immutable Story 11.32 replay, the malformed-v7 negatives, and the approved v6 archive proof passed. |
+| BMad Loop | `bmad-loop validate --project . --json` passed in native tickets mode (30 OK, 3 warnings, 0 problems). The warnings concern ignored installer-owned v6 keys, previously tracked render files, and the pre-existing missing Claude StopFailure hook. `bmad-loop run --project . --dry-run --max-stories 1` read the native queue and spawned no work. |
+| Ledger | The one live ledger moved with all 1,365 IDs and statuses; all 352 open bodies verified unchanged. 91 closed records were newly archived and 30 unnumbered note blocks preserved. All three live/companion files passed the size guard. The final compacted ledger passed the targeted .NET registry reconciliation test. |
+| Path consumers | Static DocFX source validation passed (`-SkipDocFx -SkipSnippetBuild`). Disposable path verification passed four FC-NIP browserless Playwright checks and 12 focused .NET checks. The final ledger test was rerun on the cutover commit and passed. No full solution or hosted CI run was performed. |
+
+The approved release incident runbook was kept byte-exact at SHA-256
+`056c0b80757813198b92842ae38207a1ff3ee3a2368526b10062408a4afdc340`.
+Its original GitHub `main` references were retained to preserve the approved
+artifact bytes. Historical or exact approval-bound references were not turned into
+new approvals. Legacy manual v6 review jobs still expect their old inputs and were
+not reimplemented. Appendix C lists external paths at the source baseline, including
+historical references. Live affected consumers were adjusted separately from
+historical inputs.
+
+### Missing source baselines
+
+No trustworthy primary baseline was recorded for these 16 stories. No current
+revision was guessed for them.
+
+`1.1`, `3.2`, `3.5`, `6.2`, `7.1`, `11.0`, `11.8`, `11.22`, `11.23`, `11.26`, `11.27`, `14.1`, `14.2`, `14.3`, `15.6`, `15.7`.
+
+### Pre-existing or external unresolved link inventory
+
+| Original source | Target |
+| --- | --- |
+| `_bmad-output/implementation-artifacts/11-14-update-architecture-context-ux-and-package-compat-docs.md` | `../../eng/pack_release_packages.py#L29` |
+| `_bmad-output/implementation-artifacts/spec-13-3-preserve-focus-and-input-through-command-safety-outcomes.md` | `evidence/frontcomposer-story-13-3/2026-09-30-test-hardening/verification.json` |
+| `_bmad-output/implementation-artifacts/spec-13-3-preserve-focus-and-input-through-command-safety-outcomes.md` | `evidence/frontcomposer-story-13-3/2026-10-01-review-15/verification.json` |
+| `_bmad-output/implementation-artifacts/spec-13-3-preserve-focus-and-input-through-command-safety-outcomes.md` | `evidence/frontcomposer-story-13-3/2026-10-01-review-16/verification.json` |
+| `_bmad-output/implementation-artifacts/spec-13-3-preserve-focus-and-input-through-command-safety-outcomes.md` | `evidence/frontcomposer-story-13-3/2026-10-01-review-resume/verification.json` |
+| `_bmad-output/implementation-artifacts/spec-13-3-preserve-focus-and-input-through-command-safety-outcomes.md` | `evidence/frontcomposer-story-13-3/2026-10-01-review-verification/verification.json` |
+| `_bmad-output/implementation-artifacts/spec-13-3-preserve-focus-and-input-through-command-safety-outcomes.md` | `evidence/frontcomposer-story-13-3/2026-10-04-review-21/verification.json` |
+| `_bmad-output/implementation-artifacts/spec-13-3-preserve-focus-and-input-through-command-safety-outcomes.md` | `evidence/frontcomposer-story-13-3/2026-10-04-review-22/verification.json` |
+| `_bmad-output/implementation-artifacts/spec-13-3-preserve-focus-and-input-through-command-safety-outcomes.md` | `evidence/frontcomposer-story-13-3/2026-10-04-review-24/verification.json` |
+| `_bmad-output/implementation-artifacts/spec-13-3-preserve-focus-and-input-through-command-safety-outcomes.md` | `evidence/frontcomposer-story-13-3/2026-10-04-review-25/implementation-verification.json` |
+| `_bmad-output/implementation-artifacts/spec-13-3-preserve-focus-and-input-through-command-safety-outcomes.md` | `evidence/frontcomposer-story-13-3/2026-10-04-review-25/matrix-audit.json` |
+| `_bmad-output/implementation-artifacts/spec-13-3-preserve-focus-and-input-through-command-safety-outcomes.md` | `evidence/frontcomposer-story-13-3/2026-10-04-review-25/review-triage.json` |
+| `_bmad-output/implementation-artifacts/spec-13-6-verify-responsive-and-assistive-accessibility.md` | `evidence/story-13-6/2026-10-16-completion/gate-reconciliation/input-reuse.json` |
+| `_bmad-output/implementation-artifacts/spec-13-6-verify-responsive-and-assistive-accessibility.md` | `evidence/story-13-6/2026-10-16-completion/gate-reconciliation/verification.json` |
+| `_bmad-output/implementation-artifacts/spec-13-6-verify-responsive-and-assistive-accessibility.md` | `evidence/story-13-6/2026-10-16-completion/gate-reconciliation/visual-diagnosis.md` |
+| `_bmad-output/implementation-artifacts/spec-13-6-verify-responsive-and-assistive-accessibility.md` | `evidence/story-13-6/2026-10-16-gap-closure/review-current-2026-10-17/b5-component-comparison.json` |
+| `_bmad-output/implementation-artifacts/spec-13-6-verify-responsive-and-assistive-accessibility.md` | `evidence/story-13-6/2026-10-16-gap-closure/review-current-2026-10-17/c2-focused-implementation.json` |
+| `_bmad-output/implementation-artifacts/spec-13-6-verify-responsive-and-assistive-accessibility.md` | `evidence/story-13-6/2026-10-16-gap-closure/review-current-2026-10-17/report.md` |
+| `_bmad-output/implementation-artifacts/spec-13-6-verify-responsive-and-assistive-accessibility.md` | `evidence/story-13-6/2026-10-16-gap-closure/review-current-2026-10-17/review5-focused-implementation.json` |
+| `_bmad-output/implementation-artifacts/spec-13-6-verify-responsive-and-assistive-accessibility.md` | `evidence/story-13-6/2026-10-16-gap-closure/review-current-2026-10-17/zero-field-wrap-proof.json` |
+| `_bmad-output/implementation-artifacts/spec-13-6-verify-responsive-and-assistive-accessibility.md` | `evidence/story-13-6/2026-10-17-review-continuation/review-2026-10-17-verification.json` |
+| `_bmad-output/implementation-artifacts/spec-13-6-verify-responsive-and-assistive-accessibility.md` | `evidence/story-13-6/2026-10-17-review-continuation/verification.json` |
+| `_bmad-output/implementation-artifacts/spec-13-6-verify-responsive-and-assistive-accessibility.md` | `evidence/story-13-6/2026-10-18-build-resume/verification.json` |
+| `_bmad-output/implementation-artifacts/spec-13-8-accept-the-completed-fresh-row-live-proof.md` | `evidence/story-13-8/9-8-live-proof-7a573763.tar.gz` |
+| `_bmad-output/implementation-artifacts/spec-13-8-accept-the-completed-fresh-row-live-proof.md` | `evidence/story-13-8/validate-epic9-artifacts.mjs` |
+| `_bmad-output/implementation-artifacts/spec-13-9-decide-the-exact-fluent-ui-v5-posture.md` | `evidence/story-13-6/2026-10-18-repeatable-browser-reviewed/candidate.json` |
+| `_bmad-output/implementation-artifacts/spec-15-3-align-migration-and-classification-guidance.md` | `./9.1-to-9.2.md` |
+| `_bmad-output/implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md` | `../release-incident-response.html` |
+| `_bmad-output/implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md` | `release-incident-response.html` |
+| `_bmad-output/implementation-artifacts/tests/mcp-g7-security-review-2026-09-26.md` | `mcp-g7-build-test-2026-09-26.txt` |
+| `_bmad-output/implementation-artifacts/tests/mcp-g7-security-review-2026-09-26.md` | `mcp-g7-build-test-v2-2026-09-26.txt` |
+| `_bmad-output/implementation-artifacts/tests/mcp-g7-security-review-2026-09-26.md` | `mcp-g7-candidate-2026-09-26.json` |
+| `_bmad-output/implementation-artifacts/tests/mcp-g7-security-review-2026-09-26.md` | `mcp-g7-candidate-v2-2026-09-26.json` |
+| `_bmad-output/planning-artifacts/architecture/architecture-gov-1-2026-07-19/reviews/review-code-drift-validate-2026-11-29.md` | `../../../implementation-artifacts/spec-17-1-reconcile-publication-governance-sources.md#source-digests-for-the-2026-11-19-trusted-publishing-amendment` |
+| `_bmad-output/planning-artifacts/architecture/architecture-gov-1-2026-07-19/reviews/review-code-drift-validate-2026-11-29.md` | `../../../implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md#final-revised-runbook-approval-and-completion-receipt--2026-11-17` |
+| `_bmad-output/planning-artifacts/prd-addendum-2026-09-08.md` | `../../references/Hexalith.AI.Tools/hexalith-mcpcli-migration-instructions.md#named-local-tooling-exemptions-120-amendment` |
+| `_bmad-output/planning-artifacts/prd.md` | `../../references/Hexalith.AI.Tools/hexalith-mcpcli-migration-instructions.md#named-local-tooling-exemptions-120-amendment` |
+
+The ignored backup is the owner’s to retain or delete once satisfied. Sofia (`bmad-agent-po`) is the v7 entry point for initiative, epic and story planning. Use `bmad-build` with the next eligible ticket ref, no pulled story file required. Existing standalone intent remains valid build input.
