@@ -11497,9 +11497,13 @@ archived: 2026-12-03
 
 ## Deferred from: DW-1487 review (2026-12-04)
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1487-bound-manifest-artifact-path-checks.md`
-  summary: Convert filesystem races during sealed artifact verification into package diagnostics without aborting validation of later rows.
-  evidence: The validator can raise OSError if a valid artifact disappears or loses read access between the existence, stat, and hash operations. An invalid path is rejected before this stage.
+### DW-2004: Convert filesystem races during sealed artifact verification into package diagnostics without aborting validation of later rows.
+
+origin: migrated from legacy ledger (Deferred from: DW-1487 review (2026-12-04))
+source_spec: `_bmad-output/implementation-artifacts/spec-dw-1487-bound-manifest-artifact-path-checks.md`
+reason: The validator can raise OSError if a valid artifact disappears or loses read access between the existence, stat, and hash operations. An invalid path is rejected before this stage.
+status: done 2026-12-04
+resolution: Convert package and symbol I/O errors to blocking package diagnostics while continuing manifest checks.
 
 ## Deferred from: DW-2002 review (2026-12-04)
 

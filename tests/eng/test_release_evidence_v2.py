@@ -1175,7 +1175,7 @@ class ManifestArtifactPathTests(unittest.TestCase):
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = pathlib.Path(temporary.name)
+        self.root = pathlib.Path(temporary.name).resolve()
 
     def test_invalid_artifact_paths_are_not_probed_or_resolved(self) -> None:
         for schema, directory in ((HELPER.CURRENT_MANIFEST_SCHEMA, "nupkgs"), (HELPER.MANIFEST_SCHEMA, "nupkgs-signed")):
@@ -1325,6 +1325,88 @@ class ManifestArtifactPathTests(unittest.TestCase):
                     invalid = HELPER.manifest_diagnostics(manifest, self.root, enforce_v2=False)
                     self.assertIn("Fixture: sealed artifact checksum does not match on-disk artifact", invalid)
                     self.assertIn("Fixture: sealed symbol checksum does not match on-disk symbol package", invalid)
+
+    def test_artifact_disappearing_before_size_probe_is_a_package_diagnostic(self) -> None:
+        directory = self.root / "nupkgs"
+        directory.mkdir()
+        artifact = directory / "first.nupkg"
+        artifact.write_bytes(b"fixture artifact")
+        real_stat = pathlib.Path.stat
+        real_is_file = pathlib.Path.is_file
+        checked_artifact_type = False
+
+        def is_file(path: pathlib.Path, **kwargs: object) -> bool:
+            nonlocal checked_artifact_type
+            result = real_is_file(path, **kwargs)
+            if path == artifact:
+                checked_artifact_type = True
+            return result
+
+        def stat(path: pathlib.Path, **kwargs: object) -> os.stat_result:
+            if path == artifact and checked_artifact_type:
+                raise FileNotFoundError("fixture filesystem details")
+            return real_stat(path, **kwargs)
+
+        with (
+            unittest.mock.patch.object(pathlib.Path, "is_file", autospec=True, side_effect=is_file),
+            unittest.mock.patch.object(pathlib.Path, "stat", autospec=True, side_effect=stat),
+        ):
+            diagnostics = HELPER.manifest_diagnostics(
+                {"manifest_schema": HELPER.CURRENT_MANIFEST_SCHEMA, "packages": [{
+                    "package_id": "First", "artifact_path": "nupkgs/first.nupkg",
+                }]},
+                self.root,
+                enforce_v2=False,
+            )
+
+        self.assertIn("First: could not read sealed artifact from disk", diagnostics)
+        self.assertNotIn("fixture filesystem details", "\n".join(diagnostics))
+
+    def test_hash_read_errors_preserve_other_diagnostics_and_later_rows(self) -> None:
+        real_sha256 = HELPER.sha256_file
+        for schema, directory in ((HELPER.CURRENT_MANIFEST_SCHEMA, "nupkgs"), (HELPER.MANIFEST_SCHEMA, "nupkgs-signed")):
+            artifact = self.root / directory / "first.nupkg"
+            symbol = self.root / directory / "first.snupkg"
+            later = self.root / directory / "later.nupkg"
+            artifact.parent.mkdir()
+            for path in (artifact, symbol, later):
+                path.write_bytes(b"fixture bytes")
+            manifest = {
+                "manifest_schema": schema,
+                "packages": [{
+                    "package_id": "First",
+                    "artifact_path": f"{directory}/{artifact.name}",
+                    "checksum": "0" * 64,
+                    "symbol_artifact": f"{directory}/{symbol.name}",
+                    "symbol_checksum": "0" * 64,
+                }, {
+                    "package_id": "Later",
+                    "artifact_path": f"{directory}/{later.name}",
+                    "checksum": "0" * 64,
+                }],
+            }
+
+            for unreadable_path, diagnostic, other_diagnostic in (
+                (artifact, "could not read sealed artifact from disk",
+                 "sealed symbol checksum does not match on-disk symbol package"),
+                (symbol, "could not read sealed symbol package from disk",
+                 "sealed artifact checksum does not match on-disk artifact"),
+            ):
+                def hash_file(path: pathlib.Path) -> str:
+                    if path == unreadable_path:
+                        raise PermissionError("fixture filesystem details")
+                    return real_sha256(path)
+
+                with (
+                    self.subTest(schema=schema, path=unreadable_path.name),
+                    unittest.mock.patch.object(HELPER, "sha256_file", side_effect=hash_file),
+                ):
+                    diagnostics = HELPER.manifest_diagnostics(manifest, self.root, enforce_v2=False)
+
+                    self.assertIn(f"First: {diagnostic}", diagnostics)
+                    self.assertIn(f"First: {other_diagnostic}", diagnostics)
+                    self.assertIn("Later: sealed artifact checksum does not match on-disk artifact", diagnostics)
+                    self.assertNotIn("fixture filesystem details", "\n".join(diagnostics))
 
 
 class ReleaseEvidenceCliInputTests(unittest.TestCase):

@@ -45,7 +45,8 @@ from typing import Any, NamedTuple
 # 4.4.3: record accepted fallback approval clock skew in readiness evidence.
 # 4.4.4: reject invalid artifact paths before filesystem inspection.
 # 4.4.5: anchor redaction-scan evidence paths to the documented root and depth.
-__version__ = "4.4.5"
+# 4.4.6: report per-package filesystem failures during sealed artifact verification.
+__version__ = "4.4.6"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -1719,16 +1720,13 @@ def manifest_diagnostics(
             # The validated path has exactly one parent beneath the root. Check it
             # first so an artifact lookup cannot traverse a known symlink or junction.
             # Both checks must use unresolved paths: resolve() follows redirects.
-            directory = root / expected_directory
-            unresolved_candidate = root / normalized_artifact_path
-            if any(path.is_symlink() or _is_reparse_point(path) for path in (directory, unresolved_candidate)):
-                diagnostics.append(f"{row.get('package_id')}: sealed artifact must not be a symlink or NTFS junction")
-                continue
             try:
+                directory = root / expected_directory
+                unresolved_candidate = root / normalized_artifact_path
+                if any(path.is_symlink() or _is_reparse_point(path) for path in (directory, unresolved_candidate)):
+                    diagnostics.append(f"{row.get('package_id')}: sealed artifact must not be a symlink or NTFS junction")
+                    continue
                 artifact = normalize_under_root(root, normalized_artifact_path)
-            except SystemExit as exc:
-                diagnostics.append(f"{row.get('package_id')}: artifact path invalid: {exc}")
-            else:
                 if not artifact.exists():
                     diagnostics.append(f"{row.get('package_id')}: sealed artifact missing on disk")
                 elif not artifact.is_file():
@@ -1737,6 +1735,10 @@ def manifest_diagnostics(
                     diagnostics.append(f"{row.get('package_id')}: sealed artifact must not be empty")
                 elif looks_like_sha256(row.get("checksum")) and sha256_file(artifact) != row.get("checksum"):
                     diagnostics.append(f"{row.get('package_id')}: sealed artifact checksum does not match on-disk artifact")
+            except SystemExit as exc:
+                diagnostics.append(f"{row.get('package_id')}: artifact path invalid: {exc}")
+            except OSError:
+                diagnostics.append(f"{row.get('package_id')}: could not read sealed artifact from disk")
         # REL-3 review BH-1/VG-3/EC-6 (2026-07-18): symbol integrity is part of the
         # seal. A path-shaped symbol_artifact row MUST carry a concrete sealed
         # symbol_checksum; when a root is supplied the on-disk (or downloaded)
@@ -1753,13 +1755,14 @@ def manifest_diagnostics(
                 else:
                     try:
                         symbol_file = normalize_under_root(root, symbol_artifact_value)
-                    except SystemExit as exc:
-                        diagnostics.append(f"{row.get('package_id')}: symbol path invalid: {exc}")
-                    else:
                         if not symbol_file.is_file():
                             diagnostics.append(f"{row.get('package_id')}: sealed symbol package missing on disk")
                         elif sha256_file(symbol_file) != symbol_checksum_value:
                             diagnostics.append(f"{row.get('package_id')}: sealed symbol checksum does not match on-disk symbol package")
+                    except SystemExit as exc:
+                        diagnostics.append(f"{row.get('package_id')}: symbol path invalid: {exc}")
+                    except OSError:
+                        diagnostics.append(f"{row.get('package_id')}: could not read sealed symbol package from disk")
     for field in ["commit_sha", "tag", "run_id", "workflow_ref", "sbom_hash", "benchmark_summary_hash"]:
         if not manifest.get(field):
             diagnostics.append(f"manifest missing {field}")
