@@ -10315,6 +10315,8 @@ resolution: Document the composed test host scope stamps and show the verified g
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-7-provide-reusable-ux-assertions-for-adopters.md`
   summary: Preserve LoadPageEffects named-argument source compatibility while retaining the restored binary constructor.
   evidence: R5-E4: supplying userContextAccessor while omitting the previously optional timeProvider/localizer now yields CS7036 because the seven-parameter overload requires them. This was introduced by an intervening Shell compatibility commit before this run. Owner: FrontComposer Shell maintainer; close after the old source call compiles and both constructor/DI compatibility tests pass.
+  status: done 2026-12-04
+  resolution: Tracked and completed by DW-2025.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-7-provide-reusable-ux-assertions-for-adopters.md`
   summary: Verify structured runtime-log credential context at the written diagnostic artifact boundary.
@@ -11652,3 +11654,11 @@ resolution: Recognize only the correlated, one-use Start over reload in the owni
 - source_spec: `spec-dw-2024.md`
   summary: Preserve the original navigation intent when Leave anyway follows a different form guard’s veto.
   evidence: The existing guard saves only the URL, then calls NavigateTo without the original navigation options. If an unrelated guard vetoes Start over, its ordinary continuation can still prompt the owning dirty form instead of completing the reload. Address intent preservation for multiple guards without weakening their protection.
+
+### DW-2025: Preserve LoadPageEffects named-argument source compatibility while retaining the restored binary constructor.
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `_bmad-output/implementation-artifacts/spec-13-7-provide-reusable-ux-assertions-for-adopters.md`
+reason: R5-E4: supplying userContextAccessor while omitting the previously optional timeProvider/localizer now yields CS7036 because the seven-parameter overload requires them. This was introduced by an intervening Shell compatibility commit before this run. Owner: FrontComposer Shell maintainer; close after the old source call compiles and both constructor/DI compatibility tests pass.
+status: done 2026-12-04
+resolution: Restore the optional clock and localizer for named-context consumers while preserving both binary signatures and fail-closed Shell activation.

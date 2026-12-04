@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 
 using Fluxor;
 
@@ -49,6 +50,8 @@ public sealed class LoadPageEffects {
         : this(state, loader, logger, options, timeProvider, localizer, null) {
     }
 
+    // Optional metadata lets named callers skip the clock and localizer while the required
+    // context argument keeps calls without it bound to the legacy overload.
     /// <summary>Initializes an effect with authenticated page-origin validation.</summary>
     /// <param name="state">Read-only loaded-page state.</param>
     /// <param name="loader">Projection page loader.</param>
@@ -56,14 +59,14 @@ public sealed class LoadPageEffects {
     /// <param name="options">Shell virtualization options.</param>
     /// <param name="timeProvider">Optional time source for elapsed measurement.</param>
     /// <param name="localizer">Optional shell-resources localizer.</param>
-    /// <param name="userContextAccessor">Authenticated tenant and user context.</param>
+    /// <param name="userContextAccessor">Authenticated tenant and user context, or <see langword="null"/>.</param>
     public LoadPageEffects(
         IState<LoadedPageState> state,
         IProjectionPageLoader loader,
         ILogger<LoadPageEffects> logger,
         IOptionsMonitor<FcShellOptions> options,
-        TimeProvider? timeProvider,
-        IStringLocalizer<FcShellResources>? localizer,
+        [Optional, DefaultParameterValue(null)] TimeProvider? timeProvider,
+        [Optional, DefaultParameterValue(null)] IStringLocalizer<FcShellResources>? localizer,
         IUserContextAccessor? userContextAccessor) {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(loader);
