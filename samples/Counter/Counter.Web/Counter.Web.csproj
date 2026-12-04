@@ -18,7 +18,8 @@
     <ProjectReference Include="..\..\..\src\Hexalith.FrontComposer.Shell\Hexalith.FrontComposer.Shell.csproj" />
     <ProjectReference Include="..\Counter.Domain\Counter.Domain.csproj" />
     <ProjectReference Include="..\Counter.Specimens\Counter.Specimens.csproj" />
-    <!-- Story 6-2 T9 — discover [ProjectionTemplate] markers authored in this Razor/Web project. -->
+    <!-- Checkout-only analyzer reference for [ProjectionTemplate] markers in this compilation.
+         For the published SourceTools PackageReference pattern, see README.md. -->
     <ProjectReference Include="..\..\..\src\Hexalith.FrontComposer.SourceTools\Hexalith.FrontComposer.SourceTools.csproj"
                       OutputItemType="Analyzer"
                       PrivateAssets="all"

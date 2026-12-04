@@ -1,4 +1,34 @@
-# Counter FrontComposer Auth Notes
+# Counter FrontComposer sample
+
+## Using SourceTools in your solution
+
+Counter references the SourceTools project so it exercises the analyzer from this checkout.
+SourceTools runs separately in each compilation that declares markers. `Counter.Domain`
+references it for `[Projection]` and `[Command]`. `Counter.Web` and the `Counter.Specimens`
+Razor class library reference it for their own `[ProjectionTemplate]` markers.
+
+In your own solution, use the published package instead of copying the sample's analyzer
+`ProjectReference`. Add it to every project that declares markers, whether that is the domain,
+a Blazor host, or a Razor class library. With central package management, add this versionless
+reference to each project file.
+
+```xml
+<PackageReference Include="Hexalith.FrontComposer.SourceTools" PrivateAssets="all" />
+```
+
+Then add the version to the `ItemGroup` in `Directory.Packages.props`.
+
+```xml
+<PackageVersion Include="Hexalith.FrontComposer.SourceTools" Version="YOUR_FRONT_COMPOSER_VERSION" />
+```
+
+Without central package management, put `Version="YOUR_FRONT_COMPOSER_VERSION"` on the
+`PackageReference` instead. Replace the placeholder with the same release version as your
+other FrontComposer packages. The package supplies the compiler analyzer assets, so no
+`OutputItemType` or `ReferenceOutputAssembly` metadata is needed. `PrivateAssets="all"`
+keeps the analyzer from flowing to downstream projects. See the [complete NuGet setup](../../../docs/tutorials/getting-started.md#use-nuget-packages-in-your-own-solution).
+
+## Authentication notes
 
 The Counter sample keeps `DemoUserContextAccessor` as the default so local development runs without external identity provider credentials. Story 7-2 allows that synthetic `counter-demo` / `demo-user` context only when `FcShellOptions.AllowDemoTenantContext` is enabled by the sample in Development/Test.
 
