@@ -25,7 +25,8 @@ internal sealed class UncooperativeAcceptedContent : HttpContent
     public void FailLate() => _body.TrySetException(new IOException("late optional read fault"));
 
     /// <inheritdoc />
-    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => Task.CompletedTask;
+    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        => SerializeToStreamAsync(stream, context, CancellationToken.None);
 
     /// <inheritdoc />
     protected override bool TryComputeLength(out long length)
@@ -35,16 +36,14 @@ internal sealed class UncooperativeAcceptedContent : HttpContent
     }
 
     /// <inheritdoc />
-    protected override Task<Stream> CreateContentReadStreamAsync() => CreateContentReadStreamAsync(CancellationToken.None);
-
-    /// <inheritdoc />
-    protected override async Task<Stream> CreateContentReadStreamAsync(CancellationToken cancellationToken)
+    protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
     {
         ObservedToken = cancellationToken;
         ReadAttempted.TrySetResult();
         try
         {
-            return await _body.Task.ConfigureAwait(false);
+            using Stream body = await _body.Task.ConfigureAwait(false);
+            await body.CopyToAsync(stream, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {

@@ -9921,9 +9921,13 @@ Reconfirmed existing open items without new ids: AA25-01 (Story 13.4 AM-14 hand-
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
   summary: `FcProjectionFailure` itself is an unchanged visual component with no live role, so direct standalone adopters that omit a separate status owner may not announce failure.
   evidence: BH31-11 (medium): `FcProjectionFailure` itself is an unchanged visual component with no live role, so direct standalone adopters that omit a separate status owner may not announce failure. Generated Story 13.4 consumers mount `FcSurfaceStatus`; standalone adoption needs separate component-contract work.
-- source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
-  summary: `ReadCorrelationIdAsync` parses an optional accepted body without a byte cap, so a fast oversized body can allocate substantial memory even though acceptance is proven.
-  evidence: BH32-01 (medium): `ReadCorrelationIdAsync` parses an optional accepted body without a byte cap, so a fast oversized body can allocate substantial memory even though acceptance is proven. The command-body reader and query-only `MaxResponseBytes` rule predate Story 13.4 (BH11-03 rejected the different claim that this violates the query limit); a command-body size policy needs separate work.
+### DW-2014: `ReadCorrelationIdAsync` parses an optional accepted body without a byte cap, so a fast oversized body can allocate substantial memory even though acceptance is proven.
+
+origin: migrated from legacy ledger (Deferred from: build review of spec-13-4-announce-projection-and-command-state-without-noise.md (2026-10-12, iteration 43))
+source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
+reason: BH32-01 (medium): `ReadCorrelationIdAsync` parses an optional accepted body without a byte cap, so a fast oversized body can allocate substantial memory even though acceptance is proven. The command-body reader and query-only `MaxResponseBytes` rule predate Story 13.4 (BH11-03 rejected the different claim that this violates the query limit); a command-body size policy needs separate work.
+status: done 2026-12-04
+resolution: Bound optional accepted-body reads while preserving header-based acceptance, the original message ID, and the shared recovery deadline.
 - source_spec: `_bmad-output/implementation-artifacts/spec-13-4-announce-projection-and-command-state-without-noise.md`
   summary: The unchanged legacy adapter evicts the oldest buffered preaccept terminal when capacity is one, so Confirmed then Rejected for the same MessageId can deliver Rejected at acceptance.
   evidence: BH32-05 (medium): The unchanged legacy adapter evicts the oldest buffered preaccept terminal when capacity is one, so Confirmed then Rejected for the same MessageId can deliver Rejected at acceptance. This first-terminal defect predates the Story diff and needs separate legacy-adapter correction.

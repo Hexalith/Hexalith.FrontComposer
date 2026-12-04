@@ -840,6 +840,167 @@ public sealed class EventStoreClientTests {
         handler.Bodies.Count.ShouldBe(1);
     }
 
+    [Theory]
+    [InlineData(-1, false)]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(257, false)]
+    public async Task AcceptedCorrelationRecoveryBoundsStreamedBytes(int bytesBeyondLimit, bool withBom)
+    {
+        int responseLength = EventStoreOptions.DefaultMaxResponseBytes + bytesBeyondLimit;
+        using ObservedAcceptedBodyStream stream = new(AcceptedCorrelationBody(responseLength, withBom));
+        using StreamContent content = new(stream);
+        content.Headers.ContentLength.ShouldBeNull();
+        // Command correlation is parsed as UTF-8 despite any media type's charset.
+        content.Headers.ContentType = new("application/json") { CharSet = "utf-16" };
+        using RecordingHandler handler = new(_ => new HttpResponseMessage(HttpStatusCode.Accepted) { Content = content });
+        EventStoreCommandClient sut = AcceptedBodyClient(handler);
+        List<CommandLifecycleObservation> observations = [];
+
+        CommandResult result = await ((ICommandServiceWithLifecycleObservations)sut).DispatchAsync(
+            new ShipOrderCommand(), observations.Add, TestContext.Current.CancellationToken);
+
+        result.Status.ShouldBe(CommandResultStatus.Accepted);
+        result.MessageId.ShouldBe("01HVTESTULID");
+        result.CorrelationId.ShouldBe(bytesBeyondLimit > 0 ? null : "fixture-é");
+        if (bytesBeyondLimit <= 0)
+        {
+            stream.BytesRead.ShouldBe(responseLength);
+        }
+        CommandLifecycleObservation observation = observations.ShouldHaveSingleItem();
+        observation.State.ShouldBe(CommandLifecycleState.Syncing);
+        observation.MessageId.ShouldBe(result.MessageId);
+        handler.Bodies.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task OversizeDeclaredAcceptedBodyIsNeverRead()
+    {
+        using ObservedAcceptedBodyStream stream = new(AcceptedCorrelationBody(64));
+        using StreamContent content = new(stream);
+        content.Headers.ContentLength = EventStoreOptions.DefaultMaxResponseBytes + 1;
+        using RecordingHandler handler = new(_ => new HttpResponseMessage(HttpStatusCode.Accepted) { Content = content });
+        EventStoreCommandClient sut = AcceptedBodyClient(handler);
+
+        CommandResult result = await sut.DispatchAsync(new ShipOrderCommand(), TestContext.Current.CancellationToken);
+
+        result.Status.ShouldBe(CommandResultStatus.Accepted);
+        result.MessageId.ShouldBe("01HVTESTULID");
+        result.CorrelationId.ShouldBeNull();
+        stream.BytesRead.ShouldBe(0);
+        handler.Bodies.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task AcceptedCorrelationHeaderBypassesOptionalBody()
+    {
+        using ObservedAcceptedBodyStream stream = new(AcceptedCorrelationBody(64));
+        using StreamContent content = new(stream);
+        using RecordingHandler handler = new(_ =>
+        {
+            HttpResponseMessage response = new(HttpStatusCode.Accepted) { Content = content };
+            response.Headers.Add("X-Correlation-ID", "fixture-header");
+            return response;
+        });
+        EventStoreCommandClient sut = AcceptedBodyClient(handler);
+
+        CommandResult result = await sut.DispatchAsync(new ShipOrderCommand(), TestContext.Current.CancellationToken);
+
+        result.Status.ShouldBe(CommandResultStatus.Accepted);
+        result.CorrelationId.ShouldBe("fixture-header");
+        stream.BytesRead.ShouldBe(0);
+        handler.Bodies.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task SerializationOnlyAcceptedBodyCannotBufferPastLimit()
+    {
+        int limit = EventStoreOptions.DefaultMaxResponseBytes;
+        using SerializationOnlyAcceptedBodyContent content = new(AcceptedCorrelationBody(limit + 257));
+        content.Headers.ContentLength.ShouldBeNull();
+        using RecordingHandler handler = new(_ => new HttpResponseMessage(HttpStatusCode.Accepted) { Content = content });
+        EventStoreCommandClient sut = AcceptedBodyClient(handler);
+
+        CommandResult result = await sut.DispatchAsync(new ShipOrderCommand(), TestContext.Current.CancellationToken);
+
+        result.Status.ShouldBe(CommandResultStatus.Accepted);
+        result.MessageId.ShouldBe("01HVTESTULID");
+        result.CorrelationId.ShouldBeNull();
+        content.BytesWritten.ShouldBe(limit);
+        handler.Bodies.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task PreviouslyBufferedAcceptedBodyCannotBypassLimit()
+    {
+        int limit = EventStoreOptions.DefaultMaxResponseBytes;
+        using SerializationOnlyAcceptedBodyContent content = new(AcceptedCorrelationBody(limit + 257));
+        await content.LoadIntoBufferAsync(limit + 257, TestContext.Current.CancellationToken);
+        content.Headers.ContentLength = 64;
+        using RecordingHandler handler = new(_ => new HttpResponseMessage(HttpStatusCode.Accepted) { Content = content });
+        EventStoreCommandClient sut = AcceptedBodyClient(handler);
+
+        CommandResult result = await sut.DispatchAsync(new ShipOrderCommand(), TestContext.Current.CancellationToken);
+
+        result.Status.ShouldBe(CommandResultStatus.Accepted);
+        result.CorrelationId.ShouldBeNull();
+        handler.Bodies.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task OversizeAcceptedBodyRecoveryRetriesWithOriginalMessageId()
+    {
+        int limit = EventStoreOptions.DefaultMaxResponseBytes;
+        using SerializationOnlyAcceptedBodyContent first = new(AcceptedCorrelationBody(limit + 257));
+        using ObservedAcceptedBodyStream second = new(AcceptedCorrelationBody(limit));
+        int sends = 0;
+        using RecordingHandler handler = new(_ => new HttpResponseMessage(HttpStatusCode.Accepted)
+        {
+            Content = ++sends == 1 ? first : new StreamContent(second),
+        });
+        EventStoreCommandClient sut = AcceptedBodyClient(handler, retryAttempts: 1);
+        List<CommandLifecycleObservation> observations = [];
+
+        CommandResult result = await ((ICommandServiceWithLifecycleObservations)sut).DispatchAsync(
+            new ShipOrderCommand(), observations.Add, TestContext.Current.CancellationToken);
+
+        result.Status.ShouldBe(CommandResultStatus.Accepted);
+        result.CorrelationId.ShouldBe("fixture-é");
+        first.BytesWritten.ShouldBe(limit);
+        second.BytesRead.ShouldBe(limit);
+        observations.ShouldHaveSingleItem().MessageId.ShouldBe(result.MessageId);
+        handler.Bodies.Count.ShouldBe(2);
+        foreach (string request in handler.Bodies)
+        {
+            using JsonDocument payload = JsonDocument.Parse(request);
+            payload.RootElement.GetProperty("messageId").GetString().ShouldBe(result.MessageId);
+        }
+    }
+
+    private static byte[] AcceptedCorrelationBody(int size, bool withBom = false)
+    {
+        byte[] body = new byte[size];
+        body.AsSpan().Fill((byte)' ');
+        "\uFEFF"u8[..(withBom ? 3 : 0)].CopyTo(body);
+        """{"correlationId":"fixture-é"}"""u8.CopyTo(body.AsSpan(withBom ? 3 : 0));
+        return body;
+    }
+
+    private static EventStoreCommandClient AcceptedBodyClient(RecordingHandler handler, int retryAttempts = 0)
+    {
+        EventStoreOptions options = Options().Value;
+        options.MaxResponseBytes = EventStoreOptions.MinAllowedResponseBytes;
+        return new EventStoreCommandClient(
+            new SingleClientFactory(handler), Microsoft.Extensions.Options.Options.Create(options), new FixedUlidFactory(),
+            new TestUserContextAccessor("acme", "alice"), EventStoreTestSupport.CreateClassifier(),
+            NullLogger<EventStoreCommandClient>.Instance,
+            Microsoft.Extensions.Options.Options.Create(new FcShellOptions
+            {
+                CommandDispatchRetryAttempts = retryAttempts,
+                CommandDispatchRetryDelayMs = 1,
+            }));
+    }
+
     [Fact]
     public async Task DisposedOptionalAcceptedBodyKeepsOriginalAcceptedMessageId()
     {
@@ -1098,6 +1259,12 @@ public sealed class EventStoreClientTests {
         public FailingReadStream() : base(Encoding.UTF8.GetBytes("{}")) { }
 
         public TaskCompletionSource<object> ReadAttempted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
+        {
+            ReadAttempted.TrySetResult(new object());
+            return Task.FromException(new IOException("post-accept body read failed"));
+        }
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) {
             ReadAttempted.TrySetResult(new object());

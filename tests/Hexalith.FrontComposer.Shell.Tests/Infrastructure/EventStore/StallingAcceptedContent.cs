@@ -2,7 +2,7 @@ using System.Net;
 
 namespace Hexalith.FrontComposer.Shell.Tests.Infrastructure.EventStore;
 
-/// <summary>An accepted response body whose stream never arrives until cancelled.</summary>
+/// <summary>An accepted response body whose serialization never finishes until canceled.</summary>
 internal sealed class StallingAcceptedContent : HttpContent {
     /// <summary>Signals that the optional body read began.</summary>
     public TaskCompletionSource<object> ReadAttempted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -11,7 +11,8 @@ internal sealed class StallingAcceptedContent : HttpContent {
     public CancellationToken ObservedToken { get; private set; }
 
     /// <inheritdoc />
-    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => Task.CompletedTask;
+    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        => SerializeToStreamAsync(stream, context, CancellationToken.None);
 
     /// <inheritdoc />
     protected override bool TryComputeLength(out long length) {
@@ -20,13 +21,10 @@ internal sealed class StallingAcceptedContent : HttpContent {
     }
 
     /// <inheritdoc />
-    protected override Task<Stream> CreateContentReadStreamAsync() => CreateContentReadStreamAsync(CancellationToken.None);
-
-    /// <inheritdoc />
-    protected override Task<Stream> CreateContentReadStreamAsync(CancellationToken cancellationToken) {
+    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken) {
         ObservedToken = cancellationToken;
         ReadAttempted.TrySetResult(new object());
-        TaskCompletionSource<Stream> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _ = cancellationToken.Register(() => pending.TrySetCanceled(cancellationToken));
         return pending.Task;
     }

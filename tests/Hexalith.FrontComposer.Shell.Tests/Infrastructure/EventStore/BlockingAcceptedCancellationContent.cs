@@ -6,7 +6,7 @@ namespace Hexalith.FrontComposer.Shell.Tests.Infrastructure.EventStore;
 internal sealed class BlockingAcceptedCancellationContent(bool throwOnCancellation) : HttpContent
 {
     private readonly ManualResetEventSlim _release = new(initialState: false);
-    private readonly TaskCompletionSource<Stream> _body = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _body = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Signals entry into the optional read.</summary>
     public TaskCompletionSource ReadAttempted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -27,7 +27,8 @@ internal sealed class BlockingAcceptedCancellationContent(bool throwOnCancellati
     public void ReleaseCancellation() => _release.Set();
 
     /// <inheritdoc />
-    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => Task.CompletedTask;
+    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        => SerializeToStreamAsync(stream, context, CancellationToken.None);
 
     /// <inheritdoc />
     protected override bool TryComputeLength(out long length)
@@ -37,10 +38,7 @@ internal sealed class BlockingAcceptedCancellationContent(bool throwOnCancellati
     }
 
     /// <inheritdoc />
-    protected override Task<Stream> CreateContentReadStreamAsync() => CreateContentReadStreamAsync(CancellationToken.None);
-
-    /// <inheritdoc />
-    protected override async Task<Stream> CreateContentReadStreamAsync(CancellationToken cancellationToken)
+    protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
     {
         ObservedToken = cancellationToken;
         using CancellationTokenRegistration registration = cancellationToken.Register(() =>
@@ -63,7 +61,7 @@ internal sealed class BlockingAcceptedCancellationContent(bool throwOnCancellati
         ReadAttempted.TrySetResult();
         try
         {
-            return await _body.Task.ConfigureAwait(false);
+            await _body.Task.ConfigureAwait(false);
         }
         finally
         {

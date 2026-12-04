@@ -39,6 +39,9 @@ public sealed class EventStoreCommandClient(
     TimeProvider? timeProvider = null) : ICommandServiceWithLifecycle, ICommandServiceWithLifecycleObservations {
     internal const string HttpClientName = "Hexalith.FrontComposer.EventStore.Commands";
 
+    // Correlation recovery has a fixed budget independent of the configured query limit.
+    private const int MaxAcceptedCorrelationBodyBytes = EventStoreOptions.DefaultMaxResponseBytes;
+
     private readonly IFrontComposerTenantContextAccessor _tenantContextAccessor = tenantContextAccessor
         ?? new FrontComposerTenantContextAccessor(userContextAccessor, () => shellOptions?.Value ?? new FcShellOptions(), logger);
 
@@ -465,7 +468,22 @@ public sealed class EventStoreCommandClient(
         }
 
         try {
+            // A custom HttpContent's default ReadAsStreamAsync can serialize the entire
+            // body first. Bound application buffering before requesting a stream.
+            if (response.Content.Headers.ContentLength > MaxAcceptedCorrelationBodyBytes)
+            {
+                throw new InvalidOperationException("EventStore accepted command response exceeded the optional correlation body limit.");
+            }
+
+            await response.Content.LoadIntoBufferAsync(MaxAcceptedCorrelationBodyBytes, cancellationToken).ConfigureAwait(false);
             using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            // A custom handler may have already buffered the body or cached a read stream.
+            // Only parse an inspectable stream whose remaining bytes fit the same limit.
+            if (!stream.CanSeek || stream.Length - stream.Position > MaxAcceptedCorrelationBodyBytes)
+            {
+                throw new InvalidOperationException("EventStore could not read the buffered accepted command response within the optional correlation body limit.");
+            }
+
             using JsonDocument document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
             if (document.RootElement.ValueKind != JsonValueKind.Object) {
                 throw new JsonException("The accepted response body has no object envelope.");
