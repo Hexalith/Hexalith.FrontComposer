@@ -10474,6 +10474,8 @@ archived: 2026-12-03
 - source_spec: `_bmad-output/implementation-artifacts/spec-epic-13-retrospective-follow-through.md`
   summary: Verify and correct overlapping route-focus import ownership.
   evidence: BH-1/EC-1: baseline and current awaited import can overwrite the first module when two renders overlap; compiled probe at /tmp/fc-edge-import-xyv699j0 observed disposal counts 0/1. Preserve the completed R-1 held-import/disposal fix; prove acquisition and cleanup across overlapping renders before changing ownership.
+  status: done 2026-12-04
+  resolution: Tracked and completed by DW-2020.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-epic-13-retrospective-follow-through.md`
   summary: Assess owner-scoped cancellation of already queued route-heading browser work.
@@ -11598,3 +11600,11 @@ reason: R5-E5: the observer filters out aria-describedby and observes text only 
 status: done 2026-12-04
 resolution: Keep the native input description in sync with IDREF and referenced-text changes. Rebind the external observer and prevent detached callbacks from reviving old subscriptions.
 prior-evidence: status: partially-resolved reconciled_at: c2b925bae1c9b3bfa8c3a4698ad0104de02ed5a4 reconciliation: "External c2b925bae1c9b3bfa8c3a4698ad0104de02ed5a4 observes external description text present at registration. Remaining: aria-describedby changes and new/replaced referenced elements do not refresh synchronization/subscriptions; native browser proof remains absent."
+
+### DW-2020: Verify and correct overlapping route-focus import ownership
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `_bmad-output/implementation-artifacts/spec-epic-13-retrospective-follow-through.md`
+reason: BH-1/EC-1: baseline and current awaited import can overwrite the first module when two renders overlap; compiled probe at /tmp/fc-edge-import-xyv699j0 observed disposal counts 0/1. Preserve the completed R-1 held-import/disposal fix; prove acquisition and cleanup across overlapping renders before changing ownership.
+status: done 2026-12-04
+resolution: Keep one in-flight focus module import per renderer owner, focus the newest route, and preserve retries and balanced disposal.

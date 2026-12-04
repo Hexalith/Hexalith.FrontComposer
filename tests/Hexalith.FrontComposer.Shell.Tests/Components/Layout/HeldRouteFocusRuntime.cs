@@ -2,11 +2,17 @@ using Microsoft.JSInterop;
 
 namespace Hexalith.FrontComposer.Shell.Tests.Components.Layout;
 
-/// <summary>Holds a focus-module import across component disposal.</summary>
+/// <summary>Holds distinct focus-module imports across renders and disposal.</summary>
 internal sealed class HeldRouteFocusRuntime : IJSRuntime
 {
-    /// <summary>Gets the pending import controlled by the test.</summary>
+    /// <summary>Gets the first pending import controlled by the test.</summary>
     public TaskCompletionSource<IJSObjectReference> Import { get; } = new();
+
+    /// <summary>Gets the distinct result for the second import attempt.</summary>
+    public TaskCompletionSource<IJSObjectReference> SecondImport { get; } = new();
+
+    /// <summary>Gets the number of import requests made by the component.</summary>
+    public int ImportAttempts { get; private set; }
 
     /// <inheritdoc />
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Blazor", "BL0016", Justification = "Test-only JS fake forwarding; faults and cancellation must propagate unchanged so the component or service caller handles them under test.")]
@@ -23,6 +29,10 @@ internal sealed class HeldRouteFocusRuntime : IJSRuntime
     }
 
     /// <inheritdoc />
-    public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
-        => (TValue)await Import.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+    {
+        ImportAttempts++;
+        Task<IJSObjectReference> result = ImportAttempts == 1 ? Import.Task : SecondImport.Task;
+        return new((Task<TValue>)(object)result.WaitAsync(cancellationToken));
+    }
 }

@@ -13,6 +13,7 @@ public sealed partial class FcRouteFocus : ComponentBase, IAsyncDisposable
 {
     private const string FocusModulePath = "./_content/Hexalith.FrontComposer.Shell/js/fc-focus.js";
     private IJSObjectReference? _focusModule;
+    private bool _importingFocusModule;
     private DotNetObjectReference<FcRouteFocus>? _selfReference;
     private string? _failedRouteKey;
     private long _failedAttemptVersion = -1;
@@ -50,13 +51,24 @@ public sealed partial class FcRouteFocus : ComponentBase, IAsyncDisposable
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_disposed || !FocusHeading) return;
+        if (_disposed || !FocusHeading || _importingFocusModule) return;
 
         try
         {
             if (_focusModule is null)
             {
-                IJSObjectReference module = await JS.InvokeAsync<IJSObjectReference>("import", FocusModulePath);
+                // Renderer callbacks can interleave while import awaits. The owner of that
+                // import resumes with the latest route; other renders must not acquire again.
+                _importingFocusModule = true;
+                IJSObjectReference module;
+                try
+                {
+                    module = await JS.InvokeAsync<IJSObjectReference>("import", FocusModulePath);
+                }
+                finally
+                {
+                    _importingFocusModule = false;
+                }
                 if (_disposed)
                 {
                     await DisposeModuleAsync(module);
@@ -64,6 +76,7 @@ public sealed partial class FcRouteFocus : ComponentBase, IAsyncDisposable
                 }
 
                 _focusModule = module;
+                if (!FocusHeading) return;
             }
             if (_showUnavailable)
             {

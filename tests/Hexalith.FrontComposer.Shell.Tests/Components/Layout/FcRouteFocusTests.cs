@@ -85,6 +85,77 @@ public sealed class FcRouteFocusTests : LayoutComponentTestBase
     }
 
     [Fact]
+    public async Task OverlappingRendersImportOnceAndFocusTheLatestRoute()
+    {
+        HeldRouteFocusRuntime runtime = new();
+        Services.AddSingleton<IJSRuntime>(runtime);
+        RecordingRouteFocusModule module = new();
+        RecordingRouteFocusModule duplicateModule = new();
+        IRenderedComponent<FcRouteFocus> cut = Render<FcRouteFocus>(parameters =>
+            parameters.Add(focus => focus.RouteKey, "/first"));
+
+        cut.Render(parameters => parameters.Add(focus => focus.RouteKey, "/second"));
+        await cut.InvokeAsync(() => runtime.Import.SetResult(module));
+        await module.FocusStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        await cut.InvokeAsync(() => runtime.SecondImport.SetResult(duplicateModule));
+        await cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+
+        runtime.ImportAttempts.ShouldBe(1);
+        module.FocusedRoute.ShouldBe("/second");
+        module.FocusCalls.ShouldBe(1);
+        module.DisposalCount.ShouldBe(1);
+        duplicateModule.FocusCalls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task DisablingHeadingDuringImportDefersFocusUntilReenabled()
+    {
+        HeldRouteFocusRuntime runtime = new();
+        Services.AddSingleton<IJSRuntime>(runtime);
+        RecordingRouteFocusModule module = new();
+        IRenderedComponent<FcRouteFocus> cut = Render<FcRouteFocus>();
+        cut.Render(parameters => parameters.Add(focus => focus.FocusHeading, false));
+
+        await cut.InvokeAsync(() => runtime.Import.SetResult(module));
+        module.FocusCalls.ShouldBe(0);
+        cut.Render(parameters => parameters.Add(focus => focus.FocusHeading, true));
+        await module.FocusStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+
+        runtime.ImportAttempts.ShouldBe(1);
+        module.FocusCalls.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task FailedImportSettlesOwnedActivationAndAllowsAnotherRenderToRetry()
+    {
+        HeldRouteFocusRuntime runtime = new();
+        Services.AddSingleton<IJSRuntime>(runtime);
+        NavigationManager navigation = Services.GetRequiredService<NavigationManager>();
+        NavigationFailureNotifier failure = Services.GetRequiredService<NavigationFailureNotifier>();
+        navigation.NavigateTo("/parties");
+        failure.ConfirmRoute(navigation.Uri);
+        string previousRoute = navigation.Uri;
+        navigation.NavigateTo("/accounting");
+        failure.BeginAttempt(navigation.Uri);
+        Task<bool> pending = failure.PrepareRouteConfirmation(navigation.Uri);
+        IRenderedComponent<FcRouteFocus> cut = Render<FcRouteFocus>(parameters => parameters.Add(focus => focus.RouteKey, navigation.Uri));
+
+        await cut.InvokeAsync(() => runtime.Import.SetException(new JSException("first import failed")));
+        (await pending.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken)).ShouldBeFalse();
+        navigation.Uri.ShouldBe(previousRoute);
+
+        RecordingRouteFocusModule module = new();
+        cut.Render(parameters => parameters.Add(focus => focus.RouteKey, navigation.Uri));
+        await cut.InvokeAsync(() => runtime.SecondImport.SetResult(module));
+        await module.FocusStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        await cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+
+        runtime.ImportAttempts.ShouldBe(2);
+        module.FocusedRoute.ShouldBe(previousRoute);
+        module.DisposalCount.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task RepeatedDisposalPreservesAnotherMountedOwnersRouteConfirmation()
     {
         NavigationManager navigation = Services.GetRequiredService<NavigationManager>();

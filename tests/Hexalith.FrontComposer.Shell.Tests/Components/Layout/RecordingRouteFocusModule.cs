@@ -8,6 +8,9 @@ internal sealed class RecordingRouteFocusModule : IJSObjectReference
     /// <summary>Gets the number of focus invocations.</summary>
     public int FocusCalls { get; private set; }
 
+    /// <summary>Gets the route of the last heading focus invocation.</summary>
+    public string? FocusedRoute { get; private set; }
+
     /// <summary>Gets the number of disposal invocations.</summary>
     public int DisposalCount { get; private set; }
 
@@ -41,6 +44,10 @@ internal sealed class RecordingRouteFocusModule : IJSObjectReference
     public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
     {
         FocusCalls++;
+        if (identifier == "focusRouteHeading")
+        {
+            FocusedRoute = (string)args![0]!;
+        }
         FocusStarted.TrySetResult();
         if (FocusCompletion is not null) await FocusCompletion.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         return default!;
