@@ -11533,6 +11533,10 @@ reason: The existing test sleeps for two milliseconds before comparing identifie
 status: done 2026-12-04
 resolution: Use controlled UTC timestamps and opposing verified entropy in the public ULID generation test without sleeping.
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-dw-1483-anchor-release-evidence-matching.md`
-  summary: Align prepared attestation inputs with classification redaction coverage and require an explicit diagnostic for a missing selected bundle.
-  evidence: The preparation CLI accepts a normalized bundle path independently of scanner layout, and classification does not confirm that the selected file still exists. Separately reconcile eligible placement and verify read failures without relaxing existing bounds.
+### DW-2010: Align prepared attestation inputs with classification redaction coverage and require an explicit diagnostic for a missing selected bundle.
+
+origin: migrated from legacy ledger (Deferred from: DW-2002 review (2026-12-04))
+source_spec: `_bmad-output/implementation-artifacts/spec-dw-1483-anchor-release-evidence-matching.md`
+reason: The preparation CLI accepts a normalized bundle path independently of scanner layout, and classification does not confirm that the selected file still exists. Separately reconcile eligible placement and verify read failures without relaxing existing bounds.
+status: done 2026-12-04
+resolution: Require canonical, bounded selected-bundle coverage during preparation and both live classification routes, with explicit blockers for missing or unscannable bundles.

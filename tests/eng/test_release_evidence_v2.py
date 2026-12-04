@@ -547,6 +547,17 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(package.read_bytes()).hexdigest(), payload["packages"][0]["checksum"])
         self.assertFalse(diagnostics.exists())
 
+        bundle = self.root / "release-evidence/attestations/run/selected.json"
+        bundle.parent.mkdir(parents=True)
+        bundle.write_bytes(b'{"fixture":"attestation"}')
+        relative_bundle = bundle.relative_to(self.root).as_posix()
+        attested = _run(*prepare_command, "--attestation-status", "attested", "--attestation-bundle", relative_bundle,
+                        cwd=REPOSITORY_ROOT)
+        self.assertEqual(0, attested.returncode, attested.stdout + attested.stderr)
+        attested_manifest = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual({"path": relative_bundle, "sha256": hashlib.sha256(bundle.read_bytes()).hexdigest()},
+                         attested_manifest["attestation_bundle"])
+
         sealed = self.root / "release-evidence/current-sealed-manifest.json"
         seal = _run(
             "python3",
@@ -577,6 +588,7 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
         )
         self.assertEqual(0, live.returncode, live.stdout + live.stderr)
         self.assertNotIn("cannot resolve the candidate Builds gitlink", live.stdout + live.stderr)
+        self._assert_attestation_scan_on_both_classification_routes(sealed, bundle)
         self._assert_stale_helper_bytes_only_pass_offline(output)
 
         for artifact in (package, symbol):
@@ -595,6 +607,50 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
                 write_archive(artifact, version)
                 row["sha256"] = hashlib.sha256(artifact.read_bytes()).hexdigest()
                 _write_json(checksums, rows)
+
+    def _assert_attestation_scan_on_both_classification_routes(self, sealed: pathlib.Path, bundle: pathlib.Path) -> None:
+        evidence_root = sealed.parent
+        inventory = evidence_root / "package-inventory.json"
+        _write_json(inventory, {**json.loads(inventory.read_text(encoding="utf-8")), "status": "valid"})
+        _write_json(evidence_root / "release-verification.json", {"status": "valid"})
+        results = evidence_root / "test-results.json"
+        _write_json(results, {"status": "valid", "test_count": 1, "trx_present": True})
+        source = self.root / "typed-evidence.json"
+        fixtures = REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json"
+        evidence = json.loads(fixtures.read_text(encoding="utf-8"))["base_evidence"]
+        evidence["manifest"] = json.loads(sealed.read_text(encoding="utf-8"))
+        _write_json(source, evidence)
+        output = self.root / "decision.json"
+        command = (
+            "python3", str(REPOSITORY_ROOT / "eng/release_evidence.py"), "classify-release", "--require-publishable",
+            "--root", str(self.root), "--evidence-root", str(evidence_root), "--output", str(output),
+        )
+        raw_inputs = (
+            "--manifest", str(sealed), "--test-results", str(results), "--attestation-status", "attested",
+            "--event-name", "workflow_dispatch", "--ref", "refs/heads/main", "--ref-protected", "true",
+            "--run-attempt", "1", "--concurrent-same-version", "false", "--semantic-release-state", "matches",
+            "--owner-approved", "true", "--approver", "fixture-owner", "--approval-mechanism", "fixture",
+        )
+        original = bundle.read_bytes()
+        for state, content in (("present", original), ("unsafe", b'{"fixture":"/home/synthetic/evidence"}'), ("missing", None)):
+            if content is None:
+                bundle.unlink()
+            else:
+                bundle.write_bytes(content)
+            for mode, inputs in (("raw", raw_inputs), ("typed", ("--evidence", str(source)))):
+                with self.subTest(state=state, mode=mode):
+                    classified = _run(*command, *inputs, cwd=REPOSITORY_ROOT)
+                    good = state == "present"
+                    self.assertEqual(0 if good else 1, classified.returncode, classified.stdout + classified.stderr)
+                    decision = json.loads(output.read_text(encoding="utf-8"))
+                    self.assertEqual(good, decision["publish_authorized"], decision)
+                    blockers = decision["grouped_reasons"]["blocking"]
+                    if state == "missing":
+                        self.assertTrue(any("selected attestation bundle is missing" in item for item in blockers), blockers)
+                    if state == "unsafe":
+                        self.assertNotIn("/home/synthetic/evidence", classified.stderr + output.read_text(encoding="utf-8"))
+                        self.assertTrue(any("redaction" in item and "unsafe" in item for item in blockers), blockers)
+        bundle.write_bytes(original)
 
     def test_offline_accepts_structural_graph_but_live_rejects_exact_graph_drift(self) -> None:
         _, sealed = self._prepare()
@@ -2495,6 +2551,34 @@ class BuildsExecutionInventoryExclusionTests(unittest.TestCase):
 
 
 class BoundedEvidencePathsTests(unittest.TestCase):
+    @staticmethod
+    def _release_check_inputs(root: pathlib.Path, selected_path: str) -> tuple[argparse.Namespace, dict]:
+        evidence = root / "release-evidence"
+        evidence.mkdir(exist_ok=True)
+        for filename in ("package-inventory.json", "release-verification.json"):
+            (evidence / filename).write_text('{"status":"valid"}', encoding="utf-8")
+        manifest = {"attestation_bundle": {"path": selected_path, "sha256": "a" * 64}}
+        return argparse.Namespace(
+            evidence_root=str(evidence),
+            root=str(root),
+            test_status="valid",
+            inventory_status="missing",
+            paths_status="missing",
+            redaction_status="missing",
+            helper_state="missing",
+            raw_evidence="",
+            sbom_status="missing",
+            checksums_status="missing",
+            release_definition_drift=False,
+            post_seal_artifact_mutation=False,
+            test_count=1,
+            trx_present=True,
+            concurrent_same_version=False,
+            dry_run_side_effect_attempt=False,
+            recursive_submodule_command=False,
+            semantic_release_state="ready",
+        ), manifest
+
     def test_scanner_reads_only_the_documented_root_relative_evidence(self) -> None:
         files = {
             "release-readiness.json": "root readiness",
@@ -2541,41 +2625,175 @@ class BoundedEvidencePathsTests(unittest.TestCase):
             bundle = bundles / "selected.json"
             bundle.write_text("explicitly selected attestation", encoding="utf-8")
             (bundles / "tool-output.json").write_text("unrelated tooling output", encoding="utf-8")
-            readiness_text = '{"status":"valid"}'
-            for filename in ("package-inventory.json", "release-verification.json"):
-                (evidence / filename).write_text(readiness_text, encoding="utf-8")
-            manifest = {
-                "attestation_bundle": {
-                    "path": bundle.relative_to(root).as_posix(),
-                    "sha256": hashlib.sha256(bundle.read_bytes()).hexdigest(),
-                },
-            }
-            args = argparse.Namespace(
-                evidence_root=str(evidence),
-                root=str(root),
-                test_status="valid",
-                inventory_status="missing",
-                paths_status="missing",
-                redaction_status="missing",
-                helper_state="missing",
-                raw_evidence="",
-                sbom_status="missing",
-                checksums_status="missing",
-                release_definition_drift=False,
-                post_seal_artifact_mutation=False,
-                test_count=1,
-                trx_present=True,
-                concurrent_same_version=False,
-                dry_run_side_effect_attempt=False,
-                recursive_submodule_command=False,
-                semantic_release_state="ready",
-            )
+            args, manifest = self._release_check_inputs(root, bundle.relative_to(root).as_posix())
             with unittest.mock.patch.object(HELPER, "contains_dangerous_evidence", return_value=False) as redaction:
-                HELPER.derive_release_checks(args, manifest, {})
+                checks, _ = HELPER.derive_release_checks(args, manifest, {})
 
+        self.assertEqual("success", checks["helper_state"])
         redaction.assert_called_once()
+        readiness_text = '{"status":"valid"}'
         self.assertCountEqual([readiness_text, readiness_text, "explicitly selected attestation"],
                               redaction.call_args.args[0].splitlines())
+
+    def test_preparation_and_classification_reject_an_out_of_layout_bundle(self) -> None:
+        for selected in ("release-evidence/other/bundle.json", "release-evidence/attestations/bundle.txt",
+                         "release-evidence-but-not/attestations/bundle.json"):
+            with self.subTest(selected=selected), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                bundle = root / selected
+                bundle.parent.mkdir(parents=True)
+                bundle.write_text('{"fixture":"attestation"}', encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "under release-evidence/attestations"):
+                    HELPER._prepare_attestation_bundle(root, selected)
+
+                args, manifest = self._release_check_inputs(root, selected)
+                checks, diagnostics = HELPER.derive_release_checks(args, manifest, {})
+
+                self.assertEqual("partial", checks["helper_state"])
+                self.assertTrue(any("selected attestation bundle must have a valid digest" in item for item in diagnostics), diagnostics)
+
+    def test_release_checks_fail_if_the_selected_bundle_is_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            args, manifest = self._release_check_inputs(pathlib.Path(tmp), "release-evidence/attestations/nested/missing.json")
+            with self.assertRaisesRegex(ValueError, "bundle evidence is missing"):
+                HELPER._prepare_attestation_bundle(pathlib.Path(tmp), manifest["attestation_bundle"]["path"])
+
+            checks, diagnostics = HELPER.derive_release_checks(args, manifest, {})
+
+            self.assertEqual("partial", checks["helper_state"])
+            self.assertIn("selected attestation bundle is missing, empty, or could not be read by the redaction scan", diagnostics)
+
+    def test_release_checks_fail_if_the_selected_bundle_cannot_be_read(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            selected = "release-evidence/attestations/nested/unreadable.json"
+            bundle = root / selected
+            bundle.parent.mkdir(parents=True)
+            bundle.write_text('{"fixture":"attestation"}', encoding="utf-8")
+            args, manifest = self._release_check_inputs(root, selected)
+            original_read = pathlib.Path.read_text
+
+            def read_text(path: pathlib.Path, *args, **kwargs):
+                if path == bundle:
+                    raise PermissionError("fixture access denied")
+                return original_read(path, *args, **kwargs)
+
+            with unittest.mock.patch.object(pathlib.Path, "read_text", autospec=True, side_effect=read_text):
+                checks, diagnostics = HELPER.derive_release_checks(args, manifest, {})
+
+            self.assertEqual("partial", checks["helper_state"])
+            self.assertIn("selected attestation bundle is missing, empty, or could not be read by the redaction scan", diagnostics)
+            self.assertTrue(any("unreadable.json: unable to read evidence file" in item for item in diagnostics), diagnostics)
+
+    def test_preparation_and_classification_reject_linked_bundles(self) -> None:
+        for linked_directory in (False, True):
+            with self.subTest(linked_directory=linked_directory), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                selected = "release-evidence/attestations/linked/bundle.json"
+                args, manifest = self._release_check_inputs(root, selected)
+                real = root / "release-evidence/attestations/real/bundle.json"
+                real.parent.mkdir(parents=True)
+                real.write_text('{"fixture":"attestation"}', encoding="utf-8")
+                link = root / selected
+                try:
+                    if linked_directory:
+                        link.parent.symlink_to(real.parent, target_is_directory=True)
+                    else:
+                        link.parent.mkdir()
+                        link.symlink_to(real)
+                except (NotImplementedError, OSError) as exc:
+                    self.skipTest(f"cannot create fixture symlink on this system: {exc}")
+                with self.assertRaisesRegex(ValueError, "must not use a symlink or junction"):
+                    HELPER._prepare_attestation_bundle(root, selected)
+
+                checks, diagnostics = HELPER.derive_release_checks(args, manifest, {})
+
+                self.assertEqual("partial", checks["helper_state"])
+                self.assertIn("selected attestation bundle is missing, empty, or could not be read by the redaction scan", diagnostics)
+                self.assertTrue(any("skipped symlinked or junction evidence" in item for item in diagnostics), diagnostics)
+
+    def test_release_checks_reject_a_linked_evidence_root(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            selected = "actual-evidence/attestations/bundle.json"
+            args, manifest = self._release_check_inputs(root, selected)
+            evidence = pathlib.Path(args.evidence_root)
+            actual = evidence.rename(root / "actual-evidence")
+            bundle = root / selected
+            bundle.parent.mkdir()
+            bundle.write_text('{"fixture":"attestation"}', encoding="utf-8")
+            try:
+                evidence.symlink_to(actual, target_is_directory=True)
+            except (NotImplementedError, OSError) as exc:
+                self.skipTest(f"cannot create fixture symlink on this system: {exc}")
+            with self.assertRaisesRegex(ValueError, "must not use a symlink or junction"):
+                HELPER._prepare_attestation_bundle(root, "release-evidence/attestations/bundle.json")
+
+            with unittest.mock.patch.object(HELPER, "evidence_status_file") as evidence_status:
+                checks, diagnostics = HELPER.derive_release_checks(args, manifest, {})
+
+            self.assertEqual("partial", checks["helper_state"])
+            self.assertIn("skipped symlinked or junction evidence root", diagnostics)
+            evidence_status.assert_not_called()
+
+    def test_selected_bundle_cannot_use_an_alternative_evidence_root(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            selected = "other-evidence/attestations/bundle.json"
+            args, manifest = self._release_check_inputs(root, selected)
+            evidence = pathlib.Path(args.evidence_root).rename(root / "other-evidence")
+            args.evidence_root = str(evidence)
+            bundle = root / selected
+            bundle.parent.mkdir()
+            bundle.write_text('{"fixture":"attestation"}', encoding="utf-8")
+
+            checks, diagnostics = HELPER.derive_release_checks(args, manifest, {})
+
+            self.assertEqual("partial", checks["helper_state"])
+            self.assertIn("selected attestation bundle requires --evidence-root to be the release-evidence directory under --root", diagnostics)
+
+    def test_preparation_does_not_normalize_noncanonical_components_or_choose_casing_aliases(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            bundle = root / "release-evidence/attestations/Nested/Selected.json"
+            bundle.parent.mkdir(parents=True)
+            bundle.write_bytes(b'{"fixture":"attestation"}')
+            for rejected in ("./release-evidence/attestations/Nested/Selected.json",
+                             "release-evidence/attestations//Nested/Selected.json",
+                             "release-evidence/attestations/Nested/./Selected.json",
+                             "release-evidence/attestations/nested/Selected.json",
+                             "release-evidence/attestations/Nested/selected.json"):
+                with self.subTest(path=rejected), self.assertRaisesRegex(ValueError, "normalized|exact spelling"):
+                    HELPER._prepare_attestation_bundle(root, rejected)
+            self.assertEqual(bundle.relative_to(root).as_posix(),
+                             HELPER._prepare_attestation_bundle(root, bundle.relative_to(root).as_posix())["path"])
+
+    def test_release_checks_reject_a_selection_without_an_evidence_root(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            args, manifest = self._release_check_inputs(pathlib.Path(tmp), "release-evidence/attestations/bundle.json")
+            args.evidence_root = ""
+            args.helper_state = "success"
+
+            checks, diagnostics = HELPER.derive_release_checks(args, manifest, {})
+
+            self.assertEqual("partial", checks["helper_state"])
+            self.assertIn("selected attestation bundle cannot be scanned without --evidence-root", diagnostics)
+
+    def test_a_bundle_over_the_redaction_cap_is_not_prepared_or_scanned(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(HELPER, "_EVIDENCE_MAX_BYTES", 128):
+            root = pathlib.Path(tmp)
+            selected = "release-evidence/attestations/bundle.json"
+            args, manifest = self._release_check_inputs(root, selected)
+            bundle = root / selected
+            bundle.parent.mkdir()
+            bundle.write_bytes(b" " * 129)
+            with self.assertRaisesRegex(ValueError, "evidence exceeds the redaction scan's 128-byte limit"):
+                HELPER._prepare_attestation_bundle(root, selected)
+
+            checks, diagnostics = HELPER.derive_release_checks(args, manifest, {})
+
+            self.assertEqual("partial", checks["helper_state"])
+            self.assertTrue(any("skipped oversized evidence file" in item for item in diagnostics), diagnostics)
 
 
 if __name__ == "__main__":

@@ -46,7 +46,8 @@ from typing import Any, NamedTuple
 # 4.4.4: reject invalid artifact paths before filesystem inspection.
 # 4.4.5: anchor redaction-scan evidence paths to the documented root and depth.
 # 4.4.6: report per-package filesystem failures during sealed artifact verification.
-__version__ = "4.4.6"
+# 4.4.7: require the selected attestation bundle to be covered by the redaction scan.
+__version__ = "4.4.7"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -1859,6 +1860,7 @@ def evidence_status_file(path: pathlib.Path) -> tuple[str, list[str]]:
 
 
 _EVIDENCE_MAX_BYTES = 1024 * 1024
+_RELEASE_EVIDENCE_DIRECTORY = "release-evidence"
 
 
 def _is_reparse_point(path: pathlib.Path) -> bool:
@@ -1878,30 +1880,70 @@ def _is_user_facing_evidence_file(
     parts = rel_path.parts
     if len(parts) < 2:
         return rel_path.name in USER_FACING_EVIDENCE_FILES
-    if not rel_path.name.endswith(".json"):
-        return False
     # CycloneDX output can span project and framework subdirectories. Keep direct
     # attestation JSON and an exact manifest-selected nested bundle, not other tooling JSON.
+    if parts[0] == "sbom":
+        return rel_path.name.endswith(".json")
     # Compare parts because Windows path equality would fold the casing of distinct files.
     selected = selected_attestation is not None and parts == selected_attestation.parts
-    return parts[0] == "sbom" or (parts[0] == "attestations" and (len(parts) == 2 or selected))
+    return _is_attestation_bundle_path(rel_path) and (len(parts) == 2 or selected)
 
 
-def _relative_selected_attestation(
-    manifest: dict[str, Any],
-    root: pathlib.Path,
-    evidence_root: pathlib.Path,
-) -> pathlib.Path | None:
-    bundle = manifest.get("attestation_bundle") if isinstance(manifest, dict) else None
-    if not isinstance(bundle, dict) or not _valid_path(bundle.get("path")) or not _valid_sha256(bundle.get("sha256")):
+def _is_attestation_bundle_path(path: pathlib.PurePath) -> bool:
+    return len(path.parts) >= 2 and path.parts[0] == "attestations" and path.name.endswith(".json")
+
+
+def _relative_attestation_path(value: Any) -> pathlib.PurePosixPath | None:
+    if not _valid_path(value):
         return None
-    # Manifest paths are relative to the preparation root. Resolve the configured
-    # roots, not the bundle: filesystem checks on the original evidence entry still apply.
+    parts = pathlib.PurePosixPath(value).parts
+    if parts[0] != _RELEASE_EVIDENCE_DIRECTORY:
+        return None
+    relative = pathlib.PurePosixPath(*parts[1:])
+    return relative if _is_attestation_bundle_path(relative) else None
+
+
+def _evidence_root_diagnostic(root: pathlib.Path) -> str | None:
     try:
-        bundle_path = root.resolve().joinpath(*pathlib.PurePosixPath(bundle["path"]).parts)
-        return bundle_path.relative_to(evidence_root.resolve())
-    except (OSError, RuntimeError, ValueError):
-        return None
+        if root.is_symlink() or _is_reparse_point(root):
+            return "skipped symlinked or junction evidence root"
+    except OSError:
+        return "unable to inspect evidence root for the redaction scan"
+    return None
+
+
+def _has_exact_child(parent: pathlib.Path, name: str) -> bool:
+    # Existence alone allows casing aliases (and on Windows, other aliases)
+    # that will not match the path components emitted by the scanner's walk.
+    return any(child.name == name for child in parent.iterdir())
+
+
+def _read_classification_evidence(
+    root: pathlib.Path,
+    evidence_root: pathlib.Path | None,
+    bundle: Any,
+) -> tuple[str, list[str]]:
+    if bundle is None or bundle is False:
+        return read_bounded_evidence(evidence_root) if evidence_root is not None else ("", [])
+    if evidence_root is None:
+        return "", ["selected attestation bundle cannot be scanned without --evidence-root"]
+    # Compare lexical absolute paths. Resolving a filesystem alias would let a
+    # different evidence directory masquerade as the one used by preparation.
+    canonical = pathlib.Path(os.path.abspath(root)) / _RELEASE_EVIDENCE_DIRECTORY
+    if pathlib.Path(os.path.abspath(evidence_root)).parts != canonical.parts:
+        return "", ["selected attestation bundle requires --evidence-root to be the release-evidence directory under --root"]
+    root_diagnostic = _evidence_root_diagnostic(evidence_root)
+    if root_diagnostic is not None:
+        return "", [root_diagnostic]
+    try:
+        if evidence_root.is_dir() and not _has_exact_child(canonical.parent, canonical.name):
+            return "", ["selected attestation bundle requires the exact release-evidence directory spelling"]
+    except OSError:
+        return "", ["unable to inspect evidence root for the redaction scan"]
+    selected = _relative_attestation_path(bundle.get("path")) if isinstance(bundle, dict) else None
+    if selected is None or not _valid_sha256(bundle.get("sha256")):
+        return "", ["selected attestation bundle must have a valid digest and a normalized .json path under release-evidence/attestations"]
+    return read_bounded_evidence(evidence_root, selected_attestation=selected)
 
 
 def read_bounded_evidence(
@@ -1920,11 +1962,16 @@ def read_bounded_evidence(
     """
     raw_parts: list[str] = []
     diagnostics: list[str] = []
-    if not root.exists():
-        return "", diagnostics
-    root_resolved = root.resolve()
+    root_diagnostic = _evidence_root_diagnostic(root)
+    if root_diagnostic is not None:
+        return "", [root_diagnostic]
+    try:
+        root_resolved = root.resolve()
+    except (OSError, RuntimeError):
+        return "", ["unable to resolve evidence root for the redaction scan"]
     aggregate_bytes = 0
     aggregate_capped = False
+    selected_read = False
     for current, dirs, files in os.walk(root, followlinks=False):
         current_path = pathlib.Path(current)
         kept_dirs = []
@@ -1961,7 +2008,7 @@ def read_bounded_evidence(
             try:
                 resolved_target = child.resolve()
                 resolved_target.relative_to(root_resolved)
-            except (OSError, ValueError):
+            except (OSError, RuntimeError, ValueError):
                 diagnostics.append(f"{child.name}: skipped evidence file with target outside root")
                 continue
             try:
@@ -1991,8 +2038,12 @@ def read_bounded_evidence(
                     break
                 raw_parts.append(decoded)
                 aggregate_bytes += decoded_size
+                if selected_attestation is not None and rel.parts == selected_attestation.parts:
+                    selected_read = bool(decoded)
             except OSError as exc:
                 diagnostics.append(f"{child.name}: unable to read evidence file: {sanitize(exc)}")
+    if selected_attestation is not None and not selected_read:
+        diagnostics.insert(0, "selected attestation bundle is missing, empty, or could not be read by the redaction scan")
     return "\n".join(raw_parts), diagnostics
 
 
@@ -2027,15 +2078,21 @@ def derive_release_checks(args: argparse.Namespace, manifest: dict[str, Any], te
     # call later (for release-definition-drift and post-seal-mutation detection) reuses
     # the same per-artifact sha256 work rather than re-reading every .nupkg twice.
     manifest_diags_cache: list[str] | None = None
+    bundle = manifest.get("attestation_bundle") if isinstance(manifest, dict) else None
     if evidence_root:
         helper_diagnostics: list[str] = []
-        verification_state, verification_diags = evidence_status_file(evidence_root / "release-verification.json")
-        inventory_state, inventory_diags = evidence_status_file(evidence_root / "package-inventory.json")
-        helper_diagnostics.extend(verification_diags)
-        helper_diagnostics.extend(inventory_diags)
-        # Both states share a uniform 2-state vocabulary so downstream BLOCKING_CHECKS
-        # ("valid"/"invalid") comparisons treat verification and inventory the same way.
-        inventory_status = "valid" if inventory_state == "success" else "invalid"
+        root_diagnostic = _evidence_root_diagnostic(evidence_root)
+        if root_diagnostic is not None:
+            raw_text, read_diagnostics = "", [root_diagnostic]
+            inventory_status = "invalid"
+        else:
+            _, verification_diags = evidence_status_file(evidence_root / "release-verification.json")
+            inventory_state, inventory_diags = evidence_status_file(evidence_root / "package-inventory.json")
+            helper_diagnostics.extend(verification_diags)
+            helper_diagnostics.extend(inventory_diags)
+            # Only valid inventory evidence can satisfy the release inventory check.
+            inventory_status = "valid" if inventory_state == "success" else "invalid"
+            raw_text, read_diagnostics = _read_classification_evidence(root, evidence_root, bundle)
         # CR-12-4-P122 (round-6): non-dict manifest must still surface the typed
         # "manifest evidence is required" diagnostic. Round-5 P110 introduced the cache
         # but defaulted the non-dict arm to `[]`, dropping the diagnostic and reporting
@@ -2046,14 +2103,17 @@ def derive_release_checks(args: argparse.Namespace, manifest: dict[str, Any], te
         )
         paths_status = "normalized" if not manifest_diags_cache else "invalid"
 
-        selected_attestation = _relative_selected_attestation(manifest, root, evidence_root)
-        raw_text, read_diagnostics = read_bounded_evidence(evidence_root, selected_attestation=selected_attestation)
         helper_diagnostics.extend(read_diagnostics)
         scanned_evidence = f"{raw_text}\n{raw_evidence_input}" if raw_evidence_input else raw_text
         redaction_status = "unsafe" if contains_dangerous_evidence(scanned_evidence) else "passed"
         raw_evidence_output = sanitize(raw_evidence_input) if raw_evidence_input else ""
         helper_state = "success" if not helper_diagnostics else "partial"
         diagnostics.extend(helper_diagnostics)
+    else:
+        _, read_diagnostics = _read_classification_evidence(root, None, bundle)
+        if read_diagnostics:
+            helper_state = "partial"
+            diagnostics.extend(read_diagnostics)
 
     manifest_rows = manifest.get("packages", []) if isinstance(manifest, dict) else []
 
@@ -2523,6 +2583,7 @@ def classify_release_payload(
     *,
     verify_drift: bool = True,
     evidence_root: pathlib.Path | None = None,
+    attestation_scan_diagnostics: list[str] | None = None,
 ) -> dict[str, Any]:
     section_diagnostics: list[str] = []
     # CR-12-4-P235 (round-10, EC-2): guard against non-dict top-level evidence. P223
@@ -2600,6 +2661,8 @@ def classify_release_payload(
             blocking.append(f"evidence: {sanitize(diag)}")
     elif check_diagnostics:
         blocking.append("evidence: checks.diagnostics must be an array")
+    for diag in (attestation_scan_diagnostics or [])[:20]:
+        blocking.append(f"evidence: {sanitize(diag)}")
 
     # Keep the candidate blocker separate until the other gates finish, and retain
     # its original position in reports that do not qualify for the carve-out.
@@ -3244,6 +3307,35 @@ def _verify_build_metadata_archive(
         raise ValueError(f"{relative}: nuspec id/version does not match the exact manifest version")
 
 
+def _prepare_attestation_bundle(root: pathlib.Path, name: str) -> dict[str, str]:
+    normalized_name = name.replace("\\", "/") if os.sep == "\\" else name
+    relative = _relative_attestation_path(normalized_name)
+    if relative is None:
+        raise ValueError("attestation bundle path must be a normalized .json path under release-evidence/attestations")
+
+    # Keep the lexical path selected by classification. Resolving a link to
+    # another file at preparation would conceal an entry the scanner skips.
+    bundle_path = root
+    for part in (_RELEASE_EVIDENCE_DIRECTORY, *relative.parts):
+        if not bundle_path.is_dir() or not _has_exact_child(bundle_path, part):
+            raise ValueError("attestation bundle evidence is missing or does not match the path's exact spelling")
+        bundle_path /= part
+        if bundle_path.is_symlink() or _is_reparse_point(bundle_path):
+            raise ValueError("attestation bundle path must not use a symlink or junction")
+    if not bundle_path.is_file():
+        raise ValueError("attestation bundle evidence is missing or is not a regular file")
+    with bundle_path.open("rb") as stream:
+        content = stream.read(_EVIDENCE_MAX_BYTES + 1)
+    if not content:
+        raise ValueError("attestation bundle evidence must not be empty")
+    if len(content) > _EVIDENCE_MAX_BYTES:
+        raise ValueError(f"attestation bundle evidence exceeds the redaction scan's {_EVIDENCE_MAX_BYTES}-byte limit")
+    return {
+        "path": (pathlib.PurePosixPath(_RELEASE_EVIDENCE_DIRECTORY) / relative).as_posix(),
+        "sha256": hashlib.sha256(content).hexdigest(),
+    }
+
+
 def prepare_manifest(args: argparse.Namespace) -> int:
     inventory_payload = read_json(args.inventory)
     checksums_payload = read_json(args.checksums)
@@ -3358,9 +3450,6 @@ def prepare_manifest(args: argparse.Namespace) -> int:
         sbom_hash = next((v for k, v in checksums_by_path.items() if k.startswith("release-evidence/sbom/")), "")
     if not looks_like_sha256(sbom_hash):
         diagnostics.append("sbom checksum evidence is required before sealing the manifest")
-    # Route the optional attestation bundle through `normalize_under_root` so an
-    # attacker (or a misconfigured operator) cannot point it at a readable file
-    # outside the release-evidence root.
     prepare_root = pathlib.Path(args.root) if getattr(args, "root", None) else pathlib.Path(".")
     attestation_bundle: dict[str, str] | None = None
     if args.attestation_status == "attested":
@@ -3368,33 +3457,11 @@ def prepare_manifest(args: argparse.Namespace) -> int:
             diagnostics.append("attestation bundle evidence is required for attested releases")
         else:
             try:
-                bundle_path = normalize_under_root(prepare_root, args.attestation_bundle)
-            except SystemExit as exc:
-                diagnostics.append(f"attestation bundle path invalid: {sanitize(exc)}")
-                bundle_path = None
-            if bundle_path is None:
-                pass
-            elif not bundle_path.exists() or not bundle_path.is_file():
-                diagnostics.append(f"attestation bundle evidence is missing: {sanitize(str(bundle_path))}")
-            elif bundle_path.stat().st_size == 0:
-                diagnostics.append("attestation bundle evidence must not be empty")
-            else:
-                # CR-12-4-P178 (round-7): store the evidence-root-relative path rather
-                # than the resolved absolute path. The sha256 already provides integrity;
-                # the path is informational and a per-runner absolute path
-                # (`/home/runner/work/...`) sealed into the manifest harms reproducibility
-                # across environments. Falls back to the resolved string only if the
-                # bundle somehow resolves outside the prepare root (would have raised
-                # SystemExit above; here as defensive coding only).
-                try:
-                    relative_bundle = bundle_path.relative_to(prepare_root.resolve())
-                    bundle_path_str = str(relative_bundle).replace("\\", "/")
-                except ValueError:
-                    bundle_path_str = str(bundle_path).replace("\\", "/")
-                attestation_bundle = {
-                    "path": bundle_path_str,
-                    "sha256": sha256_file(bundle_path),
-                }
+                attestation_bundle = _prepare_attestation_bundle(prepare_root, args.attestation_bundle)
+            except ValueError as exc:
+                diagnostics.append(str(exc))
+            except OSError:
+                diagnostics.append("could not read attestation bundle evidence from disk")
     # NuGet omits build metadata from the archive filenames; the sealed version below
     # still records the exact release coordinate, including any local build metadata.
     filename_version = args.version.partition("+")[0]
@@ -3827,6 +3894,9 @@ def fallback_digest(args: argparse.Namespace) -> int:
 
 def classify_release(args: argparse.Namespace) -> int:
     cli_diagnostics: list[str] = []
+    attestation_scan_diagnostics: list[str] = []
+    root = pathlib.Path(args.root)
+    evidence_root_arg = pathlib.Path(args.evidence_root) if getattr(args, "evidence_root", None) else None
 
     def parse_cli_bool(value: Any, *, field: str, approval: bool = False) -> bool:
         parser = parse_approval_bool if approval else parse_strict_bool
@@ -3837,6 +3907,16 @@ def classify_release(args: argparse.Namespace) -> int:
 
     if args.evidence:
         evidence = read_json(args.evidence)
+        if isinstance(evidence, dict):
+            attestation = evidence.get("attestation")
+            manifest = evidence.get("manifest")
+            bundle = manifest.get("attestation_bundle") if isinstance(manifest, dict) else None
+            if isinstance(attestation, dict) and attestation.get("status") == "attested" and bundle is not None and bundle is not False:
+                # Check the on-disk bundle independently of precomputed facts.
+                # The pure fixture classifier deliberately does not read it.
+                scanned, attestation_scan_diagnostics = _read_classification_evidence(root, evidence_root_arg, bundle)
+                if contains_dangerous_evidence(scanned):
+                    attestation_scan_diagnostics.insert(0, "attestation redaction scan found unsafe evidence")
     else:
         manifest = read_json(args.manifest) if args.manifest else {}
         test_payload = read_json(args.test_results) if args.test_results else {}
@@ -3893,7 +3973,6 @@ def classify_release(args: argparse.Namespace) -> int:
     # CR-12-4-P109 (round-5): forward `--evidence-root` to the payload classifier so
     # `fallback_complete` can path-check the `evidence` pointer against the same root
     # that `read_bounded_evidence` scanned.
-    evidence_root_arg = pathlib.Path(args.evidence_root) if getattr(args, "evidence_root", None) else None
     # CR-12-4-P132 (round-6): load concurrency-guard probe diagnostics so they
     # propagate into the typed readiness payload.
     concurrency_probe_diagnostics: list[str] = []
@@ -3953,8 +4032,9 @@ def classify_release(args: argparse.Namespace) -> int:
         evidence_for_classify = evidence
     decision = classify_release_payload(
         evidence_for_classify,
-        pathlib.Path(args.root),
+        root,
         evidence_root=evidence_root_arg,
+        attestation_scan_diagnostics=attestation_scan_diagnostics,
     )
     # CR-12-4-P209 (round-8): release owners reading only `grouped_reasons.blocking`
     # need to distinguish PROBE-DEGRADED (infrastructure issue → retry) from a REAL
