@@ -26,24 +26,30 @@ public sealed class InMemorySchemaBaselineProvider : ISchemaBaselineProvider {
         return EmptySnapshots.TryGetValue(new BaselineKey(family, packageOwner, fixtureId), out snapshot);
     }
 
-    // C-2-new (chunk 2 re-review): align with the contract-side regex
-    // `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$` (`SchemaBaselineProvenance.SafeIdentifier`). The previous
-    // implementation used `char.IsLetterOrDigit` which accepts Unicode letters/digits — a non-ASCII
-    // identifier would pass the provider but be rejected by the contract constructor. Matching the
-    // contract regex closes the divergence and keeps fail-closed posture consistent across layers.
     /// <summary>Checks whether a package owner or fixture ID can be used for baseline lookup.</summary>
-    internal static bool IsSafeIdentifier(string value) {
-        if (string.IsNullOrWhiteSpace(value) || value.Length > 128) {
+    /// <remarks>The local lookup requires single interior separators without narrowing the public provenance contract.</remarks>
+    internal static bool IsSafeIdentifier(string value)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > 128
+            || !IsAsciiLetterOrDigit(value[0]) || !IsAsciiLetterOrDigit(value[^1]))
+        {
             return false;
         }
 
-        if (!IsAsciiLetterOrDigit(value[0])) {
-            return false;
-        }
-
-        foreach (char ch in value) {
-            if (!IsAsciiLetterOrDigit(ch) && ch is not '.' and not '_' and not '-') {
+        bool previousWasSeparator = false;
+        foreach (char ch in value)
+        {
+            if (IsAsciiLetterOrDigit(ch))
+            {
+                previousWasSeparator = false;
+            }
+            else if (previousWasSeparator || ch is not '.' and not '_' and not '-')
+            {
                 return false;
+            }
+            else
+            {
+                previousWasSeparator = true;
             }
         }
 

@@ -97,18 +97,56 @@ public sealed class SchemaBaselineResolverTests {
     }
 
     [Theory]
+    [InlineData("x")]
+    [InlineData("9")]
+    [InlineData("Hexalith.FrontComposer")]
+    [InlineData("baseline-known-v1")]
+    [InlineData("Package.Owner_v2-9")]
+    public void BaselineIdentifierAcceptsAlphanumericsAndSingleInteriorSeparators(string identifier)
+    {
+        InMemorySchemaBaselineProvider.IsSafeIdentifier(identifier).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("a.")]
+    [InlineData("a_")]
+    [InlineData("a-")]
+    [InlineData("a..b")]
+    [InlineData("a_-b")]
+    [InlineData("a-.-.-.-...x")]
     [InlineData("a\0b")]
     [InlineData("a\u00A0b")]
     [InlineData("a\u200Bb")]
     [InlineData(@"safe\..\baseline")]
-    public void ResolverRejectsMalformedOwnerAndFixtureId(string identifier) {
-        // The default store is empty, so check validation independently of a lookup miss.
+    public void MalformedIdentifierFailsValidationAndReturnsNoSnapshot(string identifier)
+    {
         InMemorySchemaBaselineProvider.IsSafeIdentifier(identifier).ShouldBeFalse();
+
+        // The empty store can only establish that neither argument position yields a snapshot.
         var resolver = new InMemorySchemaBaselineProvider();
         resolver.TryResolve(SchemaContractFamily.ProjectionResource, identifier, "baseline-known-v1", out var snapshot).ShouldBeFalse();
         snapshot.ShouldBeNull();
         resolver.TryResolve(SchemaContractFamily.ProjectionResource, "Hexalith.FrontComposer", identifier, out snapshot).ShouldBeFalse();
         snapshot.ShouldBeNull();
+    }
+
+    [Fact]
+    public void PublicProvenanceStillAcceptsTrailingSeparatorsThatLocalLookupRejects()
+    {
+        const string PackageOwner = "Hexalith.FrontComposer.";
+        const string FixtureId = "baseline-known-v1_";
+        var provenance = new SchemaBaselineProvenance(
+            SchemaContractFamily.ProjectionResource,
+            "frontcomposer.projection-resource.v1",
+            SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1,
+            PackageOwner,
+            FixtureId,
+            requiresMigrationGuide: false);
+
+        provenance.PackageOwner.ShouldBe(PackageOwner);
+        provenance.FixtureId.ShouldBe(FixtureId);
+        InMemorySchemaBaselineProvider.IsSafeIdentifier(provenance.PackageOwner).ShouldBeFalse();
+        InMemorySchemaBaselineProvider.IsSafeIdentifier(provenance.FixtureId).ShouldBeFalse();
     }
 
     [Fact]
