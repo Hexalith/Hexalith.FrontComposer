@@ -22,7 +22,7 @@ internal static partial class FrontComposerLog {
         Message = "EventStore command response body could not be parsed as JSON; correlationId unavailable. ContentType={ContentType} CommandType={CommandType} MessageId={MessageId}")]
     public static partial void CommandCorrelationBodyParseFailed(
         ILogger logger,
-        string? contentType,
+        string contentType,
         string commandType,
         string messageId);
 

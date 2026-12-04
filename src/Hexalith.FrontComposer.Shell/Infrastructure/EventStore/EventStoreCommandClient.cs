@@ -492,12 +492,25 @@ public sealed class EventStoreCommandClient(
             // the same bounded format.
             FrontComposerLog.CommandCorrelationBodyParseFailed(
                 logger,
-                response.Content.Headers.ContentType?.MediaType,
+                SafeDiagnosticContentType(response.Content.Headers.ContentType?.MediaType),
                 FrontComposerTelemetry.SafeTypeName(commandType) ?? "absent",
                 FrontComposerTelemetry.SafeIdentifierOrAbsent(messageId));
             throw;
         }
     }
+
+    // A provider can encode routing details in a subtype. Never log any part of an
+    // unrecognized media type, even if it is syntactically valid or ends with +json.
+    private static string SafeDiagnosticContentType(string? mediaType)
+        => mediaType switch
+        {
+            null => "absent",
+            _ when string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase) => "application/json",
+            _ when string.Equals(mediaType, "application/problem+json", StringComparison.OrdinalIgnoreCase) => "application/problem+json",
+            _ when string.Equals(mediaType, "text/plain", StringComparison.OrdinalIgnoreCase) => "text/plain",
+            _ when string.Equals(mediaType, "text/html", StringComparison.OrdinalIgnoreCase) => "text/html",
+            _ => "other",
+        };
 
     private sealed record SubmitCommandRequest(
         string MessageId,

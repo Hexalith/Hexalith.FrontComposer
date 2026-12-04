@@ -11327,9 +11327,13 @@ archived: 2026-12-03
   summary: Define whether projection unsubscribe waits for admitted notifications or stops fan-out between subscribers.
   evidence: DW-922 suppresses callback dispatch when the original registration retires before admission. An already admitted callback can continue after unsubscribe, and the default detail notifier awaits its subscriber list in sequence. A stronger completion guarantee needs a reentrancy policy for subscribers that call unsubscribe.
 
-- source_spec: `spec-deferred-telemetry-and-generator-governance.md`
-  summary: Bound the media type emitted by the accepted command response parse warning.
-  evidence: EventStoreCommandClient passes the upstream response MediaType directly to structured event 5602. A provider-supplied subtype can encode upstream details.
+### DW-2000: Bound the media type emitted by the accepted command response parse warning.
+
+origin: normalized from the existing unnumbered legacy ledger entry
+source_spec: `spec-deferred-telemetry-and-generator-governance.md`
+reason: EventStoreCommandClient passes the upstream response MediaType directly to structured event 5602. A provider-supplied subtype can encode upstream details.
+status: done 2026-12-04
+resolution: Log only canonical recognized media types or absent/other for warning 5602, preserving accepted command behavior and correlation recovery.
 
 - source_spec: `spec-deferred-telemetry-and-generator-governance.md`
   summary: Report schema mismatch consistently on fresh and cached EventStore query responses.

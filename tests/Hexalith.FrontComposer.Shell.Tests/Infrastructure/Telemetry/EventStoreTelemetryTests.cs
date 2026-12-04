@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 
@@ -16,6 +17,7 @@ using Hexalith.FrontComposer.Shell.State.ETagCache;
 using Hexalith.FrontComposer.Shell.Tests.Infrastructure.EventStore;
 
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -403,6 +405,44 @@ public sealed class EventStoreTelemetryTests {
         sanitizedType.ShouldNotContain("[");
         CapturedLogEntry warning = logger.Entries.Where(entry => entry.EventId.Id == 5602).ShouldHaveSingleItem();
         warning.State["CommandType"].ShouldBe(sanitizedType);
+    }
+
+    [Theory]
+    [InlineData("Application/JSON; profile=private-response-marker", "application/json")]
+    [InlineData("application/problem+json", "application/problem+json")]
+    [InlineData("text/plain", "text/plain")]
+    [InlineData("TEXT/HTML", "text/html")]
+    [InlineData("application/vnd.private-response-marker+json", "other")]
+    [InlineData("text/x-private-response-marker", "other")]
+    [InlineData(null, "absent")]
+    public async Task MalformedAcceptedResponseLogsOnlyAllowlistedContentType(string? responseContentType, string expectedContentType)
+    {
+        const string privateResponseMarker = "private-response-marker";
+        RecordingHandler handler = new(_ =>
+        {
+            ByteArrayContent content = new(Encoding.UTF8.GetBytes("!" + privateResponseMarker));
+            if (responseContentType is not null)
+            {
+                content.Headers.ContentType = MediaTypeHeaderValue.Parse(responseContentType);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.Accepted) { Content = content };
+        });
+        CapturingLogger<EventStoreCommandClient> logger = new();
+        EventStoreCommandClient client = new(
+            new SingleClientFactory(handler), Options(), new FixedUlidFactory(),
+            new TestUserContextAccessor("tenant-secret", "user-secret"), EventStoreTestSupport.CreateClassifier(),
+            logger, Microsoft.Extensions.Options.Options.Create(new FcShellOptions { CommandDispatchRetryAttempts = 0 }));
+
+        CommandResult result = await client.DispatchAsync(new ShipOrderCommand(), TestContext.Current.CancellationToken);
+
+        result.Status.ShouldBe(CommandResultStatus.Accepted);
+        result.CorrelationId.ShouldBeNull();
+        CapturedLogEntry warning = TelemetryRedactionAssertions.AssertLog(
+            logger.Entries, 5602, privateResponseMarker, "tenant-secret", "user-secret");
+        warning.Level.ShouldBe(LogLevel.Warning);
+        warning.State["ContentType"].ShouldBe(expectedContentType);
+        warning.State["MessageId"].ShouldBe(result.MessageId);
     }
 
     private static IOptions<EventStoreOptions> Options()
