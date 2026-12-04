@@ -11,6 +11,7 @@ import json
 import re
 import subprocess
 import sys
+import tomllib
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
@@ -1436,8 +1437,208 @@ def repository_integrity_is_active(
     return tracked.returncode == 0 and bool(tracked.stdout.strip())
 
 
+# The v7 store is live, while its immutable cutover inputs retain their original
+# v6 identities. Keep the approved source revision independent of mutable plans.
+V7_INITIATIVE = Path("_bmad-output/initiative-frontcomposer")
+V6_MIGRATION_REVISION = "26e62843352389622b9633a6a79d7fbfcb9ccbfd"
+V6_ARCHIVED_LEDGERS = {
+    "epics.md": "_bmad-output/planning-artifacts/epics.md",
+    "sprint-status.yaml": "_bmad-output/implementation-artifacts/sprint-status.yaml",
+}
+V6_STORY_PATH = re.compile(
+    r"_bmad-output/implementation-artifacts/(?:spec-)?(\d+)-(\d+[a-z]?)-[A-Za-z0-9._-]+\.md"
+)
+
+
+def v7_integrity_is_active(root: Path) -> bool:
+    """Retain the v7 gate across both unstaged and staged removal of the corpus."""
+    if (root / V7_INITIATIVE).exists():
+        return True
+    anchor = V7_INITIATIVE.as_posix()
+    tracked = run_subprocess(["git", "ls-files", "--", anchor], root)
+    return bool(tracked.returncode == 0 and tracked.stdout.strip()) or (
+        run_subprocess(["git", "cat-file", "-e", f"HEAD:{anchor}"], root).returncode == 0
+    )
+
+
+def historical_blob(root: Path, path: str) -> bytes | None:
+    result = run_subprocess(
+        ["git", "show", f"{V6_MIGRATION_REVISION}:{path}"], root, text=False
+    )
+    return result.stdout if result.returncode == 0 else None
+
+
+def verify_v6_archive(root: Path, archive: Path) -> list[str]:
+    """Verify immutable bytes and resolve historical evidence in its owning tree."""
+    failures: list[str] = []
+    for name, old_path in V6_ARCHIVED_LEDGERS.items():
+        historical = historical_blob(root, old_path)
+        current_path = archive / name
+        if not current_path.is_file():
+            failures.append(f"required v6 archive {name} is missing")
+        elif historical is None:
+            failures.append(f"approved v6 source {V6_MIGRATION_REVISION}:{old_path} is missing")
+        elif current_path.read_bytes().replace(b"\r\n", b"\n") != historical.replace(b"\r\n", b"\n"):
+            failures.append(f"v6 archive {name} differs from its approved source blob")
+    if failures:
+        return failures
+    actions, parse_failures = parse_retrospective_actions(archive / "sprint-status.yaml")
+    failures.extend(parse_failures)
+    for action_id, action in actions.items():
+        for path in sorted(action.evidence_paths):
+            if historical_blob(root, path) is None:
+                failures.append(f"{action_id} archived evidence does not resolve in the v6 source: {path}")
+    for child in EPIC_11_CHILD_ARTIFACTS.values():
+        path = f"_bmad-output/implementation-artifacts/{child}"
+        if historical_blob(root, path) is None:
+            failures.append(f"materialized Epic 11 child is missing from the v6 source: {child}")
+    successor = "_bmad-output/implementation-artifacts/spec-11-25-eventstore-3-106-evidence-reconciliation.md"
+    if historical_blob(root, successor) is None:
+        failures.append("E11R-AI-1 successor evidence is missing from the v6 source")
+    return failures
+
+
+def load_v7_status(root: Path, initiative: Path) -> dict:
+    """Read the same ticket joins and lifecycle state that BMad Loop consumes."""
+    script = root / "_bmad/method/scripts/tickets.py"
+    if not script.is_file():
+        raise ValueError(f"{script.relative_to(root)} is missing")
+    result = run_subprocess(
+        [sys.executable, str(script), "--project-root", str(root), "status", str(initiative)], root
+    )
+    if result.returncode:
+        reason = result.stderr.strip() or result.stdout.strip() or f"exit {result.returncode}"
+        raise ValueError(f"tickets.py status failed: {reason.replace(str(root), '.')}")
+    view = json.loads(result.stdout)
+    if not isinstance(view, dict) or not isinstance(view.get("epics"), list) or not isinstance(view.get("tickets"), list):
+        raise ValueError("tickets.py status did not return an initiative ticket tree")
+    if view.get("problems"):
+        problems = "; ".join(view["problems"]).replace(str(root), ".")
+        raise ValueError(f"tickets.py status reported problems: {problems}")
+    return view
+
+
+def read_v7_plan(
+    root: Path, path: Path, ref: str, expected_source: tuple[str, str] | None
+) -> tuple[RepositoryStoryArtifact, list[str]]:
+    """Read live plan evidence separately from its frozen v6 source record."""
+    text = path.read_text(encoding="utf-8")
+    fields, failures, _ = extract_frontmatter(text)
+    if fields.get("type") not in {"feature", "bugfix", "refactor", "chore"}:
+        failures.append("a v7 plan needs a supported build type")
+    old_path = fields.get("v6_source")
+    if old_path:
+        old_match = V6_STORY_PATH.fullmatch(old_path)
+        source = historical_blob(root, old_path) if old_match and old_match.groups() == expected_source else None
+        child = EPIC_11_CHILD_ARTIFACTS.get(ref)
+        # 11.17d alone includes its later Shell catalog alignment build record.
+        child_paths = {child}
+        if ref == "11.17d":
+            child_paths.add("spec-11-17-align-shell-catalog-policy-with-builds.md")
+        if child and Path(old_path).name not in child_paths:
+            failures.append("v6_source does not identify the materialized Epic 11 child")
+        if source is None:
+            failures.append(f"v6_source does not identify this ticket in the approved v6 source: {old_path!r}")
+        else:
+            old_fm, _, _ = extract_frontmatter(source.decode("utf-8"))
+            if normalize_lifecycle_status(old_fm.get("status", "")) == "superseded":
+                failures.append("a superseded v6_source cannot supply live plan evidence")
+            if old_fm.get("final_revision") and old_fm["final_revision"] != fields.get("final_revision"):
+                failures.append("final_revision does not preserve the approved source revision")
+    elif ref in EPIC_11_CHILD_ARTIFACTS or ref == "11.32":
+        failures.append("required v6_source provenance is missing")
+    active = re.split(r"^## Prior builds\s*$", text, maxsplit=1, flags=re.MULTILINE)[0]
+    return RepositoryStoryArtifact(
+        path=path,
+        story_id=ref,
+        status=fields.get("status", ""),
+        superseded_by="",
+        final_revision=fields.get("final_revision", ""),
+        unresolved_items=extract_unresolved_repository_items(active),
+        delivery_paths=extract_delivery_paths(active),
+    ), [f"{path.relative_to(root).as_posix()}: {failure}" for failure in failures]
+
+
+def validate_v7_repository_integrity(root: Path) -> list[str]:
+    """Validate the live ticket tree and its historical v6 provenance independently."""
+    initiative = root / V7_INITIATIVE
+    archive = initiative / "archive-v6"
+    errors: list[str] = []
+    live_epic_11: dict[str, RepositoryStoryArtifact] = {}
+    try:
+        if not initiative.is_dir() or not (initiative / "tickets/tickets.toml").is_file():
+            raise ValueError("required initiative tickets/tickets.toml is missing")
+        errors.extend(verify_v6_archive(root, archive))
+        old_statuses, statuses_failures = parse_sprint_development_status(archive / "sprint-status.yaml")
+        errors.extend(statuses_failures)
+        view = load_v7_status(root, initiative)
+        rows = {(row["epic"], str(row["id"])): row for row in view["tickets"]}
+        recorded: set[str] = set()
+        old_keys = {key for key in old_statuses if re.match(r"^\d+-\d+[a-z]?-", key)}
+        for epic in view["epics"]:
+            slug, epic_id = epic["slug"], str(epic["id"])
+            if not epic.get("folder"):
+                errors.append(f"declared v7 epic {epic_id} has no envelope: {slug}")
+                continue
+            folder = initiative / "tickets" / slug / "tickets"
+            breakdown = folder / "tickets.toml"
+            with breakdown.open("rb") as stream:
+                entries = tomllib.load(stream).get("entry", [])
+            plans: dict[str, Path] = {}
+            for plan in sorted(folder.glob("*-plan.md")):
+                fields, _, _ = extract_frontmatter(plan.read_text(encoding="utf-8"))
+                plans[fields.get("ticket", "")] = plan
+            children = [row for (container, _), row in rows.items() if container == slug]
+            if epic.get("status") == "done" and (
+                not children or any(row["status"] not in {"done", "dropped"} for row in children)
+            ):
+                errors.append(f"done v7 epic {epic_id} must have children and all must be closed")
+            if not epic.get("status") and any(row["status"] for row in children):
+                errors.append(f"backlog v7 epic {epic_id} has started children")
+            for entry in entries:
+                entry_id = str(entry["id"])
+                ref = f"{epic_id}.{entry_id}"
+                if ref in {"11.17", "11.18", "11.19"}:
+                    errors.append(f"nonimplementable Epic 11 parent {ref} cannot be a v7 ticket")
+                key = entry.get("v6_key")
+                expected_source = None
+                if key is not None:
+                    if not isinstance(key, str) or key not in old_keys or key in recorded:
+                        errors.append(f"v7 ticket {ref} has an unknown or duplicate v6_key: {key!r}")
+                        continue
+                    recorded.add(key)
+                    match = re.match(r"^(\d+)-(\d+[a-z]?)-", key)
+                    expected_source = match.groups()
+                    expected_ref = f"{expected_source[0]}.{expected_source[1]}"
+                    expected_ref = next(
+                        (child_ref for child_ref, child_key in EPIC_11_CHILD_QUEUE_KEYS.items() if child_key == key),
+                        expected_ref,
+                    )
+                    if ref != expected_ref:
+                        errors.append(f"v7 ticket {ref} reassigns v6_key {key!r}; expected {expected_ref}")
+                    if old_statuses[key] != "backlog" and entry_id not in plans:
+                        errors.append(f"started v7 ticket {ref} is missing its plan")
+                if entry_id in plans and (key is not None or epic_id == "11"):
+                    artifact, failures = read_v7_plan(root, plans[entry_id], ref, expected_source)
+                    errors.extend(failures)
+                    if epic_id == "11":
+                        live_epic_11[ref] = artifact
+        for key in sorted(old_keys - recorded):
+            errors.append(f"v7 ticket tree is missing migrated key {key!r}")
+    except (OSError, UnicodeDecodeError, ValueError, KeyError) as exc:
+        errors.append(str(exc).replace(str(root), "."))
+    return [
+        *(f"repository integrity: {error.removeprefix('repository integrity: ')}" for error in errors),
+        *validate_completed_artifact_items(root, live_epic_11),
+        *validate_final_revisions(root, live_epic_11),
+    ]
+
+
 def validate_repository_integrity(root: Path) -> list[str]:
     """Validate maintained planning/implementation truth as one fail-closed corpus."""
+    if v7_integrity_is_active(root):
+        return validate_v7_repository_integrity(root)
+
     output_root = root / "_bmad-output"
     implementation_root = output_root / "implementation-artifacts"
     planning_root = output_root / "planning-artifacts"
@@ -1835,6 +2036,12 @@ def parse_story_text_metadata(text: str, filename: str) -> StoryMetadata:
         *story_id_failures,
         *checked_task_failures,
     ]
+    baseline = frontmatter.get("baseline_commit", "")
+    if "ticket" in frontmatter:
+        revision = frontmatter.get("baseline_revision", "")
+        if baseline and revision and not (baseline.startswith(revision) or revision.startswith(baseline)):
+            metadata_failures.append("conflicting baseline_commit and baseline_revision values")
+        baseline = revision or baseline
     sections = body.sections
     file_list = extract_story_file_list(sections.get("file list", ""))
     unrelated = extract_classified_paths(sections, DOCUMENTED_UNRELATED_HEADINGS)
@@ -1866,9 +2073,7 @@ def parse_story_text_metadata(text: str, filename: str) -> StoryMetadata:
     )
     return StoryMetadata(
         baseline_commit=(
-            ""
-            if "baseline_commit" in invalid_frontmatter_keys
-            else frontmatter.get("baseline_commit", "")
+            "" if invalid_frontmatter_keys & {"baseline_commit", "baseline_revision"} else baseline
         ),
         story_id=story_id,
         metadata_failures=metadata_failures,

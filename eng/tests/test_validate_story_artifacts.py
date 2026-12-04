@@ -19,6 +19,8 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parents[2]
 VALIDATOR = REPO_ROOT / "eng" / "validate-story-artifacts.py"
 STORY_AUTOMATOR_SRC = REPO_ROOT / ".agents" / "skills" / "bmad-story-automator" / "src"
+# The v6 scaffold was replaced by the ticket plan template in BMad 7.2.
+V6_BUILD_TEMPLATE_REVISION = "8ffd8657a27171fa3e2b5f13b770e9e20e49fc82"
 
 
 def run(command: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
@@ -186,7 +188,7 @@ class StoryArtifactValidatorTests(unittest.TestCase):
             REPO_ROOT / "docs" / "reference" / "story-artifact-validation.md"
         ).read_text(encoding="utf-8")
         template = (
-            REPO_ROOT / ".agents" / "skills" / "bmad-build" / "spec-template.md"
+            REPO_ROOT / ".agents" / "skills" / "bmad-build" / "plan-template.md"
         ).read_text(encoding="utf-8")
 
         for term in (
@@ -204,7 +206,10 @@ class StoryArtifactValidatorTests(unittest.TestCase):
         ):
             with self.subTest(term=term):
                 self.assertIn(term, reference)
-        self.assertIn("## Commit Scope Dispositions", template)
+        fields, failures, _ = VALIDATOR_MODULE.extract_frontmatter(template)
+        self.assertEqual(failures, [])
+        self.assertIn("ticket", fields)
+        self.assertIn("baseline_revision", fields)
 
     def test_raw_tool_call_tag_line_fails_in_bmad_test_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -5584,16 +5589,17 @@ class ReviewLoop10HardeningTests(unittest.TestCase):
         self.assertEqual(dispositions, {})
         self.assertEqual(failures, [])
 
-    def test_shipped_spec_template_dispositions_scaffold_parses(self) -> None:
-        """Both mirrors of the template must satisfy the parser they document."""
+    def test_historical_spec_template_dispositions_scaffold_parses(self) -> None:
+        """Replay the dispositions scaffold the migrated records were built with."""
         for skill_root in (".agents", ".claude"):
-            template = REPO_ROOT / skill_root / "skills" / "bmad-build" / "spec-template.md"
+            template = f"{skill_root}/skills/bmad-build/spec-template.md"
             with self.subTest(mirror=skill_root):
-                sections = self.validator.extract_sections(
-                    template.read_text(encoding="utf-8")
-                )
+                historical = git(REPO_ROOT, "show", f"{V6_BUILD_TEMPLATE_REVISION}:{template}")
+                self.assertEqual(historical.returncode, 0, historical.stderr)
+                sections = self.validator.extract_sections(historical.stdout)
+                self.assertIn("commit scope dispositions", sections)
                 _, failures = self.validator.extract_commit_scope_dispositions(
-                    sections.get("commit scope dispositions", "")
+                    sections["commit scope dispositions"]
                 )
                 self.assertEqual(failures, [], failures)
 
@@ -5728,6 +5734,113 @@ class RepositoryIntegrityTests(unittest.TestCase):
             self.make_fixture(root)
             self.assertEqual(VALIDATOR_MODULE.validate_repository_integrity(root), [])
         self.assertEqual(VALIDATOR_MODULE.validate_repository_integrity(REPO_ROOT), [])
+
+    def migrate_fixture(self, root: Path) -> tuple[str, Path, Path]:
+        fixture = self.make_fixture(root)
+        initiative = root / VALIDATOR_MODULE.V7_INITIATIVE
+        archive = initiative / "archive-v6"
+        epic = initiative / "tickets/epic-fixture"
+        leaves = epic / "tickets"
+        leaves.mkdir(parents=True)
+        archive.mkdir()
+        (fixture["impl"] / "sprint-status.yaml").rename(archive / "sprint-status.yaml")
+        (fixture["planning"] / "epics.md").rename(archive / "epics.md")
+        write(initiative / "initiative-frontcomposer.md",
+              "---\ntype: initiative\ntitle: Fixture\nstatus: in-progress\n---\n")
+        write(initiative / "tickets/tickets.toml",
+              '[[epic]]\nid = 11\nslug = "epic-fixture"\ntitle = "Fixture"\n')
+        write(epic / "epic-fixture.md", "---\ntype: epic\ntitle: Fixture\nstatus: in-progress\n---\n")
+        entries = []
+        for ref, source in fixture["paths"].items():
+            entry = ref.split(".")[1]
+            key = VALIDATOR_MODULE.EPIC_11_CHILD_QUEUE_KEYS.get(ref, f"11-{entry}-story")
+            typed = entry if entry.isdigit() else json.dumps(entry)
+            entries.append(f'''[[entry]]
+id = {typed}
+type = "story"
+title = "Fixture"
+description = "Fixture"
+verify = "Fixture"
+v6_key = "{key}"
+''')
+            target = leaves / f"story-{entry}-plan.md"
+            old_path = source.relative_to(root).as_posix()
+            text = source.read_text(encoding="utf-8").replace(
+                "\n---\n", f"\nticket: {typed}\ntype: chore\nv6_source: '{old_path}'\n---\n", 1,
+            )
+            write(target, text)
+            source.unlink()
+        (leaves / "tickets.toml").write_text("\n".join(entries), encoding="utf-8")
+        for script in ("tickets.py", "frontmatter.py"):
+            script_dir = root / "_bmad/method/scripts"
+            script_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO_ROOT / "_bmad/method/scripts" / script, script_dir / script)
+        return fixture["head"], initiative, leaves
+
+    def test_valid_v7_does_not_obey_archived_status(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archived, initiative, leaves = self.migrate_fixture(root)
+            with mock.patch.object(VALIDATOR_MODULE, "V6_MIGRATION_REVISION", archived):
+                self.assertEqual(VALIDATOR_MODULE.validate_repository_integrity(root), [])
+                plan = leaves / "story-32-plan.md"
+                plan.write_text(
+                    plan.read_text(encoding="utf-8").replace("status: 'in-progress'", "status: 'in-review'"),
+                    encoding="utf-8",
+                )
+                self.assertEqual(VALIDATOR_MODULE.validate_repository_integrity(root), [])
+                self.assertIn(b"11-32-story: in-progress", (initiative / "archive-v6/sprint-status.yaml").read_bytes())
+
+    def test_malformed_v7_and_lost_history_fail_closed(self) -> None:
+        cases = {
+            "archive changed": "v6 archive epics.md differs",
+            "malformed breakdown": "tickets.py status failed",
+            "missing plan": "started v7 ticket 11.32 is missing its plan",
+            "lost provenance": "required v6_source provenance is missing",
+            "wrong v6 key": "reassigns v6_key",
+            "blocked completion": "done Story 11.28 has unresolved required/review",
+            "deleted corpus": "required initiative tickets/tickets.toml is missing",
+        }
+        for mutation, expected in cases.items():
+            with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                archived, initiative, leaves = self.migrate_fixture(root)
+                path = leaves / "story-32-plan.md"
+                match mutation:
+                    case "archive changed":
+                        with (initiative / "archive-v6/epics.md").open("a", encoding="utf-8") as file:
+                            file.write("\nchanged\n")
+                    case "malformed breakdown":
+                        write(leaves / "tickets.toml", "[invalid\n")
+                    case "missing plan":
+                        path.unlink()
+                    case "lost provenance":
+                        write(path, re.sub(r"(?m)^v6_source: .*\n", "", path.read_text(encoding="utf-8")))
+                    case "wrong v6 key":
+                        breakdown = leaves / "tickets.toml"
+                        write(breakdown, breakdown.read_text(encoding="utf-8").replace('id = 32', 'id = 33'))
+                        write(path, path.read_text(encoding="utf-8").replace("ticket: 32", "ticket: 33"))
+                    case "blocked completion":
+                        plan = leaves / "story-28-plan.md"
+                        write(plan, plan.read_text(encoding="utf-8").replace("- [x] Done", "- [ ] Required"))
+                    case "deleted corpus":
+                        self.assertEqual(git(root, "add", ".").returncode, 0)
+                        committed = git(root, "commit", "-m", "test: materialize v7 fixture")
+                        self.assertEqual(committed.returncode, 0, committed.stderr)
+                        shutil.rmtree(initiative)
+                        self.assertEqual(git(root, "add", "-u").returncode, 0)
+                with mock.patch.object(VALIDATOR_MODULE, "V6_MIGRATION_REVISION", archived):
+                    failures = "\n".join(VALIDATOR_MODULE.validate_repository_integrity(root))
+                    self.assertIn(expected, failures)
+
+    def test_v7_plan_accepts_baseline_revision(self) -> None:
+        baseline = "1" * 40
+        text = f"---\nticket: 32\nbaseline_revision: {baseline}\n---\n"
+        metadata = VALIDATOR_MODULE.parse_story_text_metadata(text, "story-plan.md")
+        self.assertEqual(metadata.baseline_commit, baseline)
+        conflict = text.replace("ticket: 32", f"ticket: 32\nbaseline_commit: {'2' * 40}")
+        invalid = VALIDATOR_MODULE.parse_story_text_metadata(conflict, "story-plan.md")
+        self.assertIn("conflicting baseline_commit and baseline_revision values", invalid.metadata_failures)
 
     def test_declared_epic_lifecycle_conflicts_fail_global_cli(self) -> None:
         cases = (
@@ -5955,18 +6068,32 @@ class RepositoryIntegrityTests(unittest.TestCase):
         self.assertEqual(diff.returncode, 0, diff.stdout + diff.stderr)
         paths = sorted(path for path in diff.stdout.split("\0") if path)
         self.assertEqual(len(paths), 21)
-        metadata = VALIDATOR_MODULE.parse_story_metadata(REPO_ROOT / story_path)
-        self.assertEqual(metadata.metadata_failures, [])
-        self.assertEqual(metadata.baseline_commit, STORY_11_32_BASELINE_COMMIT)
-        self.assertEqual(sorted(metadata.file_list), paths)
+        def verify_story(root: Path) -> None:
+            metadata = VALIDATOR_MODULE.parse_story_metadata(root / story_path)
+            self.assertEqual(metadata.metadata_failures, [])
+            self.assertEqual(metadata.baseline_commit, STORY_11_32_BASELINE_COMMIT)
+            self.assertEqual(sorted(metadata.file_list), paths)
 
-        command = [sys.executable, str(VALIDATOR), "--story", story_path]
-        for path in paths:
-            command.extend(("--changed-file", path))
-        result = run(command, REPO_ROOT)
+            command = [sys.executable, str(VALIDATOR), "--story", story_path]
+            for path in paths:
+                command.extend(("--changed-file", path))
+            result = run(command, root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("Story artifact validation passed.", result.stdout)
 
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("Story artifact validation passed.", result.stdout)
+        if (REPO_ROOT / story_path).is_file():
+            verify_story(REPO_ROOT)
+        else:
+            # Rewrites of live v7 links must not retarget historical evidence to
+            # files or approval identities that did not exist in the delivery.
+            historical = VALIDATOR_MODULE.historical_blob(REPO_ROOT, story_path)
+            self.assertIsNotNone(historical)
+            with tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                snapshot = root / story_path
+                snapshot.parent.mkdir(parents=True)
+                snapshot.write_bytes(historical)
+                verify_story(root)
 
     def test_repository_integrity_conflict_makes_global_cli_exit_nonzero(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
