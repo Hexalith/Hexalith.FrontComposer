@@ -25,8 +25,12 @@ The dependency direction is intentionally split:
   enable the same UI and Fluxor generation. A project using only Contracts and SourceTools still
   gets diagnostics, registration metadata, and the MCP manifest. Its registration lists commands
   without advertising full-page routes.
-- Shell owns runtime options, registries, and Fluxor actions; Testing owns adopter fakes; Schema and
-  MCP stay on kernel contracts unless an explicitly approved contract changes that boundary.
+- `Hexalith.FrontComposer.Schema` targets `net11.0;netstandard2.0` and uses only framework APIs and
+  Contracts directly. Contracts owns the compatibility packages it needs for `netstandard2.0`.
+  Schema adds its own centrally managed package reference if it starts using a non-framework API
+  directly on that target. The MCP adapter references Contracts and Schema. Schema and MCP stay
+  on kernel contracts unless an explicitly approved contract changes that boundary.
+- Shell owns runtime options, registries, and Fluxor actions. Testing owns adopter fakes.
 
 Query criteria follow the same composition principle: `ProjectionQuery` owns projection criteria,
 while `QueryRequest.Create` adds tenant, EventStore routing, ETags, and cache metadata. The v1.12

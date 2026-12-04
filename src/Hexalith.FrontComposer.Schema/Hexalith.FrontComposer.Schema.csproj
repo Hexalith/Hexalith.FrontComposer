@@ -7,6 +7,9 @@
     <IsPackable>true</IsPackable>
     <PackageId>Hexalith.FrontComposer.Schema</PackageId>
   </PropertyGroup>
+  <!-- Schema uses framework APIs and Contracts directly. Contracts declares its own
+       netstandard2.0 compatibility packages. If Schema directly uses an API that its target
+       framework does not provide, declare that dependency here through central package management. -->
   <ItemGroup>
     <ProjectReference Include="..\Hexalith.FrontComposer.Contracts\Hexalith.FrontComposer.Contracts.csproj" />
   </ItemGroup>
