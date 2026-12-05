@@ -489,6 +489,52 @@ Both focused xUnit tests passed, including the negative case that removes the ru
 - `Hexalith.FrontComposer.Cli.Tests` Release build succeeded with **0 warnings / 0 errors**, and direct xUnit v3 execution of `MigrationPublicationCommandRejectsCatalogOnlyMismatchInAnIsolatedCopy` and `MigrationPublicationCommandRejectsGuideMissingFromTocInAnIsolatedCopy` under an empty `NUGET_PACKAGES` directory passed **2/2** tests (**0 errors, 0 failed, 0 skipped, 0 not run**), proving `ci.yml` independence from `dotnet tool restore` without modifying `MigrationCommandTests.cs`.
 - `run-with-temp env PYTHONDONTWRITEBYTECODE=1 python3 eng/validate-story-artifacts.py --project-root .` and `git diff --check` passed.
 
+## v7 board reconciliation — 2026-12-05
+
+**Decision:** Keep Story 17.2 in review. The runbook approval and tabletop evidence are present. Strict story-artifact validation against current `HEAD` failed on commit attribution and migrated File List provenance.
+
+- **Runbook:** The [November 29 approval and verification receipt](#revised-runbook-approval-and-verification-confirmation--2026-11-29) records `jpiquot`'s approval in the Product/Release Owner capacity and separate verification review by the same named person, first observed at `2026-11-29T07:20:17Z`. The runbook at `HEAD` `43580b58d8c553fded6b60f8c55d6bb101714db3` and at the approved commit `7ff569d890afa9ac430981b9acfa115c476cb2f2` resolves to the same Git blob, `ef130528d2128e8c3ffc833bf7da3e914f4c867d`. The current checkout's raw UTF-8/CRLF SHA-256 also matches: `056c0b80757813198b92842ae38207a1ff3ee3a2368526b10062408a4afdc340`.
+- **Tabletop:** The [November 17 participant receipt](#actual-owner-tabletop-and-runbook-approval-receipt--2026-11-17) covers simulated partial publication and possible credential exposure, cached-true containment, unavailable preservation, and refusal to retry or re-enable. The prospective 15/60-minute targets were exercised as decisions, not measured in a live incident. No unresolved containment-critical finding is recorded. The [November 29 follow-up verification](#verification-after-review-pass-3-patches--2026-11-29) records passing DocFX validation, 100/100 docs tests and 2/2 clean-cache CLI migration tests without changing the approved runbook.
+- **Missing closure evidence — FrontComposer repository maintainer, with the BMad story-artifact validator maintainer for any migration handling:** The strict check below exited 1. Five Story 17.2 commits (`b23b4cb9`, `eae2cccf`, `36b17753`, `ad278791`, `0b7925e8`) touch pre-migration paths for the spec, sprint tracker, epic context or deferral ledger that the current plan's File List does not recognize. Twelve nonmatching commits touch listed paths and are unmapped: runbook/review changes `9d1e4f49`, `7ff569d8`, `fc0bdb93`, migration `5c174053`, and overlapping docs/test changes `be9b965a`, `ed60b984`, `793b9566`, `d5ee9fae`, `7cd673a1`, `8758f064`, `8d70061f`, `210277a6`. Reconcile the historical-to-live paths and correctly attribute the delivery, migration and overlapping changes without rewriting history or claiming unrelated changes. The first run also flagged ten pre-existing submodule paths. The rerun after documenting them as unrelated still exited 1 with the 17 commit-attribution failures above and no workspace failure.
+- **Next review — Product Owner:** Rerun strict validation after the maintainers reconcile attribution and close this v7 story only when it passes. The passing repository-wide artifact check verifies ticket-store integrity and does not replace the strict check.
+- **Separate and open:** Story 17.8 owns implementation and independent verification of AD-15 incident preservation. The Release Owner already triaged that gap but real product retry remains forbidden pending verified immutable preservation. This board decision leaves the GOV-I gate record, G-8, and publication authorization unchanged. The archived v6 tracker remains historical.
+
+```bash
+run-with-temp env PYTHONDONTWRITEBYTECODE=1 python3 eng/validate-story-artifacts.py \
+  --story _bmad-output/initiative-frontcomposer/tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-i-gov-i-publish-and-exercise-the-release-incident-runbook-plan.md \
+  --candidate HEAD --json
+```
+
+### Strict history resolution receipt — 2026-12-05
+
+The recorded strict check passed at `43580b58d8c553fded6b60f8c55d6bb101714db3`
+against the actual workspace. Eight pinned delivery and review commits are
+`historical-owned`. The migration and eight overlaps are `historical-overlap`
+and contribute no ownership. The original failure above is preserved. The
+validator blocker is cleared, and Story 17.2 remains in review for the Product
+Owner. The [maintenance record](../../../plan-17-2-strict-history-maintenance.md)
+records the checks, exact workspace scope, and handoff.
+
+### Documented Unrelated Workspace State
+
+- `references/Hexalith.AI.Tools` - Pre-existing submodule change outside Story 17.2.
+- `references/Hexalith.Builds` - Pre-existing submodule change outside Story 17.2.
+- `references/Hexalith.CiCd` - Pre-existing submodule change outside Story 17.2.
+- `references/Hexalith.Commons` - Pre-existing submodule change outside Story 17.2.
+- `references/Hexalith.EventStore` - Pre-existing submodule change outside Story 17.2.
+- `references/Hexalith.Memories` - Pre-existing submodule change outside Story 17.2.
+- `references/Hexalith.Parties` - Pre-existing submodule change outside Story 17.2.
+- `references/Hexalith.Platform` - Pre-existing submodule change outside Story 17.2.
+- `references/Hexalith.PolymorphicSerializations` - Pre-existing submodule change outside Story 17.2.
+- `references/Hexalith.Tenants` - Pre-existing submodule change outside Story 17.2.
+
+The following exact paths are validator maintenance in this workspace, not Story 17.2 delivery.
+
+- `eng/validate-story-artifacts.py` - Strict history attribution maintenance outside Story 17.2.
+- `eng/tests/test_validate_story_artifacts.py` - Regression tests for strict history attribution maintenance.
+- `docs/reference/story-artifact-validation.md` - Validator reference for strict history attribution maintenance.
+- `_bmad-output/initiative-frontcomposer/plan-17-2-strict-history-maintenance.md` - Separate maintenance plan and verification record.
+
 ## File List
 
 - `docs/release-incident-response.md` — canonical operator runbook and tabletop procedure.

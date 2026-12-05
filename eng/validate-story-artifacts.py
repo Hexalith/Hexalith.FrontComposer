@@ -7,6 +7,7 @@ import argparse
 import datetime
 import fnmatch
 import functools
+import hashlib
 import json
 import re
 import subprocess
@@ -14,7 +15,7 @@ import sys
 import tomllib
 import unicodedata
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from itertools import islice
 from pathlib import Path
@@ -426,6 +427,122 @@ HISTORICAL_OWNED_MIXED_UNOWNED_PATHS = frozenset(
 )
 
 
+# Story 17.2 only. Each entry is paired with its original parent and complete
+# pre-migration path inventory. The aliases are never applied outside these rows.
+STORY_17_2_ID = "17.2"
+STORY_17_2_BASELINE = "66250f89230e1b261b51ce873c83d96176a9d325"
+STORY_17_2_PLAN = (
+    "_bmad-output/initiative-frontcomposer/tickets/"
+    "epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/"
+    "story-i-gov-i-publish-and-exercise-the-release-incident-runbook-plan.md"
+)
+STORY_17_2_LEGACY_SPEC = (
+    "_bmad-output/implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md"
+)
+STORY_17_2_LEGACY_TRACKER = "_bmad-output/implementation-artifacts/sprint-status.yaml"
+STORY_17_2_LEGACY_CONTEXT = "_bmad-output/implementation-artifacts/epic-17-context.md"
+STORY_17_2_LEGACY_LEDGER = "_bmad-output/implementation-artifacts/deferred-work.md"
+STORY_17_2_PATH_DESTINATIONS = {
+    STORY_17_2_LEGACY_SPEC: STORY_17_2_PLAN,
+    STORY_17_2_LEGACY_TRACKER: "_bmad-output/initiative-frontcomposer/archive-v6/sprint-status.yaml",
+    STORY_17_2_LEGACY_CONTEXT: "_bmad-output/initiative-frontcomposer/archive-v6/epic-17-context.md",
+    STORY_17_2_LEGACY_LEDGER: "_bmad-output/initiative-frontcomposer/deferred-work.md",
+}
+STORY_17_2_RUNBOOK = "docs/release-incident-response.md"
+STORY_17_2_DOCS_VALIDATOR = "eng/validate-docs.ps1"
+STORY_17_2_DOCS_TESTS = "tests/Hexalith.FrontComposer.SourceTools.Tests/Docs/DocsSiteValidationTests.cs"
+STORY_17_2_DOCS_NAVIGATION = frozenset({"docs/how-to/index.md", "docs/toc.yml"})
+STORY_17_2_OWNED_COMMITS = {
+    # SHA: (sole parent, subject matches, full raw path set)
+    "b23b4cb91d974b4266a9369a85e6dae32163a893": (
+        STORY_17_2_BASELINE, True,
+        frozenset({
+            STORY_17_2_LEGACY_SPEC, STORY_17_2_LEGACY_TRACKER, STORY_17_2_LEGACY_CONTEXT,
+            STORY_17_2_LEGACY_LEDGER, STORY_17_2_RUNBOOK, STORY_17_2_DOCS_VALIDATOR, "docs/docfx.json",
+        }) | STORY_17_2_DOCS_NAVIGATION,
+    ),
+    "eae2cccfce573837bf238d195c0bf75267a577f5": (
+        "b23b4cb91d974b4266a9369a85e6dae32163a893", True,
+        frozenset({STORY_17_2_LEGACY_SPEC, STORY_17_2_LEGACY_TRACKER, STORY_17_2_RUNBOOK, STORY_17_2_DOCS_TESTS}),
+    ),
+    "36b1775364284cc952e1e8b8c77fe8fc6c7e5148": (
+        "2b65259e4ef70e47d0191b7558691a8fa751069c", True,
+        frozenset({STORY_17_2_LEGACY_SPEC, STORY_17_2_LEGACY_LEDGER}),
+    ),
+    "ad278791dbfbeabc70ceb589c2512ac4325c158d": (
+        "36b1775364284cc952e1e8b8c77fe8fc6c7e5148", True,
+        frozenset({
+            STORY_17_2_LEGACY_SPEC, STORY_17_2_LEGACY_TRACKER, STORY_17_2_LEGACY_LEDGER,
+            STORY_17_2_RUNBOOK, STORY_17_2_DOCS_VALIDATOR, STORY_17_2_DOCS_TESTS,
+        }),
+    ),
+    "0b7925e899b340929ba8a03373756b327770d0e2": (
+        "500542fbf3e4ba6b2b843284f0b44aa3d91bb715", True,
+        frozenset({STORY_17_2_LEGACY_SPEC, STORY_17_2_LEGACY_TRACKER, STORY_17_2_LEGACY_LEDGER}),
+    ),
+    "9d1e4f4939b5991bd754b781fd0130f40c0736e0": (
+        "f89d82bf5c4bfa8acd7bf12fb363974dcd3d7dea", False,
+        frozenset({
+            STORY_17_2_LEGACY_SPEC, STORY_17_2_LEGACY_TRACKER, STORY_17_2_LEGACY_CONTEXT,
+            STORY_17_2_LEGACY_LEDGER, STORY_17_2_RUNBOOK, STORY_17_2_DOCS_VALIDATOR, STORY_17_2_DOCS_TESTS,
+        }),
+    ),
+    "7ff569d890afa9ac430981b9acfa115c476cb2f2": (
+        "0b7925e899b340929ba8a03373756b327770d0e2", False,
+        frozenset({
+            STORY_17_2_LEGACY_SPEC, STORY_17_2_LEGACY_TRACKER, STORY_17_2_RUNBOOK,
+            STORY_17_2_DOCS_VALIDATOR, STORY_17_2_DOCS_TESTS,
+        }),
+    ),
+    "fc0bdb93e185bc72ba8b19fee5180085966f9c8e": (
+        "7ff569d890afa9ac430981b9acfa115c476cb2f2", False,
+        frozenset({STORY_17_2_LEGACY_SPEC, STORY_17_2_LEGACY_TRACKER, STORY_17_2_DOCS_VALIDATOR, STORY_17_2_DOCS_TESTS}),
+    ),
+}
+STORY_17_2_MIGRATION = "5c1740532b112b5a5f3e281cf9fb9ae7073711c7"
+STORY_17_2_NON_OWNING_COMMITS = {
+    # SHA: (sole parent, exact current File List intersection, raw path count,
+    #       SHA-256 of sorted NUL-terminated raw Git paths)
+    STORY_17_2_MIGRATION: (
+        "0443a274ee95790cba93113542a11a2e9c7d358f",
+        frozenset(STORY_17_2_PATH_DESTINATIONS.values()) | {STORY_17_2_DOCS_TESTS},
+        1163, "0fa606153d7b92779a1f3a9f449430a6571c85e77b00efa42068b27ab36f8080",
+    ),
+    "be9b965ab1e7dc2eb144872e746f5143465864a1": (
+        "2de5098e4a3a9bfaae5298d56c2a6045b148285e", frozenset({STORY_17_2_DOCS_TESTS}),
+        36, "6609c23827192b3166641ba9345bb51581f6088cda2677aebb29889fab973cb8",
+    ),
+    "ed60b9843f26aa08fd6125ec424b9cf0f20b930e": (
+        "eff57abbed555266199866441d9244d951ac9deb", frozenset({STORY_17_2_DOCS_TESTS}),
+        3, "7a79539d1d8b5bc26810c7b2d67d11e0b7f960d91aafd58efad56e3fca78900d",
+    ),
+    "793b956688e40e2770b62d3f2566776229795841": (
+        "cb85897a1aa17bba0938e271d3034c1d5668690a", STORY_17_2_DOCS_NAVIGATION | {STORY_17_2_DOCS_TESTS},
+        6, "a7d39d86b984bd90f26cf1adf90885da5d1ab98475b16ced6c6c842cfc562d1d",
+    ),
+    "d5ee9faeca4025a049a038143aac4bcce237c0ef": (
+        "951f0fa662d88b1ca13863ceaf1865b662ecccc8", STORY_17_2_DOCS_NAVIGATION,
+        4, "6075f064d7f07f2db6b511872e7f8e433b12c3d92720551c3fe5987f5a948485",
+    ),
+    "7cd673a19f49480ef2674aa2bd85bfbb18bb440a": (
+        "eac557092964162af169175ecd90ae3e50b6003c", frozenset({STORY_17_2_DOCS_TESTS}),
+        1, "7d216652d6c6d2ac92049e9454a131170c04206ae58c5ab0601e8a80eadb9fb1",
+    ),
+    "8758f064381939c8a568c206a78fefff21e28804": (
+        "959695459231e99c3ad05195c344c418c3bea227", frozenset({STORY_17_2_DOCS_TESTS}),
+        1, "7d216652d6c6d2ac92049e9454a131170c04206ae58c5ab0601e8a80eadb9fb1",
+    ),
+    "8d70061f7ad6b8a3205f2b16d635ca14616b09f4": (
+        "80304324eb4c1db46f3278c9fae59ede6d00e454", frozenset({STORY_17_2_DOCS_TESTS}),
+        3, "fad7c45e36f865d4d11771294f023c95cf0fca184351d5cdeedfc35015f4003d",
+    ),
+    "210277a638f7a6fac844840d56c2d1762e442e9d": (
+        "f072dcdcd7695dd936442cf8fb4cd92e9aa4c0f7", frozenset({STORY_17_2_DOCS_TESTS}),
+        3, "9bf79590dde20627381e7dd32af309c0d513d1eeed899c1c97f60514d511b3ff",
+    ),
+}
+
+
 @dataclass(frozen=True)
 class StoryMetadata:
     baseline_commit: str
@@ -439,6 +556,9 @@ class StoryMetadata:
     checked_tasks: list[tuple[int, str]]
     notices: list[str]
     evidence_text: str
+    # Keep both declarations before the v7 compatibility parser chooses a baseline.
+    declared_baseline_commit: str | None = None
+    declared_baseline_revision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -462,6 +582,9 @@ class CommitEvidence:
     # A declared non-owning kind that this commit's ownership overrode. Recorded
     # so an ignored declaration is visible rather than silently inert.
     inert_declaration: str = ""
+    # Code-authorized reconciliation destinations, keyed by the original Git path.
+    # Only historical ownership may populate this field. Paths remain unmodified.
+    reconciles_to: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -1824,6 +1947,12 @@ def validate(args: argparse.Namespace) -> tuple[dict | None, list[str], list[str
             )
             if workspace_scope_failure:
                 failures.append(workspace_scope_failure)
+        excluded_reconciliation_sources = {
+            destination: source
+            for commit in (*commit_evidence.commits, *commit_evidence.merges)
+            for source, destination in commit.reconciles_to.items()
+            if source in commit.excluded_paths
+        } if commit_evidence is not None else {}
         failures.extend(
             check_file_list(
                 root,
@@ -1835,6 +1964,7 @@ def validate(args: argparse.Namespace) -> tuple[dict | None, list[str], list[str
                 declared_non_owning_paths(commit_evidence, metadata.file_list),
                 args.exclude,
                 unmapped_touched_paths(commit_evidence, metadata.file_list),
+                excluded_reconciliation_sources=excluded_reconciliation_sources,
             )
         )
         failures.extend(check_checked_tasks(root, story, changed_files.files, metadata, bounded_unrelated))
@@ -2036,12 +2166,15 @@ def parse_story_text_metadata(text: str, filename: str) -> StoryMetadata:
         *story_id_failures,
         *checked_task_failures,
     ]
-    baseline = frontmatter.get("baseline_commit", "")
+    declared_baseline_commit = frontmatter.get("baseline_commit")
+    declared_baseline_revision = frontmatter.get("baseline_revision")
+    baseline = declared_baseline_commit or ""
     if "ticket" in frontmatter:
-        revision = frontmatter.get("baseline_revision", "")
-        if baseline and revision and not (baseline.startswith(revision) or revision.startswith(baseline)):
+        if baseline and declared_baseline_revision and not (
+            baseline.startswith(declared_baseline_revision) or declared_baseline_revision.startswith(baseline)
+        ):
             metadata_failures.append("conflicting baseline_commit and baseline_revision values")
-        baseline = revision or baseline
+        baseline = declared_baseline_revision or baseline
     sections = body.sections
     file_list = extract_story_file_list(sections.get("file list", ""))
     unrelated = extract_classified_paths(sections, DOCUMENTED_UNRELATED_HEADINGS)
@@ -2085,6 +2218,8 @@ def parse_story_text_metadata(text: str, filename: str) -> StoryMetadata:
         checked_tasks=checked_tasks,
         notices=checked_task_notices,
         evidence_text=evidence_text,
+        declared_baseline_commit=declared_baseline_commit,
+        declared_baseline_revision=declared_baseline_revision,
     )
 
 
@@ -3075,7 +3210,74 @@ def historical_owned_authorization_failures(
     return failures
 
 
-def collect_commit_paths(root: Path, shas: list[str]) -> dict[str, list[str]]:
+def story_17_2_history_failures(
+    metadata: StoryMetadata,
+    baseline: str,
+    commit_rows: list[tuple[str, list[str], str]],
+    paths_by_commit: dict[str, list[str]],
+) -> list[str]:
+    """Check all pins before granting any of the Story 17.2 recovery."""
+    failures: list[str] = []
+    for label, actual, expected in (
+        ("story ID", metadata.story_id, STORY_17_2_ID),
+        ("declared baseline_commit", metadata.declared_baseline_commit, STORY_17_2_BASELINE),
+        ("declared baseline_revision", metadata.declared_baseline_revision, STORY_17_2_BASELINE),
+        ("resolved baseline", baseline, STORY_17_2_BASELINE),
+    ):
+        if actual != expected:
+            failures.append(f"{label} must equal {expected!r}, got {actual!r}")
+    if metadata.metadata_failures:
+        failures.append("the canonical v7 plan must have valid story metadata")
+
+    listed = set(metadata.file_list)
+    rows = {sha: (parents, subject) for sha, parents, subject in commit_rows}
+    matcher = story_id_pattern(STORY_17_2_ID)
+    for sha in (*STORY_17_2_OWNED_COMMITS, *STORY_17_2_NON_OWNING_COMMITS):
+        if sha not in rows or sha not in paths_by_commit:
+            failures.append(f"required commit {sha} is missing from the collected range")
+            continue
+        parents, subject = rows[sha]
+        raw_paths = paths_by_commit[sha]
+        paths = set(raw_paths)
+        if sha in STORY_17_2_OWNED_COMMITS:
+            parent, expected_match, expected_paths = STORY_17_2_OWNED_COMMITS[sha]
+            if len(raw_paths) != len(expected_paths) or paths != expected_paths:
+                failures.append(
+                    f"{sha}: complete raw path inventory differs: "
+                    f"missing {sorted(expected_paths - paths)!r}; unexpected {sorted(paths - expected_paths)!r}"
+                )
+            expected_intersection = {STORY_17_2_PATH_DESTINATIONS.get(path, path) for path in expected_paths}
+            # Check both spellings: listing a legacy source as well as (or instead
+            # of) its destination cannot widen the authorized intersection.
+            intersection = listed & (paths | {STORY_17_2_PATH_DESTINATIONS.get(path, path) for path in paths})
+        else:
+            parent, expected_intersection, count, digest = STORY_17_2_NON_OWNING_COMMITS[sha]
+            expected_match = False
+            actual_digest = hashlib.sha256(b"".join(
+                path + b"\0" for path in sorted(path.encode("utf-8", "surrogateescape") for path in raw_paths)
+            )).hexdigest()
+            if len(raw_paths) != count or actual_digest != digest:
+                failures.append(
+                    f"{sha}: complete raw path inventory differs: expected {count} paths / {digest}, "
+                    f"got {len(raw_paths)} / {actual_digest}"
+                )
+            intersection = listed & paths
+        if parents != [parent]:
+            failures.append(f"{sha}: sole parent must equal {parent}, got {parents!r}")
+        if (matcher.search(subject) is not None) != expected_match:
+            failures.append(f"{sha}: subject story-ID match must be {expected_match}")
+        if intersection != expected_intersection:
+            failures.append(
+                f"{sha}: File List intersection differs from the authorized set: "
+                f"missing {sorted(expected_intersection - intersection)!r}; "
+                f"unexpected {sorted(intersection - expected_intersection)!r}"
+            )
+    return failures
+
+
+def collect_commit_paths(
+    root: Path, shas: list[str], *, no_replace_objects: bool = False,
+) -> dict[str, list[str]]:
     if not shas:
         return {}
 
@@ -3084,7 +3286,8 @@ def collect_commit_paths(root: Path, shas: list[str]) -> dict[str, list[str]]:
     # every requested commit must produce a header, including empty diffs.
     result = run_git_checked_bytes(
         root,
-        ["git", "diff-tree", "--stdin", "--root", "--cc", "--always", "--name-status",
+        ["git", *(["--no-replace-objects"] if no_replace_objects else []),
+         "diff-tree", "--stdin", "--root", "--cc", "--always", "--name-status",
          "-z", "--no-renames", "--no-color", "--ignore-submodules=none", "-r", "--diff-filter=ACMRTD"],
         "listing changed paths for the commit range",
         input_bytes=("\n".join(shas) + "\n").encode("ascii"),
@@ -3140,6 +3343,9 @@ def collect_commit_scope_evidence(
 ) -> tuple[CommitScopeEvidence | None, list[str]]:
     failures = list(metadata.commit_scope_disposition_failures)
     patterns = merged_excludes(excludes or [])
+    story_path = story.relative_to(root).as_posix()
+    story_17_2_target = story_path == STORY_17_2_PLAN
+    history_git = ["git", "--no-replace-objects"] if story_17_2_target else ["git"]
     if not base_ref.strip():
         failures.append(
             "commit scope evidence requires a non-empty baseline_commit or --base ref"
@@ -3160,7 +3366,7 @@ def collect_commit_scope_evidence(
         baseline = canonical_commit(root, base_ref, "baseline")
         candidate = canonical_commit(root, candidate_ref, "candidate")
         ancestry = run_subprocess(
-            ["git", "merge-base", "--is-ancestor", baseline, candidate], root
+            [*history_git, "merge-base", "--is-ancestor", baseline, candidate], root
         )
         if ancestry.returncode == 1:
             failures.append(
@@ -3174,7 +3380,7 @@ def collect_commit_scope_evidence(
         log = run_git_checked(
             root,
             [
-                "git",
+                *history_git,
                 "log",
                 "--reverse",
                 "--topo-order",
@@ -3221,10 +3427,18 @@ def collect_commit_scope_evidence(
         return None, failures
 
     try:
-        paths_by_commit = collect_commit_paths(root, [sha for sha, _, _ in commit_rows])
+        paths_by_commit = collect_commit_paths(
+            root, [sha for sha, _, _ in commit_rows], no_replace_objects=story_17_2_target,
+        )
     except RuntimeError as exc:
         failures.append(str(exc))
         return None, failures
+
+    story_17_2_authorized = False
+    if story_17_2_target:
+        recovery_failures = story_17_2_history_failures(metadata, baseline, commit_rows, paths_by_commit)
+        failures.extend(f"invalid Story 17.2 historical recovery: {failure}" for failure in recovery_failures)
+        story_17_2_authorized = not recovery_failures
 
     for sha in metadata.commit_scope_dispositions:
         if sha not in range_shas:
@@ -3235,7 +3449,6 @@ def collect_commit_scope_evidence(
     commits: list[CommitEvidence] = []
     merges: list[CommitEvidence] = []
     listed = set(metadata.file_list)
-    story_path = story.relative_to(root).as_posix()
 
     @lru_cache(maxsize=1)
     def archived_non_owning_dispositions() -> StoryMetadata | None:
@@ -3255,11 +3468,19 @@ def collect_commit_scope_evidence(
         is_merge = len(parents) > 1
         paths = sorted(paths_by_commit[sha])
         matches = matcher.search(subject) is not None
+        story_17_2_owned = story_17_2_authorized and sha in STORY_17_2_OWNED_COMMITS
+        story_17_2_non_owning = story_17_2_authorized and sha in STORY_17_2_NON_OWNING_COMMITS
+        reconciles_to = {
+            path: STORY_17_2_PATH_DESTINATIONS[path] for path in paths if path in STORY_17_2_PATH_DESTINATIONS
+        } if story_17_2_owned else {}
         inert_declaration = ""
         # Exclusions bound classification too. A `docs/_site` or `obj` path swept into a
         # story commit is not story evidence, and treating it as an unlisted path made a
         # correctly-listed commit fail as `interleaved`.
-        excluded_paths = tuple(path for path in paths if is_excluded(path, patterns))
+        excluded_paths = tuple(
+            path for path in paths
+            if is_excluded(path, patterns) or (path in reconciles_to and is_excluded(reconciles_to[path], patterns))
+        )
         excluded_lookup = set(excluded_paths)
         classifiable = [path for path in paths if path not in excluded_lookup]
         owned_paths = [path for path in classifiable if path in listed]
@@ -3308,7 +3529,7 @@ def collect_commit_scope_evidence(
             historical_authorized = not authorization_failures
 
         if (disposition and disposition[0] in NON_OWNING_DECLARED_CLASSIFICATIONS
-                and not matches and not historical_authorized):
+                and not matches and not (historical_authorized or story_17_2_owned or story_17_2_non_owning)):
             # Exclusions affect reporting and reconciliation, not whether mutable
             # story prose may explain away a listed path in the first place.
             overlap = listed.intersection(paths)
@@ -3343,6 +3564,12 @@ def collect_commit_scope_evidence(
                     f"{disposition[0]} declaration for merge {sha} has no resolution paths"
                 )
                 inert_declaration = disposition[0]
+        elif story_17_2_owned:
+            classification = "historical-owned"
+            reason = "maintainer-authorized Story 17.2 delivery or review with pinned v7 reconciliation"
+        elif story_17_2_non_owning:
+            classification = "historical-overlap"
+            reason = "maintainer-authorized Story 17.2 File List overlap; no ownership or reconciliation"
         elif historical_authorized:
             classification = "historical-owned"
             reason = "maintainer-authorized recovery; ownership is limited to the immutable listed-path intersection"
@@ -3371,7 +3598,7 @@ def collect_commit_scope_evidence(
             reason = ""
 
         if (disposition and disposition[0] in NON_OWNING_DECLARED_CLASSIFICATIONS
-                and classification in OWNERSHIP_CONTRIBUTING_CLASSIFICATIONS):
+                and (classification in OWNERSHIP_CONTRIBUTING_CLASSIFICATIONS or story_17_2_non_owning)):
             inert_declaration = disposition[0]
 
         rows = merges if is_merge else commits
@@ -3385,6 +3612,7 @@ def collect_commit_scope_evidence(
                 disposition_reason=reason,
                 excluded_paths=excluded_paths,
                 inert_declaration=inert_declaration,
+                reconciles_to=reconciles_to,
             )
         )
 
@@ -3509,14 +3737,16 @@ def collect_reconciled_changed_files(
     if evidence is not None:
         listed = set(file_list)
         changed.update(
-            path
+            destination
             for commit in (*evidence.commits, *evidence.merges)
             if commit.classification in OWNERSHIP_CONTRIBUTING_CLASSIFICATIONS
             for path in commit.paths
+            for destination in (commit.reconciles_to.get(path, path),)
             # Exclusions bound the whole gate, not only its workspace half: a default
             # or `--exclude` pattern that filtered a dirty path but kept the same path
             # once committed made the two halves disagree.
-            if path in listed and not is_excluded(path, patterns)
+            if destination in listed and not is_excluded(path, patterns)
+            and (path == destination or not is_excluded(destination, patterns))
         )
     return ChangedFiles(sorted(changed), "story commits plus workspace", base or "")
 
@@ -3526,7 +3756,7 @@ def labelled_commit_paths(commit: CommitEvidence, file_list: dict[str, str]) -> 
     for path in commit.paths:
         if path in excluded:
             label = "excluded"
-        elif path not in file_list:
+        elif commit.reconciles_to.get(path, path) not in file_list:
             label = "unowned"
         elif commit.classification in OWNERSHIP_CONTRIBUTING_CLASSIFICATIONS:
             label = "owned"
@@ -3601,7 +3831,8 @@ def format_commit_row(commit: CommitEvidence, file_list: dict[str, str]) -> list
     if not commit.paths:
         lines.append("      - (no paths)")
     for path, label in islice(labelled_commit_paths(commit, file_list), COMMIT_SCOPE_TEXT_PATH_LIMIT):
-        lines.append(f"      - {label} | {format_git_path(path)}")
+        destination = f" | reconciles-to={format_git_path(commit.reconciles_to[path])}" if path in commit.reconciles_to else ""
+        lines.append(f"      - {label} | {format_git_path(path)}{destination}")
     if len(commit.paths) > COMMIT_SCOPE_TEXT_PATH_LIMIT:
         lines.append("      - " + format_omission(len(commit.paths) - COMMIT_SCOPE_TEXT_PATH_LIMIT, "path"))
     return lines
@@ -3626,7 +3857,11 @@ def commit_scope_json(
             "disposition_reason": commit.disposition_reason,
             "ignored_declaration": commit.inert_declaration,
             "paths": [
-                {"path": json_git_text(path), "label": label}
+                {
+                    "path": json_git_text(path),
+                    "label": label,
+                    **({"reconciles_to": json_git_text(commit.reconciles_to[path])} if path in commit.reconciles_to else {}),
+                }
                 for path, label in labelled_commit_paths(commit, file_list)
             ],
         }
@@ -3854,6 +4089,8 @@ def check_file_list(
     declared_non_owning: frozenset[str] = frozenset(),
     excludes: list[str] | tuple[str, ...] = (),
     unmapped_paths: frozenset[str] = frozenset(),
+    *,
+    excluded_reconciliation_sources: dict[str, str] | None = None,
 ) -> list[str]:
     classified_paths = set(unrelated)
     if not listed:
@@ -3898,22 +4135,29 @@ def check_file_list(
     if extra:
         # An excluded entry fails for a different reason than an unchanged one, and
         # saying "no matching story-owned change" about a path that *was* changed but
-        # filtered read as unsatisfiable. Both edits that resolve it are named.
+        # filtered read as unsatisfiable. Pinned destinations cannot be removed.
         exclude_patterns = merged_excludes(list(excludes))
+        excluded_sources = excluded_reconciliation_sources or {}
+
+        def extra_reason(path: str) -> str:
+            if path in excluded_sources:
+                return (
+                    f"historical source {format_git_path(excluded_sources[path])} reconciles here, "
+                    "but the source or destination is filtered by an exclusion pattern, "
+                    "so it contributes no ownership; narrow the exclusion"
+                )
+            if is_excluded(path, exclude_patterns):
+                return (
+                    "the change to this path is filtered by an exclusion pattern, "
+                    "so it contributes no ownership; remove the entry or narrow the exclusion"
+                )
+            return "no matching story-owned change and no accepted classification"
+
         failures.append(
             "File List entries with no matching story-owned change in "
             f"{format_git_path(story.relative_to(root).as_posix())}:\n"
             + "\n".join(
-                f"  - {format_git_path(path)} "
-                + (
-                    "(reason: the change to this path is filtered by an exclusion "
-                    "pattern, so it contributes no ownership; remove the entry or "
-                    "narrow the exclusion)"
-                    if is_excluded(path, exclude_patterns)
-                    else "(reason: no matching story-owned change and no accepted "
-                    "classification)"
-                )
-                for path in extra
+                f"  - {format_git_path(path)} (reason: {extra_reason(path)})" for path in extra
             )
         )
     return failures

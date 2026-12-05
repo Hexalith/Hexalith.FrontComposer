@@ -250,16 +250,18 @@ The strict report keeps commit classification separate from path ownership:
 | `shared` | A declared non-matching commit belongs to shared work. It may classify an otherwise `unmapped` commit only when backed by the immutable historical record. Matching commits remain `owned` or `interleaved`. | No |
 | `process` | A declared non-matching commit belongs to workflow-only work. It has the same non-owning authorization boundary as `shared`. | No |
 | `bootstrap-owned` | A repository-code-authorized historical recovery. Story prose cannot create this authority. | Yes, authorized listed paths only |
-| `historical-owned` | The separately maintainer-authorized Story 13.7 recovery for two exact commits. It is assigned by code, never by a story declaration. | Yes, immutable authorized listed paths only |
+| `historical-owned` | A maintainer-authorized Story 13.7 or Story 17.2 delivery or review commit. Only code can assign it. | Yes, immutable authorized listed paths only |
+| `historical-overlap` | A code-authorized Story 17.2 migration or other commit with an exact historical File List overlap. | No |
 | `unrelated` | Subject does not match and no touched path is listed. | No |
 
-The dedicated `historical-owned` authorization is checked before ordinary commit
-classification. It is the sole exception for the two historical commits described
-below; other matching commits with unlisted paths still fail as `interleaved`.
+The code-only historical authorizations run before ordinary commit classification.
+They apply only to the exact stories and commits described below. Other matching
+commits with unlisted paths still fail as `interleaved`.
 
 Each reported path is labelled independently:
 
-- `owned` means the path is listed and its commit classification contributes ownership.
+- `owned` means the path or its authorized reconciliation destination is listed
+  and its commit classification contributes ownership.
 - `listed-unowned` means the path is listed but its commit classification contributes no ownership.
 - `unowned` means the touched path is outside the story File List.
 - `excluded` means an exclusion pattern covers the path, so it is reported but never
@@ -444,3 +446,33 @@ This adds no declaration grammar, CLI flag, or external registry. A
 `historical-owned` story declaration is malformed. The Story 9.7 `bootstrap-owned`
 authorization and all ordinary `shared`, `process`, and interleaving rules are
 unchanged. Published history and the baseline are preserved.
+
+## Story 17.2 v7 history recovery
+
+The canonical v7 plan for *Publish and Exercise the Release Incident Runbook*
+retains Story ID `17.2` and baseline `66250f89230e1b261b51ce873c83d96176a9d325`.
+The validator pins eight delivery and review commits as `historical-owned`, five
+with matching subjects and three without. In those eight rows only, the original
+spec reconciles to the v7 plan, the sprint tracker and epic context to their
+unchanged v6 archives, and the deferral ledger to the live ledger. The migration
+also created ledger archive and source-notes records, but neither is a reconciliation
+destination.
+
+The migration `5c1740532b112b5a5f3e281cf9fb9ae7073711c7` and eight unrelated
+commits have exact, individually pinned File List intersections. They are reported
+as `historical-overlap`, with those paths labelled `listed-unowned` and no
+reconciliation contribution. All raw Git paths remain in JSON, including migration
+sources and destinations. An aliased path shows its original spelling in `path` and
+its destination in `reconciles_to` (`reconciles-to` in text). An exclusion on
+either spelling labels the path `excluded` and keeps it out of reconciliation.
+If that removes the only evidence for a pinned destination, narrow the exclusion.
+Removing the destination from the File List would invalidate the authorization.
+
+All 17 pinned rows must be present in the strict range. Both `baseline_commit` and
+`baseline_revision` on this plan must hold the full pinned SHA, and the resolved
+baseline must match. The validator also verifies the story identity, each sole
+parent, subject-match state, complete raw
+path inventory, and exact File List intersection before applying any recovery.
+Exclusions do not alter authorization. Neither `historical-owned` nor
+`historical-overlap` is a valid story declaration. The aliases and overlap grants
+do not apply to other commits, other stories, or workspace paths.

@@ -4286,6 +4286,290 @@ class HistoricalOwnedAuthorizationTests(unittest.TestCase):
             self.assertIn("src/Hexalith.FrontComposer.Testing/UxRect.cs", changed.files)
 
 
+class Story172HistoryRecoveryTests(unittest.TestCase):
+    validator = VALIDATOR_MODULE
+    BASELINE = "66250f89230e1b261b51ce873c83d96176a9d325"
+    # The published cutover is the first candidate with the canonical v7 plan
+    # and all seventeen reviewed rows. No local or future commit is needed.
+    CANDIDATE = "5c1740532b112b5a5f3e281cf9fb9ae7073711c7"
+    PLAN = (
+        "_bmad-output/initiative-frontcomposer/tickets/"
+        "epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/"
+        "story-i-gov-i-publish-and-exercise-the-release-incident-runbook-plan.md"
+    )
+    RUNBOOK = "docs/release-incident-response.md"
+    DOCS_TESTS = "tests/Hexalith.FrontComposer.SourceTools.Tests/Docs/DocsSiteValidationTests.cs"
+    ALIASES = {
+        "_bmad-output/implementation-artifacts/spec-17-2-publish-and-exercise-the-release-incident-runbook.md": PLAN,
+        "_bmad-output/implementation-artifacts/sprint-status.yaml":
+            "_bmad-output/initiative-frontcomposer/archive-v6/sprint-status.yaml",
+        "_bmad-output/implementation-artifacts/epic-17-context.md":
+            "_bmad-output/initiative-frontcomposer/archive-v6/epic-17-context.md",
+        "_bmad-output/implementation-artifacts/deferred-work.md":
+            "_bmad-output/initiative-frontcomposer/deferred-work.md",
+    }
+    OWNED = {
+        "b23b4cb91d974b4266a9369a85e6dae32163a893": True,
+        "eae2cccfce573837bf238d195c0bf75267a577f5": True,
+        "36b1775364284cc952e1e8b8c77fe8fc6c7e5148": True,
+        "ad278791dbfbeabc70ceb589c2512ac4325c158d": True,
+        "0b7925e899b340929ba8a03373756b327770d0e2": True,
+        "9d1e4f4939b5991bd754b781fd0130f40c0736e0": False,
+        "7ff569d890afa9ac430981b9acfa115c476cb2f2": False,
+        "fc0bdb93e185bc72ba8b19fee5180085966f9c8e": False,
+    }
+    MIGRATION = "5c1740532b112b5a5f3e281cf9fb9ae7073711c7"
+    OVERLAPS = {
+        MIGRATION: {*ALIASES.values(), DOCS_TESTS},
+        "be9b965ab1e7dc2eb144872e746f5143465864a1": {DOCS_TESTS},
+        "ed60b9843f26aa08fd6125ec424b9cf0f20b930e": {DOCS_TESTS},
+        "793b956688e40e2770b62d3f2566776229795841": {"docs/how-to/index.md", "docs/toc.yml", DOCS_TESTS},
+        "d5ee9faeca4025a049a038143aac4bcce237c0ef": {"docs/how-to/index.md", "docs/toc.yml"},
+        "7cd673a19f49480ef2674aa2bd85bfbb18bb440a": {DOCS_TESTS},
+        "8758f064381939c8a568c206a78fefff21e28804": {DOCS_TESTS},
+        "8d70061f7ad6b8a3205f2b16d635ca14616b09f4": {DOCS_TESTS},
+        "210277a638f7a6fac844840d56c2d1762e442e9d": {DOCS_TESTS},
+    }
+    HISTORY_AVAILABLE = git(
+        REPO_ROOT, "--no-replace-objects", "merge-base", "--is-ancestor", BASELINE, CANDIDATE,
+    ).returncode == 0
+
+    def clone_candidate(self, temp: str) -> Path:
+        if not self.HISTORY_AVAILABLE and not os.environ.get("CI"):
+            self.skipTest("partial clone: pinned Story 17.2 review candidate is unavailable outside CI")
+        root = Path(temp) / "story-17-2"
+        result = run(["git", "clone", "--quiet", "--shared", "--no-checkout", str(REPO_ROOT), str(root)], Path(temp))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        result = git(root, "checkout", "--quiet", "--detach", self.CANDIDATE)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return root
+
+    def validate(self, root: Path, *args: str, story: str = PLAN) -> subprocess.CompletedProcess[str]:
+        return run([
+            sys.executable, str(VALIDATOR), "--project-root", str(root),
+            "--story", story, "--candidate", "HEAD", "--json", *args,
+        ], root)
+
+    def raw_paths(self, root: Path, sha: str) -> list[str]:
+        # Compare with each full parent-to-commit diff, independently of the
+        # validator's batched parser and the inventory pins.
+        result = git(root, "--no-replace-objects", "diff-tree", "--name-only", "--no-renames",
+                     "--ignore-submodules=none", "-r", "-z", sha + "^1", sha)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout.split("\0")[:-1]
+
+    def test_pinned_cli_reports_exact_owned_and_non_owning_rows_and_raw_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = self.clone_candidate(temp)
+            result = self.validate(root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            evidence = json.loads(result.stdout)["evidence"]
+            self.assertEqual(evidence["baseline"], self.BASELINE)
+            self.assertEqual(evidence["candidate"], self.CANDIDATE)
+            self.assertEqual(evidence["story_id"], "17.2")
+            rows = {row["sha"]: row for row in evidence["commits"] + evidence["merges"]}
+            self.assertEqual({sha for sha, row in rows.items() if row["classification"] == "historical-owned"},
+                             self.OWNED.keys())
+            self.assertEqual({sha for sha, row in rows.items() if row["classification"] == "historical-overlap"},
+                             self.OVERLAPS.keys())
+            reconciled = set()
+            for sha, expected_match in self.OWNED.items():
+                with self.subTest(sha=sha):
+                    self.assertEqual(rows[sha]["story_id_matches"], expected_match)
+                    expected = [
+                        {"path": path, "label": "owned", **(
+                            {"reconciles_to": self.ALIASES[path]} if path in self.ALIASES else {}
+                        )} for path in sorted(self.raw_paths(root, sha))
+                    ]
+                    self.assertEqual(rows[sha]["paths"], expected)
+                    reconciled.update(item.get("reconciles_to", item["path"]) for item in expected)
+            metadata = self.validator.parse_story_metadata(root / self.PLAN)
+            self.assertEqual(reconciled, metadata.file_list.keys())
+            for sha, overlap in self.OVERLAPS.items():
+                with self.subTest(sha=sha):
+                    self.assertFalse(rows[sha]["story_id_matches"])
+                    self.assertEqual(rows[sha]["paths"], [
+                        {"path": path, "label": "listed-unowned" if path in overlap else "unowned"}
+                        for path in sorted(self.raw_paths(root, sha))
+                    ])
+            for sha, row in rows.items():
+                if sha not in self.OWNED:
+                    self.assertFalse(any(item["label"] == "owned" for item in row["paths"]), sha)
+            scope, failures = self.validator.collect_commit_scope_evidence(
+                root, self.BASELINE, self.CANDIDATE, metadata, root / self.PLAN,
+            )
+            self.assertEqual(failures, [])
+            non_owning = replace(scope, commits=[commit for commit in scope.commits if commit.sha in self.OVERLAPS])
+            self.assertEqual(
+                self.validator.collect_reconciled_changed_files(root, non_owning, metadata.file_list, [], self.BASELINE).files,
+                [],
+            )
+            self.assertEqual(self.validator.declared_non_owning_paths(non_owning, metadata.file_list), frozenset())
+
+    def test_history_drift_and_intersection_mutations_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = self.clone_candidate(temp)
+            story = root / self.PLAN
+            metadata = self.validator.parse_story_metadata(story)
+            valid_rows = []
+            raw_paths = {}
+            for sha in (*self.OWNED, *self.OVERLAPS):
+                result = git(root, "--no-replace-objects", "show", "-s", "--format=%P%x1f%s", sha)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                parent, subject = result.stdout.rstrip("\n").split("\x1f", 1)
+                valid_rows.append((sha, parent.split(), subject))
+                raw_paths[sha] = self.raw_paths(root, sha)
+            check = self.validator.story_17_2_history_failures
+            self.assertEqual(check(metadata, self.BASELINE, valid_rows, raw_paths), [])
+            first_sha, first_parent, first_subject = valid_rows[0]
+            ledger_source = "_bmad-output/implementation-artifacts/deferred-work.md"
+            ledger_archive = "_bmad-output/initiative-frontcomposer/deferred-work-archive.md"
+            cases = (
+                ("story ID", replace(metadata, story_id="17.8"), self.BASELINE, valid_rows, raw_paths),
+                ("declared baseline_commit", replace(metadata, declared_baseline_commit=self.BASELINE + "^0"),
+                 self.BASELINE, valid_rows, raw_paths),
+                ("resolved baseline", metadata, "0" * 40, valid_rows, raw_paths),
+                ("is missing", metadata, self.BASELINE, [row for row in valid_rows if row[0] != self.MIGRATION], raw_paths),
+                ("is missing", metadata, self.BASELINE, valid_rows, {k: v for k, v in raw_paths.items() if k != first_sha}),
+                ("sole parent", metadata, self.BASELINE, [(first_sha, first_parent + ["0" * 40], first_subject), *valid_rows[1:]], raw_paths),
+                ("subject story-ID match", metadata, self.BASELINE, [(first_sha, first_parent, "different subject"), *valid_rows[1:]], raw_paths),
+                ("raw path inventory", metadata, self.BASELINE, valid_rows, {**raw_paths, first_sha: raw_paths[first_sha][1:]}),
+                ("raw path inventory", metadata, self.BASELINE, valid_rows, {
+                    **raw_paths, self.MIGRATION: [
+                        "replacement.md" if path == ledger_archive else path for path in raw_paths[self.MIGRATION]
+                    ],
+                }),
+                ("File List intersection", replace(metadata, file_list={**metadata.file_list, ledger_source: ""}),
+                 self.BASELINE, valid_rows, raw_paths),
+                ("File List intersection", replace(metadata, file_list={**metadata.file_list, ledger_archive: ""}),
+                 self.BASELINE, valid_rows, raw_paths),
+                ("File List intersection", replace(metadata, file_list={k: v for k, v in metadata.file_list.items() if k != self.DOCS_TESTS}),
+                 self.BASELINE, valid_rows, raw_paths),
+            )
+            for expected, changed_metadata, baseline, rows, paths in cases:
+                with self.subTest(expected=expected, metadata=changed_metadata.file_list.keys() - metadata.file_list.keys()):
+                    self.assertIn(expected, "\n".join(check(changed_metadata, baseline, rows, paths)))
+
+    def test_each_baseline_declaration_must_be_present_and_exact(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = self.clone_candidate(temp)
+            story = root / self.PLAN
+            original = story.read_text(encoding="utf-8")
+            for field in ("baseline_commit", "baseline_revision"):
+                declaration = f'{field}: "{self.BASELINE}"\n'
+                self.assertIn(declaration, original)
+                for value in (self.BASELINE[:1], None):
+                    with self.subTest(field=field, value=value):
+                        updated = f'{field}: "{value}"\n' if value is not None else ""
+                        story.write_text(original.replace(declaration, updated, 1), encoding="utf-8")
+                        # Resolve the original range even when the edited field is
+                        # normally chosen as the baseline. Its raw value must still fail.
+                        result = self.validate(root, "--base", self.BASELINE)
+                        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                        output = json.loads(result.stdout)
+                        self.assertTrue(any(f"declared {field} must equal" in failure for failure in output["failures"]))
+                        evidence = output["evidence"]
+                        self.assertEqual(evidence["baseline"], self.BASELINE)
+                        rows = evidence["commits"] + evidence["merges"]
+                        self.assertFalse(any(row["classification"].startswith("historical-") for row in rows))
+                        self.assertFalse(any("reconciles_to" in path for row in rows for path in row["paths"]))
+
+    def test_grants_are_atomic_and_exclusions_cannot_authorize_wider_overlap(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = self.clone_candidate(temp)
+            story = root / self.PLAN
+            metadata = self.validator.parse_story_metadata(story)
+            ledger_archive = "_bmad-output/initiative-frontcomposer/deferred-work-archive.md"
+            wider = replace(metadata, file_list={**metadata.file_list, ledger_archive: ""})
+            evidence, failures = self.validator.collect_commit_scope_evidence(
+                root, self.BASELINE, self.CANDIDATE, wider, story, [ledger_archive],
+            )
+            self.assertTrue(any(self.MIGRATION in failure and "File List intersection" in failure for failure in failures))
+            self.assertFalse(any(row.classification.startswith("historical-") for row in evidence.commits))
+            for artifact, candidate in (
+                (root / "copied-plan.md", self.CANDIDATE),
+                (story, "fc0bdb93e185bc72ba8b19fee5180085966f9c8e"),
+            ):
+                with self.subTest(artifact=artifact, candidate=candidate):
+                    evidence, failures = self.validator.collect_commit_scope_evidence(
+                        root, self.BASELINE, candidate, metadata, artifact,
+                    )
+                    self.assertTrue(failures)
+                    self.assertFalse(any(row.classification.startswith("historical-") for row in evidence.commits))
+                    self.assertTrue(all(not row.reconciles_to for row in evidence.commits))
+
+    def test_excluding_either_spelling_hides_ownership_without_changing_authorization(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = self.clone_candidate(temp)
+            story = root / self.PLAN
+            metadata = self.validator.parse_story_metadata(story)
+            src = "_bmad-output/implementation-artifacts/epic-17-context.md"
+            dest = self.ALIASES[src]
+            for exclusion in (src, dest):
+                with self.subTest(exclusion=exclusion):
+                    evidence, failures = self.validator.collect_commit_scope_evidence(
+                        root, self.BASELINE, self.CANDIDATE, metadata, story, [exclusion],
+                    )
+                    self.assertEqual(failures, [])
+                    [row] = [row for row in evidence.commits if row.sha == next(iter(self.OWNED))]
+                    self.assertEqual(row.classification, "historical-owned")
+                    self.assertEqual(row.reconciles_to[src], dest)
+                    self.assertEqual(dict(self.validator.labelled_commit_paths(row, metadata.file_list))[src], "excluded")
+                    changed = self.validator.collect_reconciled_changed_files(
+                        root, evidence, metadata.file_list, [exclusion], self.BASELINE,
+                    )
+                    self.assertNotIn(dest, changed.files)
+                    self.assertNotIn(src, changed.files)
+                    self.assertIn(self.RUNBOOK, changed.files)
+                    result = self.validate(root, "--exclude", exclusion)
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    [failure] = [
+                        failure for failure in json.loads(result.stdout)["failures"]
+                        if failure.startswith("File List entries with no matching story-owned change")
+                    ]
+                    self.assertIn(f"{dest} (reason: historical source {src} reconciles here", failure)
+                    self.assertIn("narrow the exclusion", failure)
+                    self.assertNotIn("remove the entry", failure)
+
+    def test_historical_labels_cannot_be_declared_by_story_prose(self) -> None:
+        for kind in ("historical-owned", "historical-overlap"):
+            with self.subTest(kind=kind):
+                dispositions, failures = self.validator.extract_commit_scope_dispositions(
+                    f"- `{self.MIGRATION}` | `{kind}` | forged disposition",
+                )
+                self.assertEqual(dispositions, {})
+                self.assertTrue(any("malformed Commit Scope Dispositions" in failure for failure in failures))
+
+    def test_future_and_workspace_paths_keep_ordinary_strict_rules(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = self.clone_candidate(temp)
+            git(root, "config", "user.email", "test@example.invalid")
+            git(root, "config", "user.name", "Story 17.2 History Recovery Test")
+            source = "_bmad-output/implementation-artifacts/epic-17-context.md"
+            write(root / source, "old path reopened in workspace\n")
+            result = self.validate(root)
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn(source, "\n".join(json.loads(result.stdout)["failures"]))
+            (root / source).unlink()
+            for subject, files, expected in (
+                ("docs: omit story ID", {self.RUNBOOK: "unmapped current path\n"}, "unmapped"),
+                ("docs(17.2): mixed maintenance", {
+                    self.PLAN: (root / self.PLAN).read_text(encoding="utf-8") + "\nFuture receipt.\n",
+                    source: "legacy source is not aliased in future history\n",
+                    "eng/validate-story-artifacts.py": "# unrelated maintenance in mixed commit\n",
+                }, "interleaved"),
+            ):
+                with self.subTest(expected=expected):
+                    sha = commit_files(root, subject, files)
+                    result = self.validate(root)
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    output = json.loads(result.stdout)
+                    row = next(row for row in output["evidence"]["commits"] if row["sha"] == sha)
+                    self.assertEqual(row["classification"], expected)
+                    self.assertTrue(any(f"{expected} story" in failure for failure in output["failures"]))
+                    self.assertTrue(all("reconciles_to" not in item for item in row["paths"]))
+
+
 @unittest.skipUnless(
     (STORY_AUTOMATOR_SRC / "story_automator/core/success_verifiers.py").is_file(),
     "bmad-story-automator skill is not installed",
