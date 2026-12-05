@@ -3546,6 +3546,24 @@ class CommitScopeEvidenceTests(unittest.TestCase):
 class BootstrapOwnedAuthorizationTests(unittest.TestCase):
     validator = VALIDATOR_MODULE
 
+    def _delivered_story_text(self) -> str:
+        # Keep the original story path and File List as they were at delivery.
+        # The current ticket plan is not the artifact this historical grant covers.
+        result = git(
+            REPO_ROOT,
+            "--no-replace-objects",
+            "cat-file",
+            "blob",
+            f"{STORY_9_7_DELIVERY_COMMIT}:{self.validator.BOOTSTRAP_OWNED_STORY_PATH}",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def _delivered_story_fixture(self) -> tuple[Path, VALIDATOR_MODULE.StoryMetadata]:
+        story = REPO_ROOT / self.validator.BOOTSTRAP_OWNED_STORY_PATH
+        metadata = self.validator.parse_story_text_metadata(self._delivered_story_text(), story.name)
+        return story, metadata
+
     def test_nul_path_decoder_rejects_unterminated_output(self) -> None:
         with self.assertRaisesRegex(RuntimeError, "lacks a trailing NUL"):
             self.validator.decode_nul_paths(b"unterminated")
@@ -3885,8 +3903,7 @@ class BootstrapOwnedAuthorizationTests(unittest.TestCase):
         "Story 9.7 bootstrap history is not available in this checkout",
     )
     def test_symbolic_declared_baseline_resolving_to_exact_sha_grants_no_ownership(self) -> None:
-        story = REPO_ROOT / self.validator.BOOTSTRAP_OWNED_STORY_PATH
-        metadata = self.validator.parse_story_metadata(story)
+        story, metadata = self._delivered_story_fixture()
         symbolic_baseline = f"{self.validator.BOOTSTRAP_OWNED_COMMIT}^1"
         metadata = replace(metadata, baseline_commit=symbolic_baseline)
 
@@ -3914,8 +3931,7 @@ class BootstrapOwnedAuthorizationTests(unittest.TestCase):
         "Story 9.7 bootstrap history is not available in this checkout",
     )
     def test_resolved_baseline_deviation_with_exact_declaration_grants_no_ownership(self) -> None:
-        story = REPO_ROOT / self.validator.BOOTSTRAP_OWNED_STORY_PATH
-        metadata = self.validator.parse_story_metadata(story)
+        story, metadata = self._delivered_story_fixture()
         earlier_baseline = f"{self.validator.BOOTSTRAP_OWNED_BASELINE}^1"
 
         evidence, failures = self.validator.collect_commit_scope_evidence(
@@ -3943,8 +3959,7 @@ class BootstrapOwnedAuthorizationTests(unittest.TestCase):
         "Story 9.7 bootstrap history is not available in this checkout",
     )
     def test_mutable_canonical_file_list_cannot_broaden_bootstrap_ownership(self) -> None:
-        story = REPO_ROOT / self.validator.BOOTSTRAP_OWNED_STORY_PATH
-        metadata = self.validator.parse_story_metadata(story)
+        story, metadata = self._delivered_story_fixture()
         historically_unowned = (
             "_bmad-output/implementation-artifacts/spec-actions-29316660112-fix-cicd.md"
         )
@@ -3987,12 +4002,7 @@ class BootstrapOwnedAuthorizationTests(unittest.TestCase):
             )
             self.assertEqual(cloned.returncode, 0, cloned.stdout + cloned.stderr)
             copied_story = "_bmad-output/implementation-artifacts/copied-story.md"
-            write(
-                root / copied_story,
-                (REPO_ROOT / self.validator.BOOTSTRAP_OWNED_STORY_PATH).read_text(
-                    encoding="utf-8"
-                ),
-            )
+            write(root / copied_story, self._delivered_story_text())
 
             result = run(
                 [
