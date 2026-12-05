@@ -33,7 +33,7 @@ permissions:
   contents: read
 
 env:
-  ASPIRE_CLI_INSTALL: dotnet tool install --global Aspire.Cli --version 17.0.0
+  ASPIRE_CLI_INSTALL: dotnet tool install --global Aspire.Cli --version 17.0.1
 
 jobs:
   build-and-test:
