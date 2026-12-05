@@ -3,7 +3,8 @@ param(
   [string] $ReportRoot = "artifacts/mutation",
   [string] $OutputPath = "artifacts/mutation/job-summary.md",
   [switch] $AllowMissingReports,
-  [switch] $RequireCompatibilityProvenance
+  [switch] $RequireCompatibilityProvenance,
+  [switch] $UseShardedHappyPath
 )
 
 $ErrorActionPreference = "Stop"
@@ -13,6 +14,9 @@ $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 . (Join-Path $PSScriptRoot "mutation-artifact-policy.ps1")
 $ManifestFullPath = Join-Path $RepoRoot $ManifestPath
 $ReportRootFullPath = Join-Path $RepoRoot $ReportRoot
+if ($UseShardedHappyPath -and !$RequireCompatibilityProvenance) {
+  throw 'Derived Happy-path evidence requires exact private-tool provenance.'
+}
 $OutputFullPath = Join-Path $RepoRoot $OutputPath
 $DotnetToolsManifestPath = Join-Path $RepoRoot ".config/dotnet-tools.json"
 $StrykerToolVersion = "unknown"
@@ -245,10 +249,22 @@ foreach ($segment in $segments) {
     }
     else {
       try {
-        $verifiedText = & python3 (Join-Path $RepoRoot "eng/stryker_compat.py") verify ([string] $segment.name)
-        if ($LASTEXITCODE -ne 0) { throw "Private tool verification refused." }
-        $toolProvenance = ($verifiedText -join "`n") | ConvertFrom-Json -Depth 100
-        $StrykerToolVersion = [string] $toolProvenance.build.informational_version
+        if ($UseShardedHappyPath -and $segment.name -ceq "happy-path") {
+          Push-Location $RepoRoot
+          try {
+            $verifiedText = & python3 -B (Join-Path $RepoRoot ".github/happy-sharding/happy_sharding.py") verify-derived
+            if ($LASTEXITCODE -ne 0) { throw "Derived private-tool provenance verification refused." }
+          }
+          finally { Pop-Location }
+          $toolProvenance = ($verifiedText -join "`n") | ConvertFrom-Json -Depth 100
+          $StrykerToolVersion = [string] $toolProvenance.informational_version
+        }
+        else {
+          $verifiedText = & python3 (Join-Path $RepoRoot "eng/stryker_compat.py") verify ([string] $segment.name)
+          if ($LASTEXITCODE -ne 0) { throw "Private tool verification refused." }
+          $toolProvenance = ($verifiedText -join "`n") | ConvertFrom-Json -Depth 100
+          $StrykerToolVersion = [string] $toolProvenance.build.informational_version
+        }
         $CompilerMetadataQualified = $true
       }
       catch {
@@ -296,6 +312,10 @@ foreach ($segment in $segments) {
     Sort-Object LastWriteTimeUtc -Descending |
     Select-Object -First 1
 
+  if ($UseShardedHappyPath -and $segment.name -ceq "happy-path") {
+    $derivedPath = Join-Path $segmentReportRoot "derived/reports/source-tools-happy-path.json"
+    $jsonReport = Get-Item -LiteralPath $derivedPath -ErrorAction SilentlyContinue
+  }
   if ($null -eq $jsonReport) {
     if ($AllowMissingReports) {
       $summaryLines.Add("- $($segment.name): report missing (allowed for local config validation only)") | Out-Null
@@ -312,7 +332,12 @@ foreach ($segment in $segments) {
   $rawReportText = Get-Content -LiteralPath $jsonReport.FullName -Raw
   $publication = Get-PublicationArtifactText $rawReportText -Json
   $reportText = $publication.Text
-  $reportText | Set-Content -LiteralPath $jsonReport.FullName -Encoding utf8
+  if ($UseShardedHappyPath -and $segment.name -ceq "happy-path") {
+    if ($publication.Changed) { Add-Failure "Derived Happy-path evidence requires normalization and is not publishable." }
+  }
+  else {
+    $reportText | Set-Content -LiteralPath $jsonReport.FullName -Encoding utf8
+  }
   $unsafe = $publication.Unsafe
   if ($unsafe) {
     Add-Failure "Mutation report '$($jsonReport.Name)' failed redaction scan: $unsafe."
@@ -432,7 +457,9 @@ if (Test-Path -LiteralPath $ReportRootFullPath) {
     ForEach-Object {
       $publication = Get-PublicationArtifactText (Get-Content -LiteralPath $_.FullName -Raw) -Json:($_.Extension -ieq ".json")
       $artifactText = $publication.Text
-      $artifactText | Set-Content -LiteralPath $_.FullName -Encoding utf8
+      if (!$UseShardedHappyPath -or $_.FullName -cne (Join-Path $expectedRoot "happy-path/derived/reports/source-tools-happy-path.json")) {
+        $artifactText | Set-Content -LiteralPath $_.FullName -Encoding utf8
+      }
       $unsafe = $publication.Unsafe
       if ($unsafe) {
         Add-Failure "Mutation artifact '$(ConvertTo-RepoPath $_.FullName)' failed redaction scan: $unsafe."
