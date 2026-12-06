@@ -4292,6 +4292,10 @@ class Story172HistoryRecoveryTests(unittest.TestCase):
     # The published cutover is the first candidate with the canonical v7 plan
     # and all seventeen reviewed rows. No local or future commit is needed.
     CANDIDATE = "5c1740532b112b5a5f3e281cf9fb9ae7073711c7"
+    BOOKKEEPING = "90bd0f62c12412184299abade0dd91f18d8301fb"
+    BOOKKEEPING_PARENT = "85eaea969d1abeef4defc7a5a5646d0bb935a92a"
+    BOOKKEEPING_SUBJECT = "fix: story 17.2"
+    BOOKKEEPING_REFERENCE = "docs/reference/story-artifact-validation.md"
     PLAN = (
         "_bmad-output/initiative-frontcomposer/tickets/"
         "epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/"
@@ -4334,13 +4338,17 @@ class Story172HistoryRecoveryTests(unittest.TestCase):
         REPO_ROOT, "--no-replace-objects", "merge-base", "--is-ancestor", BASELINE, CANDIDATE,
     ).returncode == 0
 
-    def clone_candidate(self, temp: str) -> Path:
-        if not self.HISTORY_AVAILABLE and not os.environ.get("CI"):
-            self.skipTest("partial clone: pinned Story 17.2 review candidate is unavailable outside CI")
+    def clone_candidate(self, temp: str, candidate: str = CANDIDATE) -> Path:
+        if not os.environ.get("CI") and (
+            not self.HISTORY_AVAILABLE or git(
+                REPO_ROOT, "--no-replace-objects", "merge-base", "--is-ancestor", self.CANDIDATE, candidate,
+            ).returncode != 0
+        ):
+            self.skipTest(f"partial clone: pinned Story 17.2 candidate {candidate} is unavailable outside CI")
         root = Path(temp) / "story-17-2"
         result = run(["git", "clone", "--quiet", "--shared", "--no-checkout", str(REPO_ROOT), str(root)], Path(temp))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        result = git(root, "checkout", "--quiet", "--detach", self.CANDIDATE)
+        result = git(root, "checkout", "--quiet", "--detach", candidate)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return root
 
@@ -4372,6 +4380,7 @@ class Story172HistoryRecoveryTests(unittest.TestCase):
                              self.OWNED.keys())
             self.assertEqual({sha for sha, row in rows.items() if row["classification"] == "historical-overlap"},
                              self.OVERLAPS.keys())
+            self.assertFalse(any(row["classification"] == "historical-bookkeeping" for row in rows.values()))
             reconciled = set()
             for sha, expected_match in self.OWNED.items():
                 with self.subTest(sha=sha):
@@ -4406,19 +4415,81 @@ class Story172HistoryRecoveryTests(unittest.TestCase):
             )
             self.assertEqual(self.validator.declared_non_owning_paths(non_owning, metadata.file_list), frozenset())
 
+    def test_published_bookkeeping_is_visible_but_contributes_no_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = self.clone_candidate(temp, self.BOOKKEEPING)
+            story = root / self.PLAN
+            metadata = self.validator.parse_story_metadata(story)
+            result = self.validate(root)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            evidence = json.loads(result.stdout)["evidence"]
+            self.assertEqual(evidence["candidate"], self.BOOKKEEPING)
+            rows = evidence["commits"] + evidence["merges"]
+            [row] = [row for row in rows if row["classification"] == "historical-bookkeeping"]
+            self.assertEqual(row["sha"], self.BOOKKEEPING)
+            self.assertEqual(row["subject"], self.BOOKKEEPING_SUBJECT)
+            self.assertTrue(row["story_id_matches"])
+            paths = sorted(self.raw_paths(root, self.BOOKKEEPING))
+            self.assertEqual(len(paths), 14)
+            self.assertEqual(row["paths"], [
+                {"path": path, "label": "listed-unowned" if path == self.PLAN else "unowned"}
+                for path in paths
+            ])
+            owners = [row for row in rows if row["classification"] == "historical-owned"]
+            self.assertEqual(len(owners), 8)
+            self.assertEqual({row["sha"] for row in owners}, self.OWNED.keys())
+            overlaps = [row for row in rows if row["classification"] == "historical-overlap"]
+            self.assertEqual(len(overlaps), 9)
+            self.assertEqual({row["sha"] for row in overlaps}, self.OVERLAPS.keys())
+            [migration] = [row for row in overlaps if row["sha"] == self.MIGRATION]
+            self.assertEqual(len(migration["paths"]), 1163)
+
+            scope, failures = self.validator.collect_commit_scope_evidence(
+                root, self.BASELINE, self.BOOKKEEPING, metadata, story,
+            )
+            self.assertEqual(failures, [])
+            collect_changed = self.validator.collect_reconciled_changed_files
+            changed = collect_changed(root, scope, metadata.file_list, [], self.BASELINE)
+            self.assertEqual(len(changed.files), 10)
+            self.assertEqual(set(changed.files), metadata.file_list.keys())
+            isolated = replace(scope, commits=[row for row in scope.commits if row.sha == self.BOOKKEEPING], merges=[])
+            self.assertEqual(len(isolated.commits), 1)
+            self.assertEqual(collect_changed(root, isolated, metadata.file_list, [], self.BASELINE).files, [])
+            self.assertEqual(self.validator.declared_non_owning_paths(isolated, metadata.file_list), frozenset())
+
+            for kind in ("shared", "process"):
+                with self.subTest(kind=kind):
+                    declared = replace(metadata, commit_scope_dispositions={
+                        **metadata.commit_scope_dispositions, self.BOOKKEEPING: (kind, "non-owning prose"),
+                    })
+                    scope, failures = self.validator.collect_commit_scope_evidence(
+                        root, self.BASELINE, self.BOOKKEEPING, declared, story, [self.BOOKKEEPING_REFERENCE],
+                    )
+                    self.assertEqual(failures, [])
+                    [bookkeeping] = [row for row in scope.commits if row.sha == self.BOOKKEEPING]
+                    self.assertEqual(bookkeeping.classification, "historical-bookkeeping")
+                    self.assertEqual(bookkeeping.inert_declaration, kind)
+                    self.assertEqual(bookkeeping.excluded_paths, (self.BOOKKEEPING_REFERENCE,))
+
+    def history_rows_and_paths(self, root: Path, shas: tuple[str, ...]) -> tuple[
+        list[tuple[str, list[str], str]], dict[str, list[str]],
+    ]:
+        rows = []
+        paths = {}
+        for sha in shas:
+            result = git(root, "--no-replace-objects", "show", "-s", "--format=%P%x1f%s", sha)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            parent, subject = result.stdout.rstrip("\n").split("\x1f", 1)
+            rows.append((sha, parent.split(), subject))
+            paths[sha] = self.raw_paths(root, sha)
+        return rows, paths
+
     def test_history_drift_and_intersection_mutations_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = self.clone_candidate(temp)
             story = root / self.PLAN
             metadata = self.validator.parse_story_metadata(story)
-            valid_rows = []
-            raw_paths = {}
-            for sha in (*self.OWNED, *self.OVERLAPS):
-                result = git(root, "--no-replace-objects", "show", "-s", "--format=%P%x1f%s", sha)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                parent, subject = result.stdout.rstrip("\n").split("\x1f", 1)
-                valid_rows.append((sha, parent.split(), subject))
-                raw_paths[sha] = self.raw_paths(root, sha)
+            valid_rows, raw_paths = self.history_rows_and_paths(root, (*self.OWNED, *self.OVERLAPS))
             check = self.validator.story_17_2_history_failures
             self.assertEqual(check(metadata, self.BASELINE, valid_rows, raw_paths), [])
             first_sha, first_parent, first_subject = valid_rows[0]
@@ -4449,6 +4520,60 @@ class Story172HistoryRecoveryTests(unittest.TestCase):
             for expected, changed_metadata, baseline, rows, paths in cases:
                 with self.subTest(expected=expected, metadata=changed_metadata.file_list.keys() - metadata.file_list.keys()):
                     self.assertIn(expected, "\n".join(check(changed_metadata, baseline, rows, paths)))
+
+    def test_bookkeeping_pins_refuse_drift_atomically(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = self.clone_candidate(temp, self.BOOKKEEPING)
+            story = root / self.PLAN
+            metadata = self.validator.parse_story_metadata(story)
+            sha = self.BOOKKEEPING
+            valid_rows, raw_paths = self.history_rows_and_paths(root, (*self.OWNED, *self.OVERLAPS, sha))
+            check = self.validator.story_17_2_history_failures
+            self.assertEqual(check(metadata, self.BASELINE, valid_rows, raw_paths), [])
+            book_paths = raw_paths[sha]
+            for label, parents, subject, paths in (
+                ("sole parent", ["0" * 40], self.BOOKKEEPING_SUBJECT, book_paths),
+                ("sole parent", [self.BOOKKEEPING_PARENT, self.MIGRATION], self.BOOKKEEPING_SUBJECT, book_paths),
+                ("subject must equal", [self.BOOKKEEPING_PARENT], "docs: story 17.2", book_paths),
+                ("raw path inventory", [self.BOOKKEEPING_PARENT], self.BOOKKEEPING_SUBJECT, book_paths[1:]),
+                ("raw path inventory", [self.BOOKKEEPING_PARENT], self.BOOKKEEPING_SUBJECT,
+                 [*book_paths[:-1], "replacement.md"]),
+                ("raw path inventory", [self.BOOKKEEPING_PARENT], self.BOOKKEEPING_SUBJECT, [*book_paths, book_paths[0]]),
+            ):
+                with self.subTest(label=label, parents=parents, subject=subject, count=len(paths)):
+                    failures = check(
+                        metadata, self.BASELINE, [*valid_rows[:-1], (sha, parents, subject)], {**raw_paths, sha: paths},
+                    )
+                    self.assertTrue(any(sha in failure and label in failure for failure in failures), failures)
+
+            wider = replace(metadata, file_list={**metadata.file_list, self.BOOKKEEPING_REFERENCE: ""})
+            narrower = replace(metadata, file_list={path: why for path, why in metadata.file_list.items() if path != self.PLAN})
+            for expected, changed_metadata, baseline, artifact, excludes in (
+                ("File List intersection", wider, self.BASELINE, story, [self.BOOKKEEPING_REFERENCE]),
+                ("File List intersection", narrower, self.BASELINE, story, [self.PLAN]),
+                ("story ID", replace(metadata, story_id="17.8"), self.BASELINE, story, []),
+                ("declared baseline_commit", replace(metadata, declared_baseline_commit=self.BASELINE[:12]),
+                 self.BASELINE, story, []),
+                ("declared baseline_revision", replace(metadata, declared_baseline_revision=self.BASELINE[:12]),
+                 self.BASELINE, story, []),
+                ("resolved baseline", metadata, next(iter(self.OWNED)), story, []),
+                ("canonical plan path", metadata, self.BASELINE, root / "copied-plan.md", []),
+            ):
+                with self.subTest(expected=expected, excludes=excludes):
+                    evidence, failures = self.validator.collect_commit_scope_evidence(
+                        root, baseline, sha, changed_metadata, artifact, excludes,
+                    )
+                    self.assertTrue(any(expected in failure for failure in failures), failures)
+                    if expected == "File List intersection":
+                        self.assertTrue(any(sha in failure and expected in failure for failure in failures), failures)
+                    rows = evidence.commits + evidence.merges
+                    if expected == "canonical plan path":
+                        self.assertTrue(any(sha in failure and self.PLAN in failure and artifact.name in failure
+                                            for failure in failures if expected in failure), failures)
+                        [bookkeeping] = [row for row in rows if row.sha == sha]
+                        self.assertEqual(bookkeeping.classification, "interleaved")
+                    self.assertFalse(any(row.classification.startswith("historical-") for row in rows))
+                    self.assertTrue(all(not row.reconciles_to for row in rows))
 
     def test_each_baseline_declaration_must_be_present_and_exact(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -4532,13 +4657,52 @@ class Story172HistoryRecoveryTests(unittest.TestCase):
                     self.assertNotIn("remove the entry", failure)
 
     def test_historical_labels_cannot_be_declared_by_story_prose(self) -> None:
-        for kind in ("historical-owned", "historical-overlap"):
-            with self.subTest(kind=kind):
+        for sha, kind in (
+            (self.MIGRATION, "historical-owned"),
+            (self.MIGRATION, "historical-overlap"),
+            (self.BOOKKEEPING, "historical-bookkeeping"),
+        ):
+            with self.subTest(sha=sha, kind=kind):
                 dispositions, failures = self.validator.extract_commit_scope_dispositions(
-                    f"- `{self.MIGRATION}` | `{kind}` | forged disposition",
+                    f"- `{sha}` | `{kind}` | forged disposition",
                 )
                 self.assertEqual(dispositions, {})
                 self.assertTrue(any("malformed Commit Scope Dispositions" in failure for failure in failures))
+
+    def test_bookkeeping_sibling_and_later_mixed_commit_still_fail_as_interleaved(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = self.clone_candidate(temp, self.BOOKKEEPING)
+            git(root, "config", "user.email", "test@example.invalid")
+            git(root, "config", "user.name", "Story 17.2 Bookkeeping Test")
+            same_content = git(root, "--no-replace-objects", "show", "-s", "--format=%T %P%n%s", self.BOOKKEEPING)
+            self.assertEqual(same_content.returncode, 0, same_content.stdout + same_content.stderr)
+            tree, parent = same_content.stdout.splitlines()[0].split()
+            self.assertEqual(parent, self.BOOKKEEPING_PARENT)
+            sibling_result = git(root, "commit-tree", tree, "-p", parent, "-m", self.BOOKKEEPING_SUBJECT)
+            self.assertEqual(sibling_result.returncode, 0, sibling_result.stdout + sibling_result.stderr)
+            sibling = sibling_result.stdout.strip()
+            self.assertNotEqual(sibling, self.BOOKKEEPING)
+            self.assertEqual(git(root, "show", "-s", "--format=%T %P%n%s", sibling).stdout, same_content.stdout)
+            self.assertEqual(self.raw_paths(root, sibling), self.raw_paths(root, self.BOOKKEEPING))
+            later = commit_files(root, self.BOOKKEEPING_SUBJECT, {
+                self.PLAN: (root / self.PLAN).read_text(encoding="utf-8") + "\nLater bookkeeping.\n",
+                self.BOOKKEEPING_REFERENCE: "# unrelated documentation update\n",
+            })
+            for sha, has_bookkeeping in ((sibling, False), (later, True)):
+                with self.subTest(sha=sha):
+                    checkout = git(root, "checkout", "--quiet", "--detach", sha)
+                    self.assertEqual(checkout.returncode, 0, checkout.stdout + checkout.stderr)
+                    result = self.validate(root)
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    output = json.loads(result.stdout)
+                    rows = {row["sha"]: row for row in output["evidence"]["commits"]}
+                    self.assertEqual(rows[sha]["classification"], "interleaved")
+                    self.assertTrue(rows[sha]["story_id_matches"])
+                    self.assertTrue(any(f"interleaved story commit {sha}" in failure for failure in output["failures"]))
+                    self.assertEqual(
+                        {row["sha"] for row in rows.values() if row["classification"] == "historical-bookkeeping"},
+                        {self.BOOKKEEPING} if has_bookkeeping else set(),
+                    )
 
     def test_future_and_workspace_paths_keep_ordinary_strict_rules(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

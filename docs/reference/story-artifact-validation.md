@@ -252,6 +252,7 @@ The strict report keeps commit classification separate from path ownership:
 | `bootstrap-owned` | A repository-code-authorized historical recovery. Story prose cannot create this authority. | Yes, authorized listed paths only |
 | `historical-owned` | A maintainer-authorized Story 13.7 or Story 17.2 delivery or review commit. Only code can assign it. | Yes, immutable authorized listed paths only |
 | `historical-overlap` | A code-authorized Story 17.2 migration or other commit with an exact historical File List overlap. | No |
+| `historical-bookkeeping` | One code-authorized Story 17.2 bookkeeping commit whose subject matches the story. | No |
 | `unrelated` | Subject does not match and no touched path is listed. | No |
 
 The code-only historical authorizations run before ordinary commit classification.
@@ -276,8 +277,10 @@ its exact entry or, if absent, the closest enclosing classified directory.
 
 A bare canonical story ID anywhere in a commit subject counts as a story match. This
 includes prose and generated subjects: `Revert "fix(9.7): ..."` and
-`see 9.7 for context` both match Story 9.7. If such a commit touches an unlisted path,
-it is `interleaved` and a `shared` or `process` declaration cannot suppress the failure.
+`see 9.7 for context` both match Story 9.7. Unless a code-only historical
+authorization applies, a matching commit that touches an unlisted,
+nonexcluded path is `interleaved`. A `shared` or `process` declaration cannot
+suppress that failure.
 Authors should therefore keep unrelated subjects free of another story's bare ID and
 inspect generated revert subjects before publishing them.
 
@@ -468,11 +471,23 @@ either spelling labels the path `excluded` and keeps it out of reconciliation.
 If that removes the only evidence for a pinned destination, narrow the exclusion.
 Removing the destination from the File List would invalidate the authorization.
 
-All 17 pinned rows must be present in the strict range. Both `baseline_commit` and
-`baseline_revision` on this plan must hold the full pinned SHA, and the resolved
-baseline must match. The validator also verifies the story identity, each sole
-parent, subject-match state, complete raw
-path inventory, and exact File List intersection before applying any recovery.
-Exclusions do not alter authorization. Neither `historical-owned` nor
-`historical-overlap` is a valid story declaration. The aliases and overlap grants
-do not apply to other commits, other stories, or workspace paths.
+All 17 original pinned rows must be present in the strict range. Both
+`baseline_commit` and `baseline_revision` on this plan must hold the full pinned
+SHA, and the resolved baseline must match. The validator also verifies the
+canonical plan path and story ID, each sole parent, subject-match state, complete
+raw path inventory, and exact File List intersection before applying any recovery.
+
+If the range includes published bookkeeping commit
+`90bd0f62c12412184299abade0dd91f18d8301fb`, the same gate also verifies its sole
+parent `85eaea969d1abeef4defc7a5a5646d0bb935a92a`, exact subject `fix: story 17.2`,
+complete 14-path inventory, and exact File List intersection of the canonical
+plan alone. The code-only `historical-bookkeeping` row retains
+`story_id_matches: true`. Without exclusions, JSON reports the plan as
+`listed-unowned` and the other 13 paths as `unowned`. It grants no ownership,
+aliases, or reconciliation credit. An ignored `shared` or `process` declaration
+stays visible. A different commit with the same subject and mixed paths still
+fails as `interleaved`.
+
+Exclusions do not alter authorization. None of `historical-owned`,
+`historical-overlap`, or `historical-bookkeeping` is a valid story declaration.
+These grants do not apply to other commits, other stories, or workspace paths.

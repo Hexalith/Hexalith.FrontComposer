@@ -541,6 +541,25 @@ STORY_17_2_NON_OWNING_COMMITS = {
         3, "9bf79590dde20627381e7dd32af309c0d513d1eeed899c1c97f60514d511b3ff",
     ),
 }
+STORY_17_2_BOOKKEEPING_COMMIT = "90bd0f62c12412184299abade0dd91f18d8301fb"
+STORY_17_2_BOOKKEEPING_PARENT = "85eaea969d1abeef4defc7a5a5646d0bb935a92a"
+STORY_17_2_BOOKKEEPING_SUBJECT = "fix: story 17.2"
+STORY_17_2_BOOKKEEPING_PATHS = frozenset({
+    "_bmad-output/initiative-frontcomposer/plan-17-2-strict-history-maintenance.md",
+    STORY_17_2_PLAN,
+    "docs/reference/story-artifact-validation.md",
+    "eng/tests/test_validate_story_artifacts.py",
+    "eng/validate-story-artifacts.py",
+    "references/Hexalith.AI.Tools",
+    "references/Hexalith.CiCd",
+    "references/Hexalith.Commons",
+    "references/Hexalith.EventStore",
+    "references/Hexalith.Memories",
+    "references/Hexalith.Parties",
+    "references/Hexalith.Platform",
+    "references/Hexalith.PolymorphicSerializations",
+    "references/Hexalith.Tenants",
+})
 
 
 @dataclass(frozen=True)
@@ -3272,6 +3291,33 @@ def story_17_2_history_failures(
                 f"missing {sorted(expected_intersection - intersection)!r}; "
                 f"unexpected {sorted(intersection - expected_intersection)!r}"
             )
+
+    # Earlier candidates still require exactly the original recovery pins.
+    # The published bookkeeping row joins that atomic gate only when collected.
+    sha = STORY_17_2_BOOKKEEPING_COMMIT
+    if sha in rows:
+        parents, subject = rows[sha]
+        if parents != [STORY_17_2_BOOKKEEPING_PARENT]:
+            failures.append(f"{sha}: sole parent must equal {STORY_17_2_BOOKKEEPING_PARENT}, got {parents!r}")
+        if subject != STORY_17_2_BOOKKEEPING_SUBJECT:
+            failures.append(f"{sha}: subject must equal {STORY_17_2_BOOKKEEPING_SUBJECT!r}, got {subject!r}")
+        raw_paths = paths_by_commit.get(sha, [])
+        paths = set(raw_paths)
+        expected_paths = STORY_17_2_BOOKKEEPING_PATHS
+        if len(raw_paths) != len(expected_paths) or paths != expected_paths:
+            failures.append(
+                f"{sha}: complete raw path inventory differs: expected {len(expected_paths)} paths, "
+                f"got {len(raw_paths)}; missing {sorted(expected_paths - paths)!r}; "
+                f"unexpected {sorted(paths - expected_paths)!r}"
+            )
+        intersection = listed & paths
+        expected_intersection = {STORY_17_2_PLAN}
+        if intersection != expected_intersection:
+            failures.append(
+                f"{sha}: File List intersection differs from the authorized set: "
+                f"missing {sorted(expected_intersection - intersection)!r}; "
+                f"unexpected {sorted(intersection - expected_intersection)!r}"
+            )
     return failures
 
 
@@ -3439,6 +3485,11 @@ def collect_commit_scope_evidence(
         recovery_failures = story_17_2_history_failures(metadata, baseline, commit_rows, paths_by_commit)
         failures.extend(f"invalid Story 17.2 historical recovery: {failure}" for failure in recovery_failures)
         story_17_2_authorized = not recovery_failures
+    elif metadata.story_id == STORY_17_2_ID and STORY_17_2_BOOKKEEPING_COMMIT in range_shas:
+        failures.append(
+            f"invalid Story 17.2 historical recovery: {STORY_17_2_BOOKKEEPING_COMMIT}: "
+            f"canonical plan path must equal {STORY_17_2_PLAN!r}, got {story_path!r}"
+        )
 
     for sha in metadata.commit_scope_dispositions:
         if sha not in range_shas:
@@ -3469,7 +3520,10 @@ def collect_commit_scope_evidence(
         paths = sorted(paths_by_commit[sha])
         matches = matcher.search(subject) is not None
         story_17_2_owned = story_17_2_authorized and sha in STORY_17_2_OWNED_COMMITS
-        story_17_2_non_owning = story_17_2_authorized and sha in STORY_17_2_NON_OWNING_COMMITS
+        story_17_2_bookkeeping = story_17_2_authorized and sha == STORY_17_2_BOOKKEEPING_COMMIT
+        story_17_2_non_owning = story_17_2_bookkeeping or (
+            story_17_2_authorized and sha in STORY_17_2_NON_OWNING_COMMITS
+        )
         reconciles_to = {
             path: STORY_17_2_PATH_DESTINATIONS[path] for path in paths if path in STORY_17_2_PATH_DESTINATIONS
         } if story_17_2_owned else {}
@@ -3567,6 +3621,9 @@ def collect_commit_scope_evidence(
         elif story_17_2_owned:
             classification = "historical-owned"
             reason = "maintainer-authorized Story 17.2 delivery or review with pinned v7 reconciliation"
+        elif story_17_2_bookkeeping:
+            classification = "historical-bookkeeping"
+            reason = "maintainer-authorized Story 17.2 bookkeeping; no ownership or reconciliation"
         elif story_17_2_non_owning:
             classification = "historical-overlap"
             reason = "maintainer-authorized Story 17.2 File List overlap; no ownership or reconciliation"
