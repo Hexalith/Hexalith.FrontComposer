@@ -2,7 +2,7 @@
 title: "Story 17.2: Publish and Exercise the Release Incident Runbook"
 type: "chore"
 created: "2026-11-17"
-status: "in-review"
+status: done
 route: "dispatch"
 story_id: "17.2"
 story_key: "17-2-i-gov-i-publish-and-exercise-the-release-incident-runbook"
@@ -514,6 +514,64 @@ and contribute no ownership. The original failure above is preserved. The
 validator blocker is cleared, and Story 17.2 remains in review for the Product
 Owner. The [maintenance record](../../../plan-17-2-strict-history-maintenance.md)
 records the checks, exact workspace scope, and handoff.
+
+### Product Owner strict validation rerun — 2026-12-06
+
+**Decision:** Keep the release incident runbook story in review. The strict command
+above exited **1** against `HEAD` `dda213460f69b4e3b7e707918ec99979bf50e96b`
+with a clean worktree. The November 29 runbook approval and November 17 tabletop
+remain valid. The runbook Git blob at `HEAD` is still the approved
+`ef130528d2128e8c3ffc833bf7da3e914f4c867d`.
+
+**Sole remaining blocker:** `90bd0f62c12412184299abade0dd91f18d8301fb` (`fix: story 17.2`)
+is an `interleaved` story commit. Its subject matches Story 17.2, and the live
+plan is its only owned path. The validator reports these 13 committed paths as
+unowned:
+
+- `_bmad-output/initiative-frontcomposer/plan-17-2-strict-history-maintenance.md`
+- `docs/reference/story-artifact-validation.md`
+- `eng/tests/test_validate_story_artifacts.py`
+- `eng/validate-story-artifacts.py`
+- `references/Hexalith.AI.Tools`
+- `references/Hexalith.CiCd`
+- `references/Hexalith.Commons`
+- `references/Hexalith.EventStore`
+- `references/Hexalith.Memories`
+- `references/Hexalith.Parties`
+- `references/Hexalith.Platform`
+- `references/Hexalith.PolymorphicSerializations`
+- `references/Hexalith.Tenants`
+
+The historical repair still accounts for eight `historical-owned` and nine
+`historical-overlap` rows. The eight owned rows cover all ten File List entries.
+The migration retains all 1,163 raw paths and contributes no ownership. The documented
+unrelated workspace paths do not authorize changes already committed in
+`90bd0f62`. The full local report is at
+`artifacts/verification/story-17-2/strict-head-dda21346.json`.
+
+**Next review:** The FrontComposer and story-artifact validator maintainers must
+resolve the committed attribution without granting ownership to out-of-scope
+paths. Rerun the same strict command against then-current `HEAD` before closing
+the story. Story 17.8, GOV-I, G-8 and publication authorization are unchanged.
+
+### Product Owner closure receipt — 2026-12-06
+
+Sofia accepted Story 17.2 (Publish and Exercise the Release Incident Runbook) and
+marked it done on the live v7 board. The recorded strict command above exited
+**0** with no failures against candidate `d2759330c1032d58f17adc87c8a4194c0fa99a66`.
+The exact bookkeeping commit is visible with all 14 paths and contributes no
+story ownership. The eight historically owned commits still account for the
+ten File List entries. The local rerun report is at
+`artifacts/verification/story-17-2/bookkeeping-authorization/sofia-strict-head.json`.
+
+The November 29 exact-byte runbook approval and verification match the runbook
+at that candidate. The November 17 tabletop covers cached-true containment and
+the hold on retry without immutable preservation. No unresolved
+containment-critical finding blocks this story.
+
+This closes Story 17.2 only. Story 17.8 (AD-15 incident preservation), GOV-I,
+G-8, and publication authorization are unchanged. Real product retry remains
+forbidden pending independently verified immutable preservation.
 
 ### Documented Unrelated Workspace State
 
