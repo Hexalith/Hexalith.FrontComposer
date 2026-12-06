@@ -1323,8 +1323,8 @@ public sealed class CiGovernanceTests {
         const string expectedDotnetSdk = "11.0.100";
         const string expectedAspire = "17.0.1";
         const string expectedAspireHosting = "17.0.1";
-        const string expectedDaprCli = "1.18.0";
-        const string expectedDaprRuntime = "1.18.2";
+        const string expectedDaprCli = "1.19.1";
+        const string expectedDaprRuntime = "1.19.3";
         string root = RepositoryRoot();
 
         using (JsonDocument globalJson = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "global.json")))) {
