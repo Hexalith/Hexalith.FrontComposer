@@ -196,9 +196,93 @@ public class AttributeParserTests {
             .ShouldContain("OtherRuleUnconditionallySuppressed");
     }
 
+    [Theory]
+    [Trait("Category", "MutationErrorRegression")]
+    [InlineData("SuppressMessage")]
+    [InlineData("UnconditionalSuppressMessage")]
+    public void Parse_TypeLevelSuppressMessageForHfc1002_SuppressesProjectionAndCommandProperties(string attributeName)
+    {
+        string source = $$"""
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace TestDomain;
+
+            [Projection]
+            [{{attributeName}}(
+                "HexalithFrontComposer",
+                "HFC1002:Unsupported field type",
+                Justification = "Intentional unsupported fixture projection.")]
+            public partial class TypeLevelSuppressedProjection
+            {
+                public Dictionary<string, string> SuppressedProjectionProp { get; set; } = new();
+            }
+
+            [Command]
+            [{{attributeName}}(
+                "HexalithFrontComposer",
+                "HFC1002",
+                Justification = "Intentional unsupported fixture command.")]
+            public sealed class TypeLevelSuppressedCommand
+            {
+                public string MessageId { get; set; } = string.Empty;
+                public Dictionary<string, string> SuppressedCommandProp { get; set; } = new();
+            }
+
+            [Projection]
+            public partial class UnsuppressedSiblingProjection
+            {
+                public object StillReported { get; set; } = new();
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.Length.ShouldBe(1);
+        diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldContain("StillReported");
+    }
+
     [Fact]
     [Trait("Category", "MutationErrorRegression")]
-    public void Parse_TypeLevelSuppressMessageForHfc1002_StillReportsHFC1002() {
+    public void Parse_OuterEnclosingTypeSuppressMessage_SuppressesNestedProjectionHFC1002()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace TestDomain;
+
+            [SuppressMessage(
+                "HexalithFrontComposer",
+                "HFC1002:Unsupported field type",
+                Justification = "Outer container holds intentional unsupported specimen fixtures.")]
+            public partial class OuterFixtureContainer
+            {
+                [Projection]
+                public partial class NestedFixtureProjection
+                {
+                    public Dictionary<string, string> NestedUnsupported { get; set; } = new();
+                }
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "MutationErrorRegression")]
+    public void Parse_TypeLevelSuppressMessageWithMemberScope_SuppressesOnlyTargetedProperty()
+    {
         const string source = """
             using System.Collections.Generic;
             using System.Diagnostics.CodeAnalysis;
@@ -210,10 +294,13 @@ public class AttributeParserTests {
             [SuppressMessage(
                 "HexalithFrontComposer",
                 "HFC1002:Unsupported field type",
-                Justification = "Type-level suppression must not silence property HFC1002.")]
-            public partial class TypeLevelHfc1002FixtureProjection
+                Justification = "Only TargetedProp is intentionally unsupported.",
+                Scope = "member",
+                Target = "~P:TestDomain.ScopedTypeProjection.TargetedProp")]
+            public partial class ScopedTypeProjection
             {
-                public Dictionary<string, string> StillReported { get; set; } = new();
+                public Dictionary<string, string> TargetedProp { get; set; } = new();
+                public object UntargetedProp { get; set; } = new();
             }
             """;
         CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
@@ -223,7 +310,401 @@ public class AttributeParserTests {
         Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
 
         diagnostics.Length.ShouldBe(1);
-        diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldContain("StillReported");
+        string message = diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+        message.ShouldContain("'UntargetedProp'");
+        message.ShouldNotContain("'TargetedProp'");
+    }
+
+    [Fact]
+    [Trait("Category", "MutationErrorRegression")]
+    public void Parse_TypeLevelSuppressMessageWithInvalidCategoryOrJustification_StillReportsHFC1002()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace TestDomain;
+
+            [Projection]
+            [SuppressMessage(
+                "WrongCategory",
+                "HFC1002",
+                Justification = "Wrong category must be ignored.")]
+            public partial class TypeWrongCategoryProjection
+            {
+                public Dictionary<string, string> WrongCategoryProp { get; set; } = new();
+            }
+
+            [Projection]
+            [SuppressMessage(
+                "HexalithFrontComposer",
+                "HFC1002",
+                Justification = "   ")]
+            public partial class TypeBlankJustificationProjection
+            {
+                public Dictionary<string, string> BlankJustificationProp { get; set; } = new();
+            }
+
+            [Projection]
+            [SuppressMessage("HexalithFrontComposer", "HFC1002")]
+            public partial class TypeMissingJustificationProjection
+            {
+                public Dictionary<string, string> MissingJustificationProp { get; set; } = new();
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.Length.ShouldBe(3);
+        string[] messages = diagnostics
+            .Select(diagnostic => diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture))
+            .ToArray();
+        messages.ShouldContain(message => message.Contains("WrongCategoryProp", StringComparison.Ordinal));
+        messages.ShouldContain(message => message.Contains("BlankJustificationProp", StringComparison.Ordinal));
+        messages.ShouldContain(message => message.Contains("MissingJustificationProp", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Category", "MutationErrorRegression")]
+    [InlineData("SuppressMessage", "~P:TestDomain.GlobalSuppressedProjection.TargetedProp")]
+    [InlineData("SuppressMessage", "P:TestDomain.GlobalSuppressedProjection.TargetedProp")]
+    [InlineData("SuppressMessage", "TestDomain.GlobalSuppressedProjection.TargetedProp")]
+    [InlineData("UnconditionalSuppressMessage", "~P:TestDomain.GlobalSuppressedProjection.TargetedProp")]
+    public void Parse_GlobalSuppressionsMemberScope_SuppressesOnlyTargetedProperty(
+        string attributeName,
+        string target)
+    {
+        const string domainSource = """
+            using System.Collections.Generic;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace TestDomain;
+
+            [Projection]
+            public partial class GlobalSuppressedProjection
+            {
+                public Dictionary<string, string> TargetedProp { get; set; } = new();
+                public object SiblingProp { get; set; } = new();
+            }
+
+            [Projection]
+            public partial class OtherProjection
+            {
+                public object OtherProp { get; set; } = new();
+            }
+            """;
+        string globalSuppressions = $$"""
+            using System.Diagnostics.CodeAnalysis;
+
+            [assembly: {{attributeName}}(
+                "HexalithFrontComposer",
+                "HFC1002:Unsupported field type",
+                Justification = "GlobalSuppressions member target.",
+                Scope = "member",
+                Target = "{{target}}")]
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(domainSource)
+            .AddSyntaxTrees(CSharpSyntaxTree.ParseText(
+                globalSuppressions,
+                path: "GlobalSuppressions.cs",
+                cancellationToken: TestContext.Current.CancellationToken));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.Length.ShouldBe(2);
+        string[] messages = diagnostics
+            .Select(diagnostic => diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture))
+            .ToArray();
+        messages.ShouldContain(message => message.Contains("SiblingProp", StringComparison.Ordinal));
+        messages.ShouldContain(message => message.Contains("OtherProp", StringComparison.Ordinal));
+        messages.ShouldNotContain(message => message.Contains("TargetedProp", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Category", "MutationErrorRegression")]
+    [InlineData("~T:TestDomain.SuppressedTypeProjection")]
+    [InlineData("T:TestDomain.SuppressedTypeProjection")]
+    [InlineData("TestDomain.SuppressedTypeProjection")]
+    public void Parse_GlobalSuppressionsTypeScope_SuppressesOnlyMatchingType(string target)
+    {
+        const string domainSource = """
+            using System.Collections.Generic;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace TestDomain;
+
+            [Projection]
+            public partial class SuppressedTypeProjection
+            {
+                public Dictionary<string, string> SuppressedProp { get; set; } = new();
+            }
+
+            [Projection]
+            public partial class UnsuppressedTypeProjection
+            {
+                public object UnsuppressedProp { get; set; } = new();
+            }
+            """;
+        string globalSuppressions = $$"""
+            using System.Diagnostics.CodeAnalysis;
+
+            [assembly: SuppressMessage(
+                "HexalithFrontComposer",
+                "HFC1002:Unsupported field type",
+                Justification = "GlobalSuppressions type target.",
+                Scope = "type",
+                Target = "{{target}}")]
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(domainSource)
+            .AddSyntaxTrees(CSharpSyntaxTree.ParseText(
+                globalSuppressions,
+                path: "GlobalSuppressions.cs",
+                cancellationToken: TestContext.Current.CancellationToken));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.Length.ShouldBe(1);
+        string message = diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+        message.ShouldContain("'UnsuppressedProp'");
+        message.ShouldNotContain("'SuppressedProp'");
+    }
+
+    [Fact]
+    [Trait("Category", "MutationErrorRegression")]
+    public void Parse_GlobalSuppressionsTypeScopeOnOuterType_SuppressesNestedProjection()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            [assembly: SuppressMessage(
+                "HexalithFrontComposer",
+                "HFC1002:Unsupported field type",
+                Justification = "Outer type suppression in GlobalSuppressions.",
+                Scope = "type",
+                Target = "~T:TestDomain.OuterContainer")]
+
+            namespace TestDomain;
+
+            public partial class OuterContainer
+            {
+                [Projection]
+                public partial class InnerProjection
+                {
+                    public Dictionary<string, string> InnerUnsupported { get; set; } = new();
+                }
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [Trait("Category", "MutationErrorRegression")]
+    [InlineData("~N:TestDomain.Exact")]
+    [InlineData("N:TestDomain.Exact")]
+    [InlineData("TestDomain.Exact")]
+    public void Parse_GlobalSuppressionsNamespaceScope_SuppressesOnlyExactNamespace(string target)
+    {
+        string source = $$"""
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            [assembly: SuppressMessage(
+                "HexalithFrontComposer",
+                "HFC1002",
+                Justification = "Exact namespace suppression.",
+                Scope = "namespace",
+                Target = "{{target}}")]
+
+            namespace TestDomain.Exact
+            {
+                [Projection]
+                public partial class ExactNamespaceProjection
+                {
+                    public Dictionary<string, string> ExactNsProp { get; set; } = new();
+                }
+            }
+
+            namespace TestDomain.Exact.Child
+            {
+                [Projection]
+                public partial class ChildNamespaceProjection
+                {
+                    public object ChildNsProp { get; set; } = new();
+                }
+            }
+
+            namespace TestDomain.Other
+            {
+                [Projection]
+                public partial class OtherNamespaceProjection
+                {
+                    public object OtherNsProp { get; set; } = new();
+                }
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.Length.ShouldBe(2);
+        string[] messages = diagnostics
+            .Select(diagnostic => diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture))
+            .ToArray();
+        messages.ShouldContain(message => message.Contains("ChildNsProp", StringComparison.Ordinal));
+        messages.ShouldContain(message => message.Contains("OtherNsProp", StringComparison.Ordinal));
+        messages.ShouldNotContain(message => message.Contains("ExactNsProp", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Category", "MutationErrorRegression")]
+    public void Parse_GlobalSuppressionsNamespaceAndDescendantsScope_SuppressesExactAndChildOnly()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            [assembly: SuppressMessage(
+                "HexalithFrontComposer",
+                "HFC1002",
+                Justification = "Namespace tree suppression.",
+                Scope = "namespaceanddescendants",
+                Target = "~N:TestDomain.Tree")]
+
+            namespace TestDomain.Tree
+            {
+                [Projection]
+                public partial class RootTreeProjection
+                {
+                    public Dictionary<string, string> RootProp { get; set; } = new();
+                }
+            }
+
+            namespace TestDomain.Tree.Sub.Deep
+            {
+                [Projection]
+                public partial class DeepTreeProjection
+                {
+                    public Dictionary<string, string> DeepProp { get; set; } = new();
+                }
+            }
+
+            namespace TestDomain.TreeOther
+            {
+                [Projection]
+                public partial class PrefixSiblingProjection
+                {
+                    public object PrefixSiblingProp { get; set; } = new();
+                }
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.Length.ShouldBe(1);
+        string message = diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+        message.ShouldContain("PrefixSiblingProp");
+        message.ShouldNotContain("RootProp");
+        message.ShouldNotContain("DeepProp");
+    }
+
+    [Theory]
+    [Trait("Category", "MutationErrorRegression")]
+    [InlineData("[assembly: SuppressMessage(\"HexalithFrontComposer\", \"HFC1002\", Justification = \"Assembly module scope.\", Scope = \"module\")]")]
+    [InlineData("[assembly: SuppressMessage(\"HexalithFrontComposer\", \"HFC1002\", Justification = \"Assembly default scope.\")]")]
+    [InlineData("[module: SuppressMessage(\"HexalithFrontComposer\", \"HFC1002\", Justification = \"Module default scope.\")]")]
+    [InlineData("[module: SuppressMessage(\"HexalithFrontComposer\", \"HFC1002\", Justification = \"Module explicit scope.\", Scope = \"module\")]")]
+    public void Parse_AssemblyAndModuleWholeScopeSuppressMessage_SuppressesAllProperties(string attributeDeclaration)
+    {
+        string source = $$"""
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            {{attributeDeclaration}}
+
+            namespace TestDomain;
+
+            [Projection]
+            public partial class ModuleSuppressedProjection
+            {
+                public Dictionary<string, string> ProjectionUnsupported { get; set; } = new();
+            }
+
+            [Command]
+            public sealed class ModuleSuppressedCommand
+            {
+                public string MessageId { get; set; } = string.Empty;
+                public object CommandUnsupported { get; set; } = new();
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [Trait("Category", "MutationErrorRegression")]
+    [InlineData("[assembly: SuppressMessage(\"WrongCategory\", \"HFC1002\", Justification = \"Wrong category.\", Scope = \"module\")]")]
+    [InlineData("[assembly: SuppressMessage(\"HexalithFrontComposer\", \"HFC1002\", Scope = \"module\")]")]
+    [InlineData("[assembly: SuppressMessage(\"HexalithFrontComposer\", \"HFC1002\", Justification = \"   \", Scope = \"module\")]")]
+    [InlineData("[assembly: SuppressMessage(\"HexalithFrontComposer\", \"HFC1002\", Justification = \"Unknown scope.\", Scope = \"unknown\", Target = \"~P:TestDomain.FailClosedProjection.UnsupportedProp\")]")]
+    [InlineData("[assembly: SuppressMessage(\"HexalithFrontComposer\", \"HFC1002\", Justification = \"Missing target for member scope.\", Scope = \"member\")]")]
+    [InlineData("[assembly: SuppressMessage(\"HexalithFrontComposer\", \"HFC1002\", Justification = \"Missing scope for target.\", Target = \"~P:TestDomain.FailClosedProjection.UnsupportedProp\")]")]
+    [InlineData("[assembly: SuppressMessage(\"HexalithFrontComposer\", \"HFC1002\", Justification = \"Mismatched member target.\", Scope = \"member\", Target = \"~P:TestDomain.OtherType.OtherProp\")]")]
+    [InlineData("[assembly: SuppressMessage(\"HexalithFrontComposer\", \"HFC1002\", Justification = \"Wrong doc-id prefix for member scope.\", Scope = \"member\", Target = \"~T:TestDomain.FailClosedProjection\")]")]
+    public void Parse_InvalidOrMismatchedAssemblySuppressMessage_FailsClosedAndReportsHFC1002(string attributeDeclaration)
+    {
+        string source = $$"""
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            {{attributeDeclaration}}
+
+            namespace TestDomain;
+
+            [Projection]
+            public partial class FailClosedProjection
+            {
+                public Dictionary<string, string> UnsupportedProp { get; set; } = new();
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.Length.ShouldBe(1);
+        diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+            .ShouldContain("UnsupportedProp");
     }
 
     [Theory]

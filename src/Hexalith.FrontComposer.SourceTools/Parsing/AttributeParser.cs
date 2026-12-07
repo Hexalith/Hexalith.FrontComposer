@@ -37,6 +37,8 @@ public static class AttributeParser {
     private static readonly EquatableArray<BadgeMappingEntry> EmptyBadgeMappings = new(ImmutableArray<BadgeMappingEntry>.Empty);
     private static readonly EquatableArray<DiagnosticInfo> EmptyDiagnostics = new(ImmutableArray<DiagnosticInfo>.Empty);
     private static readonly ParseResult EmptyParseResult = new(null, EmptyDiagnostics);
+    private static readonly SymbolDisplayFormat FullyQualifiedTypeNameFormat = new(
+        typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces);
 
     /// <summary>
     /// Parses a [Projection]-annotated type into a ParseResult containing IR and diagnostics.
@@ -134,7 +136,7 @@ public static class AttributeParser {
                 return EmptyParseResult;
             }
 
-            PropertyModel property = ParseProperty(propertySymbols[i], typeName, diagnostics, filePath, compilation);
+            PropertyModel property = ParseProperty(propertySymbols[i], typeSymbol, typeName, diagnostics, filePath, compilation);
             propertiesBuilder.Add(property);
         }
 
@@ -447,11 +449,13 @@ public static class AttributeParser {
     /// </summary>
     internal static PropertyModel ParsePropertyForCommand(
         IPropertySymbol propertySymbol,
+        INamedTypeSymbol commandType,
         string containingTypeName,
         List<DiagnosticInfo> diagnostics,
         string filePath,
         Compilation compilation) => ParseProperty(
             propertySymbol,
+            commandType,
             containingTypeName,
             diagnostics,
             filePath,
@@ -460,6 +464,7 @@ public static class AttributeParser {
 
     private static PropertyModel ParseProperty(
         IPropertySymbol propertySymbol,
+        INamedTypeSymbol contextType,
         string containingTypeName,
         List<DiagnosticInfo> diagnostics,
         string filePath,
@@ -547,6 +552,8 @@ public static class AttributeParser {
 
             if (!HasSuppressMessage(
                 propertySymbol,
+                contextType,
+                compilation,
                 DiagnosticDescriptors.UnsupportedFieldType.Category,
                 DiagnosticDescriptors.UnsupportedFieldType.Id)) {
                 diagnostics.Add(new DiagnosticInfo(
@@ -1223,31 +1230,98 @@ public static class AttributeParser {
             && enumType.TypeKind == TypeKind.Enum
             && enumType.EnumUnderlyingType?.SpecialType == SpecialType.System_Int32;
 
-    private static bool HasSuppressMessage(ISymbol symbol, string expectedCategory, string diagnosticId)
+    private static bool HasSuppressMessage(
+        IPropertySymbol propertySymbol,
+        INamedTypeSymbol? contextType,
+        Compilation compilation,
+        string expectedCategory,
+        string diagnosticId)
     {
-        foreach (AttributeData attribute in symbol.GetAttributes())
+        if (HasMatchingSuppressMessage(
+            propertySymbol.GetAttributes(),
+            propertySymbol,
+            contextType,
+            expectedCategory,
+            diagnosticId,
+            allowModuleScope: false,
+            moduleSymbol: null,
+            assemblySymbol: null))
         {
-            string? attributeName = attribute.AttributeClass?.ToDisplayString();
-            if (attributeName is not (SuppressMessageAttributeName or UnconditionalSuppressMessageAttributeName)
-                || attribute.ConstructorArguments.Length < 2
-                || attribute.ConstructorArguments[0].Value is not string category
-                || attribute.ConstructorArguments[1].Value is not string checkId)
-            {
-                continue;
-            }
+            return true;
+        }
 
-            if (!string.Equals(category, expectedCategory, StringComparison.Ordinal))
-            {
-                continue;
-            }
+        if (HasTypeLevelSuppressMessage(
+            propertySymbol.ContainingType,
+            propertySymbol,
+            contextType,
+            expectedCategory,
+            diagnosticId))
+        {
+            return true;
+        }
 
-            if (!(checkId.Equals(diagnosticId, StringComparison.OrdinalIgnoreCase)
-                || checkId.StartsWith(diagnosticId + ":", StringComparison.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
+        if (contextType is not null
+            && !SymbolEqualityComparer.Default.Equals(contextType, propertySymbol.ContainingType)
+            && HasTypeLevelSuppressMessage(
+                contextType,
+                propertySymbol,
+                contextType,
+                expectedCategory,
+                diagnosticId))
+        {
+            return true;
+        }
 
-            if (HasNonWhiteSpaceJustification(attribute))
+        IModuleSymbol? propertyModule = propertySymbol.ContainingModule;
+        IAssemblySymbol? propertyAssembly = propertySymbol.ContainingAssembly;
+        if (HasContainerSuppressMessage(
+            propertyModule,
+            propertyAssembly,
+            propertySymbol,
+            contextType,
+            expectedCategory,
+            diagnosticId))
+        {
+            return true;
+        }
+
+        IModuleSymbol sourceModule = compilation.SourceModule;
+        IAssemblySymbol compilationAssembly = compilation.Assembly;
+        bool checkSourceModule = !SymbolEqualityComparer.Default.Equals(sourceModule, propertyModule);
+        bool checkCompilationAssembly = !SymbolEqualityComparer.Default.Equals(compilationAssembly, propertyAssembly);
+        if ((checkSourceModule || checkCompilationAssembly)
+            && HasContainerSuppressMessage(
+                checkSourceModule ? sourceModule : null,
+                checkCompilationAssembly ? compilationAssembly : null,
+                propertySymbol,
+                contextType,
+                expectedCategory,
+                diagnosticId))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasTypeLevelSuppressMessage(
+        INamedTypeSymbol? startingType,
+        IPropertySymbol propertySymbol,
+        INamedTypeSymbol? contextType,
+        string expectedCategory,
+        string diagnosticId)
+    {
+        for (INamedTypeSymbol? currentType = startingType; currentType is not null; currentType = currentType.ContainingType)
+        {
+            if (HasMatchingSuppressMessage(
+                currentType.GetAttributes(),
+                propertySymbol,
+                contextType,
+                expectedCategory,
+                diagnosticId,
+                allowModuleScope: false,
+                moduleSymbol: null,
+                assemblySymbol: null))
             {
                 return true;
             }
@@ -1256,14 +1330,295 @@ public static class AttributeParser {
         return false;
     }
 
-    private static bool HasNonWhiteSpaceJustification(AttributeData attribute)
+    private static bool HasContainerSuppressMessage(
+        IModuleSymbol? moduleSymbol,
+        IAssemblySymbol? assemblySymbol,
+        IPropertySymbol propertySymbol,
+        INamedTypeSymbol? contextType,
+        string expectedCategory,
+        string diagnosticId)
     {
+        if (moduleSymbol is not null
+            && HasMatchingSuppressMessage(
+                moduleSymbol.GetAttributes(),
+                propertySymbol,
+                contextType,
+                expectedCategory,
+                diagnosticId,
+                allowModuleScope: true,
+                moduleSymbol: moduleSymbol,
+                assemblySymbol: assemblySymbol))
+        {
+            return true;
+        }
+
+        if (assemblySymbol is not null
+            && HasMatchingSuppressMessage(
+                assemblySymbol.GetAttributes(),
+                propertySymbol,
+                contextType,
+                expectedCategory,
+                diagnosticId,
+                allowModuleScope: true,
+                moduleSymbol: moduleSymbol,
+                assemblySymbol: assemblySymbol))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool HasMatchingSuppressMessage(
+        ImmutableArray<AttributeData> attributes,
+        IPropertySymbol propertySymbol,
+        INamedTypeSymbol? contextType,
+        string expectedCategory,
+        string diagnosticId,
+        bool allowModuleScope,
+        IModuleSymbol? moduleSymbol,
+        IAssemblySymbol? assemblySymbol)
+    {
+        foreach (AttributeData attribute in attributes)
+        {
+            if (!TryGetSuppressMessageArguments(
+                attribute,
+                expectedCategory,
+                diagnosticId,
+                out string? scope,
+                out string? target))
+            {
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(scope) && string.IsNullOrWhiteSpace(target))
+            {
+                return true;
+            }
+
+            if (MatchesScopedTarget(
+                propertySymbol,
+                contextType,
+                scope,
+                target,
+                allowModuleScope,
+                moduleSymbol,
+                assemblySymbol))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryGetSuppressMessageArguments(
+        AttributeData attribute,
+        string expectedCategory,
+        string diagnosticId,
+        out string? scope,
+        out string? target)
+    {
+        scope = null;
+        target = null;
+
+        string? attributeName = attribute.AttributeClass?.ToDisplayString();
+        if (attributeName is not (SuppressMessageAttributeName or UnconditionalSuppressMessageAttributeName)
+            || attribute.ConstructorArguments.Length < 2
+            || attribute.ConstructorArguments[0].Value is not string category
+            || attribute.ConstructorArguments[1].Value is not string checkId)
+        {
+            return false;
+        }
+
+        if (!string.Equals(category, expectedCategory, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!(checkId.Equals(diagnosticId, StringComparison.OrdinalIgnoreCase)
+            || checkId.StartsWith(diagnosticId + ":", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        bool hasJustification = false;
         foreach (KeyValuePair<string, TypedConstant> namedArgument in attribute.NamedArguments)
         {
-            if (namedArgument.Key == "Justification")
+            switch (namedArgument.Key)
             {
-                return namedArgument.Value.Value is string justification
-                    && !string.IsNullOrWhiteSpace(justification);
+                case "Justification":
+                    hasJustification = namedArgument.Value.Value is string justification
+                        && !string.IsNullOrWhiteSpace(justification);
+                    break;
+                case "Scope":
+                    scope = namedArgument.Value.Value as string;
+                    break;
+                case "Target":
+                    target = namedArgument.Value.Value as string;
+                    break;
+            }
+        }
+
+        return hasJustification;
+    }
+
+    private static bool MatchesScopedTarget(
+        IPropertySymbol propertySymbol,
+        INamedTypeSymbol? contextType,
+        string? scope,
+        string? target,
+        bool allowModuleScope,
+        IModuleSymbol? moduleSymbol,
+        IAssemblySymbol? assemblySymbol)
+    {
+        if (string.IsNullOrWhiteSpace(scope))
+        {
+            return false;
+        }
+
+        string normalizedScope = scope!.Trim();
+        if (normalizedScope.Equals("module", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!allowModuleScope)
+            {
+                return false;
+            }
+
+            if (string.IsNullOrWhiteSpace(target))
+            {
+                return true;
+            }
+
+            string moduleTarget = target!.Trim();
+            return (moduleSymbol is not null && string.Equals(moduleTarget, moduleSymbol.Name, StringComparison.OrdinalIgnoreCase))
+                || (assemblySymbol is not null && string.Equals(moduleTarget, assemblySymbol.Name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            return false;
+        }
+
+        string normalizedTarget = target!.Trim();
+        string targetWithoutTilde = normalizedTarget[0] == '~'
+            ? normalizedTarget.Substring(1)
+            : normalizedTarget;
+
+        if (normalizedScope.Equals("member", StringComparison.OrdinalIgnoreCase))
+        {
+            return MatchesMemberTarget(propertySymbol, normalizedTarget, targetWithoutTilde);
+        }
+
+        if (normalizedScope.Equals("type", StringComparison.OrdinalIgnoreCase))
+        {
+            return MatchesTypeChainTarget(propertySymbol.ContainingType, normalizedTarget, targetWithoutTilde)
+                || (contextType is not null
+                    && !SymbolEqualityComparer.Default.Equals(contextType, propertySymbol.ContainingType)
+                    && MatchesTypeChainTarget(contextType, normalizedTarget, targetWithoutTilde));
+        }
+
+        if (normalizedScope.Equals("namespace", StringComparison.OrdinalIgnoreCase))
+        {
+            return MatchesNamespaceTarget(propertySymbol.ContainingNamespace, normalizedTarget, targetWithoutTilde)
+                || (contextType is not null
+                    && !SymbolEqualityComparer.Default.Equals(contextType.ContainingNamespace, propertySymbol.ContainingNamespace)
+                    && MatchesNamespaceTarget(contextType.ContainingNamespace, normalizedTarget, targetWithoutTilde));
+        }
+
+        if (normalizedScope.Equals("namespaceanddescendants", StringComparison.OrdinalIgnoreCase))
+        {
+            return MatchesNamespaceOrAncestorTarget(propertySymbol.ContainingNamespace, normalizedTarget, targetWithoutTilde)
+                || (contextType is not null
+                    && !SymbolEqualityComparer.Default.Equals(contextType.ContainingNamespace, propertySymbol.ContainingNamespace)
+                    && MatchesNamespaceOrAncestorTarget(contextType.ContainingNamespace, normalizedTarget, targetWithoutTilde));
+        }
+
+        return false;
+    }
+
+    private static bool MatchesMemberTarget(
+        IPropertySymbol propertySymbol,
+        string normalizedTarget,
+        string targetWithoutTilde)
+    {
+        string? docId = propertySymbol.GetDocumentationCommentId();
+        if (!string.IsNullOrEmpty(docId)
+            && string.Equals(targetWithoutTilde, docId, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (propertySymbol.ContainingType is INamedTypeSymbol containingType)
+        {
+            string qualifiedMemberName =
+                containingType.ToDisplayString(FullyQualifiedTypeNameFormat) + "." + propertySymbol.Name;
+            if (string.Equals(normalizedTarget, qualifiedMemberName, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool MatchesTypeChainTarget(
+        INamedTypeSymbol? startingType,
+        string normalizedTarget,
+        string targetWithoutTilde)
+    {
+        for (INamedTypeSymbol? currentType = startingType; currentType is not null; currentType = currentType.ContainingType)
+        {
+            string? docId = currentType.GetDocumentationCommentId();
+            if (!string.IsNullOrEmpty(docId)
+                && string.Equals(targetWithoutTilde, docId, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            string qualifiedTypeName = currentType.ToDisplayString(FullyQualifiedTypeNameFormat);
+            if (string.Equals(normalizedTarget, qualifiedTypeName, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool MatchesNamespaceTarget(
+        INamespaceSymbol? namespaceSymbol,
+        string normalizedTarget,
+        string targetWithoutTilde)
+    {
+        if (namespaceSymbol is null || namespaceSymbol.IsGlobalNamespace)
+        {
+            return false;
+        }
+
+        string? docId = namespaceSymbol.GetDocumentationCommentId();
+        if (!string.IsNullOrEmpty(docId)
+            && string.Equals(targetWithoutTilde, docId, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        string displayName = namespaceSymbol.ToDisplayString();
+        return string.Equals(normalizedTarget, displayName, StringComparison.Ordinal);
+    }
+
+    private static bool MatchesNamespaceOrAncestorTarget(
+        INamespaceSymbol? namespaceSymbol,
+        string normalizedTarget,
+        string targetWithoutTilde)
+    {
+        for (INamespaceSymbol? current = namespaceSymbol;
+            current is not null && !current.IsGlobalNamespace;
+            current = current.ContainingNamespace)
+        {
+            if (MatchesNamespaceTarget(current, normalizedTarget, targetWithoutTilde))
+            {
+                return true;
             }
         }
 

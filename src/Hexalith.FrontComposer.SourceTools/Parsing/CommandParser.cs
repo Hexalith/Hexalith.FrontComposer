@@ -219,6 +219,7 @@ public static class CommandParser {
 
                 PropertyModel property = AttributeParser.ParsePropertyForCommand(
                     propertySymbol,
+                    typeSymbol,
                     typeName,
                     diagnostics,
                     filePath,
