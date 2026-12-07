@@ -226,6 +226,207 @@ public class AttributeParserTests {
         diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldContain("StillReported");
     }
 
+    [Theory]
+    [Trait("Category", "MutationErrorRegression")]
+    [InlineData("SuppressMessage")]
+    [InlineData("UnconditionalSuppressMessage")]
+    public void Parse_PropertySuppressMessageWithBareCheckId_SuppressesHFC1002(string attributeName)
+    {
+        string source = $$"""
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace TestDomain;
+
+            [Projection]
+            public partial class BareCheckIdHfc1002FixtureProjection
+            {
+                [{{attributeName}}(
+                    "HexalithFrontComposer",
+                    "HFC1002",
+                    Justification = "Intentional unsupported fixture with bare checkId.")]
+                public Dictionary<string, string> SuppressedFixture { get; set; } = new();
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [Trait("Category", "MutationErrorRegression")]
+    [InlineData("SuppressMessage", "\"Anything\"")]
+    [InlineData("SuppressMessage", "\"\"")]
+    [InlineData("SuppressMessage", "\"   \"")]
+    [InlineData("SuppressMessage", "\"hexalithfrontcomposer\"")]
+    [InlineData("SuppressMessage", "null!")]
+    [InlineData("UnconditionalSuppressMessage", "\"Anything\"")]
+    [InlineData("UnconditionalSuppressMessage", "\"\"")]
+    [InlineData("UnconditionalSuppressMessage", "\"   \"")]
+    [InlineData("UnconditionalSuppressMessage", "\"hexalithfrontcomposer\"")]
+    [InlineData("UnconditionalSuppressMessage", "null!")]
+    public void Parse_PropertySuppressMessageWithInvalidCategory_StillReportsHFC1002(
+        string attributeName,
+        string categoryLiteral)
+    {
+        string source = $$"""
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace TestDomain;
+
+            [Projection]
+            public partial class InvalidCategoryHfc1002FixtureProjection
+            {
+                [{{attributeName}}(
+                    {{categoryLiteral}},
+                    "HFC1002:Unsupported field type",
+                    Justification = "Category does not match HexalithFrontComposer.")]
+                public Dictionary<string, string> InvalidCategoryProperty { get; set; } = new();
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.Length.ShouldBe(1);
+        diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+            .ShouldContain("InvalidCategoryProperty");
+    }
+
+    [Theory]
+    [Trait("Category", "MutationErrorRegression")]
+    [InlineData("SuppressMessage")]
+    [InlineData("UnconditionalSuppressMessage")]
+    public void Parse_PropertySuppressMessageWithoutJustification_StillReportsHFC1002(string attributeName)
+    {
+        string source = $$"""
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace TestDomain;
+
+            [Projection]
+            public partial class MissingJustificationHfc1002FixtureProjection
+            {
+                [{{attributeName}}(
+                    "HexalithFrontComposer",
+                    "HFC1002:Unsupported field type")]
+                public Dictionary<string, string> MissingJustificationProperty { get; set; } = new();
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.Length.ShouldBe(1);
+        diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+            .ShouldContain("MissingJustificationProperty");
+    }
+
+    [Theory]
+    [Trait("Category", "MutationErrorRegression")]
+    [InlineData("SuppressMessage", "\"\"")]
+    [InlineData("SuppressMessage", "\"   \"")]
+    [InlineData("SuppressMessage", "\"\\t\\r\\n\"")]
+    [InlineData("SuppressMessage", "null")]
+    [InlineData("UnconditionalSuppressMessage", "\"\"")]
+    [InlineData("UnconditionalSuppressMessage", "\"   \"")]
+    [InlineData("UnconditionalSuppressMessage", "\"\\t\\r\\n\"")]
+    [InlineData("UnconditionalSuppressMessage", "null")]
+    public void Parse_PropertySuppressMessageWithBlankOrNullJustification_StillReportsHFC1002(
+        string attributeName,
+        string justificationLiteral)
+    {
+        string source = $$"""
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace TestDomain;
+
+            [Projection]
+            public partial class BlankJustificationHfc1002FixtureProjection
+            {
+                [{{attributeName}}(
+                    "HexalithFrontComposer",
+                    "HFC1002:Unsupported field type",
+                    Justification = {{justificationLiteral}})]
+                public Dictionary<string, string> BlankJustificationProperty { get; set; } = new();
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.Length.ShouldBe(1);
+        diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+            .ShouldContain("BlankJustificationProperty");
+    }
+
+    [Fact]
+    [Trait("Category", "MutationErrorRegression")]
+    public void Parse_CommandPropertySuppressMessage_EnforcesCategoryAndJustificationForHFC1002()
+    {
+        const string source = """
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace TestDomain;
+
+            [Command]
+            public sealed class SuppressedUnsupportedCommand
+            {
+                public string MessageId { get; set; } = string.Empty;
+
+                [SuppressMessage(
+                    "HexalithFrontComposer",
+                    "HFC1002:Unsupported field type",
+                    Justification = "Intentional unsupported command fixture.")]
+                public Dictionary<string, string> ValidSuppressed { get; set; } = new();
+
+                [SuppressMessage(
+                    "Anything",
+                    "HFC1002",
+                    Justification = "Wrong category must not suppress HFC1002.")]
+                public Dictionary<string, string> WrongCategory { get; set; } = new();
+
+                [SuppressMessage(
+                    "HexalithFrontComposer",
+                    "HFC1002",
+                    Justification = "   ")]
+                public Dictionary<string, string> BlankJustification { get; set; } = new();
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.Length.ShouldBe(2);
+        string[] messages = diagnostics
+            .Select(diagnostic => diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture))
+            .ToArray();
+        messages.ShouldContain(message => message.Contains("WrongCategory", StringComparison.Ordinal));
+        messages.ShouldContain(message => message.Contains("BlankJustification", StringComparison.Ordinal));
+        messages.ShouldNotContain(message => message.Contains("ValidSuppressed", StringComparison.Ordinal));
+    }
+
     [Fact]
     [Trait("Category", "MutationErrorRegression")]
     public void Parse_NonPartialProjection_EmitsHFC1003() {

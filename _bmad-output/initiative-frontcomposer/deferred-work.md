@@ -7288,7 +7288,8 @@ origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recom
 location: docs/diagnostics/diagnostic-registry.json
 source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
 reason: summary: HFC1002 property-level suppression accepts any category and an empty `Justification`, although `docs/diagnostics/diagnostic-registry.json` declares the rule `suppressionPolicy: allowed-with-rationale`. evidence: `AttributeParser.cs:1073-1088` matches on `ConstructorArguments[1]` only; `[SuppressMessage("Anything", "HFC1002")]` with no rationale is accepted. Enforcing the declared policy is a behavior change.
-status: open
+status: done 2026-12-07
+resolution: Enforced `DiagnosticDescriptors.UnsupportedFieldType.Category` (`"HexalithFrontComposer"`) and non-whitespace `Justification` in `AttributeParser.HasSuppressMessage`, aligned `docs/diagnostics/HFC1002.md` suppression guidance, re-sealed the CA1707 identifier inventory in `_bmad-output/contracts/analyzer-policy-exception-ledger-v1.json`, and verified with `Hexalith.FrontComposer.SourceTools.Tests` (1951/1951 passed), `AnalyzerPolicy_IdentifierInventory_MatchesSeal` (1/1 passed), `Counter.Domain`/`Counter.Specimens.Domain` Release builds, and `pwsh ./eng/validate-docs.ps1 -SkipDocFx -SkipSnippetBuild`.
 decision: 2026-08-27 Implement requested change — Implement the behavior requested by DW-1755, update affected contracts and consumers, and add focused regression evidence.
 
 ### DW-1756: Archived

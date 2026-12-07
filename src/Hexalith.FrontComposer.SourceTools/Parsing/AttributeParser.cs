@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 
+using Hexalith.FrontComposer.SourceTools.Diagnostics;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -543,7 +545,10 @@ public static class AttributeParser {
 
             string newline = "\n";
 
-            if (!HasSuppressMessage(propertySymbol, "HFC1002")) {
+            if (!HasSuppressMessage(
+                propertySymbol,
+                DiagnosticDescriptors.UnsupportedFieldType.Category,
+                DiagnosticDescriptors.UnsupportedFieldType.Id)) {
                 diagnostics.Add(new DiagnosticInfo(
                     "HFC1002",
                     string.Format(
@@ -1218,18 +1223,47 @@ public static class AttributeParser {
             && enumType.TypeKind == TypeKind.Enum
             && enumType.EnumUnderlyingType?.SpecialType == SpecialType.System_Int32;
 
-    private static bool HasSuppressMessage(ISymbol symbol, string diagnosticId) {
-        foreach (AttributeData attribute in symbol.GetAttributes()) {
+    private static bool HasSuppressMessage(ISymbol symbol, string expectedCategory, string diagnosticId)
+    {
+        foreach (AttributeData attribute in symbol.GetAttributes())
+        {
             string? attributeName = attribute.AttributeClass?.ToDisplayString();
             if (attributeName is not (SuppressMessageAttributeName or UnconditionalSuppressMessageAttributeName)
                 || attribute.ConstructorArguments.Length < 2
-                || attribute.ConstructorArguments[1].Value is not string checkId) {
+                || attribute.ConstructorArguments[0].Value is not string category
+                || attribute.ConstructorArguments[1].Value is not string checkId)
+            {
                 continue;
             }
 
-            if (checkId.Equals(diagnosticId, StringComparison.OrdinalIgnoreCase)
-                || checkId.StartsWith(diagnosticId + ":", StringComparison.OrdinalIgnoreCase)) {
+            if (!string.Equals(category, expectedCategory, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!(checkId.Equals(diagnosticId, StringComparison.OrdinalIgnoreCase)
+                || checkId.StartsWith(diagnosticId + ":", StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            if (HasNonWhiteSpaceJustification(attribute))
+            {
                 return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasNonWhiteSpaceJustification(AttributeData attribute)
+    {
+        foreach (KeyValuePair<string, TypedConstant> namedArgument in attribute.NamedArguments)
+        {
+            if (namedArgument.Key == "Justification")
+            {
+                return namedArgument.Value.Value is string justification
+                    && !string.IsNullOrWhiteSpace(justification);
             }
         }
 
