@@ -7842,7 +7842,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-5-mak
 location: PendingCommandOutcomeResolver.cs
 source_spec: `_bmad-output/implementation-artifacts/spec-9-5-make-indicator-state-observable-and-scope-safe.md`
 reason: summary: Add capacity bounds or TTL eviction to `PendingCommandOutcomeResolver._indicatorDecisions`. evidence: Review of `PendingCommandOutcomeResolver.cs` identified unbounded growth of `_indicatorDecisions` across long-running circuit sessions; pre-existing from Story 9.4 commit 90954acc on main.
-status: open
+status: done 2026-12-07
+resolution: Replaced PendingCommandOutcomeResolver._indicatorDecisions HashSet with timestamped Dictionary and PriorityQueue evicting deterministically after max(decidedAt, SubmittedAt, TerminalAt, TargetSnapshot.CapturedAt) + MaxPendingCommandPollingDurationMs + MaximumFutureSkew has irreversibly elapsed, verified with clock-driven and governance tests.
 decision: 2026-09-06 Evict after eligibility horizon — Replace the HashSet with timestamped decisions and evict only after the maximum observation and polling eligibility horizon has irreversibly elapsed, with clock-driven tests.
 decision: 2026-09-06 Evict after eligibility horizon — Replace the HashSet with timestamped decisions and evict only after the maximum observation and polling eligibility horizon has irreversibly elapsed, with clock-driven tests.
 

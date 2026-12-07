@@ -2,6 +2,7 @@ using Hexalith.FrontComposer.Contracts.Attributes;
 using Hexalith.FrontComposer.Contracts.Lifecycle;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
+using Hexalith.FrontComposer.Shell.Services;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,7 +16,8 @@ public sealed class PendingCommandOutcomeResolver : IPendingCommandOutcomeCoordi
     private readonly object _gate = new();
     private readonly Dictionary<string, PendingCommandOutcomeObservation> _earlyByOwner = new(StringComparer.Ordinal);
     private readonly Queue<string> _earlyOrder = new();
-    private readonly HashSet<string> _indicatorDecisions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTimeOffset> _indicatorDecisions = new(StringComparer.Ordinal);
+    private readonly PriorityQueue<string, DateTimeOffset> _indicatorDecisionExpiry = new();
     private readonly IPendingCommandStateService _pendingCommands;
     private readonly INewItemIndicatorStateService? _newItemIndicators;
     private readonly TimeProvider _timeProvider;
@@ -43,10 +45,42 @@ public sealed class PendingCommandOutcomeResolver : IPendingCommandOutcomeCoordi
         }
     }
 
-    internal int IndicatorDecisionCount {
-        get {
-            lock (_gate) {
+    /// <summary>
+    /// Gets the duration for which recorded indicator decisions must be retained before eviction.
+    /// </summary>
+    /// <remarks>
+    /// Spans the maximum polling, lifecycle-convergence, and observation-age window
+    /// (<see cref="FcShellOptions.MaxPendingCommandPollingDurationMs"/>) plus the accepted
+    /// future-timestamp skew tolerance (<see cref="MaximumFutureSkew"/>). Once the shell clock
+    /// moves strictly past <c>max(decidedAt, entry.SubmittedAt, entry.TerminalAt, target.CapturedAt) + horizon</c>,
+    /// neither polling nor <see cref="TryResolveObservedAt"/> can accept another eligible
+    /// observation for that command, even under bounded backward clock skew.
+    /// </remarks>
+    internal TimeSpan IndicatorDecisionRetentionHorizon =>
+        TimeSpan.FromMilliseconds(Math.Max(0, _options.MaxPendingCommandPollingDurationMs)) + MaximumFutureSkew;
+
+    /// <summary>Gets the count of retained (non-expired) indicator decisions.</summary>
+    internal int IndicatorDecisionCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                EvictExpiredIndicatorDecisionsLocked();
                 return _indicatorDecisions.Count;
+            }
+        }
+    }
+
+    /// <summary>Gets the count of tracked expiration entries for recorded indicator decisions.</summary>
+    internal int IndicatorDecisionExpiryQueueCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                EvictExpiredIndicatorDecisionsLocked();
+                return _indicatorDecisionExpiry.Count;
             }
         }
     }
@@ -330,6 +364,7 @@ public sealed class PendingCommandOutcomeResolver : IPendingCommandOutcomeCoordi
             _earlyByOwner.Clear();
             _earlyOrder.Clear();
             _indicatorDecisions.Clear();
+            _indicatorDecisionExpiry.Clear();
         }
     }
 
@@ -420,7 +455,19 @@ public sealed class PendingCommandOutcomeResolver : IPendingCommandOutcomeCoordi
             return null;
         }
 
-        if (_disposed || _indicatorDecisions.Contains(messageId!)) {
+        if (_disposed)
+        {
+            return null;
+        }
+
+        bool hasNow = TryGetUtcNow(out DateTimeOffset now, out string? clockErrorType);
+        if (hasNow)
+        {
+            EvictExpiredIndicatorDecisionsLocked(now);
+        }
+
+        if (_indicatorDecisions.ContainsKey(messageId!))
+        {
             return null;
         }
 
@@ -433,18 +480,20 @@ public sealed class PendingCommandOutcomeResolver : IPendingCommandOutcomeCoordi
                 || !string.IsNullOrWhiteSpace(target.ExpectedStatus))
             && ScopeMatches(target);
 
-        if (!eligible) {
-            RecordIndicatorDecision(messageId!);
+        if (!eligible)
+        {
+            RecordIndicatorDecisionLocked(messageId!, entry, hasNow ? now : null);
             return null;
         }
 
-        if (!TryResolveObservedAt(target!, observation.ObservedAt, out DateTimeOffset observedAt)) {
+        if (!TryResolveObservedAt(target!, observation.ObservedAt, hasNow, now, clockErrorType, out DateTimeOffset observedAt))
+        {
             FrontComposerHotPathLog.PendingOutcomeTimestampRejected(_logger);
-            RecordIndicatorDecision(messageId!);
+            RecordIndicatorDecisionLocked(messageId!, entry, hasNow ? now : null);
             return null;
         }
 
-        RecordIndicatorDecision(messageId!);
+        RecordIndicatorDecisionLocked(messageId!, entry, hasNow ? now : null);
         return new NewItemIndicatorEntry(
             target!.ViewKey,
             target.EntityKey,
@@ -452,15 +501,121 @@ public sealed class PendingCommandOutcomeResolver : IPendingCommandOutcomeCoordi
             observedAt);
     }
 
-    private void RecordIndicatorDecision(string messageId) {
-        if (_disposed) {
+    private void RecordIndicatorDecisionLocked(
+        string messageId,
+        PendingCommandEntry entry,
+        DateTimeOffset? knownNow = null)
+    {
+        if (_disposed)
+        {
             return;
         }
 
-        // Decisions are retained for the circuit lifetime, including across scope loss
-        // and tenant/user change. Forgetting a MessageId would allow a later observation
-        // to publish again.
-        _ = _indicatorDecisions.Add(messageId);
+        DateTimeOffset expiresAt;
+        if (knownNow is { } now || TryGetUtcNow(out now, out _))
+        {
+            EvictExpiredIndicatorDecisionsLocked(now);
+            DateTimeOffset anchor = ComputeIndicatorDecisionAnchor(now, entry);
+            expiresAt = AddSaturating(anchor, IndicatorDecisionRetentionHorizon);
+        }
+        else
+        {
+            // Fail closed when the clock is unavailable: retain the decision until disposal
+            // rather than dropping deduplication state or risking premature eviction.
+            expiresAt = DateTimeOffset.MaxValue;
+        }
+
+        // Decisions are retained across scope loss and tenant/user changes until the maximum
+        // observation, polling, lifecycle-convergence, and clock-skew eligibility horizon has
+        // irreversibly elapsed.
+        if (_indicatorDecisions.TryAdd(messageId, expiresAt))
+        {
+            _indicatorDecisionExpiry.Enqueue(messageId, expiresAt);
+        }
+    }
+
+    private void EvictExpiredIndicatorDecisionsLocked()
+    {
+        if (_indicatorDecisions.Count == 0 && _indicatorDecisionExpiry.Count == 0)
+        {
+            return;
+        }
+
+        if (!TryGetUtcNow(out DateTimeOffset now, out _))
+        {
+            return;
+        }
+
+        EvictExpiredIndicatorDecisionsLocked(now);
+    }
+
+    private void EvictExpiredIndicatorDecisionsLocked(DateTimeOffset now)
+    {
+        while (_indicatorDecisionExpiry.TryPeek(out string? oldestMessageId, out DateTimeOffset expiresAt)
+            && now > expiresAt)
+        {
+            _ = _indicatorDecisionExpiry.Dequeue();
+            if (_indicatorDecisions.TryGetValue(oldestMessageId, out DateTimeOffset recordedExpiresAt)
+                && now > recordedExpiresAt)
+            {
+                _ = _indicatorDecisions.Remove(oldestMessageId);
+            }
+        }
+    }
+
+    private static DateTimeOffset ComputeIndicatorDecisionAnchor(
+        DateTimeOffset decidedAt,
+        PendingCommandEntry entry)
+    {
+        DateTimeOffset anchor = decidedAt;
+        if (entry.SubmittedAt > anchor)
+        {
+            anchor = entry.SubmittedAt;
+        }
+
+        if (entry.TerminalAt is { } terminalAt && terminalAt > anchor)
+        {
+            anchor = terminalAt;
+        }
+
+        if (entry.TargetSnapshot is { } target && target.CapturedAt > anchor)
+        {
+            anchor = target.CapturedAt;
+        }
+
+        return anchor;
+    }
+
+    private static DateTimeOffset AddSaturating(DateTimeOffset value, TimeSpan delta)
+    {
+        if (delta <= TimeSpan.Zero)
+        {
+            return value;
+        }
+
+        long deltaTicks = delta.Ticks;
+        long remainingTicks = Math.Min(
+            DateTimeOffset.MaxValue.Ticks - value.Ticks,
+            DateTimeOffset.MaxValue.UtcTicks - value.UtcTicks);
+        return deltaTicks > remainingTicks
+            ? DateTimeOffset.MaxValue
+            : value.AddTicks(deltaTicks);
+    }
+
+    private bool TryGetUtcNow(out DateTimeOffset now, out string? errorType)
+    {
+        try
+        {
+            now = _timeProvider.GetUtcNow();
+            errorType = null;
+            return true;
+        }
+        catch (Exception ex) when (!ExceptionGuard.IsFatal(ex))
+        {
+            now = default;
+            errorType = ex.GetType().Name;
+            return false;
+        }
     }
 
     private void TryPublishIndicator(NewItemIndicatorEntry? entry) {
@@ -479,20 +634,23 @@ public sealed class PendingCommandOutcomeResolver : IPendingCommandOutcomeCoordi
     private bool TryResolveObservedAt(
         CommandTargetSnapshot target,
         DateTimeOffset? candidate,
-        out DateTimeOffset observedAt) {
-        DateTimeOffset now;
-        try {
-            now = _timeProvider.GetUtcNow();
-        }
-        catch (Exception ex) {
+        bool hasNow,
+        DateTimeOffset now,
+        string? clockErrorType,
+        out DateTimeOffset observedAt)
+    {
+        if (!hasNow)
+        {
             observedAt = default;
-            FrontComposerHotPathLog.PendingOutcomePublicationFailed(_logger, ex.GetType().Name);
+            FrontComposerHotPathLog.PendingOutcomePublicationFailed(_logger, clockErrorType ?? nameof(InvalidOperationException));
             return false;
         }
 
         observedAt = candidate is { } supplied && supplied > DateTimeOffset.MinValue ? supplied : now;
-        if (observedAt > now) {
-            if (observedAt - now > MaximumFutureSkew) {
+        if (observedAt > now)
+        {
+            if (observedAt - now > MaximumFutureSkew)
+            {
                 return false;
             }
 
@@ -516,6 +674,7 @@ public sealed class PendingCommandOutcomeResolver : IPendingCommandOutcomeCoordi
     }
 
     private void EnforceScopeBoundaryLocked() {
+        EvictExpiredIndicatorDecisionsLocked();
         if (!TryGetCurrentScope(out string tenant, out string user)) {
             if (_scopeSnapshot is not null) {
                 _scopeSnapshot = null;

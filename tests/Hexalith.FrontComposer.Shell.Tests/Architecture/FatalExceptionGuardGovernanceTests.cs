@@ -21,7 +21,8 @@ public sealed partial class FatalExceptionGuardGovernanceTests {
     // DW-1576 guards asynchronous cancellation and resource teardown.
     // DW-1590 guards best-effort inline popover closing and error reporting.
     // DW-2018 guards operation cleanup and module disposal without masking earlier download failures.
-    private const int ExpectedCatchFilterCount = 97;
+    // DW-1831 guards clock reads for indicator-decision horizon eviction.
+    private const int ExpectedCatchFilterCount = 98;
     private const string ExceptionGuardPath = "Services/ExceptionGuard.cs";
     private static readonly HashSet<string> FatalTypeNames = new(StringComparer.Ordinal) {
         nameof(OutOfMemoryException),
@@ -79,7 +80,6 @@ public sealed partial class FatalExceptionGuardGovernanceTests {
         ["State/PendingCommands/PendingCommandOutcomeResolver.cs:TryGetCommittedRegistration"] = 1,
         ["State/PendingCommands/PendingCommandOutcomeResolver.cs:TryGetCurrentScope"] = 1,
         ["State/PendingCommands/PendingCommandOutcomeResolver.cs:TryPublishIndicator"] = 1,
-        ["State/PendingCommands/PendingCommandOutcomeResolver.cs:TryResolveObservedAt"] = 1,
         ["State/PendingCommands/PendingCommandStateService.cs:EnforceScopeBoundary"] = 1,
         ["State/PendingCommands/PendingCommandStateService.cs:NotifyChanged"] = 1,
         ["State/PendingCommands/PendingCommandStateService.cs:TryDispatchCurrentTerminalLifecycle"] = 1,

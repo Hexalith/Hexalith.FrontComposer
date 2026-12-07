@@ -1418,6 +1418,323 @@ public sealed class PendingCommandOutcomeResolverTests {
         sut.IndicatorDecisionCount.ShouldBe(1);
     }
 
+    [Fact]
+    public void Resolve_IndicatorDecisionWithinAndAtEligibilityHorizon_RemainsRetainedAndBlocksDuplicates()
+    {
+        FakeTimeProvider time = new(s_observedAt);
+        INewItemIndicatorStateService indicators = Substitute.For<INewItemIndicatorStateService>();
+        IPendingCommandOutcomeResolver legacy = Substitute.For<IPendingCommandOutcomeResolver>();
+        PendingCommandEntry resolvedEntry = new(
+            CorrelationId,
+            MessageId,
+            "Counter.Increment",
+            "Counter.Count",
+            "counter-counts",
+            "counter-1",
+            "Approved",
+            "Draft",
+            s_observedAt,
+            PendingCommandStatus.Confirmed)
+        {
+            TargetSnapshot = Target(capturedAt: s_observedAt),
+            TerminalAt = s_observedAt,
+        };
+        legacy.Resolve(Arg.Any<PendingCommandOutcomeObservation>()).Returns(
+            new PendingCommandOutcomeResolutionResult(
+                PendingCommandOutcomeResolutionStatus.Resolved,
+                resolvedEntry));
+        IUserContextAccessor userContext = Substitute.For<IUserContextAccessor>();
+        _ = userContext.TenantId.Returns("tenant-1");
+        _ = userContext.UserId.Returns("user-1");
+        FcShellOptions options = new() { MaxPendingCommandPollingDurationMs = 10_000 };
+        using PendingCommandOutcomeResolver sut = new(
+            legacy,
+            Substitute.For<IPendingCommandStateService>(),
+            NullLogger<PendingCommandOutcomeResolver>.Instance,
+            indicators,
+            time,
+            Microsoft.Extensions.Options.Options.Create(options),
+            userContext);
+
+        sut.IndicatorDecisionRetentionHorizon.ShouldBe(TimeSpan.FromSeconds(15));
+
+        sut.Resolve(Outcome(MessageId, s_observedAt)).Status
+            .ShouldBe(PendingCommandOutcomeResolutionStatus.Resolved);
+        sut.IndicatorDecisionCount.ShouldBe(1);
+        sut.IndicatorDecisionExpiryQueueCount.ShouldBe(1);
+        indicators.Received(1).Add(Arg.Any<NewItemIndicatorEntry>());
+
+        // At the exact polling/observation boundary (10s), the decision must stay retained and block duplicates.
+        time.Advance(TimeSpan.FromMilliseconds(options.MaxPendingCommandPollingDurationMs));
+        sut.Resolve(Outcome(MessageId, time.GetUtcNow())).Status
+            .ShouldBe(PendingCommandOutcomeResolutionStatus.Resolved);
+        sut.IndicatorDecisionCount.ShouldBe(1);
+        sut.IndicatorDecisionExpiryQueueCount.ShouldBe(1);
+        indicators.Received(1).Add(Arg.Any<NewItemIndicatorEntry>());
+
+        // At the exact inclusive retention horizon (polling window + future-skew tolerance), still retained.
+        time.Advance(sut.IndicatorDecisionRetentionHorizon - TimeSpan.FromMilliseconds(options.MaxPendingCommandPollingDurationMs));
+        sut.IndicatorDecisionCount.ShouldBe(1);
+        sut.IndicatorDecisionExpiryQueueCount.ShouldBe(1);
+        sut.Resolve(Outcome(MessageId, time.GetUtcNow())).Status
+            .ShouldBe(PendingCommandOutcomeResolutionStatus.Resolved);
+        indicators.Received(1).Add(Arg.Any<NewItemIndicatorEntry>());
+
+        // One tick past the horizon, the decision is evicted and any late replay is irreversibly ineligible.
+        time.Advance(TimeSpan.FromTicks(1));
+        sut.IndicatorDecisionCount.ShouldBe(0);
+        sut.IndicatorDecisionExpiryQueueCount.ShouldBe(0);
+
+        sut.Resolve(Outcome(MessageId, time.GetUtcNow())).Status
+            .ShouldBe(PendingCommandOutcomeResolutionStatus.Resolved);
+        indicators.Received(1).Add(Arg.Any<NewItemIndicatorEntry>());
+    }
+
+    [Fact]
+    public void Resolve_IndicatorDecisionAfterEligibilityHorizon_EvictsExpiredEntriesOnNextOperation()
+    {
+        const string secondMessageId = "01BRZ3NDEKTSV4RRFFQ69G5FAV";
+        ILifecycleStateService lifecycle = Substitute.For<ILifecycleStateService>();
+        FakeTimeProvider time = new(s_observedAt);
+        using NewItemIndicatorStateService indicators = new(time);
+        FcShellOptions options = new() { MaxPendingCommandPollingDurationMs = 5_000 };
+        using PendingCommandOutcomeResolver sut = Create(lifecycle, out _, indicators, time, options);
+
+        _ = sut.AssociateAccepted(Registration() with { TargetSnapshot = Target(capturedAt: s_observedAt) });
+        sut.Resolve(Outcome(MessageId, s_observedAt)).Status
+            .ShouldBe(PendingCommandOutcomeResolutionStatus.Resolved);
+        sut.IndicatorDecisionCount.ShouldBe(1);
+        sut.IndicatorDecisionExpiryQueueCount.ShouldBe(1);
+
+        time.Advance(sut.IndicatorDecisionRetentionHorizon + TimeSpan.FromTicks(1));
+
+        // Recording a new decision deterministically evicts the expired entry without inspecting counts first.
+        DateTimeOffset secondAt = time.GetUtcNow();
+        _ = sut.AssociateAccepted(Registration(SecondCorrelationId, secondMessageId, entityKey: "counter-2") with
+        {
+            TargetSnapshot = Target(capturedAt: secondAt, entityKey: "counter-2"),
+        });
+        sut.Resolve(Outcome(secondMessageId, secondAt)).Status
+            .ShouldBe(PendingCommandOutcomeResolutionStatus.Resolved);
+
+        sut.IndicatorDecisionCount.ShouldBe(1);
+        sut.IndicatorDecisionExpiryQueueCount.ShouldBe(1);
+
+        time.Advance(sut.IndicatorDecisionRetentionHorizon + TimeSpan.FromTicks(1));
+        sut.IndicatorDecisionCount.ShouldBe(0);
+        sut.IndicatorDecisionExpiryQueueCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void Resolve_LongRunningSessionAcrossManyHorizons_KeepsIndicatorDecisionsBounded()
+    {
+        ILifecycleStateService lifecycle = Substitute.For<ILifecycleStateService>();
+        FakeTimeProvider time = new(s_observedAt);
+        INewItemIndicatorStateService indicators = Substitute.For<INewItemIndicatorStateService>();
+        FcShellOptions options = new() { MaxPendingCommandPollingDurationMs = 5_000 };
+        using PendingCommandOutcomeResolver sut = Create(lifecycle, out _, indicators, time, options);
+
+        const int totalCommands = 60;
+        int maxRetainedDecisions = 0;
+        for (int index = 0; index < totalCommands; index++)
+        {
+            DateTimeOffset now = time.GetUtcNow();
+            string messageId = BuildDeterministicUlid("01ARZ3NDEKTSV4RRFFQ69G", index);
+            string correlationId = BuildDeterministicUlid("01CPZ3NDEKTSV4RRFFQ69G", index);
+            string entityKey = $"counter-{index}";
+            PendingCommandRegistration registration = Registration(correlationId, messageId, entityKey: entityKey) with
+            {
+                TargetSnapshot = Target(capturedAt: now, entityKey: entityKey),
+            };
+            sut.AssociateAccepted(registration).Status.ShouldBe(PendingCommandRegistrationStatus.Registered);
+            sut.Resolve(Outcome(messageId, now)).Status.ShouldBe(PendingCommandOutcomeResolutionStatus.Resolved);
+
+            int retained = sut.IndicatorDecisionCount;
+            sut.IndicatorDecisionExpiryQueueCount.ShouldBe(retained);
+            if (retained > maxRetainedDecisions)
+            {
+                maxRetainedDecisions = retained;
+            }
+
+            time.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        // With a 10s inclusive retention horizon (5s polling + 5s future skew) and 1s cadence,
+        // at most 11 decisions can coexist at any instant instead of growing to all 60 commands.
+        maxRetainedDecisions.ShouldBeLessThanOrEqualTo(11);
+        indicators.Received(totalCommands).Add(Arg.Any<NewItemIndicatorEntry>());
+
+        time.Advance(sut.IndicatorDecisionRetentionHorizon);
+        sut.IndicatorDecisionCount.ShouldBe(0);
+        sut.IndicatorDecisionExpiryQueueCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void Resolve_FutureAnchoredTarget_RetainsUntilTargetHorizonWithoutBlockingEarlierEvictions()
+    {
+        const string secondMessageId = "01BRZ3NDEKTSV4RRFFQ69G5FAV";
+        FakeTimeProvider time = new(s_observedAt);
+        INewItemIndicatorStateService indicators = Substitute.For<INewItemIndicatorStateService>();
+        IPendingCommandOutcomeResolver legacy = Substitute.For<IPendingCommandOutcomeResolver>();
+        DateTimeOffset futureCapturedAt = s_observedAt.AddSeconds(20);
+        PendingCommandEntry futureEntry = new(
+            CorrelationId,
+            MessageId,
+            "Counter.Increment",
+            "Counter.Count",
+            "counter-counts",
+            "counter-1",
+            "Approved",
+            "Draft",
+            s_observedAt,
+            PendingCommandStatus.Confirmed)
+        {
+            TargetSnapshot = Target(capturedAt: futureCapturedAt),
+            TerminalAt = s_observedAt,
+        };
+        PendingCommandEntry currentEntry = new(
+            SecondCorrelationId,
+            secondMessageId,
+            "Counter.Increment",
+            "Counter.Count",
+            "counter-counts",
+            "counter-2",
+            "Approved",
+            "Draft",
+            s_observedAt,
+            PendingCommandStatus.Confirmed)
+        {
+            TargetSnapshot = Target(capturedAt: s_observedAt, entityKey: "counter-2"),
+            TerminalAt = s_observedAt,
+        };
+        legacy.Resolve(Arg.Any<PendingCommandOutcomeObservation>()).Returns(call =>
+        {
+            PendingCommandOutcomeObservation obs = call.Arg<PendingCommandOutcomeObservation>()!;
+            return new PendingCommandOutcomeResolutionResult(
+                PendingCommandOutcomeResolutionStatus.Resolved,
+                obs.MessageId == MessageId ? futureEntry : currentEntry);
+        });
+        IUserContextAccessor userContext = Substitute.For<IUserContextAccessor>();
+        _ = userContext.TenantId.Returns("tenant-1");
+        _ = userContext.UserId.Returns("user-1");
+        FcShellOptions options = new() { MaxPendingCommandPollingDurationMs = 5_000 };
+        using PendingCommandOutcomeResolver sut = new(
+            legacy,
+            Substitute.For<IPendingCommandStateService>(),
+            NullLogger<PendingCommandOutcomeResolver>.Instance,
+            indicators,
+            time,
+            Microsoft.Extensions.Options.Options.Create(options),
+            userContext);
+
+        // M1 fails timestamp validation at t=0 (observed before futureCapturedAt) and records a decision
+        // anchored to futureCapturedAt; M2 succeeds at t=0 and expires at t=10s.
+        sut.Resolve(Outcome(MessageId, s_observedAt)).Status
+            .ShouldBe(PendingCommandOutcomeResolutionStatus.Resolved);
+        sut.Resolve(Outcome(secondMessageId, s_observedAt)).Status
+            .ShouldBe(PendingCommandOutcomeResolutionStatus.Resolved);
+        sut.IndicatorDecisionCount.ShouldBe(2);
+        sut.IndicatorDecisionExpiryQueueCount.ShouldBe(2);
+        indicators.Received(1).Add(Arg.Is<NewItemIndicatorEntry>(entry => entry != null && entry.MessageId == secondMessageId));
+
+        // Past M2's horizon (10s + 1 tick), M2 is evicted without head-of-line blocking by M1,
+        // while M1 remains retained because futureCapturedAt + horizon has not elapsed.
+        time.Advance(sut.IndicatorDecisionRetentionHorizon + TimeSpan.FromTicks(1));
+        sut.IndicatorDecisionCount.ShouldBe(1);
+        sut.IndicatorDecisionExpiryQueueCount.ShouldBe(1);
+
+        // At futureCapturedAt (t=20s), M1 would pass timestamp checks if forgotten, so it must stay blocked.
+        time.SetUtcNow(futureCapturedAt);
+        sut.Resolve(Outcome(MessageId, futureCapturedAt)).Status
+            .ShouldBe(PendingCommandOutcomeResolutionStatus.Resolved);
+        indicators.DidNotReceive().Add(Arg.Is<NewItemIndicatorEntry>(entry => entry != null && entry.MessageId == MessageId));
+
+        // Once futureCapturedAt + horizon elapses, M1 is evicted cleanly.
+        time.Advance(sut.IndicatorDecisionRetentionHorizon + TimeSpan.FromTicks(1));
+        sut.IndicatorDecisionCount.ShouldBe(0);
+        sut.IndicatorDecisionExpiryQueueCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void Dispose_WithRetainedIndicatorDecisions_ClearsDecisionsAndRejectsSubsequentResolutions()
+    {
+        const string secondMessageId = "01BRZ3NDEKTSV4RRFFQ69G5FAV";
+        ILifecycleStateService lifecycle = Substitute.For<ILifecycleStateService>();
+        FakeTimeProvider time = new(s_observedAt);
+        using NewItemIndicatorStateService indicators = new(time);
+        PendingCommandOutcomeResolver sut = Create(lifecycle, out _, indicators, time);
+
+        _ = sut.AssociateAccepted(Registration() with { TargetSnapshot = Target(capturedAt: s_observedAt) });
+        _ = sut.Resolve(Outcome(MessageId, s_observedAt));
+        _ = sut.AssociateAccepted(Registration(SecondCorrelationId, secondMessageId, entityKey: "counter-2") with
+        {
+            TargetSnapshot = Target(capturedAt: s_observedAt, entityKey: "counter-2"),
+        });
+        _ = sut.Resolve(Outcome(secondMessageId, s_observedAt));
+        sut.IndicatorDecisionCount.ShouldBe(2);
+        sut.IndicatorDecisionExpiryQueueCount.ShouldBe(2);
+
+        sut.Dispose();
+
+        sut.IndicatorDecisionCount.ShouldBe(0);
+        sut.IndicatorDecisionExpiryQueueCount.ShouldBe(0);
+        sut.Resolve(Outcome(MessageId, s_observedAt)).Status
+            .ShouldBe(PendingCommandOutcomeResolutionStatus.Unknown);
+        sut.IndicatorDecisionCount.ShouldBe(0);
+        sut.IndicatorDecisionExpiryQueueCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void Resolve_ThrowingClock_RetainsDecisionFailClosedUntilDisposed()
+    {
+        ILifecycleStateService lifecycle = Substitute.For<ILifecycleStateService>();
+        ConfigureLifecycleReadback(lifecycle);
+        FakeTimeProvider stateTime = new(s_observedAt);
+        INewItemIndicatorStateService indicators = Substitute.For<INewItemIndicatorStateService>();
+        IUserContextAccessor userContext = Substitute.For<IUserContextAccessor>();
+        _ = userContext.TenantId.Returns("tenant-1");
+        _ = userContext.UserId.Returns("user-1");
+        PendingCommandStateService state = new(
+            Microsoft.Extensions.Options.Options.Create(new FcShellOptions()),
+            lifecycle,
+            userContext,
+            stateTime,
+            NullLogger<PendingCommandStateService>.Instance);
+        using PendingCommandOutcomeResolver sut = new(
+            state,
+            NullLogger<PendingCommandOutcomeResolver>.Instance,
+            indicators,
+            new ThrowingTimeProvider(),
+            Microsoft.Extensions.Options.Options.Create(new FcShellOptions()),
+            userContext);
+        _ = sut.AssociateAccepted(Registration());
+
+        sut.Resolve(Outcome(MessageId, s_observedAt)).Status
+            .ShouldBe(PendingCommandOutcomeResolutionStatus.Resolved);
+
+        sut.IndicatorDecisionCount.ShouldBe(1);
+        sut.IndicatorDecisionExpiryQueueCount.ShouldBe(1);
+        indicators.DidNotReceiveWithAnyArgs().Add(default!);
+
+        sut.Dispose();
+        sut.IndicatorDecisionCount.ShouldBe(0);
+        sut.IndicatorDecisionExpiryQueueCount.ShouldBe(0);
+    }
+
+    private static string BuildDeterministicUlid(string prefix22, int sequence)
+    {
+        const string alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+        char[] suffix = new char[4];
+        int remaining = sequence;
+        for (int index = suffix.Length - 1; index >= 0; index--)
+        {
+            suffix[index] = alphabet[remaining & 31];
+            remaining >>= 5;
+        }
+
+        return prefix22 + new string(suffix);
+    }
+
     private static PendingCommandOutcomeResolver Create(
         ILifecycleStateService lifecycle,
         out PendingCommandStateService state,
