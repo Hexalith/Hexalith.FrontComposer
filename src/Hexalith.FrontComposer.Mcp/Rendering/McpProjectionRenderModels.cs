@@ -10,7 +10,13 @@ public sealed record McpProjectionRenderRequest(
     bool IsTruncated = false,
     string? RequestId = null,
     string? CorrelationId = null,
-    IReadOnlyList<string>? SafeCommandSuggestions = null);
+    IReadOnlyList<string>? SafeCommandSuggestions = null)
+{
+    /// <summary>
+    /// Gets optional structured empty-state command suggestions pairing visible titles with invocable protocol names.
+    /// </summary>
+    public IReadOnlyList<McpCommandSuggestion>? SafeCommandSuggestionPairs { get; init; }
+}
 
 public sealed record McpProjectionRenderResult(
     bool IsSuccess,

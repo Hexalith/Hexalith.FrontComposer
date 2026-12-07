@@ -42,13 +42,14 @@ public static class McpMarkdownProjectionRenderer {
             // table render — per the canonical contract they return the sanitized
             // unsupported-render category. DetailRecord falls back to a table only because
             // its descriptor exposes tabular fields safely.
-            RenderedMarkdown rendered = role switch {
+            RenderedMarkdown rendered = role switch
+            {
                 McpProjectionRenderStrategy.Default or McpProjectionRenderStrategy.ActionQueue or McpProjectionRenderStrategy.DetailRecord
-                    => RenderTableDocument(descriptor, fields, request.Items, request.TotalCount, roleText, request.IsTruncated || fieldsTruncated, request.SafeCommandSuggestions, options, cancellationToken),
+                    => RenderTableDocument(descriptor, fields, request.Items, request.TotalCount, roleText, request.IsTruncated || fieldsTruncated, request.SafeCommandSuggestions, request.SafeCommandSuggestionPairs, options, cancellationToken),
                 McpProjectionRenderStrategy.StatusOverview
-                    => RenderStatusOverviewDocument(descriptor, fields, request.Items, request.TotalCount, request.IsTruncated || fieldsTruncated, request.SafeCommandSuggestions, options, cancellationToken),
+                    => RenderStatusOverviewDocument(descriptor, fields, request.Items, request.TotalCount, request.IsTruncated || fieldsTruncated, request.SafeCommandSuggestions, request.SafeCommandSuggestionPairs, options, cancellationToken),
                 McpProjectionRenderStrategy.Timeline
-                    => RenderTimelineDocument(descriptor, fields, request.Items, request.TotalCount, request.IsTruncated || fieldsTruncated, request.SafeCommandSuggestions, options, cancellationToken),
+                    => RenderTimelineDocument(descriptor, fields, request.Items, request.TotalCount, request.IsTruncated || fieldsTruncated, request.SafeCommandSuggestions, request.SafeCommandSuggestionPairs, options, cancellationToken),
                 _ => throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.UnsupportedRender),
             };
             var document = new McpMarkdownProjectionDocument(
@@ -81,8 +82,10 @@ public static class McpMarkdownProjectionRenderer {
         string role,
         bool requestIsTruncated,
         IReadOnlyList<string>? suggestions,
+        IReadOnlyList<McpCommandSuggestion>? suggestionPairs,
         FrontComposerMcpOptions options,
-        CancellationToken cancellationToken) {
+        CancellationToken cancellationToken)
+    {
         var sb = new StringBuilder(capacity: Math.Min(4096, Math.Max(256, options.MaxProjectionMarkdownCharacters)));
         // P-17: redact title — descriptor titles flow into agent-visible Markdown and may carry
         // operator-supplied text that has not been scrubbed elsewhere.
@@ -90,8 +93,9 @@ public static class McpMarkdownProjectionRenderer {
         _ = sb.AppendLine();
 
         int itemCount = items.Count;
-        if (itemCount == 0) {
-            AppendEmptyState(sb, descriptor, suggestions, options);
+        if (itemCount == 0)
+        {
+            AppendEmptyState(sb, descriptor, suggestions, suggestionPairs, options);
             AppendTruncationMarkerIfNeeded(sb, options, requestIsTruncated);
             return BoundDocument(sb, options, markerAlreadyEmitted: requestIsTruncated);
         }
@@ -133,16 +137,19 @@ public static class McpMarkdownProjectionRenderer {
         long totalCount,
         bool requestIsTruncated,
         IReadOnlyList<string>? suggestions,
+        IReadOnlyList<McpCommandSuggestion>? suggestionPairs,
         FrontComposerMcpOptions options,
-        CancellationToken cancellationToken) {
+        CancellationToken cancellationToken)
+    {
         var sb = new StringBuilder(capacity: 1024);
         _ = sb.Append("## ").AppendLine(EscapeMarkdownText(RedactSensitiveText(descriptor.Title)));
         _ = sb.AppendLine();
         _ = sb.Append("- Total: ").AppendLine(totalCount.ToString(CultureInfo.InvariantCulture));
 
         int itemCount = items.Count;
-        if (itemCount == 0) {
-            AppendEmptyState(sb, descriptor, suggestions, options);
+        if (itemCount == 0)
+        {
+            AppendEmptyState(sb, descriptor, suggestions, suggestionPairs, options);
             AppendTruncationMarkerIfNeeded(sb, options, requestIsTruncated);
             return BoundDocument(sb, options, markerAlreadyEmitted: requestIsTruncated);
         }
@@ -234,8 +241,10 @@ public static class McpMarkdownProjectionRenderer {
         long totalCount,
         bool requestIsTruncated,
         IReadOnlyList<string>? suggestions,
+        IReadOnlyList<McpCommandSuggestion>? suggestionPairs,
         FrontComposerMcpOptions options,
-        CancellationToken cancellationToken) {
+        CancellationToken cancellationToken)
+    {
         var sb = new StringBuilder(capacity: 2048);
         // R2-P1: Timeline title flows the same operator-supplied descriptor text as Table /
         // StatusOverview; redact before escaping so secrets pasted into Title cannot leak via
@@ -244,8 +253,9 @@ public static class McpMarkdownProjectionRenderer {
         _ = sb.AppendLine();
 
         int itemCount = items.Count;
-        if (itemCount == 0) {
-            AppendEmptyState(sb, descriptor, suggestions, options);
+        if (itemCount == 0)
+        {
+            AppendEmptyState(sb, descriptor, suggestions, suggestionPairs, options);
             AppendTruncationMarkerIfNeeded(sb, options, requestIsTruncated);
             return BoundDocument(sb, options, markerAlreadyEmitted: requestIsTruncated);
         }
@@ -317,7 +327,9 @@ public static class McpMarkdownProjectionRenderer {
         StringBuilder sb,
         McpResourceDescriptor descriptor,
         IReadOnlyList<string>? suggestions,
-        FrontComposerMcpOptions options) {
+        IReadOnlyList<McpCommandSuggestion>? suggestionPairs,
+        FrontComposerMcpOptions options)
+    {
         // Both labels follow the heading's sanitization path. A title used as a
         // fallback keeps its original casing so it can contain acronyms and proper names.
         string plural = string.IsNullOrWhiteSpace(descriptor.EntityPluralLabel)
@@ -325,29 +337,152 @@ public static class McpMarkdownProjectionRenderer {
             : RedactSensitiveText(descriptor.EntityPluralLabel).ToLowerInvariant();
         _ = sb.Append("No ").Append(EscapeMarkdownText(plural)).AppendLine(" found.");
 
-        IReadOnlyList<string> safeSuggestions = suggestions ?? [];
         int max = Math.Max(0, options.MaxProjectionSuggestions);
-        if (safeSuggestions.Count == 0 || max == 0) {
+        if (max == 0)
+        {
             return;
         }
 
         // Drop link-shaped suggestions before emit per the Inert Untrusted Text Contract:
         // "Empty-state suggestions use visible descriptor labels only, max 5, no links".
-        _ = sb.AppendLine();
+        if (suggestionPairs is { Count: > 0 })
+        {
+            AppendStructuredSuggestions(sb, suggestionPairs, max);
+            return;
+        }
+
+        IReadOnlyList<string> safeSuggestions = suggestions ?? [];
+        if (safeSuggestions.Count == 0)
+        {
+            return;
+        }
+
         int emitted = 0;
-        foreach (string suggestion in safeSuggestions) {
-            if (emitted >= max) {
+        foreach (string suggestion in safeSuggestions)
+        {
+            if (emitted >= max)
+            {
                 break;
             }
 
-            if (LooksLikeLinkOrCommand(suggestion)) {
+            if (LooksLikeLinkOrCommand(suggestion))
+            {
                 continue;
+            }
+
+            if (emitted == 0)
+            {
+                _ = sb.AppendLine();
             }
 
             _ = sb.Append("- ").AppendLine(EscapeMarkdownText(RedactSensitiveText(suggestion)));
             emitted++;
         }
     }
+
+    private static void AppendStructuredSuggestions(
+        StringBuilder sb,
+        IReadOnlyList<McpCommandSuggestion> suggestionPairs,
+        int max)
+    {
+        int emitted = 0;
+        foreach (McpCommandSuggestion suggestion in suggestionPairs)
+        {
+            if (emitted >= max)
+            {
+                break;
+            }
+
+            if (suggestion is null)
+            {
+                continue;
+            }
+
+            string protocolName = suggestion.ProtocolName?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(protocolName) || LooksLikeLinkOrCommand(protocolName))
+            {
+                continue;
+            }
+
+            string title = suggestion.Title?.Trim() ?? string.Empty;
+            if (!string.IsNullOrWhiteSpace(title) && LooksLikeLinkOrCommand(title))
+            {
+                continue;
+            }
+
+            string redactedProtocolName = RedactSensitiveText(protocolName);
+            string formattedProtocolName = IsSafeProtocolIdentifier(redactedProtocolName)
+                ? redactedProtocolName
+                : EscapeMarkdownText(redactedProtocolName);
+            if (string.IsNullOrWhiteSpace(formattedProtocolName))
+            {
+                continue;
+            }
+
+            if (emitted == 0)
+            {
+                _ = sb.AppendLine();
+            }
+
+            if (string.IsNullOrWhiteSpace(title) || string.Equals(title, protocolName, StringComparison.Ordinal))
+            {
+                _ = sb.Append("- ").AppendLine(formattedProtocolName);
+                emitted++;
+                continue;
+            }
+
+            string safeTitle = EscapeMarkdownText(RedactSensitiveText(title));
+            if (string.IsNullOrWhiteSpace(safeTitle))
+            {
+                _ = sb.Append("- ").AppendLine(formattedProtocolName);
+            }
+            else
+            {
+                _ = sb.Append("- ").Append(safeTitle).Append(" (").Append(formattedProtocolName).AppendLine(")");
+            }
+
+            emitted++;
+        }
+    }
+
+    private static bool IsSafeProtocolIdentifier(string value)
+    {
+        if (string.IsNullOrEmpty(value)
+            || !IsAsciiLetterOrDigit(value[0])
+            || !IsAsciiLetterOrDigit(value[^1]))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (IsAsciiLetterOrDigit(c) || c is '.' or '-')
+            {
+                continue;
+            }
+
+            if (c == '_')
+            {
+                // Keep intraword underscores unescaped so snake_case protocol identifiers remain
+                // verbatim-invocable, while escaping boundary/punctuation-adjacent underscores that
+                // CommonMark/GFM could parse as emphasis delimiters.
+                bool leftValid = i > 0 && (IsAsciiLetterOrDigit(value[i - 1]) || value[i - 1] == '_');
+                bool rightValid = i + 1 < value.Length && (IsAsciiLetterOrDigit(value[i + 1]) || value[i + 1] == '_');
+                if (leftValid && rightValid)
+                {
+                    continue;
+                }
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsAsciiLetterOrDigit(char c)
+        => c is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9');
 
     private static bool LooksLikeLinkOrCommand(string value) {
         if (string.IsNullOrWhiteSpace(value)) {

@@ -274,10 +274,14 @@ public sealed class FrontComposerMcpProjectionReader(
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        IReadOnlyList<string>? suggestions = items.Count == 0
+        IReadOnlyList<McpCommandSuggestion>? suggestionPairs = items.Count == 0
             ? await BuildSafeSuggestionsAsync(descriptor, cancellationToken).ConfigureAwait(false)
             : null;
         cancellationToken.ThrowIfCancellationRequested();
+
+        IReadOnlyList<string>? suggestions = suggestionPairs is null
+            ? null
+            : [.. suggestionPairs.Select(FormatSuggestionText)];
 
         return new McpProjectionRenderRequest(
             descriptor,
@@ -285,38 +289,67 @@ public sealed class FrontComposerMcpProjectionReader(
             totalCount,
             IsTruncated: totalCount > rawCount,
             RequestId: snapshot.RequestId,
-            SafeCommandSuggestions: suggestions);
+            SafeCommandSuggestions: suggestions)
+        {
+            SafeCommandSuggestionPairs = suggestionPairs,
+        };
     }
 
-    private async ValueTask<IReadOnlyList<string>?> BuildSafeSuggestionsAsync(
+    private async ValueTask<IReadOnlyList<McpCommandSuggestion>?> BuildSafeSuggestionsAsync(
         McpResourceDescriptor descriptor,
-        CancellationToken cancellationToken) {
-        if (string.IsNullOrWhiteSpace(descriptor.EmptyStateCtaCommandName)) {
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(descriptor.EmptyStateCtaCommandName))
+        {
             return null;
         }
 
         int max = options.Value.MaxProjectionSuggestions;
-        if (max <= 0) {
+        if (max <= 0)
+        {
             return null;
         }
 
         IFrontComposerMcpVisibleToolCatalogProvider? admission =
             services.GetService<IFrontComposerMcpVisibleToolCatalogProvider>()
             ?? services.GetService<FrontComposerMcpToolAdmissionService>();
-        if (admission is null) {
+        if (admission is null)
+        {
             return null;
         }
 
         McpVisibleToolCatalog catalog = await admission.BuildVisibleCatalogAsync(cancellationToken).ConfigureAwait(false);
         string cta = descriptor.EmptyStateCtaCommandName!;
-        string[] suggestions = [.. catalog.Tools
+        McpCommandSuggestion[] suggestions = [.. catalog.Tools
             .Where(t => MatchesEmptyStateCta(t.Descriptor, descriptor.BoundedContext, cta))
             .OrderBy(t => t.Name, StringComparer.Ordinal)
-            .Select(t => t.Title)
-            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .ThenBy(t => t.Descriptor.ProtocolName, StringComparer.Ordinal)
+            .Select(ToCommandSuggestion)
+            .Where(s => s is not null)
+            .Cast<McpCommandSuggestion>()
             .Take(max)];
         return suggestions.Length == 0 ? null : suggestions;
     }
+
+    private static McpCommandSuggestion? ToCommandSuggestion(McpVisibleToolCatalogEntry entry)
+    {
+        string protocolName = !string.IsNullOrWhiteSpace(entry.Name)
+            ? entry.Name.Trim()
+            : entry.Descriptor.ProtocolName?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(protocolName))
+        {
+            return null;
+        }
+
+        string title = string.IsNullOrWhiteSpace(entry.Title) ? string.Empty : entry.Title.Trim();
+        return new McpCommandSuggestion(title, protocolName);
+    }
+
+    private static string FormatSuggestionText(McpCommandSuggestion suggestion)
+        => string.IsNullOrWhiteSpace(suggestion.Title)
+            || string.Equals(suggestion.Title, suggestion.ProtocolName, StringComparison.Ordinal)
+                ? suggestion.ProtocolName
+                : $"{suggestion.Title} ({suggestion.ProtocolName})";
 
     private static bool MatchesEmptyStateCta(McpCommandDescriptor descriptor, string boundedContext, string cta) {
         // Anchor on full namespace-segment equality so "Create" cannot match

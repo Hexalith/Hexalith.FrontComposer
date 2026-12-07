@@ -185,6 +185,95 @@ public sealed class McpMarkdownProjectionRendererTests {
         result.Document.Text.ShouldNotContain("Suggestions:");
     }
 
+    [Fact]
+    public void Render_EmptyProjection_RendersStructuredSuggestionPairsWithFallbacks()
+    {
+        McpResourceDescriptor descriptor = Descriptor(entityPluralLabel: "Invoices");
+
+        McpProjectionRenderResult result = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(descriptor, [], TotalCount: 0)
+            {
+                SafeCommandSuggestionPairs = [
+                    new McpCommandSuggestion("Create invoice", "Billing.CreateInvoiceCommand.Execute"),
+                    new McpCommandSuggestion("Créer une facture", "billing_create_invoice"),
+                    new McpCommandSuggestion(string.Empty, "Billing.QuickCreate.Execute"),
+                    new McpCommandSuggestion("Billing.Sync.Execute", "Billing.Sync.Execute"),
+                    new McpCommandSuggestion("Reset password", "Auth.ResetPasswordCommand.Execute"),
+                ],
+            },
+            new FrontComposerMcpOptions { MaxProjectionSuggestions = 5 },
+            TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Document!.Text.ShouldContain("No invoices found.");
+        result.Document.Text.ShouldContain($"- Create invoice (Billing.CreateInvoiceCommand.Execute){Environment.NewLine}");
+        result.Document.Text.ShouldContain($"- Créer une facture (billing_create_invoice){Environment.NewLine}");
+        result.Document.Text.ShouldContain($"- Billing.QuickCreate.Execute{Environment.NewLine}");
+        result.Document.Text.ShouldContain($"- Billing.Sync.Execute{Environment.NewLine}");
+        result.Document.Text.ShouldNotContain("(Billing.Sync.Execute)");
+        result.Document.Text.ShouldContain($"- Reset password (Auth.ResetPasswordCommand.Execute){Environment.NewLine}");
+    }
+
+    [Fact]
+    public void Render_EmptyProjection_StructuredSuggestionPairsEnforceInertTextAndCap()
+    {
+        McpResourceDescriptor descriptor = Descriptor(entityPluralLabel: "Invoices");
+
+        McpProjectionRenderResult result = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(descriptor, [], TotalCount: 0)
+            {
+                SafeCommandSuggestionPairs = [
+                    new McpCommandSuggestion("[hidden](frontcomposer://x)", "Billing.DroppedLink.Execute"),
+                    new McpCommandSuggestion("run /danger", "Billing.DroppedSlash.Execute"),
+                    new McpCommandSuggestion("run `code`", "Billing.DroppedCode.Execute"),
+                    new McpCommandSuggestion("Create invoice", "frontcomposer://evil"),
+                    new McpCommandSuggestion("Create invoice", "/danger"),
+                    new McpCommandSuggestion("Orphan title", "   "),
+                    new McpCommandSuggestion("[Create] token=s3cr3t", "Billing.FirstSafe.Execute"),
+                    new McpCommandSuggestion("Boundary", "_edge_"),
+                    new McpCommandSuggestion("Over cap", "Billing.ThirdSafe.Execute"),
+                ],
+            },
+            new FrontComposerMcpOptions { MaxProjectionSuggestions = 2 },
+            TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Document!.Text.ShouldNotContain("hidden");
+        result.Document.Text.ShouldNotContain("DroppedLink");
+        result.Document.Text.ShouldNotContain("danger");
+        result.Document.Text.ShouldNotContain("DroppedSlash");
+        result.Document.Text.ShouldNotContain("DroppedCode");
+        result.Document.Text.ShouldNotContain("evil");
+        result.Document.Text.ShouldNotContain("Orphan title");
+        result.Document.Text.ShouldNotContain("s3cr3t");
+        result.Document.Text.ShouldNotContain("ThirdSafe");
+        result.Document.Text.ShouldContain(@"- \[Create\] token=\[redacted\] (Billing.FirstSafe.Execute)");
+        result.Document.Text.ShouldContain(@"- Boundary (\_edge\_)");
+    }
+
+    [Theory]
+    [InlineData(McpProjectionRenderStrategy.Default)]
+    [InlineData(McpProjectionRenderStrategy.StatusOverview)]
+    [InlineData(McpProjectionRenderStrategy.Timeline)]
+    public void Render_EmptyProjection_StructuredSuggestionPairsRenderAcrossAllEmptyStrategies(McpProjectionRenderStrategy strategy)
+    {
+        McpResourceDescriptor descriptor = Descriptor(renderStrategy: strategy, entityPluralLabel: "Invoices");
+
+        McpProjectionRenderResult result = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(descriptor, [], TotalCount: 0)
+            {
+                SafeCommandSuggestionPairs = [
+                    new McpCommandSuggestion("Create invoice", "Billing.CreateInvoiceCommand.Execute"),
+                ],
+            },
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Document!.Text.ShouldContain("No invoices found.");
+        result.Document.Text.ShouldContain("- Create invoice (Billing.CreateInvoiceCommand.Execute)");
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(" ")]

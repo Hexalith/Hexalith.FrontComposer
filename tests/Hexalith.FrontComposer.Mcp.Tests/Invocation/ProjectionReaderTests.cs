@@ -99,10 +99,150 @@ public sealed class ProjectionReaderTests {
 
         result.IsError.ShouldBeFalse();
         result.Text.ShouldContain("No invoices found.");
-        result.Text.ShouldContain("- Create invoice");
+        result.Text.ShouldContain("- Create invoice (Billing.CreateInvoiceCommand.Execute)");
         // The empty-state suggestion list emits bullets directly under the empty-state line;
         // the previous "Suggestions:" inline label was not part of the canonical document grammar.
         result.Text.ShouldNotContain("Suggestions:");
+    }
+
+    [Theory]
+    [InlineData("Créer une facture", "Billing.CreateInvoiceCommand.Execute")]
+    [InlineData("Créer une facture", "billing_create_invoice")]
+    public async Task ReadAsync_EmptyProjection_EmitsLocalizedTitleAndInvocableProtocolName(
+        string commandTitle,
+        string protocolName)
+    {
+        McpManifest manifest = new(
+            "frontcomposer.mcp.v1",
+            [
+                new McpCommandDescriptor(
+                    protocolName,
+                    "Billing.CreateInvoiceCommand",
+                    "Billing",
+                    commandTitle,
+                    null,
+                    null,
+                    [],
+                    []),
+            ],
+            [InvoiceResourceDescriptor(emptyStateCtaCommandName: "CreateInvoiceCommand")]);
+
+        await using ServiceProvider provider = EmptyProjectionServices(manifest).BuildServiceProvider();
+        FrontComposerMcpProjectionReader reader = provider.GetRequiredService<FrontComposerMcpProjectionReader>();
+
+        FrontComposerMcpResult result = await reader.ReadAsync("frontcomposer://Billing/projections/InvoiceProjection", TestContext.Current.CancellationToken);
+
+        result.IsError.ShouldBeFalse();
+        result.Text.ShouldContain($"- {commandTitle} ({protocolName})");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("Billing.CreateInvoiceCommand.Execute")]
+    public async Task ReadAsync_EmptyProjection_FallsBackToProtocolNameWhenTitleEmptyOrEqual(string commandTitle)
+    {
+        McpManifest manifest = new(
+            "frontcomposer.mcp.v1",
+            [
+                new McpCommandDescriptor(
+                    "Billing.CreateInvoiceCommand.Execute",
+                    "Billing.CreateInvoiceCommand",
+                    "Billing",
+                    commandTitle,
+                    null,
+                    null,
+                    [],
+                    []),
+            ],
+            [InvoiceResourceDescriptor(emptyStateCtaCommandName: "CreateInvoiceCommand")]);
+
+        await using ServiceProvider provider = EmptyProjectionServices(manifest).BuildServiceProvider();
+        FrontComposerMcpProjectionReader reader = provider.GetRequiredService<FrontComposerMcpProjectionReader>();
+
+        FrontComposerMcpResult result = await reader.ReadAsync("frontcomposer://Billing/projections/InvoiceProjection", TestContext.Current.CancellationToken);
+
+        result.IsError.ShouldBeFalse();
+        result.Text.ShouldContain($"- Billing.CreateInvoiceCommand.Execute{Environment.NewLine}");
+        result.Text.ShouldNotContain("(Billing.CreateInvoiceCommand.Execute)");
+    }
+
+    [Fact]
+    public async Task ReadAsync_EmptyProjection_EnforcesBoundedContextIsolationVisibilityAndMaxCap()
+    {
+        McpManifest manifest = new(
+            "frontcomposer.mcp.v1",
+            [
+                new McpCommandDescriptor("Billing.C.CreateInvoiceCommand", "Billing.C.CreateInvoiceCommand", "Billing", "Create C", null, null, [], []),
+                new McpCommandDescriptor("Billing.A.CreateInvoiceCommand", "Billing.A.CreateInvoiceCommand", "Billing", "Create A", null, null, [], []),
+                new McpCommandDescriptor("Billing.B.CreateInvoiceCommand", "Billing.B.CreateInvoiceCommand", "Billing", "Create B", null, null, [], []),
+                new McpCommandDescriptor("Billing.Hidden.CreateInvoiceCommand", "Billing.Hidden.CreateInvoiceCommand", "Billing", "Hidden create", null, "AdminOnly", [], []),
+                new McpCommandDescriptor("Sales.CreateInvoiceCommand", "Sales.CreateInvoiceCommand", "Sales", "Sales create", null, null, [], []),
+            ],
+            [InvoiceResourceDescriptor(emptyStateCtaCommandName: "CreateInvoiceCommand")]);
+
+        await using ServiceProvider provider = EmptyProjectionServices(manifest, o => o.MaxProjectionSuggestions = 2).BuildServiceProvider();
+        FrontComposerMcpProjectionReader reader = provider.GetRequiredService<FrontComposerMcpProjectionReader>();
+
+        FrontComposerMcpResult result = await reader.ReadAsync("frontcomposer://Billing/projections/InvoiceProjection", TestContext.Current.CancellationToken);
+
+        result.IsError.ShouldBeFalse();
+        result.Text.ShouldContain("- Create A (Billing.A.CreateInvoiceCommand)");
+        result.Text.ShouldContain("- Create B (Billing.B.CreateInvoiceCommand)");
+        result.Text.ShouldNotContain("Billing.C.CreateInvoiceCommand");
+        result.Text.ShouldNotContain("Billing.Hidden.CreateInvoiceCommand");
+        result.Text.ShouldNotContain("Sales.CreateInvoiceCommand");
+    }
+
+    [Fact]
+    public async Task ReadAsync_EmptyProjection_DropsUnsafeAndRedactsSensitiveSuggestions()
+    {
+        McpManifest manifest = new(
+            "frontcomposer.mcp.v1",
+            [
+                new McpCommandDescriptor("Billing.UnsafeLink.CreateInvoiceCommand", "Billing.UnsafeLink.CreateInvoiceCommand", "Billing", "[hidden](frontcomposer://x)", null, null, [], []),
+                new McpCommandDescriptor("Billing.UnsafeSlash.CreateInvoiceCommand", "Billing.UnsafeSlash.CreateInvoiceCommand", "Billing", "run /danger", null, null, [], []),
+                new McpCommandDescriptor("Billing.SecretTitle.CreateInvoiceCommand", "Billing.SecretTitle.CreateInvoiceCommand", "Billing", "Create invoice api_key=secret123", null, null, [], []),
+            ],
+            [InvoiceResourceDescriptor(emptyStateCtaCommandName: "CreateInvoiceCommand")]);
+
+        await using ServiceProvider provider = EmptyProjectionServices(manifest).BuildServiceProvider();
+        FrontComposerMcpProjectionReader reader = provider.GetRequiredService<FrontComposerMcpProjectionReader>();
+
+        FrontComposerMcpResult result = await reader.ReadAsync("frontcomposer://Billing/projections/InvoiceProjection", TestContext.Current.CancellationToken);
+
+        result.IsError.ShouldBeFalse();
+        result.Text.ShouldNotContain("hidden");
+        result.Text.ShouldNotContain("UnsafeLink");
+        result.Text.ShouldNotContain("danger");
+        result.Text.ShouldNotContain("UnsafeSlash");
+        result.Text.ShouldNotContain("secret123");
+        result.Text.ShouldContain(@"- Create invoice api\_key=\[redacted\] (Billing.SecretTitle.CreateInvoiceCommand)");
+    }
+
+    [Fact]
+    public async Task ReadAsync_EmptyProjection_PopulatesStructuredAndStringSuggestionsOnRenderRequest()
+    {
+        McpProjectionRenderRequest? captured = null;
+        var renderer = Substitute.For<IFrontComposerMcpProjectionRenderer>();
+        _ = renderer.Render(Arg.Any<McpProjectionRenderRequest>(), Arg.Any<FrontComposerMcpOptions>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                captured = callInfo.Arg<McpProjectionRenderRequest>();
+                return McpMarkdownProjectionRenderer.Render(captured, callInfo.Arg<FrontComposerMcpOptions>(), callInfo.Arg<CancellationToken>());
+            });
+
+        IServiceCollection services = EmptyProjectionServices(ManifestWithCreateCommand());
+        _ = services.AddSingleton(renderer);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        FrontComposerMcpProjectionReader reader = provider.GetRequiredService<FrontComposerMcpProjectionReader>();
+
+        FrontComposerMcpResult result = await reader.ReadAsync("frontcomposer://Billing/projections/InvoiceProjection", TestContext.Current.CancellationToken);
+
+        result.IsError.ShouldBeFalse();
+        _ = captured.ShouldNotBeNull();
+        captured.SafeCommandSuggestionPairs.ShouldBe([new McpCommandSuggestion("Create invoice", "Billing.CreateInvoiceCommand.Execute")]);
+        captured.SafeCommandSuggestions.ShouldBe(["Create invoice (Billing.CreateInvoiceCommand.Execute)"]);
     }
 
     /// <summary>Verifies that canceling during the suggestion lookup prevents rendering.</summary>
@@ -167,6 +307,42 @@ public sealed class ProjectionReaderTests {
         _ = services.AddSingleton<IFrontComposerMcpResourceVisibilityGate, AllowAllResourceVisibilityGate>();
         return services;
     }
+
+    private static ServiceCollection EmptyProjectionServices(
+        McpManifest manifest,
+        Action<FrontComposerMcpOptions>? configureOptions = null)
+    {
+        ServiceCollection services = [];
+        _ = services.AddLogging();
+        _ = services.AddSingleton<IQueryService>(new EmptyQueryService());
+        _ = services.AddSingleton<IFrontComposerMcpTenantToolGate, AllowAllMcpTenantToolGate>();
+        _ = services.AddSingleton<IFrontComposerMcpResourceVisibilityGate, AllowAllResourceVisibilityGate>();
+        _ = services.Configure<FrontComposerMcpOptions>(o =>
+        {
+            o.Manifests.Add(manifest);
+            configureOptions?.Invoke(o);
+        });
+        _ = services.AddSingleton<FrontComposerMcpDescriptorRegistry>();
+        _ = services.AddScoped<IFrontComposerMcpAgentContextAccessor>(_ => new StaticAgentContextAccessor());
+        _ = services.AddScoped<FrontComposerMcpToolAdmissionService>();
+        _ = services.AddScoped<FrontComposerMcpProjectionReader>();
+        return services;
+    }
+
+    private static McpResourceDescriptor InvoiceResourceDescriptor(string? emptyStateCtaCommandName = null)
+        => new(
+            "frontcomposer://Billing/projections/InvoiceProjection",
+            "InvoiceProjection",
+            typeof(InvoiceProjection).FullName!,
+            "Billing",
+            "Invoices",
+            "Invoices",
+            [
+                new McpParameterDescriptor("Number", "String", "string", true, false, "Number", null, [], false),
+                new McpParameterDescriptor("Amount", "Int32", "number", true, false, "Amount", null, [], false),
+            ],
+            EntityPluralLabel: "Invoices",
+            EmptyStateCtaCommandName: emptyStateCtaCommandName);
 
     private static McpManifest Manifest()
         => new("frontcomposer.mcp.v1", [], [
