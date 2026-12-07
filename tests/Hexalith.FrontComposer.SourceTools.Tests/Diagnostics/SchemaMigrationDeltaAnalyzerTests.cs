@@ -162,6 +162,202 @@ public sealed class SchemaMigrationDeltaAnalyzerTests {
         result.Deltas.ShouldHaveSingleItem().Path.ShouldBe(prefix + leadingName + retainedEscape + "...");
     }
 
+    /// <summary>Checks that every compatibility outcome emits a distinct diagnostic id and anchored docs link.</summary>
+    [Fact]
+    public void CompareEmitsDistinctDiagnosticIdsAndDocsLinksPerOutcome()
+    {
+        SchemaFieldContract numberField = new("Number", "String", "string", true, false);
+        SchemaBaselineSnapshot baseline = Snapshot([numberField]);
+        SchemaBaselineSnapshot baselineWithGuide = Snapshot([numberField], requiresMigrationGuide: true);
+
+        SchemaBaselineSnapshot additiveCurrent = Snapshot([
+            numberField,
+            new SchemaFieldContract("OptionalNote", "String", "string", false, true),
+        ]);
+        SchemaBaselineSnapshot warningCurrent = Snapshot(
+            [numberField],
+            metadata: new Dictionary<string, string> { ["bounds.min"] = "1" });
+        SchemaBaselineSnapshot breakingCurrent = Snapshot([
+            numberField with { TypeName = "Int32", JsonType = "number" },
+        ]);
+        SchemaBaselineSnapshot unsupportedAlgorithmBaseline = baseline with
+        {
+            Provenance = baseline.Provenance with { FingerprintAlgorithm = "frontcomposer.schema.unsupported.v99" },
+        };
+        SchemaBaselineSnapshot mismatchedCanonicalizerCurrent = baseline with
+        {
+            Provenance = baseline.Provenance with { CanonicalizerVersion = "future" },
+        };
+
+        (string Outcome, SchemaMigrationDeltaResult Result, SchemaCompatibilityDecision ExpectedDecision, string ExpectedId, string ExpectedLink)[] cases =
+        [
+            (
+                "Exact",
+                SchemaMigrationDeltaAnalyzer.Compare(baseline, baseline),
+                SchemaCompatibilityDecision.Exact,
+                "HFC-SCHEMA-EXACT",
+                "https://docs.hexalith.dev/frontcomposer/schema-migration#exact"),
+            (
+                "AdditiveCompatible",
+                SchemaMigrationDeltaAnalyzer.Compare(baseline, additiveCurrent),
+                SchemaCompatibilityDecision.AdditiveCompatible,
+                "HFC-SCHEMA-COMPATIBLE-ADDITIVE",
+                "https://docs.hexalith.dev/frontcomposer/schema-migration#additive-compatible"),
+            (
+                "CompatibleWarning",
+                SchemaMigrationDeltaAnalyzer.Compare(baseline, warningCurrent),
+                SchemaCompatibilityDecision.CompatibleWarning,
+                "HFC-SCHEMA-COMPATIBLE-WARNING",
+                "https://docs.hexalith.dev/frontcomposer/schema-migration#compatible-warning"),
+            (
+                "Breaking",
+                SchemaMigrationDeltaAnalyzer.Compare(baselineWithGuide, breakingCurrent),
+                SchemaCompatibilityDecision.Breaking,
+                "HFC-SCHEMA-BREAKING",
+                "https://docs.hexalith.dev/frontcomposer/schema-migration#breaking"),
+            (
+                "MissingMigrationGuide",
+                SchemaMigrationDeltaAnalyzer.Compare(baseline, breakingCurrent),
+                SchemaCompatibilityDecision.Breaking,
+                "HFC-SCHEMA-MISSING-MIGRATION-GUIDE",
+                "https://docs.hexalith.dev/frontcomposer/schema-migration#missing-migration-guide"),
+            (
+                "UnsupportedAlgorithm",
+                SchemaMigrationDeltaAnalyzer.Compare(unsupportedAlgorithmBaseline, baseline),
+                SchemaCompatibilityDecision.UnsupportedAlgorithm,
+                "HFC-SCHEMA-UNSUPPORTED-ALGORITHM",
+                "https://docs.hexalith.dev/frontcomposer/schema-migration#unsupported-algorithm"),
+            (
+                "Unknown",
+                SchemaMigrationDeltaAnalyzer.Compare(baseline, mismatchedCanonicalizerCurrent),
+                SchemaCompatibilityDecision.Unknown,
+                "HFC-SCHEMA-UNKNOWN",
+                "https://docs.hexalith.dev/frontcomposer/schema-migration#unknown"),
+        ];
+
+        foreach ((string outcome, SchemaMigrationDeltaResult result, SchemaCompatibilityDecision expectedDecision, string expectedId, string expectedLink) in cases)
+        {
+            result.Decision.ShouldBe(expectedDecision, $"Outcome '{outcome}' returned an unexpected decision.");
+            result.DiagnosticId.ShouldBe(expectedId, $"Outcome '{outcome}' returned an unexpected diagnostic id.");
+            result.DocsLink.ShouldBe(expectedLink, $"Outcome '{outcome}' returned an unexpected docs link.");
+            result.DiagnosticId.ShouldNotBe("HFC-SCHEMA-DELTA");
+            result.DocsLink.ShouldNotBe("https://docs.hexalith.dev/frontcomposer/schema-migration");
+
+            Uri.TryCreate(result.DocsLink, UriKind.Absolute, out Uri? uri).ShouldBeTrue();
+            uri!.Scheme.ShouldBe("https");
+            uri.Host.ShouldBe("docs.hexalith.dev");
+            uri.AbsolutePath.ShouldBe("/frontcomposer/schema-migration");
+            uri.Fragment.Length.ShouldBeGreaterThan(1);
+        }
+
+        cases.Select(item => item.Result.DiagnosticId).ShouldBeUnique();
+        cases.Select(item => item.Result.DocsLink).ShouldBeUnique();
+    }
+
+    /// <summary>Checks that truncation under a one-item budget still preserves the missing-migration-guide diagnostic identity.</summary>
+    [Theory]
+    [InlineData(false, "HFC-SCHEMA-MISSING-MIGRATION-GUIDE", "https://docs.hexalith.dev/frontcomposer/schema-migration#missing-migration-guide")]
+    [InlineData(true, "HFC-SCHEMA-BREAKING", "https://docs.hexalith.dev/frontcomposer/schema-migration#breaking")]
+    public void ComparePreservesBreakingOutcomeDiagnosticUnderSingleItemBudget(
+        bool requiresMigrationGuide,
+        string expectedDiagnosticId,
+        string expectedDocsLink)
+    {
+        SchemaBaselineSnapshot baseline = Snapshot(
+            [
+                new SchemaFieldContract("Alpha", "String", "string", true, false),
+                new SchemaFieldContract("Bravo", "String", "string", true, false),
+            ],
+            requiresMigrationGuide: requiresMigrationGuide);
+        SchemaBaselineSnapshot current = Snapshot([
+            new SchemaFieldContract("Alpha", "Int32", "number", true, false),
+        ]);
+
+        SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, current, maxDeltaCount: 1);
+
+        result.Decision.ShouldBe(SchemaCompatibilityDecision.Breaking);
+        result.IsTruncated.ShouldBeTrue();
+        result.Deltas.Count.ShouldBe(1);
+        result.DiagnosticId.ShouldBe(expectedDiagnosticId);
+        result.DocsLink.ShouldBe(expectedDocsLink);
+    }
+
+    /// <summary>Checks that an unsupported algorithm on the current snapshot emits the unsupported-algorithm diagnostic.</summary>
+    [Fact]
+    public void CompareUnsupportedAlgorithmOnCurrentSnapshotEmitsUnsupportedAlgorithmDiagnostic()
+    {
+        SchemaBaselineSnapshot baseline = Snapshot([]);
+        SchemaBaselineSnapshot current = baseline with
+        {
+            Provenance = baseline.Provenance with { FingerprintAlgorithm = "frontcomposer.schema.unsupported.v99" },
+        };
+
+        SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, current);
+
+        result.Decision.ShouldBe(SchemaCompatibilityDecision.UnsupportedAlgorithm);
+        result.DiagnosticId.ShouldBe("HFC-SCHEMA-UNSUPPORTED-ALGORITHM");
+        result.DocsLink.ShouldBe("https://docs.hexalith.dev/frontcomposer/schema-migration#unsupported-algorithm");
+    }
+
+    /// <summary>Checks that all Unknown analyzer paths emit the unknown diagnostic id and docs link.</summary>
+    [Fact]
+    public void CompareUnknownPathsEmitConsistentUnknownDiagnostic()
+    {
+        SchemaBaselineSnapshot baseline = Snapshot([]);
+        SchemaBaselineSnapshot mismatchedTestVector = baseline with
+        {
+            Provenance = baseline.Provenance with { TestVectorId = "future-vector" },
+        };
+        string flippedHash = string.Concat(baseline.Fingerprint.Value[0] == '0' ? "1" : "0", baseline.Fingerprint.Value.AsSpan(1));
+        SchemaBaselineSnapshot divergentFingerprint = baseline with
+        {
+            Fingerprint = baseline.Fingerprint with { Value = flippedHash },
+        };
+
+        SchemaMigrationDeltaResult testVectorResult = SchemaMigrationDeltaAnalyzer.Compare(baseline, mismatchedTestVector);
+        SchemaMigrationDeltaResult divergentResult = SchemaMigrationDeltaAnalyzer.Compare(baseline, divergentFingerprint);
+
+        testVectorResult.Decision.ShouldBe(SchemaCompatibilityDecision.Unknown);
+        testVectorResult.DiagnosticId.ShouldBe("HFC-SCHEMA-UNKNOWN");
+        testVectorResult.DocsLink.ShouldBe("https://docs.hexalith.dev/frontcomposer/schema-migration#unknown");
+
+        divergentResult.Decision.ShouldBe(SchemaCompatibilityDecision.Unknown);
+        divergentResult.DiagnosticId.ShouldBe("HFC-SCHEMA-UNKNOWN");
+        divergentResult.DocsLink.ShouldBe("https://docs.hexalith.dev/frontcomposer/schema-migration#unknown");
+    }
+
+    /// <summary>Checks that every defined decision enum value maps uniquely and unrecognized values fall back cleanly.</summary>
+    [Fact]
+    public void ResolveOutcomeDiagnosticCoversAllDefinedDecisionsAndUnmappedFallback()
+    {
+        MethodInfo resolver = typeof(SchemaMigrationDeltaAnalyzer)
+            .GetMethod("ResolveOutcomeDiagnostic", BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new InvalidOperationException("SchemaMigrationDeltaAnalyzer.ResolveOutcomeDiagnostic is unavailable.");
+
+        List<(string DiagnosticId, string DocsLink)> outcomes = [];
+        foreach (SchemaCompatibilityDecision decision in Enum.GetValues<SchemaCompatibilityDecision>())
+        {
+            (string DiagnosticId, string DocsLink) mapped = ((string, string))resolver.Invoke(null, [decision, false])!;
+            mapped.DiagnosticId.ShouldStartWith("HFC-SCHEMA-");
+            mapped.DiagnosticId.ShouldNotBe("HFC-SCHEMA-DELTA");
+            mapped.DocsLink.ShouldStartWith("https://docs.hexalith.dev/frontcomposer/schema-migration#");
+            outcomes.Add(mapped);
+        }
+
+        (string DiagnosticId, string DocsLink) missingGuide = ((string, string))resolver.Invoke(null, [SchemaCompatibilityDecision.Breaking, true])!;
+        missingGuide.DiagnosticId.ShouldBe("HFC-SCHEMA-MISSING-MIGRATION-GUIDE");
+        missingGuide.DocsLink.ShouldBe("https://docs.hexalith.dev/frontcomposer/schema-migration#missing-migration-guide");
+        outcomes.Add(missingGuide);
+
+        outcomes.Select(item => item.DiagnosticId).ShouldBeUnique();
+        outcomes.Select(item => item.DocsLink).ShouldBeUnique();
+
+        (string DiagnosticId, string DocsLink) unmappedPositive = ((string, string))resolver.Invoke(null, [(SchemaCompatibilityDecision)999, false])!;
+        (string DiagnosticId, string DocsLink) unmappedNegative = ((string, string))resolver.Invoke(null, [(SchemaCompatibilityDecision)(-1), true])!;
+        unmappedPositive.ShouldBe(("HFC-SCHEMA-UNKNOWN", "https://docs.hexalith.dev/frontcomposer/schema-migration#unknown"));
+        unmappedNegative.ShouldBe(("HFC-SCHEMA-UNKNOWN", "https://docs.hexalith.dev/frontcomposer/schema-migration#unknown"));
+    }
+
     [Fact]
     public void MetadataCategoriesArePairwiseDisjoint()
     {
@@ -184,7 +380,8 @@ public sealed class SchemaMigrationDeltaAnalyzerTests {
 
     private static SchemaBaselineSnapshot Snapshot(
         IReadOnlyList<SchemaFieldContract> fields,
-        IReadOnlyDictionary<string, string>? metadata = null) {
+        IReadOnlyDictionary<string, string>? metadata = null,
+        bool requiresMigrationGuide = false) {
         var document = new SchemaContractDocument(
             "frontcomposer.schema.contract.v1",
             SchemaContractFamily.ProjectionResource,
@@ -204,7 +401,7 @@ public sealed class SchemaMigrationDeltaAnalyzerTests {
                 SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1,
                 "Hexalith.FrontComposer",
                 "baseline-known-v1",
-                requiresMigrationGuide: false),
+                requiresMigrationGuide: requiresMigrationGuide),
             payload.Document,
             payload.Fingerprint);
     }

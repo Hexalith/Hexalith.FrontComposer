@@ -18,6 +18,8 @@ public static class SchemaMigrationDeltaAnalyzer {
     // SchemaMigrationDeltaPathTruncationTests covers the retained prefix, marker, and surrogate boundary.
     private const int _maxPathLength = 256;
 
+    private const string _schemaMigrationDocsBaseUrl = "https://docs.hexalith.dev/frontcomposer/schema-migration";
+
     private static readonly string[] _boundsKeyPrefixes = ["bounds."];
 
     /// <summary>
@@ -245,7 +247,7 @@ public static class SchemaMigrationDeltaAnalyzer {
             }
         }
 
-        return Result(aggregate, deltas, truncated);
+        return Result(aggregate, deltas, truncated, needsGuideMarker);
     }
 
     private static SchemaDelta MemberDelta(
@@ -382,13 +384,42 @@ public static class SchemaMigrationDeltaAnalyzer {
                 (right ?? new Dictionary<string, string>(StringComparer.Ordinal)).OrderBy(p => p.Key, StringComparer.Ordinal),
                 EqualityComparer<KeyValuePair<string, string>>.Default);
 
-    private static SchemaMigrationDeltaResult Result(SchemaCompatibilityDecision decision, IReadOnlyList<SchemaDelta> deltas, bool truncated)
-        => new(
+    private static SchemaMigrationDeltaResult Result(
+        SchemaCompatibilityDecision decision,
+        IReadOnlyList<SchemaDelta> deltas,
+        bool truncated,
+        bool missingMigrationGuide = false)
+    {
+        (string diagnosticId, string docsLink) = ResolveOutcomeDiagnostic(decision, missingMigrationGuide);
+        return new(
             decision,
             deltas,
             truncated,
-            "HFC-SCHEMA-DELTA",
-            "https://docs.hexalith.dev/frontcomposer/schema-migration");
+            diagnosticId,
+            docsLink);
+    }
+
+    private static (string DiagnosticId, string DocsLink) ResolveOutcomeDiagnostic(
+        SchemaCompatibilityDecision decision,
+        bool missingMigrationGuide)
+        => (decision, missingMigrationGuide) switch
+        {
+            (SchemaCompatibilityDecision.Exact, _) =>
+                ("HFC-SCHEMA-EXACT", _schemaMigrationDocsBaseUrl + "#exact"),
+            (SchemaCompatibilityDecision.AdditiveCompatible, _) =>
+                ("HFC-SCHEMA-COMPATIBLE-ADDITIVE", _schemaMigrationDocsBaseUrl + "#additive-compatible"),
+            (SchemaCompatibilityDecision.CompatibleWarning, _) =>
+                ("HFC-SCHEMA-COMPATIBLE-WARNING", _schemaMigrationDocsBaseUrl + "#compatible-warning"),
+            (SchemaCompatibilityDecision.Breaking, true) =>
+                ("HFC-SCHEMA-MISSING-MIGRATION-GUIDE", _schemaMigrationDocsBaseUrl + "#missing-migration-guide"),
+            (SchemaCompatibilityDecision.Breaking, false) =>
+                ("HFC-SCHEMA-BREAKING", _schemaMigrationDocsBaseUrl + "#breaking"),
+            (SchemaCompatibilityDecision.UnsupportedAlgorithm, _) =>
+                ("HFC-SCHEMA-UNSUPPORTED-ALGORITHM", _schemaMigrationDocsBaseUrl + "#unsupported-algorithm"),
+            (SchemaCompatibilityDecision.Unknown, _) =>
+                ("HFC-SCHEMA-UNKNOWN", _schemaMigrationDocsBaseUrl + "#unknown"),
+            _ => ("HFC-SCHEMA-UNKNOWN", _schemaMigrationDocsBaseUrl + "#unknown"),
+        };
 
     private static bool SequenceEqual(IReadOnlyList<string>? left, IReadOnlyList<string>? right)
                     => (left ?? []).OrderBy(v => v, StringComparer.Ordinal).SequenceEqual((right ?? []).OrderBy(v => v, StringComparer.Ordinal), StringComparer.Ordinal);
