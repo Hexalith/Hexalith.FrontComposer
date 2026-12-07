@@ -729,9 +729,16 @@ public sealed partial class AnalyzerPolicyGovernanceTests
 
     [Theory]
     [InlineData("\"listed packable project files\"", "invalid exactScope")]
+    [InlineData("\"three unsupported sample fixture properties\"", "invalid exactScope")]
+    [InlineData("\"repository\"", "invalid exactScope")]
     [InlineData("{\"locations\":[\"repository\"]}", "invalid exactScope location")]
+    [InlineData("{\"locations\":[\"three unsupported sample fixture properties\"]}", "invalid exactScope location")]
     [InlineData("{\"locations\":[\"../Directory.Build.props\"]}", "invalid exactScope location")]
+    [InlineData("{\"locations\":[\"/abs/path.cs\"]}", "invalid exactScope location")]
+    [InlineData("{\"locations\":[\"src\\\\Hexalith.FrontComposer.Contracts\\\\Diagnostics\\\\FcDiagnosticIds.cs\"]}", "invalid exactScope location")]
     [InlineData("{\"locations\":[\"src/**.cs\"]}", "wildcard production scope")]
+    [InlineData("{\"locations\":[\"src/**/*.cs\"]}", "wildcard production scope")]
+    [InlineData("{\"locations\":[\"tests/**.cs\"]}", "invalid exactScope location")]
     [InlineData("{\"locations\":[\"src/Hexalith.FrontComposer.Contracts/Communication/QueryResult.cs#Missing\"]}", "invalid exactScope location")]
     [InlineData("{\"locations\":[42]}", "invalid exactScope location")]
     [InlineData("{\"warningControls\":[\"msbuild-root-analysis-mode\"]}", "invalid exactScope warning-control reference")]
@@ -745,6 +752,61 @@ public sealed partial class AnalyzerPolicyGovernanceTests
 
         ValidateDocument(ledger, ReadRepositoryInputs(root))
             .ShouldContain(error => error.Contains(reason, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("three unsupported sample fixture properties")]
+    [InlineData("listed packable project files")]
+    [InlineData("repository")]
+    [InlineData("../Directory.Build.props")]
+    [InlineData("/abs/path.cs")]
+    [InlineData("C:/abs/path.cs")]
+    [InlineData("src\\Hexalith.FrontComposer.Contracts\\Diagnostics\\FcDiagnosticIds.cs")]
+    [InlineData("src/**/*.cs")]
+    [InlineData("src/**.cs")]
+    [InlineData("src/?.cs")]
+    [InlineData("**/*.cs")]
+    [InlineData("tests/Foo .cs")]
+    [InlineData("tests//Foo.cs")]
+    [InlineData(".cs")]
+    public void ValidateSafePath_FreeProseAndUnsafePaths_AreRejected(string path)
+    {
+        List<string> errors = [];
+
+        ValidateSafePath(path, "test-subject", errors);
+
+        errors.ShouldContain($"unsafe path for test-subject: {path}");
+    }
+
+    [Theory]
+    [InlineData("src/Hexalith.FrontComposer.Contracts/Diagnostics/FcDiagnosticIds.cs")]
+    [InlineData("Directory.Build.props")]
+    [InlineData(".editorconfig")]
+    [InlineData("tests/Hexalith.FrontComposer.SourceTools.Tests/Drift/Regression/DriftCultureCollection.cs")]
+    [InlineData("tests/**.cs")]
+    [InlineData("tests/**/*.cs")]
+    public void ValidateSafePath_ConcretePathsAndTestOnlyGlobs_Pass(string path)
+    {
+        List<string> errors = [];
+
+        ValidateSafePath(path, "test-subject", errors);
+
+        errors.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("three unsupported sample fixture properties")]
+    [InlineData("listed packable project files")]
+    [InlineData("repository")]
+    [InlineData("src/**/*.cs")]
+    public void FindingPath_FreeProseOrWildcardProductionPath_IsRejectedByLedgerValidator(string path)
+    {
+        string root = CiGovernanceTests.RepositoryRoot();
+        JsonObject ledger = LoadLedger(root);
+        RequiredObject(RequiredArray(ledger, "findings")[0], "finding")["path"] = path;
+
+        ValidateDocument(ledger, ReadRepositoryInputs(root))
+            .ShouldContain(error => error.Contains("unsafe path for finding ", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -3001,12 +3063,23 @@ public sealed partial class AnalyzerPolicyGovernanceTests
 
     private static void ValidateSafePath(string path, string subject, List<string> errors)
     {
-        // A wildcard is permitted only under tests/; every other scope must be an exact path.
+        // A wildcard is permitted only under tests/; every other scope must be an exact repo-relative
+        // source, MSBuild, or root .editorconfig path with no whitespace, traversal, or prose.
+        string fileName = path.Length == 0 ? string.Empty : path[(path.LastIndexOf('/') + 1)..];
+        bool hasKnownFileShape = path == ".editorconfig"
+            || ((IsMsBuildFile(path) || path.EndsWith(".cs", StringComparison.Ordinal))
+                && fileName.Length > Path.GetExtension(fileName).Length);
         if (string.IsNullOrWhiteSpace(path)
+            || path.Any(static ch => char.IsWhiteSpace(ch) || char.IsControl(ch))
             || Path.IsPathRooted(path)
-            || path.Contains("..", StringComparison.Ordinal)
+            || path.StartsWith('/')
+            || path.EndsWith('/')
+            || path.Contains(':', StringComparison.Ordinal)
             || path.Contains('\\', StringComparison.Ordinal)
-            || (path.Contains('*', StringComparison.Ordinal) && !path.StartsWith("tests/", StringComparison.Ordinal)))
+            || path.Contains("..", StringComparison.Ordinal)
+            || path.Split('/').Any(static segment => segment.Length == 0 || segment is "." or "..")
+            || (ContainsGlob(path) && !path.StartsWith("tests/", StringComparison.Ordinal))
+            || !hasKnownFileShape)
         {
             errors.Add($"unsafe path for {subject}: {path}");
         }
