@@ -675,6 +675,281 @@ public sealed class McpMarkdownProjectionRendererTests {
         result.Document.ShouldBeNull();
     }
 
+    [Fact]
+    public void Render_FlagsEnumAllMapped_FormatsEachFlagWithBadgeSlot()
+    {
+        McpResourceDescriptor descriptor = FlagsDescriptor(
+            badgeMappings: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [nameof(InvoiceReviewFlags.NeedsReview)] = "Warning",
+                [nameof(InvoiceReviewFlags.PaymentBlocked)] = "Danger",
+            });
+
+        McpProjectionRenderResult result = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(
+                descriptor,
+                [new FlaggedInvoiceProjection("INV-1", null, InvoiceReviewFlags.NeedsReview | InvoiceReviewFlags.PaymentBlocked)],
+                TotalCount: 1),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Document!.Text.ShouldContain("| INV-1 | - | Warning: Needs Review, Danger: Payment Blocked |");
+    }
+
+    [Fact]
+    public void Render_FlagsEnumMixedMappedAndUnmapped_FormatsMappedWithSlotAndUnmappedHumanized()
+    {
+        McpResourceDescriptor descriptor = FlagsDescriptor(
+            badgeMappings: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [nameof(InvoiceReviewFlags.NeedsReview)] = "Warning",
+                [nameof(InvoiceReviewFlags.AuditRequired)] = "NotASemanticSlot",
+            });
+
+        McpProjectionRenderResult result = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(
+                descriptor,
+                [
+                    new FlaggedInvoiceProjection("INV-1", null, InvoiceReviewFlags.NeedsReview | InvoiceReviewFlags.HighValue),
+                    new FlaggedInvoiceProjection("INV-2", null, InvoiceReviewFlags.NeedsReview | InvoiceReviewFlags.AuditRequired),
+                ],
+                TotalCount: 2),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Document!.Text.ShouldContain("| INV-1 | - | Warning: Needs Review, High Value |");
+        result.Document.Text.ShouldContain("| INV-2 | - | Warning: Needs Review, Audit Required |");
+    }
+
+    [Fact]
+    public void Render_FlagsEnumSingleZeroAndCompositeMappings_ResolvesWithoutDuplication()
+    {
+        McpResourceDescriptor descriptor = FlagsDescriptor(
+            badgeMappings: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [nameof(InvoiceReviewFlags.None)] = "Neutral",
+                [nameof(InvoiceReviewFlags.NeedsReview)] = "Warning",
+                [nameof(InvoiceReviewFlags.PaymentBlocked)] = "Danger",
+                [nameof(InvoiceReviewFlags.FullEscalation)] = "Danger",
+                ["NeedsReview, PaymentBlocked"] = "Info",
+            });
+
+        McpProjectionRenderResult result = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(
+                descriptor,
+                [
+                    new FlaggedInvoiceProjection("INV-NONE", null, InvoiceReviewFlags.None),
+                    new FlaggedInvoiceProjection("INV-ONE", null, InvoiceReviewFlags.NeedsReview),
+                    new FlaggedInvoiceProjection("INV-NAMED", null, InvoiceReviewFlags.FullEscalation),
+                    new FlaggedInvoiceProjection("INV-EXACT", null, InvoiceReviewFlags.NeedsReview | InvoiceReviewFlags.PaymentBlocked),
+                ],
+                TotalCount: 4),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Document!.Text.ShouldContain("| INV-NONE | - | Neutral: None |");
+        result.Document.Text.ShouldContain("| INV-ONE | - | Warning: Needs Review |");
+        result.Document.Text.ShouldContain("| INV-NAMED | - | Danger: Full Escalation |");
+        result.Document.Text.ShouldContain("| INV-EXACT | - | Info: Needs Review, Payment Blocked |");
+
+        McpResourceDescriptor noZeroDescriptor = FlagsDescriptor(
+            badgeMappings: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [nameof(NoZeroReviewFlags.FirstFlag)] = "Info",
+            });
+
+        McpProjectionRenderResult noZeroResult = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(
+                noZeroDescriptor,
+                [new { Number = "INV-0", LastPaid = (DateTimeOffset?)null, Status = (NoZeroReviewFlags)0 }],
+                TotalCount: 1),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        noZeroResult.IsSuccess.ShouldBeTrue();
+        noZeroResult.Document!.Text.ShouldContain("| INV-0 | - | 0 |");
+    }
+
+    [Fact]
+    public void Render_FlagsEnumUndefinedNumericValue_FallsBackSafelyWithoutThrowing()
+    {
+        McpResourceDescriptor descriptor = FlagsDescriptor(
+            badgeMappings: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [nameof(InvoiceReviewFlags.NeedsReview)] = "Warning",
+            });
+
+        McpProjectionRenderResult result = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(
+                descriptor,
+                [
+                    new FlaggedInvoiceProjection("INV-64", null, (InvoiceReviewFlags)64),
+                    new FlaggedInvoiceProjection("INV-65", null, (InvoiceReviewFlags)65),
+                ],
+                TotalCount: 2),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Document!.Text.ShouldContain("| INV-64 | - | 64 |");
+        result.Document.Text.ShouldContain("| INV-65 | - | 65 |");
+    }
+
+    [Fact]
+    public void Render_FlagsEnumStatusOverview_ResolvesHighestSeveritySlotAndPreservesTotalConsistency()
+    {
+        McpResourceDescriptor descriptor = FlagsDescriptor(
+            renderStrategy: McpProjectionRenderStrategy.StatusOverview,
+            title: "Flagged invoice status",
+            badgeMappings: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [nameof(InvoiceReviewFlags.NeedsReview)] = "Warning",
+                [nameof(InvoiceReviewFlags.PaymentBlocked)] = "Danger",
+            });
+
+        McpProjectionRenderResult result = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(
+                descriptor,
+                [
+                    new FlaggedInvoiceProjection("INV-1", null, InvoiceReviewFlags.NeedsReview),
+                    new FlaggedInvoiceProjection("INV-2", null, InvoiceReviewFlags.NeedsReview | InvoiceReviewFlags.PaymentBlocked),
+                    new FlaggedInvoiceProjection("INV-2B", null, InvoiceReviewFlags.PaymentBlocked | InvoiceReviewFlags.NeedsReview),
+                    new FlaggedInvoiceProjection("INV-3", null, InvoiceReviewFlags.PaymentBlocked),
+                    new FlaggedInvoiceProjection("INV-4", null, InvoiceReviewFlags.NeedsReview | InvoiceReviewFlags.HighValue),
+                    new FlaggedInvoiceProjection("INV-5", null, InvoiceReviewFlags.HighValue | InvoiceReviewFlags.AuditRequired),
+                    new FlaggedInvoiceProjection("INV-6", null, (InvoiceReviewFlags)64),
+                ],
+                TotalCount: 7),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        string[] meaningfulLines = [.. result.Document!.Text
+            .Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Split('\n')
+            .Where(static line => !string.IsNullOrWhiteSpace(line))];
+        meaningfulLines.ShouldBe([
+            "## Flagged invoice status",
+            "- Total: 7",
+            "- Danger: 2 Needs Review, Payment Blocked",
+            "- Danger: 1 Payment Blocked",
+            "- Warning: 1 Needs Review",
+            "- Warning: 1 Needs Review, High Value",
+            "- Neutral: 1 64",
+            "- Neutral: 1 High Value, Audit Required",
+        ]);
+
+        McpResourceDescriptor exactCompositeDescriptor = FlagsDescriptor(
+            renderStrategy: McpProjectionRenderStrategy.StatusOverview,
+            title: "Composite status",
+            badgeMappings: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [nameof(InvoiceReviewFlags.NeedsReview)] = "Warning",
+                [nameof(InvoiceReviewFlags.PaymentBlocked)] = "Danger",
+                ["NeedsReview, PaymentBlocked"] = "Info",
+            });
+
+        McpProjectionRenderResult exactResult = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(
+                exactCompositeDescriptor,
+                [new FlaggedInvoiceProjection("INV-1", null, InvoiceReviewFlags.NeedsReview | InvoiceReviewFlags.PaymentBlocked)],
+                TotalCount: 1),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        exactResult.IsSuccess.ShouldBeTrue();
+        exactResult.Document!.Text.ShouldContain($"- Info: 1 Needs Review, Payment Blocked{Environment.NewLine}");
+    }
+
+    [Fact]
+    public void Render_FlagsEnumTimeline_FormatsPerFlagBadgeSlots()
+    {
+        McpResourceDescriptor descriptor = FlagsDescriptor(
+            renderStrategy: McpProjectionRenderStrategy.Timeline,
+            title: "Flagged invoice timeline",
+            badgeMappings: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [nameof(InvoiceReviewFlags.NeedsReview)] = "Warning",
+                [nameof(InvoiceReviewFlags.PaymentBlocked)] = "Danger",
+            });
+
+        McpProjectionRenderResult result = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(
+                descriptor,
+                [
+                    new FlaggedInvoiceProjection(
+                        "INV-1",
+                        DateTimeOffset.Parse("2026-05-03T08:00:00Z", CultureInfo.InvariantCulture),
+                        InvoiceReviewFlags.NeedsReview | InvoiceReviewFlags.PaymentBlocked),
+                ],
+                TotalCount: 1),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Document!.Text.ShouldContain("- 2026-05-03T08:00:00.0000000+00:00 - Warning: Needs Review, Danger: Payment Blocked. INV-1");
+    }
+
+    [Fact]
+    public void Render_NonFlagsEnum_PreservesSingleLookupBehavior()
+    {
+        McpResourceDescriptor descriptor = Descriptor();
+
+        McpProjectionRenderResult result = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(
+                descriptor,
+                [
+                    new InvoiceProjection("INV-1", 10, null, BillingStatus.Pending),
+                    new InvoiceProjection("INV-2", 20, null, (BillingStatus)99),
+                ],
+                TotalCount: 2),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Document!.Text.ShouldContain("| INV-1 | 10 | - | Warning: Pending |");
+        result.Document.Text.ShouldContain("| INV-2 | 20 | - | 99 |");
+    }
+
+    private static McpResourceDescriptor FlagsDescriptor(
+        McpProjectionRenderStrategy renderStrategy = McpProjectionRenderStrategy.Default,
+        string title = "Flagged invoices",
+        IReadOnlyDictionary<string, string>? badgeMappings = null)
+        => new(
+            "frontcomposer://Billing/projections/FlaggedInvoiceProjection",
+            "FlaggedInvoiceProjection",
+            typeof(FlaggedInvoiceProjection).FullName!,
+            "Billing",
+            title,
+            null,
+            [
+                new McpParameterDescriptor("Number", "String", "string", true, false, "Number", null, [], false),
+                new McpParameterDescriptor("LastPaid", "DateTimeOffset", "string", false, true, "Last paid", null, [], false),
+                new McpParameterDescriptor(
+                    "Status",
+                    "Enum",
+                    "string",
+                    true,
+                    false,
+                    "Status",
+                    null,
+                    [
+                        nameof(InvoiceReviewFlags.None),
+                        nameof(InvoiceReviewFlags.NeedsReview),
+                        nameof(InvoiceReviewFlags.PaymentBlocked),
+                        nameof(InvoiceReviewFlags.HighValue),
+                        nameof(InvoiceReviewFlags.AuditRequired),
+                        nameof(InvoiceReviewFlags.FullEscalation),
+                    ],
+                    false,
+                    badgeMappings),
+            ],
+            RenderStrategy: renderStrategy,
+            EntityPluralLabel: "Flagged invoices");
+
     private static McpResourceDescriptor MembershipDescriptor(McpProjectionRenderStrategy strategy)
         => Descriptor(renderStrategy: strategy) with {
             ProjectionTypeName = typeof(RenderMembershipProjection).FullName!,

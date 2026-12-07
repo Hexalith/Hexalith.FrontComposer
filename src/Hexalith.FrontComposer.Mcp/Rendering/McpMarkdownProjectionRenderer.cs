@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
@@ -184,11 +185,7 @@ public static class McpMarkdownProjectionRenderer {
             }
 
             string member = raw is Enum e ? e.ToString() : raw.ToString() ?? string.Empty;
-            string slot = statusField.BadgeMappings is not null
-                && statusField.BadgeMappings.TryGetValue(member, out string? mapped)
-                && IsSemanticBadgeSlot(mapped)
-                    ? mapped
-                    : "Neutral";
+            string slot = ResolveStatusOverviewSlot(raw, member, statusField);
             string key = slot + "" + member;
             if (!groups.TryGetValue(key, out StatusGroup? group)) {
                 group = new StatusGroup(slot, Humanize(member));
@@ -612,14 +609,86 @@ public static class McpMarkdownProjectionRenderer {
         return redacted;
     }
 
-    private static string FormatEnum(Enum value, McpParameterDescriptor field) {
-        string name = value.ToString();
-        string label = Humanize(name);
-        if (field.BadgeMappings is not null && field.BadgeMappings.TryGetValue(name, out string? slot) && IsSemanticBadgeSlot(slot)) {
-            return slot + ": " + label;
+    private static bool IsFlagsEnum(Enum value)
+        => value.GetType().IsDefined(typeof(FlagsAttribute), inherit: false);
+
+    private static bool TryResolveBadgeSlot(
+        McpParameterDescriptor field,
+        string memberName,
+        [NotNullWhen(true)] out string? slot)
+    {
+        if (field.BadgeMappings is not null
+            && field.BadgeMappings.TryGetValue(memberName, out string? mapped)
+            && IsSemanticBadgeSlot(mapped))
+        {
+            slot = mapped;
+            return true;
         }
 
-        return label;
+        slot = null;
+        return false;
+    }
+
+    private static string ResolveStatusOverviewSlot(object raw, string member, McpParameterDescriptor statusField)
+    {
+        if (TryResolveBadgeSlot(statusField, member, out string? exactSlot))
+        {
+            return exactSlot;
+        }
+
+        // For [Flags] enums with multiple active flags, resolve the highest-severity semantic badge
+        // slot across the individual flags so each item contributes exactly once to group counts
+        // (preserving count consistency with Total) while never demoting a high-severity flag to Neutral.
+        if (raw is Enum enumValue && IsFlagsEnum(enumValue) && member.Contains(',', StringComparison.Ordinal))
+        {
+            string[] flags = member.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            string? highestSeveritySlot = null;
+            int bestSeverity = int.MaxValue;
+            foreach (string flag in flags)
+            {
+                if (TryResolveBadgeSlot(statusField, flag, out string? flagSlot))
+                {
+                    int severity = SlotSeverityIndex(flagSlot);
+                    if (severity < bestSeverity)
+                    {
+                        bestSeverity = severity;
+                        highestSeveritySlot = flagSlot;
+                    }
+                }
+            }
+
+            if (highestSeveritySlot is not null)
+            {
+                return highestSeveritySlot;
+            }
+        }
+
+        return "Neutral";
+    }
+
+    private static string FormatEnumMember(string memberName, McpParameterDescriptor field)
+    {
+        string label = Humanize(memberName);
+        return TryResolveBadgeSlot(field, memberName, out string? slot)
+            ? slot + ": " + label
+            : label;
+    }
+
+    private static string FormatEnum(Enum value, McpParameterDescriptor field)
+    {
+        string name = value.ToString();
+        if (TryResolveBadgeSlot(field, name, out string? exactSlot))
+        {
+            return exactSlot + ": " + Humanize(name);
+        }
+
+        if (IsFlagsEnum(value) && name.Contains(',', StringComparison.Ordinal))
+        {
+            string[] members = name.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            return string.Join(", ", members.Select(member => FormatEnumMember(member, field)));
+        }
+
+        return Humanize(name);
     }
 
     private static string FormatEnumerable(IEnumerable enumerable) {
