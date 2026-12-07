@@ -93,15 +93,9 @@ public sealed class AggregateManifestIntegrityTests {
             withoutCorpus.Value,
             "AC8 seam: corpus resource fingerprints must contribute to the runtime aggregate at the aggregator boundary.");
 
-        // CK4-P5: order-invariance — the aggregator must canonicalize input order so two hosts
-        // with the same corpus set produce the same fingerprint regardless of registration order.
-        // The dedup invariant (collapsing duplicate (AlgorithmId, Value) tuples) is internally
-        // enforced via tuple-keyed HashSet in `FrontComposerMcpRuntimeManifestAggregator.Compute`.
-        // We do NOT assert `Compute([fp,fp]) == Compute([fp])` here because the production
-        // code intentionally includes `corpusFingerprintCount` (the raw input cardinality) in
-        // the aggregate's metadata for telemetry — so duplicate inputs produce a different
-        // aggregate even when the deduped set is identical. This is a deliberate design choice;
-        // see `FrontComposerMcpRuntimeManifestAggregator:55`.
+        // CK4-P5 + DW-1349: order-invariance — the aggregator must canonicalize input order so
+        // two hosts with the same manifest/corpus multiset produce the same fingerprint regardless
+        // of registration order, while per-fingerprint multiplicity preserves cardinality.
         SchemaFingerprint orderA = FrontComposerMcpRuntimeManifestAggregator.Compute([manifest], [corpus, corpus2]);
         SchemaFingerprint orderB = FrontComposerMcpRuntimeManifestAggregator.Compute([manifest], [corpus2, corpus]);
         orderB.Value.ShouldBe(
@@ -214,6 +208,225 @@ public sealed class AggregateManifestIntegrityTests {
             () => new FrontComposerMcpDescriptorRegistry(options));
         ex.Category.ShouldBe(FrontComposerMcpFailureCategory.SchemaIntegrityMismatch);
     }
+
+    [Fact]
+    public void Aggregator_DuplicateNestedFingerprints_PreserveCardinality_AndRemainOrderIndependent()
+    {
+        SchemaFingerprint fpA = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('a', 64));
+        SchemaFingerprint fpB = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('b', 64));
+
+        McpManifest singleA = CreateManifestWithCommands(("Billing.Cmd1", fpA));
+        McpManifest doubleA = CreateManifestWithCommands(("Billing.Cmd1", fpA), ("Billing.Cmd2", fpA));
+        McpManifest twoAOneB = CreateManifestWithCommands(("Billing.Cmd1", fpA), ("Billing.Cmd2", fpA), ("Billing.Cmd3", fpB));
+        McpManifest oneATwoB = CreateManifestWithCommands(("Billing.Cmd1", fpA), ("Billing.Cmd2", fpB), ("Billing.Cmd3", fpB));
+        McpManifest reorderedTwoAOneB = CreateManifestWithCommands(("Billing.Cmd3", fpB), ("Billing.Cmd2", fpA), ("Billing.Cmd1", fpA));
+
+        SchemaFingerprint singleHash = FrontComposerMcpRuntimeManifestAggregator.Compute([singleA], []);
+        SchemaFingerprint doubleHash = FrontComposerMcpRuntimeManifestAggregator.Compute([doubleA], []);
+        SchemaFingerprint twoAOneBHash = FrontComposerMcpRuntimeManifestAggregator.Compute([twoAOneB], []);
+        SchemaFingerprint oneATwoBHash = FrontComposerMcpRuntimeManifestAggregator.Compute([oneATwoB], []);
+        SchemaFingerprint reorderedHash = FrontComposerMcpRuntimeManifestAggregator.Compute([reorderedTwoAOneB], []);
+        SchemaFingerprint splitManifestsHash = FrontComposerMcpRuntimeManifestAggregator.Compute(
+            [CreateManifestWithCommands(("Billing.Cmd3", fpB)), doubleA],
+            []);
+
+        doubleHash.Value.ShouldNotBe(
+            singleHash.Value,
+            "DW-1349: duplicate nested fingerprints must change the aggregate fingerprint rather than collapsing cardinality.");
+        oneATwoBHash.Value.ShouldNotBe(
+            twoAOneBHash.Value,
+            "DW-1349: multisets [A, A, B] and [A, B, B] share distinct set and total count, so per-fingerprint multiplicity must distinguish them.");
+        reorderedHash.Value.ShouldBe(
+            twoAOneBHash.Value,
+            "DW-1349: permuting descriptor order must preserve the aggregate fingerprint.");
+        splitManifestsHash.Value.ShouldBe(
+            twoAOneBHash.Value,
+            "DW-1349: permuting manifests with the same nested multiset must preserve the aggregate fingerprint.");
+
+        SchemaContractDocument doc = FrontComposerMcpRuntimeManifestAggregator.CreateDocument([twoAOneB], []);
+        doc.Fields.Count.ShouldBe(2);
+        doc.Metadata["nestedFingerprintCount"].ShouldBe("3");
+        doc.Metadata["distinctNestedFingerprintCount"].ShouldBe("2");
+        doc.Metadata["distinctFingerprintCount"].ShouldBe("2");
+        doc.Metadata["corpusFingerprintCount"].ShouldBe("0");
+        doc.Metadata["distinctCorpusFingerprintCount"].ShouldBe("0");
+        doc.Metadata["nullNestedFingerprintCount"].ShouldBe("0");
+
+        SchemaFieldContract fieldA = doc.Fields.Single(f => f.Name.EndsWith(fpA.Value, StringComparison.Ordinal));
+        _ = fieldA.Metadata.ShouldNotBeNull();
+        fieldA.Metadata!["nestedCount"].ShouldBe("2");
+        fieldA.Metadata["corpusCount"].ShouldBe("0");
+        fieldA.Metadata["occurrenceCount"].ShouldBe("2");
+    }
+
+    [Fact]
+    public void Aggregator_DuplicateCorpusFingerprints_ReconcileCorpusCounts_AndPreserveCardinality()
+    {
+        SchemaFingerprint nestedA = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('a', 64));
+        SchemaFingerprint corpusB = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('b', 64));
+        SchemaFingerprint corpusC = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('c', 64));
+        McpManifest manifest = CreateManifestWithCommands(("Billing.Cmd1", nestedA));
+
+        SchemaFingerprint singleB = FrontComposerMcpRuntimeManifestAggregator.Compute([manifest], [corpusB]);
+        SchemaFingerprint doubleB = FrontComposerMcpRuntimeManifestAggregator.Compute([manifest], [corpusB, corpusB]);
+        SchemaFingerprint twoBOneC = FrontComposerMcpRuntimeManifestAggregator.Compute([manifest], [corpusB, corpusB, corpusC]);
+        SchemaFingerprint oneBTwoC = FrontComposerMcpRuntimeManifestAggregator.Compute([manifest], [corpusB, corpusC, corpusC]);
+        SchemaFingerprint reorderedTwoBOneC = FrontComposerMcpRuntimeManifestAggregator.Compute([manifest], [corpusC, corpusB, corpusB]);
+
+        doubleB.Value.ShouldNotBe(
+            singleB.Value,
+            "DW-1349: duplicate corpus fingerprints must remain distinguishable from single occurrences.");
+        oneBTwoC.Value.ShouldNotBe(
+            twoBOneC.Value,
+            "DW-1349: corpus multisets [B, B, C] and [B, C, C] have the same raw count and distinct set, so per-fingerprint corpus multiplicity must distinguish them.");
+        reorderedTwoBOneC.Value.ShouldBe(
+            twoBOneC.Value,
+            "DW-1349: corpus ordering must remain canonicalized.");
+
+        SchemaContractDocument doc = FrontComposerMcpRuntimeManifestAggregator.CreateDocument([manifest], [corpusB, corpusB, corpusC]);
+        doc.Metadata["corpusFingerprintCount"].ShouldBe("3");
+        doc.Metadata["distinctCorpusFingerprintCount"].ShouldBe("2");
+        doc.Metadata["nestedFingerprintCount"].ShouldBe("1");
+        doc.Metadata["distinctNestedFingerprintCount"].ShouldBe("1");
+        doc.Metadata["distinctFingerprintCount"].ShouldBe("3");
+
+        int totalFieldCorpusCount = doc.Fields.Sum(f => int.Parse(f.Metadata!["corpusCount"], System.Globalization.CultureInfo.InvariantCulture));
+        int distinctFieldCorpusCount = doc.Fields.Count(f => int.Parse(f.Metadata!["corpusCount"], System.Globalization.CultureInfo.InvariantCulture) > 0);
+        totalFieldCorpusCount.ShouldBe(
+            3,
+            "DW-1349: corpusFingerprintCount must reconcile exactly with per-field corpus counts.");
+        distinctFieldCorpusCount.ShouldBe(
+            2,
+            "DW-1349: distinctCorpusFingerprintCount must reconcile exactly with distinct corpus fields.");
+
+        SchemaFieldContract fieldB = doc.Fields.Single(f => f.Name.EndsWith(corpusB.Value, StringComparison.Ordinal));
+        fieldB.Metadata!["corpusCount"].ShouldBe("2");
+        fieldB.Metadata["nestedCount"].ShouldBe("0");
+        fieldB.Metadata["occurrenceCount"].ShouldBe("2");
+    }
+
+    [Fact]
+    public void Aggregator_OverlappingNestedAndCorpusFingerprints_DistinguishSourceCardinality()
+    {
+        SchemaFingerprint fpA = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('a', 64));
+        SchemaFingerprint fpB = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('b', 64));
+
+        McpManifest manifestA = CreateManifestWithCommands(("Billing.Cmd1", fpA));
+        McpManifest manifestAA = CreateManifestWithCommands(("Billing.Cmd1", fpA), ("Billing.Cmd2", fpA));
+        McpManifest manifestAB = CreateManifestWithCommands(("Billing.Cmd1", fpA), ("Billing.Cmd2", fpB));
+
+        SchemaFingerprint nestedOnlyA = FrontComposerMcpRuntimeManifestAggregator.Compute([manifestA], []);
+        SchemaFingerprint nestedAndCorpusA = FrontComposerMcpRuntimeManifestAggregator.Compute([manifestA], [fpA]);
+        SchemaFingerprint nestedDoubleA = FrontComposerMcpRuntimeManifestAggregator.Compute([manifestAA], []);
+        SchemaFingerprint nestedABCorpusA = FrontComposerMcpRuntimeManifestAggregator.Compute([manifestAB], [fpA]);
+        SchemaFingerprint nestedAACorpusB = FrontComposerMcpRuntimeManifestAggregator.Compute([manifestAA], [fpB]);
+
+        nestedAndCorpusA.Value.ShouldNotBe(nestedOnlyA.Value);
+        nestedAndCorpusA.Value.ShouldNotBe(nestedDoubleA.Value);
+        nestedABCorpusA.Value.ShouldNotBe(
+            nestedAACorpusB.Value,
+            "DW-1349: moving a fingerprint between nested descriptors and corpus must produce a distinct aggregate.");
+
+        SchemaContractDocument overlapDoc = FrontComposerMcpRuntimeManifestAggregator.CreateDocument([manifestA], [fpA]);
+        overlapDoc.Fields.Count.ShouldBe(1);
+        overlapDoc.Fields[0].Metadata!["nestedCount"].ShouldBe("1");
+        overlapDoc.Fields[0].Metadata!["corpusCount"].ShouldBe("1");
+        overlapDoc.Fields[0].Metadata!["occurrenceCount"].ShouldBe("2");
+        overlapDoc.Metadata["distinctFingerprintCount"].ShouldBe("1");
+        overlapDoc.Metadata["nestedFingerprintCount"].ShouldBe("1");
+        overlapDoc.Metadata["distinctNestedFingerprintCount"].ShouldBe("1");
+        overlapDoc.Metadata["corpusFingerprintCount"].ShouldBe("1");
+        overlapDoc.Metadata["distinctCorpusFingerprintCount"].ShouldBe("1");
+    }
+
+    [Fact]
+    public void Aggregator_NullArgumentsAndNullOrBlankElements_FailClosed()
+    {
+        SchemaFingerprint validFp = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('a', 64));
+        McpManifest validManifest = CreateManifestWithCommands(("Billing.Cmd1", validFp));
+
+        _ = Should.Throw<ArgumentNullException>(() => FrontComposerMcpRuntimeManifestAggregator.Compute(null!, []));
+        _ = Should.Throw<ArgumentNullException>(() => FrontComposerMcpRuntimeManifestAggregator.Compute([], null!));
+
+        Action[] invalidInputs =
+        [
+            () => FrontComposerMcpRuntimeManifestAggregator.Compute([null!], []),
+            () => FrontComposerMcpRuntimeManifestAggregator.Compute([new McpManifest("frontcomposer.mcp.v1", null!, [])], []),
+            () => FrontComposerMcpRuntimeManifestAggregator.Compute([new McpManifest("frontcomposer.mcp.v1", [], null!)], []),
+            () => FrontComposerMcpRuntimeManifestAggregator.Compute([new McpManifest("frontcomposer.mcp.v1", [null!], [])], []),
+            () => FrontComposerMcpRuntimeManifestAggregator.Compute([new McpManifest("frontcomposer.mcp.v1", [], [null!])], []),
+            () => FrontComposerMcpRuntimeManifestAggregator.Compute([validManifest], [null!]),
+            () => FrontComposerMcpRuntimeManifestAggregator.Compute([validManifest], [validFp, null!]),
+            () => FrontComposerMcpRuntimeManifestAggregator.Compute(
+                [validManifest],
+                [new SchemaFingerprint(" ", new string('b', 64))]),
+            () => FrontComposerMcpRuntimeManifestAggregator.Compute(
+                [CreateManifestWithCommands(("Billing.Cmd1", new SchemaFingerprint(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, " ")))],
+                []),
+        ];
+
+        foreach (Action invalidInput in invalidInputs)
+        {
+            FrontComposerMcpException ex = Should.Throw<FrontComposerMcpException>(invalidInput);
+            ex.Category.ShouldBe(FrontComposerMcpFailureCategory.SchemaIntegrityMismatch);
+        }
+    }
+
+    [Fact]
+    public void Aggregator_MixedNullNestedFingerprints_FailClosed_AndAllNullPreservesCardinality()
+    {
+        SchemaFingerprint validFp = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('a', 64));
+        McpManifest mixedManifest = new(
+            "frontcomposer.mcp.v1",
+            [new McpCommandDescriptor("Billing.Cmd1", "Billing.Cmd1", "Billing", "Cmd1", null, null, [], [], validFp)],
+            [new McpResourceDescriptor("frontcomposer://Billing/projections/R1", "R1", "Billing.R1", "Billing", "R1", null, [], Fingerprint: null)]);
+
+        FrontComposerMcpException ex = Should.Throw<FrontComposerMcpException>(
+            () => FrontComposerMcpRuntimeManifestAggregator.Compute([mixedManifest], []));
+        ex.Category.ShouldBe(FrontComposerMcpFailureCategory.SchemaIntegrityMismatch);
+
+        McpManifest oneNull = CreateManifestWithCommands(("Billing.Cmd1", null));
+        McpManifest twoNull = CreateManifestWithCommands(("Billing.Cmd1", null), ("Billing.Cmd2", null));
+
+        SchemaFingerprint oneNullHash = FrontComposerMcpRuntimeManifestAggregator.Compute([oneNull], []);
+        SchemaFingerprint twoNullHash = FrontComposerMcpRuntimeManifestAggregator.Compute([twoNull], []);
+
+        twoNullHash.Value.ShouldNotBe(
+            oneNullHash.Value,
+            "DW-1349: un-fingerprinted descriptor cardinality must remain visible in the aggregate.");
+    }
+
+    [Fact]
+    public void Aggregator_MixedAlgorithmsWithinManifestsOrCorpus_FailClosed()
+    {
+        SchemaFingerprint jsonFp = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('a', 64));
+        SchemaFingerprint blobFp = new(SchemaFingerprintAlgorithm.Sha256SourceToolsBlobV1, new string('b', 64));
+
+        McpManifest mixedManifest = CreateManifestWithCommands(("Billing.Cmd1", jsonFp), ("Billing.Cmd2", blobFp));
+
+        FrontComposerMcpException nestedEx = Should.Throw<FrontComposerMcpException>(
+            () => FrontComposerMcpRuntimeManifestAggregator.Compute([mixedManifest], []));
+        nestedEx.Category.ShouldBe(FrontComposerMcpFailureCategory.SchemaIntegrityMismatch);
+
+        FrontComposerMcpException corpusEx = Should.Throw<FrontComposerMcpException>(
+            () => FrontComposerMcpRuntimeManifestAggregator.Compute([], [jsonFp, blobFp]));
+        corpusEx.Category.ShouldBe(FrontComposerMcpFailureCategory.SchemaIntegrityMismatch);
+    }
+
+    private static McpManifest CreateManifestWithCommands(params (string ProtocolName, SchemaFingerprint? Fingerprint)[] commands)
+        => new(
+            "frontcomposer.mcp.v1",
+            [.. commands.Select(command => new McpCommandDescriptor(
+                command.ProtocolName,
+                command.ProtocolName + "Type",
+                "Billing",
+                command.ProtocolName,
+                null,
+                null,
+                [],
+                [],
+                command.Fingerprint))],
+            []);
 
     private sealed class CountingCorpusFingerprintProvider(IReadOnlyList<SchemaFingerprint> fingerprints) : ISkillCorpusFingerprintProvider {
         public int CallCount { get; private set; }

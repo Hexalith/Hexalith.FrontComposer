@@ -453,7 +453,7 @@ public sealed class Story11_5ResolutionTests {
                 Fingerprint: nestedA)],
             []);
 
-        SchemaContractDocument aggregateDocument = AggregateDocument([nestedA, nestedB]);
+        SchemaContractDocument aggregateDocument = AggregateDocument([nestedA], [nestedB]);
         SchemaCanonicalPayload canonical = CanonicalSchemaMaterial.CreatePayload(aggregateDocument);
         SchemaFingerprint firstPass = FrontComposerMcpRuntimeManifestAggregator.Compute([manifest], [nestedB]);
         SchemaFingerprint secondPass = FrontComposerMcpRuntimeManifestAggregator.Compute([manifest], [nestedB]);
@@ -563,8 +563,46 @@ public sealed class Story11_5ResolutionTests {
     private static string ToDotCase(string value)
         => ToKebabCase(value).Replace('-', '.');
 
-    private static SchemaContractDocument AggregateDocument(IReadOnlyList<SchemaFingerprint> fingerprints)
-        => new(
+    private static SchemaContractDocument AggregateDocument(
+        IReadOnlyList<SchemaFingerprint> nestedFingerprints,
+        IReadOnlyList<SchemaFingerprint> corpusFingerprints)
+    {
+        Dictionary<(string AlgorithmId, string Value), (int NestedCount, int CorpusCount)> counts = [];
+        foreach (SchemaFingerprint fingerprint in nestedFingerprints)
+        {
+            (string AlgorithmId, string Value) key = (fingerprint.AlgorithmId, fingerprint.Value);
+            (int NestedCount, int CorpusCount) current = counts.TryGetValue(key, out (int NestedCount, int CorpusCount) existing)
+                ? existing
+                : default;
+            counts[key] = (current.NestedCount + 1, current.CorpusCount);
+        }
+
+        foreach (SchemaFingerprint fingerprint in corpusFingerprints)
+        {
+            (string AlgorithmId, string Value) key = (fingerprint.AlgorithmId, fingerprint.Value);
+            (int NestedCount, int CorpusCount) current = counts.TryGetValue(key, out (int NestedCount, int CorpusCount) existing)
+                ? existing
+                : default;
+            counts[key] = (current.NestedCount, current.CorpusCount + 1);
+        }
+
+        SchemaFieldContract[] fields = [.. counts
+            .OrderBy(entry => entry.Key.AlgorithmId, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Key.Value, StringComparer.Ordinal)
+            .Select(entry => new SchemaFieldContract(
+                entry.Key.AlgorithmId + ":" + entry.Key.Value,
+                "SchemaFingerprint",
+                "string",
+                true,
+                false,
+                Metadata: new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["corpusCount"] = entry.Value.CorpusCount.ToString(CultureInfo.InvariantCulture),
+                    ["nestedCount"] = entry.Value.NestedCount.ToString(CultureInfo.InvariantCulture),
+                    ["occurrenceCount"] = (entry.Value.NestedCount + entry.Value.CorpusCount).ToString(CultureInfo.InvariantCulture),
+                }))];
+
+        return new SchemaContractDocument(
             "frontcomposer.schema.contract.v1",
             SchemaContractFamily.AggregateMcpManifest,
             "frontcomposer://mcp/runtime-manifest",
@@ -572,14 +610,18 @@ public sealed class Story11_5ResolutionTests {
             null,
             null,
             "frontcomposer://mcp/runtime-manifest",
-            [.. fingerprints
-                .OrderBy(f => f.AlgorithmId, StringComparer.Ordinal)
-                .ThenBy(f => f.Value, StringComparer.Ordinal)
-                .Select(f => new SchemaFieldContract(f.AlgorithmId + ":" + f.Value, "SchemaFingerprint", "string", true, false))],
+            fields,
             [new SchemaCollectionContract("fingerprints", SchemaCollectionOrder.NonStructuralSorted, "name")],
-            new Dictionary<string, string> {
-                ["corpusFingerprintCount"] = "1",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["corpusFingerprintCount"] = corpusFingerprints.Count.ToString(CultureInfo.InvariantCulture),
+                ["distinctCorpusFingerprintCount"] = counts.Values.Count(c => c.CorpusCount > 0).ToString(CultureInfo.InvariantCulture),
+                ["distinctFingerprintCount"] = fields.Length.ToString(CultureInfo.InvariantCulture),
+                ["distinctNestedFingerprintCount"] = counts.Values.Count(c => c.NestedCount > 0).ToString(CultureInfo.InvariantCulture),
+                ["nestedFingerprintCount"] = nestedFingerprints.Count.ToString(CultureInfo.InvariantCulture),
+                ["nullNestedFingerprintCount"] = "0",
             });
+    }
 
     private sealed class SchemaAwareStaticAccessor(SchemaFingerprint clientFingerprintHint) : IFrontComposerMcpAgentContextAccessor {
         public FrontComposerMcpAgentContext GetContext()
