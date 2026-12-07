@@ -28,3 +28,11 @@ Builds owner statement, 2026-12-06
 > I nominate 2a7c80630e4fe2a13b322fd4c1d9410adf64fa9a as the Builds implementation base, not as the FrontComposer execution pin. Once the exact action set and verifier and recovery closures are implemented and tested, I’ll nominate the resulting full SHA for joint acceptance.
 
 OD-3 remains open. This nomination does not satisfy `EXT-BUILDS-1` or change the execution pin, GOV-I, G-8, or publication authorization.
+
+## REL-LEDGER-1 Release-Ledger State Model Acceptance
+
+Release Owner and Architect acceptance, 2026-12-07
+
+- **Disposition:** **Accept** the Story `17.6` (`GOV-E`) offline release-ledger state model (`1280d77803a71ea1ecec8e7272eeb5228dee4435`, merged `d88ba1b3bc1ccd08fc9508e0ae5216b50be733e8`, 33/33 Gate 2b tests), signed separately as Release Owner and Architect by Jérôme Piquot (`jpiquot`).
+- **Canonical receipt:** [Story 17.13 REL-LEDGER-1 Decision Receipt](../tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-a-rel-ledger-1-accept-the-release-ledger-state-model-plan.md#release-ledger-state-model-decision-receipt-rel-ledger-1).
+- **Effect & boundaries:** Unblocks Story `17.14` (`REL-LEDGER-2`) historical backfill only. `OD-1`–`OD-6`, `EXT-BUILDS-1`, `GOV-I`, `G-8`, ledger sign-off PR eligibility (blocked on `OD-5`), live workflow/policy cutover (`17.3`/`17.7`/`17.8`/`OD-3`), and production publication authorization remain unchanged.
