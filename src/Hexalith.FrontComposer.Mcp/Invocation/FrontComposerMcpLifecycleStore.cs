@@ -261,11 +261,12 @@ public sealed partial class FrontComposerMcpLifecycleStore(
             && left.Parameters.Zip(right.Parameters).All(pair => ParametersEqual(pair.First, pair.Second));
 
     private static bool ParametersEqual(McpParameterDescriptor left, McpParameterDescriptor right)
-        => left with { EnumValues = right.EnumValues, BadgeMappings = right.BadgeMappings } == right
+        => left with { EnumValues = right.EnumValues, BadgeMappings = right.BadgeMappings, EnumDisplayNames = right.EnumDisplayNames } == right
             && left.EnumValues.SequenceEqual(right.EnumValues, StringComparer.Ordinal)
-            && BadgeMappingsEqual(left.BadgeMappings, right.BadgeMappings);
+            && StringDictionariesEqual(left.BadgeMappings, right.BadgeMappings)
+            && StringDictionariesEqual(left.EnumDisplayNames, right.EnumDisplayNames);
 
-    private static bool BadgeMappingsEqual(
+    private static bool StringDictionariesEqual(
         IReadOnlyDictionary<string, string>? left,
         IReadOnlyDictionary<string, string>? right) {
         // Manually created descriptors can omit the map, while generated descriptors supply an empty one.
@@ -391,6 +392,8 @@ public sealed partial class FrontComposerMcpLifecycleStore(
                     EnumValues = [.. parameter.EnumValues],
                     BadgeMappings = parameter.BadgeMappings is null
                         ? null : new Dictionary<string, string>(parameter.BadgeMappings, StringComparer.Ordinal),
+                    EnumDisplayNames = parameter.EnumDisplayNames is null
+                        ? null : new Dictionary<string, string>(parameter.EnumDisplayNames, StringComparer.Ordinal),
                 })],
                 DerivablePropertyNames = descriptor.DerivablePropertyNames is null ? null! : [.. descriptor.DerivablePropertyNames],
             };

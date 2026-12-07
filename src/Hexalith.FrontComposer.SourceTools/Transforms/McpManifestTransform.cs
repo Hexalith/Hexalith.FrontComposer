@@ -56,7 +56,8 @@ public static class McpManifestTransform {
                 column.BadgeMappings
                     .GroupBy(m => m.EnumMemberName, StringComparer.Ordinal)
                     .ToDictionary(g => g.Key, g => g.First().Slot, StringComparer.Ordinal),
-                column.DisplayFormat.ToString()));
+                column.DisplayFormat.ToString(),
+                BuildEnumDisplayNames(column.EnumDisplayNames)));
         }
 
         // Same Known Gap KG-8-1-1 applies — projection [Description] propagation is deferred.
@@ -99,7 +100,23 @@ public static class McpManifestTransform {
             ResolveLabel(property),
             property.Description,
             property.EnumMemberNames.ToImmutableArray(),
-            property.IsUnsupported);
+            property.IsUnsupported,
+            enumDisplayNames: BuildEnumDisplayNames(property.EnumDisplayNames));
+
+    private static Dictionary<string, string>? BuildEnumDisplayNames(EquatableArray<EnumDisplayNameEntry> entries) {
+        if (entries.Count == 0) {
+            return null;
+        }
+
+        Dictionary<string, string> map = new(entries.Count, StringComparer.Ordinal);
+        foreach (EnumDisplayNameEntry entry in entries) {
+            if (!map.ContainsKey(entry.EnumMemberName)) {
+                map[entry.EnumMemberName] = entry.DisplayName;
+            }
+        }
+
+        return map;
+    }
 
     private static string ResolveLabel(PropertyModel property) {
         if (!string.IsNullOrWhiteSpace(property.DisplayName)) {
@@ -235,7 +252,8 @@ public sealed class McpParameterDescriptorModel {
         IReadOnlyList<string> enumValues,
         bool isUnsupported,
         IReadOnlyDictionary<string, string>? badgeMappings = null,
-        string displayFormat = "Default") {
+        string displayFormat = "Default",
+        IReadOnlyDictionary<string, string>? enumDisplayNames = null) {
         Name = name;
         TypeName = typeName;
         JsonType = jsonType;
@@ -247,6 +265,7 @@ public sealed class McpParameterDescriptorModel {
         IsUnsupported = isUnsupported;
         BadgeMappings = badgeMappings ?? new Dictionary<string, string>(StringComparer.Ordinal);
         DisplayFormat = displayFormat;
+        EnumDisplayNames = enumDisplayNames ?? new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
     public string Name { get; }
@@ -270,4 +289,6 @@ public sealed class McpParameterDescriptorModel {
     public IReadOnlyDictionary<string, string> BadgeMappings { get; }
 
     public string DisplayFormat { get; }
+
+    public IReadOnlyDictionary<string, string> EnumDisplayNames { get; }
 }

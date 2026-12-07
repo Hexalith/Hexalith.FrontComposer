@@ -41,7 +41,8 @@ public static class RazorModelTransform {
                 property.Description,
                 property.UnsupportedTypeFullyQualifiedName,
                 property.DisplayFormat,
-                property.RelativeTimeWindowDays));
+                property.RelativeTimeWindowDays,
+                property.EnumDisplayNames));
         }
 
         // Story 4-4 T6.4 / D17 — stable sort by (Priority ?? int.MaxValue, DeclarationOrder)

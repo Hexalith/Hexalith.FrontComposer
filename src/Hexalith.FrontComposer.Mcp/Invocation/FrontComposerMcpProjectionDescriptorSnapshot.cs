@@ -49,6 +49,9 @@ internal sealed record FrontComposerMcpProjectionDescriptorSnapshot(
             BadgeMappings = parameter.BadgeMappings is null
                 ? null
                 : new Dictionary<string, string>(parameter.BadgeMappings, StringComparer.Ordinal),
+            EnumDisplayNames = parameter.EnumDisplayNames is null
+                ? null
+                : new Dictionary<string, string>(parameter.EnumDisplayNames, StringComparer.Ordinal),
         };
 }
 

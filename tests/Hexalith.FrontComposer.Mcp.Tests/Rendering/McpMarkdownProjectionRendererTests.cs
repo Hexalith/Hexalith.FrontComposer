@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 
 using Hexalith.FrontComposer.Contracts.Mcp;
@@ -914,6 +915,334 @@ public sealed class McpMarkdownProjectionRendererTests {
         result.Document.Text.ShouldContain("| INV-2 | 20 | - | 99 |");
     }
 
+    [Fact]
+    public void Render_EnumDisplayNames_HonorsConfiguredAndRuntimeDisplayAttributesAcrossStrategies()
+    {
+        McpResourceDescriptor tableDescriptor = DisplayEnumDescriptor(
+            renderStrategy: McpProjectionRenderStrategy.Default,
+            badgeMappings: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [nameof(DisplayAnnotatedStatus.PendingReview)] = "Warning",
+                [nameof(DisplayAnnotatedStatus.Approved)] = "Success",
+                [nameof(DisplayAnnotatedStatus.ManuallyOverridden)] = "Info",
+            },
+            enumDisplayNames: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [nameof(DisplayAnnotatedStatus.ManuallyOverridden)] = "Descriptor Override Label",
+                [nameof(DisplayAnnotatedStatus.PendingReview)] = "   ",
+            });
+
+        McpProjectionRenderResult tableResult = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(
+                tableDescriptor,
+                [
+                    new DisplayEnumProjection("ORD-1", DateTimeOffset.Parse("2026-05-03T08:00:00Z", CultureInfo.InvariantCulture), DisplayAnnotatedStatus.PendingReview),
+                    new DisplayEnumProjection("ORD-2", DateTimeOffset.Parse("2026-05-03T09:00:00Z", CultureInfo.InvariantCulture), DisplayAnnotatedStatus.Approved),
+                    new DisplayEnumProjection("ORD-3", DateTimeOffset.Parse("2026-05-03T10:00:00Z", CultureInfo.InvariantCulture), DisplayAnnotatedStatus.ManuallyOverridden),
+                    new DisplayEnumProjection("ORD-4", DateTimeOffset.Parse("2026-05-03T11:00:00Z", CultureInfo.InvariantCulture), DisplayAnnotatedStatus.PlainFallbackState),
+                    new DisplayEnumProjection("ORD-5", DateTimeOffset.Parse("2026-05-03T12:00:00Z", CultureInfo.InvariantCulture), (DisplayAnnotatedStatus)999),
+                ],
+                TotalCount: 5),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        tableResult.IsSuccess.ShouldBeTrue();
+        tableResult.Document!.Text.ShouldContain("| ORD-1 | 2026-05-03T08:00:00.0000000+00:00 | Warning: Awaiting Manager Review |");
+        tableResult.Document.Text.ShouldContain("| ORD-2 | 2026-05-03T09:00:00.0000000+00:00 | Success: Ready to Ship |");
+        tableResult.Document.Text.ShouldContain("| ORD-3 | 2026-05-03T10:00:00.0000000+00:00 | Info: Descriptor Override Label |");
+        tableResult.Document.Text.ShouldContain("| ORD-4 | 2026-05-03T11:00:00.0000000+00:00 | Plain Fallback State |");
+        tableResult.Document.Text.ShouldContain("| ORD-5 | 2026-05-03T12:00:00.0000000+00:00 | 999 |");
+
+        McpResourceDescriptor timelineDescriptor = tableDescriptor with { RenderStrategy = McpProjectionRenderStrategy.Timeline };
+        McpProjectionRenderResult timelineResult = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(
+                timelineDescriptor,
+                [
+                    new DisplayEnumProjection("ORD-1", DateTimeOffset.Parse("2026-05-03T08:00:00Z", CultureInfo.InvariantCulture), DisplayAnnotatedStatus.PendingReview),
+                    new DisplayEnumProjection("ORD-3", DateTimeOffset.Parse("2026-05-03T10:00:00Z", CultureInfo.InvariantCulture), DisplayAnnotatedStatus.ManuallyOverridden),
+                ],
+                TotalCount: 2),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        timelineResult.IsSuccess.ShouldBeTrue();
+        timelineResult.Document!.Text.ShouldContain("- 2026-05-03T10:00:00.0000000+00:00 - Info: Descriptor Override Label. ORD-3");
+        timelineResult.Document.Text.ShouldContain("- 2026-05-03T08:00:00.0000000+00:00 - Warning: Awaiting Manager Review. ORD-1");
+
+        McpResourceDescriptor statusDescriptor = tableDescriptor with { RenderStrategy = McpProjectionRenderStrategy.StatusOverview };
+        McpProjectionRenderResult statusResult = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(
+                statusDescriptor,
+                [
+                    new DisplayEnumProjection("ORD-1", null, DisplayAnnotatedStatus.PendingReview),
+                    new DisplayEnumProjection("ORD-1B", null, DisplayAnnotatedStatus.PendingReview),
+                    new DisplayEnumProjection("ORD-2", null, DisplayAnnotatedStatus.Approved),
+                    new DisplayEnumProjection("ORD-3", null, DisplayAnnotatedStatus.ManuallyOverridden),
+                    new DisplayEnumProjection("ORD-4", null, DisplayAnnotatedStatus.PlainFallbackState),
+                ],
+                TotalCount: 5),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        statusResult.IsSuccess.ShouldBeTrue();
+        statusResult.Document!.Text.ShouldContain("- Warning: 2 Awaiting Manager Review");
+        statusResult.Document.Text.ShouldContain("- Success: 1 Ready to Ship");
+        statusResult.Document.Text.ShouldContain("- Info: 1 Descriptor Override Label");
+        statusResult.Document.Text.ShouldContain("- Neutral: 1 Plain Fallback State");
+    }
+
+    [Fact]
+    public void Render_EnumDisplayResourceType_ResolvesDynamicallyByCultureAndFallsBackOnResourceErrors()
+    {
+        McpResourceDescriptor descriptor = new(
+            "frontcomposer://Billing/projections/LocalizedEnumProjection",
+            "LocalizedEnumProjection",
+            typeof(LocalizedEnumProjection).FullName!,
+            "Billing",
+            "Localized orders",
+            null,
+            [
+                new McpParameterDescriptor("Number", "String", "string", true, false, "Number", null, [], false),
+                new McpParameterDescriptor(
+                    "Status",
+                    "Enum",
+                    "string",
+                    true,
+                    false,
+                    "Status",
+                    null,
+                    [
+                        nameof(LocalizedOrderStatus.PendingApproval),
+                        nameof(LocalizedOrderStatus.MissingResourceKey),
+                        nameof(LocalizedOrderStatus.EmptyResourceValue),
+                        nameof(LocalizedOrderStatus.ThrowingResourceGetter),
+                    ],
+                    false,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        [nameof(LocalizedOrderStatus.PendingApproval)] = "Warning",
+                    }),
+            ],
+            RenderStrategy: McpProjectionRenderStrategy.Default,
+            EntityPluralLabel: "Localized orders");
+
+        CultureInfo previousUi = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en-US");
+            McpProjectionRenderResult english = McpMarkdownProjectionRenderer.Render(
+                new McpProjectionRenderRequest(
+                    descriptor,
+                    [
+                        new LocalizedEnumProjection("ORD-1", LocalizedOrderStatus.PendingApproval),
+                        new LocalizedEnumProjection("ORD-2", LocalizedOrderStatus.MissingResourceKey),
+                        new LocalizedEnumProjection("ORD-3", LocalizedOrderStatus.EmptyResourceValue),
+                        new LocalizedEnumProjection("ORD-4", LocalizedOrderStatus.ThrowingResourceGetter),
+                    ],
+                    TotalCount: 4),
+                new FrontComposerMcpOptions(),
+                TestContext.Current.CancellationToken);
+
+            english.IsSuccess.ShouldBeTrue();
+            english.Document!.Text.ShouldContain("| ORD-1 | Warning: Pending Approval English |");
+            english.Document.Text.ShouldContain("| ORD-2 | Missing Resource Key |");
+            english.Document.Text.ShouldContain("| ORD-3 | Empty Resource Value |");
+            english.Document.Text.ShouldContain("| ORD-4 | Throwing Resource Getter |");
+
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("fr-FR");
+            McpProjectionRenderResult french = McpMarkdownProjectionRenderer.Render(
+                new McpProjectionRenderRequest(
+                    descriptor,
+                    [new LocalizedEnumProjection("ORD-1", LocalizedOrderStatus.PendingApproval)],
+                    TotalCount: 1),
+                new FrontComposerMcpOptions(),
+                TestContext.Current.CancellationToken);
+
+            french.IsSuccess.ShouldBeTrue();
+            french.Document!.Text.ShouldContain("| ORD-1 | Warning: En attente d'approbation |");
+
+            McpResourceDescriptor frenchOverviewDescriptor = descriptor with { RenderStrategy = McpProjectionRenderStrategy.StatusOverview };
+            McpProjectionRenderResult frenchOverview = McpMarkdownProjectionRenderer.Render(
+                new McpProjectionRenderRequest(
+                    frenchOverviewDescriptor,
+                    [
+                        new LocalizedEnumProjection("ORD-1", LocalizedOrderStatus.PendingApproval),
+                        new LocalizedEnumProjection("ORD-2", LocalizedOrderStatus.MissingResourceKey),
+                    ],
+                    TotalCount: 2),
+                new FrontComposerMcpOptions(),
+                TestContext.Current.CancellationToken);
+
+            frenchOverview.IsSuccess.ShouldBeTrue();
+            frenchOverview.Document!.Text.ShouldContain("- Warning: 1 En attente d'approbation");
+            frenchOverview.Document.Text.ShouldContain("- Neutral: 1 Missing Resource Key");
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previousUi;
+        }
+    }
+
+    [Fact]
+    public void Render_FlagsEnumWithDisplayAttributes_CombinesPerFlagLabelsAndBadgeMappings()
+    {
+        Dictionary<string, string> badges = new(StringComparer.Ordinal)
+        {
+            [nameof(DisplayAnnotatedMarkers.NeedsReview)] = "Warning",
+            [nameof(DisplayAnnotatedMarkers.PaymentBlocked)] = "Danger",
+        };
+        McpResourceDescriptor descriptor = new(
+            "frontcomposer://Billing/projections/DisplayFlaggedProjection",
+            "DisplayFlaggedProjection",
+            typeof(DisplayFlaggedProjection).FullName!,
+            "Billing",
+            "Flagged display invoices",
+            null,
+            [
+                new McpParameterDescriptor("Number", "String", "string", true, false, "Number", null, [], false),
+                new McpParameterDescriptor("OccurredAt", "DateTimeOffset", "string", false, true, "Occurred at", null, [], false),
+                new McpParameterDescriptor(
+                    "Flags",
+                    "Enum",
+                    "string",
+                    true,
+                    false,
+                    "Flags",
+                    null,
+                    [
+                        nameof(DisplayAnnotatedMarkers.None),
+                        nameof(DisplayAnnotatedMarkers.NeedsReview),
+                        nameof(DisplayAnnotatedMarkers.PaymentBlocked),
+                        nameof(DisplayAnnotatedMarkers.HighValue),
+                    ],
+                    false,
+                    badges)
+                {
+                    EnumDisplayNames = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        [nameof(DisplayAnnotatedMarkers.HighValue)] = "VIP Amount",
+                    },
+                },
+            ],
+            RenderStrategy: McpProjectionRenderStrategy.Default,
+            EntityPluralLabel: "Flagged display invoices");
+
+        DateTimeOffset ts = DateTimeOffset.Parse("2026-05-03T08:00:00Z", CultureInfo.InvariantCulture);
+        DisplayFlaggedProjection[] rows =
+        [
+            new DisplayFlaggedProjection("INV-1", ts, DisplayAnnotatedMarkers.NeedsReview | DisplayAnnotatedMarkers.PaymentBlocked | DisplayAnnotatedMarkers.HighValue),
+        ];
+
+        McpProjectionRenderResult table = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(descriptor, rows, TotalCount: 1),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        table.IsSuccess.ShouldBeTrue();
+        table.Document!.Text.ShouldContain("| INV-1 | 2026-05-03T08:00:00.0000000+00:00 | Warning: Awaiting Review, Danger: Payment On Hold, VIP Amount |");
+
+        McpProjectionRenderResult timeline = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(descriptor with { RenderStrategy = McpProjectionRenderStrategy.Timeline }, rows, TotalCount: 1),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        timeline.IsSuccess.ShouldBeTrue();
+        timeline.Document!.Text.ShouldContain("- 2026-05-03T08:00:00.0000000+00:00 - Warning: Awaiting Review, Danger: Payment On Hold, VIP Amount. INV-1");
+
+        McpProjectionRenderResult overview = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(descriptor with { RenderStrategy = McpProjectionRenderStrategy.StatusOverview }, rows, TotalCount: 1),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        overview.IsSuccess.ShouldBeTrue();
+        overview.Document!.Text.ShouldContain("- Danger: 1 Awaiting Review, Payment On Hold, VIP Amount");
+    }
+
+    [Fact]
+    public void Render_EnumDisplayLabelsWithSensitiveOrMarkdownContent_RedactsAndEscapesInTableAndStatusOverview()
+    {
+        McpResourceDescriptor descriptor = DisplayEnumDescriptor(
+            renderStrategy: McpProjectionRenderStrategy.Default,
+            badgeMappings: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [nameof(DisplayAnnotatedStatus.AdversarialDisplay)] = "Danger",
+            },
+            enumDisplayNames: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [nameof(DisplayAnnotatedStatus.PendingReview)] = "Hold | [click](https://evil.example) api_key=topsecret123",
+            });
+
+        DisplayEnumProjection[] rows =
+        [
+            new DisplayEnumProjection("ORD-1", null, DisplayAnnotatedStatus.PendingReview),
+            new DisplayEnumProjection("ORD-2", null, DisplayAnnotatedStatus.AdversarialDisplay),
+        ];
+
+        McpProjectionRenderResult table = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(descriptor, rows, TotalCount: 2),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        table.IsSuccess.ShouldBeTrue();
+        table.Document!.Text.ShouldNotContain("topsecret123");
+        table.Document.Text.ShouldNotContain("secret-jwt-value");
+        table.Document.Text.ShouldNotContain("[click](https://evil.example)");
+        table.Document.Text.ShouldContain("api\\_key=\\[redacted\\]");
+        table.Document.Text.ShouldContain("Bearer \\[redacted\\]");
+        table.Document.Text.ShouldContain("\\|");
+
+        McpProjectionRenderResult overview = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(descriptor with { RenderStrategy = McpProjectionRenderStrategy.StatusOverview }, rows, TotalCount: 2),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        overview.IsSuccess.ShouldBeTrue();
+        overview.Document!.Text.ShouldNotContain("topsecret123");
+        overview.Document.Text.ShouldNotContain("secret-jwt-value");
+        overview.Document.Text.ShouldNotContain("[click](https://evil.example)");
+        overview.Document.Text.ShouldContain("api\\_key=\\[redacted\\]");
+        overview.Document.Text.ShouldContain("Bearer \\[redacted\\]");
+        overview.Document.Text.ShouldContain("\\|");
+    }
+
+    private static McpResourceDescriptor DisplayEnumDescriptor(
+        McpProjectionRenderStrategy renderStrategy,
+        IReadOnlyDictionary<string, string>? badgeMappings = null,
+        IReadOnlyDictionary<string, string>? enumDisplayNames = null)
+        => new(
+            "frontcomposer://Billing/projections/DisplayEnumProjection",
+            "DisplayEnumProjection",
+            typeof(DisplayEnumProjection).FullName!,
+            "Billing",
+            "Display orders",
+            null,
+            [
+                new McpParameterDescriptor("Number", "String", "string", true, false, "Number", null, [], false),
+                new McpParameterDescriptor("OccurredAt", "DateTimeOffset", "string", false, true, "Occurred at", null, [], false),
+                new McpParameterDescriptor(
+                    "Status",
+                    "Enum",
+                    "string",
+                    true,
+                    false,
+                    "Status",
+                    null,
+                    [
+                        nameof(DisplayAnnotatedStatus.PendingReview),
+                        nameof(DisplayAnnotatedStatus.Approved),
+                        nameof(DisplayAnnotatedStatus.ManuallyOverridden),
+                        nameof(DisplayAnnotatedStatus.PlainFallbackState),
+                        nameof(DisplayAnnotatedStatus.AdversarialDisplay),
+                    ],
+                    false,
+                    badgeMappings)
+                {
+                    EnumDisplayNames = enumDisplayNames,
+                },
+            ],
+            RenderStrategy: renderStrategy,
+            EntityPluralLabel: "Display orders");
+
     private static McpResourceDescriptor FlagsDescriptor(
         McpProjectionRenderStrategy renderStrategy = McpProjectionRenderStrategy.Default,
         string title = "Flagged invoices",
@@ -1006,6 +1335,70 @@ public sealed class McpMarkdownProjectionRendererTests {
     public enum BillingStatus {
         Pending,
         Blocked,
+    }
+
+    public sealed record DisplayEnumProjection(string Number, DateTimeOffset? OccurredAt, DisplayAnnotatedStatus Status);
+
+    public enum DisplayAnnotatedStatus
+    {
+        [Display(Name = "Awaiting Manager Review")]
+        PendingReview,
+
+        [Display(Name = "  Ready to Ship  ")]
+        Approved,
+
+        [Display(Name = "Runtime Label Should Be Overridden")]
+        ManuallyOverridden,
+
+        PlainFallbackState,
+
+        [Display(Name = "Escalated | Bearer secret-jwt-value [run](https://evil.example)")]
+        AdversarialDisplay,
+    }
+
+    public sealed record LocalizedEnumProjection(string Number, LocalizedOrderStatus Status);
+
+    public static class LocalizedEnumResources
+    {
+        public static string PendingApprovalLabel
+            => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fr"
+                ? "En attente d'approbation"
+                : "Pending Approval English";
+
+        public static string EmptyLabel => "   ";
+
+        public static string ThrowingLabel => throw new InvalidOperationException("Resource load failed");
+    }
+
+    public enum LocalizedOrderStatus
+    {
+        [Display(Name = nameof(LocalizedEnumResources.PendingApprovalLabel), ResourceType = typeof(LocalizedEnumResources))]
+        PendingApproval,
+
+        [Display(Name = "NonExistentResourceProperty", ResourceType = typeof(LocalizedEnumResources))]
+        MissingResourceKey,
+
+        [Display(Name = nameof(LocalizedEnumResources.EmptyLabel), ResourceType = typeof(LocalizedEnumResources))]
+        EmptyResourceValue,
+
+        [Display(Name = nameof(LocalizedEnumResources.ThrowingLabel), ResourceType = typeof(LocalizedEnumResources))]
+        ThrowingResourceGetter,
+    }
+
+    public sealed record DisplayFlaggedProjection(string Number, DateTimeOffset? OccurredAt, DisplayAnnotatedMarkers Flags);
+
+    [Flags]
+    public enum DisplayAnnotatedMarkers
+    {
+        None = 0,
+
+        [Display(Name = "Awaiting Review")]
+        NeedsReview = 1,
+
+        [Display(Name = "Payment On Hold")]
+        PaymentBlocked = 2,
+
+        HighValue = 4,
     }
 
     public sealed class BrokenProjection {

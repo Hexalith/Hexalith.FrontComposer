@@ -35,6 +35,7 @@ public static class AttributeParser {
     /// </summary>
     public const string FieldGroupCatchAllLabel = "Additional details";
     private static readonly EquatableArray<BadgeMappingEntry> EmptyBadgeMappings = new(ImmutableArray<BadgeMappingEntry>.Empty);
+    private static readonly EquatableArray<EnumDisplayNameEntry> EmptyEnumDisplayNames = new(ImmutableArray<EnumDisplayNameEntry>.Empty);
     private static readonly EquatableArray<DiagnosticInfo> EmptyDiagnostics = new(ImmutableArray<DiagnosticInfo>.Empty);
     private static readonly ParseResult EmptyParseResult = new(null, EmptyDiagnostics);
     private static readonly SymbolDisplayFormat FullyQualifiedTypeNameFormat = new(
@@ -579,9 +580,10 @@ public static class AttributeParser {
         (string? displayName, string? displayDescription) = ParseDisplayAttribute(propertySymbol);
         string? description = ParseDescriptionAttribute(propertySymbol) ?? displayDescription;
 
-        // Parse [ProjectionBadge] from enum fields (if this property is an enum type)
+        // Parse [ProjectionBadge] and static [Display(Name = ...)] from enum fields (if this property is an enum type)
         EquatableArray<BadgeMappingEntry> badgeMappings = ParseBadgeMappings(propertyType, isEnum, diagnostics, filePath);
         EquatableArray<string> enumMemberNames = GetEnumMemberNames(propertyType, isEnum);
+        EquatableArray<EnumDisplayNameEntry> enumDisplayNames = ParseEnumDisplayNames(propertyType, isEnum && !isUnsupported);
 
         // Story 4-4 T6.1 / D14 — [ColumnPriority(N)] annotation; null when absent.
         int? columnPriority = ParseColumnPriority(propertySymbol);
@@ -617,7 +619,8 @@ public static class AttributeParser {
             sourceTypeName,
             requiredExternAliases,
             supportsStaticAssignment,
-            fieldGroupDescription);
+            fieldGroupDescription,
+            enumDisplayNames);
     }
 
     private static bool SupportsStaticAssignment(
@@ -1224,6 +1227,51 @@ public static class AttributeParser {
         }
 
         return new EquatableArray<string>(builder.ToImmutable());
+    }
+
+    private static EquatableArray<EnumDisplayNameEntry> ParseEnumDisplayNames(ITypeSymbol propertyType, bool isEnum) {
+        if (!isEnum || propertyType is not INamedTypeSymbol enumType) {
+            return EmptyEnumDisplayNames;
+        }
+
+        ImmutableArray<EnumDisplayNameEntry>.Builder builder = ImmutableArray.CreateBuilder<EnumDisplayNameEntry>();
+        foreach (ISymbol member in enumType.GetMembers()) {
+            if (member is not IFieldSymbol field || !field.HasConstantValue) {
+                continue;
+            }
+
+            foreach (AttributeData attr in field.GetAttributes()) {
+                if (attr.AttributeClass?.ToDisplayString() != DisplayAttributeName) {
+                    continue;
+                }
+
+                string? displayName = null;
+                bool hasResourceType = false;
+                foreach (KeyValuePair<string, TypedConstant> namedArg in attr.NamedArguments) {
+                    if (namedArg.Key == "ResourceType" && !namedArg.Value.IsNull) {
+                        hasResourceType = true;
+                    }
+                    else if (namedArg.Key == "Name"
+                        && namedArg.Value.Value is string rawName
+                        && !string.IsNullOrWhiteSpace(rawName)) {
+                        displayName = rawName.Trim();
+                    }
+                }
+
+                // Only emit compile-time static [Display(Name = "...")] labels; localized
+                // [Display(Name = "...", ResourceType = typeof(...))] entries are resolved at
+                // runtime so culture-sensitive lookups stay dynamic.
+                if (!hasResourceType && displayName is not null) {
+                    builder.Add(new EnumDisplayNameEntry(field.Name, displayName));
+                }
+
+                break;
+            }
+        }
+
+        return builder.Count == 0
+            ? EmptyEnumDisplayNames
+            : new EquatableArray<EnumDisplayNameEntry>(builder.ToImmutable());
     }
 
     private static bool IsSupportedEnumType(ITypeSymbol propertyType) => propertyType is INamedTypeSymbol enumType

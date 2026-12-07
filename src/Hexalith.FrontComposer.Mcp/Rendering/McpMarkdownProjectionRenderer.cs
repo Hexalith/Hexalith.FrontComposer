@@ -1,8 +1,11 @@
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
+using System.ComponentModel.DataAnnotations;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
+using System.Resources;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -188,7 +191,12 @@ public static class McpMarkdownProjectionRenderer {
             string slot = ResolveStatusOverviewSlot(raw, member, statusField);
             string key = slot + "" + member;
             if (!groups.TryGetValue(key, out StatusGroup? group)) {
-                group = new StatusGroup(slot, Humanize(member));
+                string label = raw is Enum enumValue
+                    ? ResolveEnumValueLabel(enumValue, member, statusField)
+                    : TryGetConfiguredDisplayName(statusField, member, out string? configured)
+                        ? configured
+                        : Humanize(member);
+                group = new StatusGroup(slot, RedactSensitiveText(label));
                 groups.Add(key, group);
             }
 
@@ -666,9 +674,121 @@ public static class McpMarkdownProjectionRenderer {
         return "Neutral";
     }
 
-    private static string FormatEnumMember(string memberName, McpParameterDescriptor field)
+    private static readonly ConcurrentDictionary<Type, IReadOnlyDictionary<string, DisplayAttribute>> EnumDisplayAttributesCache = new();
+
+    private static IReadOnlyDictionary<string, DisplayAttribute> GetEnumDisplayAttributes(Type enumType)
+        => EnumDisplayAttributesCache.GetOrAdd(enumType, static type =>
+        {
+            FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Static);
+            Dictionary<string, DisplayAttribute>? map = null;
+            foreach (FieldInfo fieldInfo in fields)
+            {
+                DisplayAttribute? attribute = fieldInfo.GetCustomAttribute<DisplayAttribute>(inherit: false);
+                if (attribute is not null)
+                {
+                    map ??= new Dictionary<string, DisplayAttribute>(StringComparer.Ordinal);
+                    _ = map.TryAdd(fieldInfo.Name, attribute);
+                }
+            }
+
+            return map is null
+                ? ReadOnlyDictionary<string, DisplayAttribute>.Empty
+                : map;
+        });
+
+    private static bool TryGetConfiguredDisplayName(
+        McpParameterDescriptor field,
+        string memberName,
+        [NotNullWhen(true)] out string? displayName)
     {
-        string label = Humanize(memberName);
+        if (field.EnumDisplayNames is not null
+            && field.EnumDisplayNames.TryGetValue(memberName, out string? candidate)
+            && !string.IsNullOrWhiteSpace(candidate))
+        {
+            displayName = candidate.Trim();
+            return true;
+        }
+
+        displayName = null;
+        return false;
+    }
+
+    private static bool TryResolveRuntimeDisplayName(
+        Type enumType,
+        string memberName,
+        [NotNullWhen(true)] out string? displayName)
+    {
+        IReadOnlyDictionary<string, DisplayAttribute> attributes = GetEnumDisplayAttributes(enumType);
+        if (attributes.TryGetValue(memberName, out DisplayAttribute? attribute))
+        {
+            string? resolved;
+            try
+            {
+                resolved = attribute.GetName();
+            }
+            catch (TargetInvocationException tie) when (tie.InnerException is OperationCanceledException)
+            {
+                throw tie.InnerException;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException
+                or MissingManifestResourceException
+                or TargetInvocationException
+                or TypeLoadException
+                or NotSupportedException)
+            {
+                resolved = null;
+            }
+
+            if (!string.IsNullOrWhiteSpace(resolved))
+            {
+                displayName = resolved.Trim();
+                return true;
+            }
+        }
+
+        displayName = null;
+        return false;
+    }
+
+    private static string ResolveEnumMemberLabel(Type enumType, string memberName, McpParameterDescriptor field)
+    {
+        if (TryGetConfiguredDisplayName(field, memberName, out string? configured))
+        {
+            return configured;
+        }
+
+        if (TryResolveRuntimeDisplayName(enumType, memberName, out string? runtimeDisplayName))
+        {
+            return runtimeDisplayName;
+        }
+
+        return Humanize(memberName);
+    }
+
+    private static string ResolveEnumValueLabel(Enum value, string memberText, McpParameterDescriptor field)
+    {
+        if (TryGetConfiguredDisplayName(field, memberText, out string? configured))
+        {
+            return configured;
+        }
+
+        Type enumType = value.GetType();
+        if (IsFlagsEnum(value) && memberText.Contains(',', StringComparison.Ordinal))
+        {
+            string[] members = memberText.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            return string.Join(", ", members.Select(member => ResolveEnumMemberLabel(enumType, member, field)));
+        }
+
+        return ResolveEnumMemberLabel(enumType, memberText, field);
+    }
+
+    private static string FormatEnumMember(Type enumType, string memberName, McpParameterDescriptor field)
+    {
+        string label = ResolveEnumMemberLabel(enumType, memberName, field);
         return TryResolveBadgeSlot(field, memberName, out string? slot)
             ? slot + ": " + label
             : label;
@@ -679,16 +799,17 @@ public static class McpMarkdownProjectionRenderer {
         string name = value.ToString();
         if (TryResolveBadgeSlot(field, name, out string? exactSlot))
         {
-            return exactSlot + ": " + Humanize(name);
+            return exactSlot + ": " + ResolveEnumValueLabel(value, name, field);
         }
 
         if (IsFlagsEnum(value) && name.Contains(',', StringComparison.Ordinal))
         {
+            Type enumType = value.GetType();
             string[] members = name.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            return string.Join(", ", members.Select(member => FormatEnumMember(member, field)));
+            return string.Join(", ", members.Select(member => FormatEnumMember(enumType, member, field)));
         }
 
-        return Humanize(name);
+        return ResolveEnumMemberLabel(value.GetType(), name, field);
     }
 
     private static string FormatEnumerable(IEnumerable enumerable) {

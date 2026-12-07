@@ -235,6 +235,172 @@ public sealed class McpManifestEmitterTests {
         AssertFingerprint(manifest.Fingerprint, manifestFingerprint);
     }
 
+    [Fact]
+    public void Emit_EnumDisplayNames_PopulatesStaticLabels_OmitsLocalizedEntries_AndPreservesSchemaFingerprint()
+    {
+        const string withDisplayInput = """
+            using System;
+            using System.ComponentModel.DataAnnotations;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace DisplayManifestFixture;
+
+            public static class DisplayRes
+            {
+                public static string LocalizedMember => "Localized";
+            }
+
+            public enum ReviewStatus
+            {
+                [ProjectionBadge(BadgeSlot.Warning)]
+                [Display(Name = "Awaiting \"Manager\" Review")]
+                PendingReview,
+
+                [ProjectionBadge(BadgeSlot.Success)]
+                [Display(Name = "LocalizedMember", ResourceType = typeof(DisplayRes))]
+                Approved,
+
+                [Display(Name = "   ")]
+                WhitespaceOnly,
+
+                UnannotatedMember,
+            }
+
+            [Flags]
+            public enum ReviewFlags
+            {
+                None = 0,
+                [Display(Name = "Needs Escalation")]
+                Escalated = 1,
+                [Display(Name = "LocalizedMember", ResourceType = typeof(DisplayRes))]
+                LocalizedFlag = 2,
+            }
+
+            [Command]
+            [BoundedContext("OrderOps")]
+            public partial class UpdateStatusCommand
+            {
+                public string MessageId { get; set; } = "";
+                public ReviewStatus NewStatus { get; set; }
+            }
+
+            [Projection]
+            [BoundedContext("OrderOps")]
+            public partial class ReviewProjection
+            {
+                public ReviewStatus Status { get; set; }
+                public ReviewFlags Flags { get; set; }
+            }
+            """;
+
+        const string withoutDisplayInput = """
+            using System;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace DisplayManifestFixture;
+
+            public enum ReviewStatus
+            {
+                [ProjectionBadge(BadgeSlot.Warning)]
+                PendingReview,
+
+                [ProjectionBadge(BadgeSlot.Success)]
+                Approved,
+
+                WhitespaceOnly,
+
+                UnannotatedMember,
+            }
+
+            [Flags]
+            public enum ReviewFlags
+            {
+                None = 0,
+                Escalated = 1,
+                LocalizedFlag = 2,
+            }
+
+            [Command]
+            [BoundedContext("OrderOps")]
+            public partial class UpdateStatusCommand
+            {
+                public string MessageId { get; set; } = "";
+                public ReviewStatus NewStatus { get; set; }
+            }
+
+            [Projection]
+            [BoundedContext("OrderOps")]
+            public partial class ReviewProjection
+            {
+                public ReviewStatus Status { get; set; }
+                public ReviewFlags Flags { get; set; }
+            }
+            """;
+
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        CSharpCompilation withDisplayCompilation = CompilationHelper.CreateCompilation(withDisplayInput);
+        CommandModel commandWithDisplay = CompilationHelper.ParseCommand(withDisplayCompilation, "DisplayManifestFixture.UpdateStatusCommand").Model.ShouldNotBeNull();
+        DomainModel projectionWithDisplay = CompilationHelper.ParseProjection(withDisplayCompilation, "DisplayManifestFixture.ReviewProjection").Model.ShouldNotBeNull();
+
+        CSharpCompilation withoutDisplayCompilation = CompilationHelper.CreateCompilation(withoutDisplayInput);
+        CommandModel commandWithoutDisplay = CompilationHelper.ParseCommand(withoutDisplayCompilation, "DisplayManifestFixture.UpdateStatusCommand").Model.ShouldNotBeNull();
+        DomainModel projectionWithoutDisplay = CompilationHelper.ParseProjection(withoutDisplayCompilation, "DisplayManifestFixture.ReviewProjection").Model.ShouldNotBeNull();
+
+        // Changing enum [Display(Name = "...")] must invalidate PropertyModel equality for incremental caching.
+        projectionWithDisplay.Properties[0].ShouldNotBe(projectionWithoutDisplay.Properties[0]);
+        projectionWithDisplay.Properties[1].ShouldNotBe(projectionWithoutDisplay.Properties[1]);
+
+        string generatedWithDisplay = McpManifestEmitter.Emit([commandWithDisplay], [projectionWithDisplay]);
+        string generatedWithoutDisplay = McpManifestEmitter.Emit([commandWithoutDisplay], [projectionWithoutDisplay]);
+
+        generatedWithDisplay.ShouldContain("EnumDisplayNames = new Dictionary<string, string>(StringComparer.Ordinal)");
+        generatedWithoutDisplay.ShouldNotContain("EnumDisplayNames");
+
+        CSharpCompilation emittedWithDisplay = CompilationHelper.CreateCompilation(generatedWithDisplay, assemblyName: "DisplayNamesManifestFixture");
+        emittedWithDisplay.GetDiagnostics(cancellationToken)
+            .Where(diagnostic => diagnostic.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
+            .ShouldBeEmpty();
+        AssertConstructorArgumentBindings(emittedWithDisplay, cancellationToken);
+
+        CSharpCompilation emittedWithoutDisplay = CompilationHelper.CreateCompilation(generatedWithoutDisplay, assemblyName: "NoDisplayNamesManifestFixture");
+        emittedWithoutDisplay.GetDiagnostics(cancellationToken)
+            .Where(diagnostic => diagnostic.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
+            .ShouldBeEmpty();
+
+        McpManifest manifestWithDisplay = LoadManifest(emittedWithDisplay, cancellationToken);
+        McpManifest manifestWithoutDisplay = LoadManifest(emittedWithoutDisplay, cancellationToken);
+
+        // Raw EnumValues and every schema fingerprint (command, resource, aggregate) must be 100% invariant.
+        manifestWithDisplay.Fingerprint.ShouldBe(manifestWithoutDisplay.Fingerprint);
+        manifestWithDisplay.Commands.Single().Fingerprint.ShouldBe(manifestWithoutDisplay.Commands.Single().Fingerprint);
+        manifestWithDisplay.Resources.Single().Fingerprint.ShouldBe(manifestWithoutDisplay.Resources.Single().Fingerprint);
+
+        McpParameterDescriptor statusField = manifestWithDisplay.Resources.Single().Fields[0];
+        statusField.EnumValues.ShouldBe(["PendingReview", "Approved", "WhitespaceOnly", "UnannotatedMember"]);
+        statusField.EnumDisplayNames.ShouldNotBeNull();
+        statusField.EnumDisplayNames!.Count.ShouldBe(1);
+        statusField.EnumDisplayNames["PendingReview"].ShouldBe("Awaiting \"Manager\" Review");
+        statusField.EnumDisplayNames.ContainsKey("Approved").ShouldBeFalse();
+        statusField.EnumDisplayNames.ContainsKey("WhitespaceOnly").ShouldBeFalse();
+        statusField.EnumDisplayNames.ContainsKey("UnannotatedMember").ShouldBeFalse();
+
+        McpParameterDescriptor flagsField = manifestWithDisplay.Resources.Single().Fields[1];
+        flagsField.EnumValues.ShouldBe(["None", "Escalated", "LocalizedFlag"]);
+        flagsField.EnumDisplayNames.ShouldNotBeNull();
+        flagsField.EnumDisplayNames!.Count.ShouldBe(1);
+        flagsField.EnumDisplayNames["Escalated"].ShouldBe("Needs Escalation");
+        flagsField.EnumDisplayNames.ContainsKey("LocalizedFlag").ShouldBeFalse();
+
+        McpParameterDescriptor commandParam = manifestWithDisplay.Commands.Single().Parameters.Single();
+        commandParam.EnumValues.ShouldBe(["PendingReview", "Approved", "WhitespaceOnly", "UnannotatedMember"]);
+        commandParam.EnumDisplayNames.ShouldNotBeNull();
+        commandParam.EnumDisplayNames!["PendingReview"].ShouldBe("Awaiting \"Manager\" Review");
+
+        manifestWithoutDisplay.Resources.Single().Fields[0].EnumDisplayNames.ShouldBeNull();
+        manifestWithoutDisplay.Resources.Single().Fields[1].EnumDisplayNames.ShouldBeNull();
+        manifestWithoutDisplay.Commands.Single().Parameters.Single().EnumDisplayNames.ShouldBeNull();
+    }
+
     private static void AssertParameter(McpParameterDescriptor actual, McpParameterDescriptor expected)
     {
         actual.EnumValues.ShouldBe(expected.EnumValues);

@@ -18,7 +18,8 @@ public sealed class ColumnModel : IEquatable<ColumnModel> {
         string? description = null,
         string? unsupportedTypeFullyQualifiedName = null,
         FieldDisplayFormat displayFormat = FieldDisplayFormat.Default,
-        int? relativeTimeWindowDays = null) {
+        int? relativeTimeWindowDays = null,
+        EquatableArray<EnumDisplayNameEntry> enumDisplayNames = default) {
         PropertyName = propertyName;
         Header = header;
         TypeCategory = typeCategory;
@@ -26,6 +27,7 @@ public sealed class ColumnModel : IEquatable<ColumnModel> {
         IsNullable = isNullable;
         BadgeMappings = badgeMappings;
         EnumMemberNames = enumMemberNames;
+        EnumDisplayNames = enumDisplayNames;
         Priority = priority;
         FieldGroup = fieldGroup;
         Description = description;
@@ -47,6 +49,8 @@ public sealed class ColumnModel : IEquatable<ColumnModel> {
     public EquatableArray<BadgeMappingEntry> BadgeMappings { get; }
 
     public EquatableArray<string> EnumMemberNames { get; }
+
+    internal EquatableArray<EnumDisplayNameEntry> EnumDisplayNames { get; }
 
     /// <summary>
     /// Story 4-4 T6.3 / D14 / D17 — declared <c>[ColumnPriority]</c> value carried through from
@@ -115,6 +119,7 @@ public sealed class ColumnModel : IEquatable<ColumnModel> {
             && IsNullable == other.IsNullable
             && BadgeMappings == other.BadgeMappings
             && EnumMemberNames == other.EnumMemberNames
+            && EnumDisplayNames == other.EnumDisplayNames
             && Priority == other.Priority
             && FieldGroup == other.FieldGroup
             && Description == other.Description
@@ -135,6 +140,7 @@ public sealed class ColumnModel : IEquatable<ColumnModel> {
             hash = (hash * 31) + IsNullable.GetHashCode();
             hash = (hash * 31) + BadgeMappings.GetHashCode();
             hash = (hash * 31) + EnumMemberNames.GetHashCode();
+            hash = (hash * 31) + EnumDisplayNames.GetHashCode();
             hash = (hash * 31) + (Priority?.GetHashCode() ?? 0);
             hash = (hash * 31) + (FieldGroup?.GetHashCode() ?? 0);
             hash = (hash * 31) + (Description?.GetHashCode() ?? 0);

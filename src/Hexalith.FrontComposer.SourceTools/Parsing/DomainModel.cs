@@ -490,7 +490,8 @@ public sealed class PropertyModel : IEquatable<PropertyModel> {
         string sourceTypeName,
         EquatableArray<string> requiredExternAliases,
         bool supportsStaticAssignment,
-        string? fieldGroupDescription = null) {
+        string? fieldGroupDescription = null,
+        EquatableArray<EnumDisplayNameEntry> enumDisplayNames = default) {
         Name = name;
         TypeName = typeName;
         IsNullable = isNullable;
@@ -500,6 +501,7 @@ public sealed class PropertyModel : IEquatable<PropertyModel> {
         EnumFullyQualifiedName = enumFullyQualifiedName;
         UnsupportedTypeFullyQualifiedName = unsupportedTypeFullyQualifiedName;
         EnumMemberNames = enumMemberNames;
+        EnumDisplayNames = enumDisplayNames;
         ColumnPriority = columnPriority;
         FieldGroup = fieldGroup;
         FieldGroupDescription = fieldGroupDescription;
@@ -549,6 +551,13 @@ public sealed class PropertyModel : IEquatable<PropertyModel> {
     /// runtime numeric enum values.
     /// </summary>
     internal EquatableArray<string> EnumMemberNames { get; }
+
+    /// <summary>
+    /// Gets static enum member display labels extracted from <c>[Display(Name = ...)]</c>
+    /// (without <c>ResourceType</c>) in declaration order. Kept separate from
+    /// <see cref="EnumMemberNames"/> so canonical schema fingerprints hash only raw enum values.
+    /// </summary>
+    internal EquatableArray<EnumDisplayNameEntry> EnumDisplayNames { get; }
 
     /// <summary>
     /// Gets the declared <c>[ColumnPriority]</c> value (Story 4-4 T6.2 / D14). <see langword="null"/>
@@ -622,6 +631,7 @@ public sealed class PropertyModel : IEquatable<PropertyModel> {
             && EnumFullyQualifiedName == other.EnumFullyQualifiedName
             && UnsupportedTypeFullyQualifiedName == other.UnsupportedTypeFullyQualifiedName
             && EnumMemberNames == other.EnumMemberNames
+            && EnumDisplayNames == other.EnumDisplayNames
             && ColumnPriority == other.ColumnPriority
             && FieldGroup == other.FieldGroup
             && FieldGroupDescription == other.FieldGroupDescription
@@ -648,6 +658,7 @@ public sealed class PropertyModel : IEquatable<PropertyModel> {
             hash = (hash * 31) + (EnumFullyQualifiedName?.GetHashCode() ?? 0);
             hash = (hash * 31) + (UnsupportedTypeFullyQualifiedName?.GetHashCode() ?? 0);
             hash = (hash * 31) + EnumMemberNames.GetHashCode();
+            hash = (hash * 31) + EnumDisplayNames.GetHashCode();
             hash = (hash * 31) + (ColumnPriority?.GetHashCode() ?? 0);
             hash = (hash * 31) + (FieldGroup?.GetHashCode() ?? 0);
             hash = (hash * 31) + (FieldGroupDescription?.GetHashCode() ?? 0);

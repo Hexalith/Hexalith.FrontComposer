@@ -18,4 +18,17 @@ public sealed record McpParameterDescriptor(
     IReadOnlyList<string> EnumValues,
     bool IsUnsupported,
     IReadOnlyDictionary<string, string>? BadgeMappings = null,
-    string DisplayFormat = "Default");
+    string DisplayFormat = "Default")
+{
+    /// <summary>
+    /// Gets optional static display labels keyed by enum member name, populated from
+    /// <c>[Display(Name = ...)]</c> annotations without a <c>ResourceType</c>.
+    /// </summary>
+    /// <remarks>
+    /// Display labels are presentation metadata only and do not participate in canonical schema
+    /// fingerprints or agent-contract enum wire values (<see cref="EnumValues"/>). Both a
+    /// <see langword="null"/> and an empty dictionary denote that no static enum display overrides
+    /// are supplied.
+    /// </remarks>
+    public IReadOnlyDictionary<string, string>? EnumDisplayNames { get; init; }
+}

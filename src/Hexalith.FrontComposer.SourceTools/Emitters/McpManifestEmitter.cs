@@ -205,7 +205,18 @@ public static class McpManifestEmitter {
             _ = AppendArgument(sb, argumentIndent, nameof(McpParameterDescriptor.BadgeMappings));
             EmitStringDictionary(sb, parameter.BadgeMappings, argumentIndent.Length);
             _ = sb.AppendLine(",");
-            _ = AppendArgument(sb, argumentIndent, nameof(McpParameterDescriptor.DisplayFormat)).AppendLine(QuotedLiteral(parameter.DisplayFormat) + "),");
+            _ = AppendArgument(sb, argumentIndent, nameof(McpParameterDescriptor.DisplayFormat)).Append(QuotedLiteral(parameter.DisplayFormat) + ")");
+            if (parameter.EnumDisplayNames.Count > 0) {
+                _ = sb.AppendLine();
+                _ = sb.AppendLine(pad + "    {");
+                _ = sb.Append(argumentIndent).Append(nameof(McpParameterDescriptor.EnumDisplayNames)).Append(" = ");
+                EmitStringDictionary(sb, parameter.EnumDisplayNames, argumentIndent.Length);
+                _ = sb.AppendLine(",");
+                _ = sb.AppendLine(pad + "    },");
+            }
+            else {
+                _ = sb.AppendLine(",");
+            }
         }
 
         _ = sb.Append(pad + "}");
