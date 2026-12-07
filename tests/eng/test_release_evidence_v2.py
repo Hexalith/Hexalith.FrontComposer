@@ -936,6 +936,355 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
                 self.builds_commit,
             )
 
+    def _prepare_handoff_cli_fixture(self) -> dict[str, object]:
+        caller_bytes = self._git("show", f"{self.commit}:.github/workflows/release.yml").stdout.encode("utf-8")
+        reusable_bytes = _run(
+            "git",
+            "show",
+            f"{self.builds_commit}:.github/workflows/domain-release.yml",
+            cwd=self.builds_root,
+        ).stdout.encode("utf-8")
+        policy_path = self.root / HELPER.POLICY_PATH
+        policy = json.loads(policy_path.read_text(encoding="utf-8"))
+        release_evaluator_seed = _evaluator(
+            {
+                "repository": ROOT_IDENTITY,
+                "workflow_path": ".github/workflows/release.yml",
+                "commit": self.commit,
+                "blob_sha256": hashlib.sha256(caller_bytes).hexdigest(),
+            },
+            {
+                "repository": "github.com/hexalith/hexalith.builds",
+                "workflow_path": ".github/workflows/domain-release.yml",
+                "commit": self.builds_commit,
+                "blob_sha256": hashlib.sha256(reusable_bytes).hexdigest(),
+            },
+        )
+        policy["evaluator_authorizations"]["release"] = [
+            HELPER._authorization_projection(release_evaluator_seed, "release"),
+        ]
+        _write_json(policy_path, policy)
+        self._git("add", HELPER.POLICY_PATH)
+        self._git("commit", "-q", "-m", "test: authorize exact release evaluator in base policy")
+        base_commit = self._git("rev-parse", "HEAD").stdout.strip()
+        policy_sha256 = hashlib.sha256(
+            self._git("show", f"{base_commit}:{HELPER.POLICY_PATH}").stdout.encode("utf-8")
+        ).hexdigest()
+        (self.root / "candidate-marker.txt").write_text("handoff cli candidate\n", encoding="utf-8")
+        self._git("add", "candidate-marker.txt")
+        self._git("commit", "-q", "-m", "test: advance candidate after base policy")
+        candidate_commit = self._git("rev-parse", "HEAD").stdout.strip()
+
+        engine = HELPER._load_dependency_graph_engine()
+        graph = engine.collect_graph(self.root, ROOT_IDENTITY, candidate_commit, policy, event_base=base_commit)
+        policy_projection = {
+            "schema": HELPER.POLICY_SCHEMA,
+            "repository": ROOT_IDENTITY,
+            "path": HELPER.POLICY_PATH,
+            "commit": base_commit,
+            "sha256": policy_sha256,
+        }
+        ci_evaluator = copy.deepcopy(CI_EVALUATOR)
+        ci_evaluator["caller"]["commit"] = candidate_commit
+        ci_evaluator["definition_digest"] = HELPER.canonical_sha256(
+            {key: ci_evaluator[key] for key in ("caller", "reusable", "actions")}
+        )
+        release_evaluator = _evaluator(
+            {
+                "repository": ROOT_IDENTITY,
+                "workflow_path": ".github/workflows/release.yml",
+                "commit": candidate_commit,
+                "blob_sha256": hashlib.sha256(caller_bytes).hexdigest(),
+            },
+            {
+                "repository": "github.com/hexalith/hexalith.builds",
+                "workflow_path": ".github/workflows/domain-release.yml",
+                "commit": self.builds_commit,
+                "blob_sha256": hashlib.sha256(reusable_bytes).hexdigest(),
+            },
+        )
+        handoff_payload = {
+            "schema": HELPER.CI_HANDOFF_SCHEMA,
+            "run": {
+                "repository": ROOT_IDENTITY,
+                "workflow_path": HELPER.CI_WORKFLOW_PATH,
+                "run_id": 42,
+                "run_attempt": 1,
+                "event": "push",
+                "branch": "main",
+                "candidate": candidate_commit,
+            },
+            "revisions": {"base": base_commit, "candidate": candidate_commit, "merge_base": None},
+            "evaluator": ci_evaluator,
+            "dependency_policy": policy_projection,
+            "dependency_graph": graph,
+        }
+        source_proof_payload = {
+            "schema": HELPER._load_dependency_handoff_engine().SOURCE_PROOF_SCHEMA,
+            "run": dict(handoff_payload["run"]),
+            "revisions": {"base": base_commit, "candidate": candidate_commit},
+            "dependency_policy": policy_projection,
+            "dependency_graph": graph,
+        }
+        package_id = "Hexalith.FrontComposer.Contracts"
+        version = "2.0.0"
+        package = self.root / f"nupkgs/{package_id}.{version}.nupkg"
+        symbol = self.root / f"nupkgs/{package_id}.{version}.snupkg"
+        sbom = self.root / "release-evidence/sbom.json"
+        for path, data in (
+            (package, b"unsigned package bytes"),
+            (symbol, b"symbol package bytes"),
+            (sbom, b"{}"),
+        ):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        inventory = self.root / "release-evidence/package-inventory.json"
+        checksums = self.root / "release-evidence/checksums.json"
+        handoff_path = self.root / "release-evidence/input-ci-handoff.json"
+        evaluator_path = self.root / "release-evidence/input-release-evaluator.json"
+        source_proof_path = self.root / "release-evidence/input-source-proof.json"
+        output = self.root / "release-evidence/handoff-pre-manifest.json"
+        diagnostics = self.root / "release-evidence/handoff-diagnostics.json"
+        _write_json(inventory, {"rows": [{
+            "package_id": package_id,
+            "packable": True,
+            "symbol_required": True,
+            "exception": "not-required",
+        }]})
+        _write_json(checksums, {"files": [
+            {"path": str(package.relative_to(self.root)), "sha256": hashlib.sha256(package.read_bytes()).hexdigest()},
+            {"path": str(symbol.relative_to(self.root)), "sha256": hashlib.sha256(symbol.read_bytes()).hexdigest()},
+            {"path": str(sbom.relative_to(self.root)), "sha256": hashlib.sha256(sbom.read_bytes()).hexdigest()},
+        ]})
+        _write_json(handoff_path, handoff_payload)
+        _write_json(evaluator_path, release_evaluator)
+        _write_json(source_proof_path, source_proof_payload)
+        base_cmd = (
+            "python3",
+            str(REPOSITORY_ROOT / "eng/release_evidence.py"),
+            "prepare-manifest",
+            "--inventory", str(inventory),
+            "--checksums", str(checksums),
+            "--output", str(output),
+            "--diagnostics-output", str(diagnostics),
+            "--version", version,
+            "--root", str(self.root),
+            "--graph-root", str(self.root),
+            "--commit-sha", candidate_commit,
+            "--tag", f"v{version}",
+            "--run-id", "42",
+            "--workflow-ref", "Hexalith/Hexalith.FrontComposer/.github/workflows/release.yml@refs/heads/main",
+            "--sbom-hash", hashlib.sha256(sbom.read_bytes()).hexdigest(),
+            "--benchmark-summary-hash", "f" * 64,
+        )
+        return {
+            "base_commit": base_commit,
+            "base_cmd": base_cmd,
+            "candidate_commit": candidate_commit,
+            "diagnostics": diagnostics,
+            "evaluator_path": evaluator_path,
+            "handoff_path": handoff_path,
+            "handoff_payload": handoff_payload,
+            "output": output,
+            "policy": policy,
+            "policy_projection": policy_projection,
+            "release_evaluator": release_evaluator,
+            "source_proof_path": source_proof_path,
+        }
+
+    def test_prepare_manifest_ci_handoff_translates_to_v3_and_seals_cleanly(self) -> None:
+        fixture = self._prepare_handoff_cli_fixture()
+        handoff_path = fixture["handoff_path"]
+        evaluator_path = fixture["evaluator_path"]
+        output = fixture["output"]
+        diagnostics = fixture["diagnostics"]
+
+        result = _run(
+            *fixture["base_cmd"],
+            "--ci-handoff", str(handoff_path),
+            "--release-evaluator", str(evaluator_path),
+            "--builds-execution-sha", self.builds_commit,
+            cwd=REPOSITORY_ROOT,
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertFalse(diagnostics.exists())
+        manifest = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(HELPER.CURRENT_MANIFEST_SCHEMA, manifest["manifest_schema"])
+        self.assertEqual({"run", "evidence_sha256"}, set(manifest["workflow_provenance"]["ci"]))
+        self.assertEqual(
+            {"caller", "reusable", "builds_execution_sha"},
+            set(manifest["workflow_provenance"]["release"]),
+        )
+        self.assertEqual(
+            hashlib.sha256(handoff_path.read_bytes()).hexdigest(),
+            manifest["workflow_provenance"]["ci"]["evidence_sha256"],
+        )
+
+        sealed = self.root / "release-evidence/handoff-sealed-manifest.json"
+        seal = _run(
+            "python3",
+            str(REPOSITORY_ROOT / "eng/release_evidence.py"),
+            "seal-manifest",
+            "--manifest", str(output),
+            "--output", str(sealed),
+            cwd=REPOSITORY_ROOT,
+        )
+        self.assertEqual(0, seal.returncode, seal.stdout + seal.stderr)
+        offline = _run(
+            "python3",
+            str(REPOSITORY_ROOT / "eng/release_evidence.py"),
+            "verify-manifest",
+            "--manifest", str(sealed),
+            "--no-root",
+            cwd=REPOSITORY_ROOT,
+        )
+        self.assertEqual(0, offline.returncode, offline.stdout + offline.stderr)
+
+        staged = self.root / "release-evidence/dependency-release-source.json"
+        staged.write_bytes(handoff_path.read_bytes())
+        live = _run(
+            "python3",
+            str(REPOSITORY_ROOT / "eng/release_evidence.py"),
+            "verify-manifest",
+            "--manifest", str(sealed),
+            "--root", str(self.root),
+            "--graph-root", str(self.root),
+            cwd=REPOSITORY_ROOT,
+        )
+        self.assertEqual(0, live.returncode, live.stdout + live.stderr)
+
+    def test_prepare_manifest_ci_handoff_fails_closed_without_emitting_v2_provenance(self) -> None:
+        fixture = self._prepare_handoff_cli_fixture()
+        handoff_path = fixture["handoff_path"]
+        evaluator_path = fixture["evaluator_path"]
+        source_proof_path = fixture["source_proof_path"]
+        output = fixture["output"]
+        diagnostics = fixture["diagnostics"]
+        sealed = self.root / "release-evidence/rejected-sealed-manifest.json"
+
+        cases = (
+            (
+                "legacy_handoff_without_builds_execution_sha",
+                ("--ci-handoff", str(handoff_path), "--release-evaluator", str(evaluator_path)),
+                "builds-execution-sha is required with authenticated CI handoff evidence",
+            ),
+            (
+                "handoff_without_release_evaluator",
+                ("--ci-handoff", str(handoff_path), "--builds-execution-sha", self.builds_commit),
+                "active-policy-authorized Release evaluator evidence is required",
+            ),
+            (
+                "source_proof_combined_with_ci_handoff",
+                (
+                    "--source-proof", str(source_proof_path),
+                    "--ci-handoff", str(handoff_path),
+                    "--builds-execution-sha", self.builds_commit,
+                ),
+                "--source-proof cannot be combined with --ci-handoff or --release-evaluator",
+            ),
+            (
+                "source_proof_combined_with_release_evaluator",
+                (
+                    "--source-proof", str(source_proof_path),
+                    "--release-evaluator", str(evaluator_path),
+                    "--builds-execution-sha", self.builds_commit,
+                ),
+                "--source-proof cannot be combined with --ci-handoff or --release-evaluator",
+            ),
+            (
+                "source_proof_combined_with_both_handoff_flags",
+                (
+                    "--source-proof", str(source_proof_path),
+                    "--ci-handoff", str(handoff_path),
+                    "--release-evaluator", str(evaluator_path),
+                    "--builds-execution-sha", self.builds_commit,
+                ),
+                "--source-proof cannot be combined with --ci-handoff or --release-evaluator",
+            ),
+        )
+        for name, extra_args, expected_diagnostic in cases:
+            with self.subTest(case=name):
+                diagnostics.unlink(missing_ok=True)
+                sealed.unlink(missing_ok=True)
+                result = _run(*fixture["base_cmd"], *extra_args, cwd=REPOSITORY_ROOT)
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                diag_payload = json.loads(diagnostics.read_text(encoding="utf-8"))
+                self.assertTrue(
+                    any(expected_diagnostic in item for item in diag_payload["diagnostics"]),
+                    diag_payload,
+                )
+                manifest = json.loads(output.read_text(encoding="utf-8"))
+                self.assertEqual(HELPER.CURRENT_MANIFEST_SCHEMA, manifest["manifest_schema"])
+                self.assertIsNone(manifest["workflow_provenance"])
+                seal = _run(
+                    "python3",
+                    str(REPOSITORY_ROOT / "eng/release_evidence.py"),
+                    "seal-manifest",
+                    "--manifest", str(output),
+                    "--output", str(sealed),
+                    cwd=REPOSITORY_ROOT,
+                )
+                self.assertEqual(1, seal.returncode, seal.stdout + seal.stderr)
+                self.assertFalse(sealed.exists())
+
+        # Modify committed .github/workflows/ci.yml on a new candidate commit while keeping
+        # the prior CI evaluator authorized in the active policy and referenced in the handoff.
+        (self.root / HELPER.CI_WORKFLOW_PATH).write_bytes(b"name: modified candidate CI\n")
+        self._git("add", HELPER.CI_WORKFLOW_PATH)
+        self._git("commit", "-q", "-m", "test: drift committed CI caller workflow")
+        drifted_commit = self._git("rev-parse", "HEAD").stdout.strip()
+        engine = HELPER._load_dependency_graph_engine()
+        drifted_graph = engine.collect_graph(
+            self.root, ROOT_IDENTITY, drifted_commit, fixture["policy"], event_base=fixture["base_commit"],
+        )
+        drifted_handoff = copy.deepcopy(fixture["handoff_payload"])
+        drifted_handoff["run"]["candidate"] = drifted_commit
+        drifted_handoff["revisions"]["candidate"] = drifted_commit
+        drifted_handoff["dependency_graph"] = drifted_graph
+        drifted_handoff["evaluator"]["caller"]["commit"] = drifted_commit
+        drifted_handoff["evaluator"]["definition_digest"] = HELPER.canonical_sha256(
+            {key: drifted_handoff["evaluator"][key] for key in ("caller", "reusable", "actions")}
+        )
+        drifted_evaluator = copy.deepcopy(fixture["release_evaluator"])
+        drifted_evaluator["caller"]["commit"] = drifted_commit
+        drifted_evaluator["definition_digest"] = HELPER.canonical_sha256(
+            {key: drifted_evaluator[key] for key in ("caller", "reusable", "actions")}
+        )
+        _write_json(handoff_path, drifted_handoff)
+        _write_json(evaluator_path, drifted_evaluator)
+        drifted_cmd = list(fixture["base_cmd"])
+        commit_idx = drifted_cmd.index("--commit-sha")
+        drifted_cmd[commit_idx + 1] = drifted_commit
+
+        diagnostics.unlink(missing_ok=True)
+        sealed.unlink(missing_ok=True)
+        drifted_result = _run(
+            *drifted_cmd,
+            "--ci-handoff", str(handoff_path),
+            "--release-evaluator", str(evaluator_path),
+            "--builds-execution-sha", self.builds_commit,
+            cwd=REPOSITORY_ROOT,
+        )
+        self.assertEqual(1, drifted_result.returncode, drifted_result.stdout + drifted_result.stderr)
+        diag_payload = json.loads(diagnostics.read_text(encoding="utf-8"))
+        self.assertTrue(
+            any("CI handoff evaluator caller hash differs from committed candidate workflow" in item
+                for item in diag_payload["diagnostics"]),
+            diag_payload,
+        )
+        manifest = json.loads(output.read_text(encoding="utf-8"))
+        self.assertIsNone(manifest["workflow_provenance"])
+        seal = _run(
+            "python3",
+            str(REPOSITORY_ROOT / "eng/release_evidence.py"),
+            "seal-manifest",
+            "--manifest", str(output),
+            "--output", str(sealed),
+            cwd=REPOSITORY_ROOT,
+        )
+        self.assertEqual(1, seal.returncode, seal.stdout + seal.stderr)
+        self.assertFalse(sealed.exists())
+
     def test_source_provenance_rejects_unresolvable_execution_commit(self) -> None:
         proof = {"run": self.handoff["run"]}
         with self.assertRaisesRegex(ValueError, "cannot resolve exact Builds execution commit"):

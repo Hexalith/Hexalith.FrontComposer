@@ -7148,7 +7148,8 @@ origin: migrated from legacy ledger ("Deferred from: remove-author-signing-requi
 location: eng/release_evidence.py
 source_spec: `_bmad-output/implementation-artifacts/spec-remove-author-signing-requirement.md`
 reason: summary: Retire or translate the obsolete legacy `--ci-handoff` prepare-manifest route so it cannot emit v3 with v2 provenance. evidence: `eng/release_evidence.py` still accepts `--ci-handoff` plus `--release-evaluator`, builds legacy evaluator provenance, and always emits schema v3; sealing then rejects that mismatched shape. Production uses the exact-source proof route, and the defect predates the signing removal.
-status: open
+status: done 2026-12-07
+resolution: Enforced mutually exclusive provenance modes and committed CI caller verification in `eng/release_evidence.py` (`4.4.9`), confirming `--ci-handoff` translates to sealable v3 exact-source provenance and fails closed without emitting v2 provenance; verified via `tests/eng/test_release_evidence_v2.py` and Release governance suites.
 
 ### DW-1738: Publish and checksum the attestation-unavailable fallback explanation as durable GitHub Release evidence.
 

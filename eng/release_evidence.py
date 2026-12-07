@@ -48,7 +48,8 @@ from typing import Any, NamedTuple
 # 4.4.6: report per-package filesystem failures during sealed artifact verification.
 # 4.4.7: require the selected attestation bundle to be covered by the redaction scan.
 # 4.4.8: stabilize date-only fallback diagnostics across Python versions.
-__version__ = "4.4.8"
+# 4.4.9: enforce single provenance mode and committed CI caller verification in prepare-manifest.
+__version__ = "4.4.9"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -790,6 +791,7 @@ def _workflow_provenance(
     handoff_sha256: str,
     release_evaluator: dict[str, Any],
 ) -> dict[str, Any]:
+    """Build historical v2 evaluator provenance for audit fixtures; v3 uses _current_workflow_provenance."""
     ci_evaluator = handoff["evaluator"]
     run = handoff["run"]
     ci = {
@@ -3369,11 +3371,15 @@ def prepare_manifest(args: argparse.Namespace) -> int:
         diagnostics.append("commit_sha must be an explicit lowercase 40-hex Git SHA-1; the local sentinel is forbidden")
     elif not graph_root.is_dir():
         diagnostics.append("--graph-root must be an existing directory")
-    if not args.source_proof and not args.ci_handoff:
-        diagnostics.append("authenticated dependency-release CI handoff evidence is required")
-    if not args.source_proof and not args.release_evaluator:
-        diagnostics.append("active-policy-authorized Release evaluator evidence is required")
-    if args.source_proof and _valid_commit(commit_sha) and graph_root.is_dir():
+    has_handoff_inputs = bool(args.ci_handoff or args.release_evaluator)
+    if args.source_proof and has_handoff_inputs:
+        diagnostics.append("--source-proof cannot be combined with --ci-handoff or --release-evaluator")
+    elif not args.source_proof:
+        if not args.ci_handoff:
+            diagnostics.append("authenticated dependency-release CI handoff evidence is required")
+        if not args.release_evaluator:
+            diagnostics.append("active-policy-authorized Release evaluator evidence is required")
+    if args.source_proof and not has_handoff_inputs and _valid_commit(commit_sha) and graph_root.is_dir():
         try:
             proof_raw, proof_value = _read_bounded_strict_json(
                 args.source_proof,
@@ -3399,7 +3405,7 @@ def prepare_manifest(args: argparse.Namespace) -> int:
             diagnostics.append(f"exact-source provenance preparation failed: {sanitize(exc)}")
         except Exception as exc:
             diagnostics.append(f"exact-source provenance preparation failed: {sanitize(exc)}")
-    if args.ci_handoff and args.release_evaluator and _valid_commit(commit_sha) and graph_root.is_dir():
+    elif not args.source_proof and args.ci_handoff and args.release_evaluator and _valid_commit(commit_sha) and graph_root.is_dir():
         try:
             handoff_raw, handoff_value = _read_bounded_strict_json(
                 args.ci_handoff,
@@ -3437,6 +3443,11 @@ def prepare_manifest(args: argparse.Namespace) -> int:
                 _, policy = _load_active_policy(graph_root, projection)
                 provenance_diagnostics.extend(_evaluator_authorization_diagnostics(policy, ci_evaluator, "ci"))
                 provenance_diagnostics.extend(_evaluator_authorization_diagnostics(policy, release_evaluator, "release"))
+                ci_caller_bytes = _exact_workflow_bytes(graph_root, commit_sha, CI_WORKFLOW_PATH)
+                if hashlib.sha256(ci_caller_bytes).hexdigest() != ci_evaluator["caller"]["blob_sha256"]:
+                    provenance_diagnostics.append(
+                        f"CI handoff evaluator caller hash differs from committed candidate workflow {commit_sha}:{CI_WORKFLOW_PATH}"
+                    )
                 engine = _load_dependency_graph_engine()
                 root_identity = handoff["dependency_graph"]["root"]["repository"]
                 recomputed_graph = engine.collect_graph(graph_root, root_identity, commit_sha, policy, event_base=projection["commit"])
