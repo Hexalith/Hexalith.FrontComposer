@@ -3656,5 +3656,400 @@ class TestCountCrossCheckTests(unittest.TestCase):
                     )
 
 
+class PartialPublishRecoveryResumeTests(unittest.TestCase):
+    """DW-1477: partial -> recovered -> ready publish-resume with explicit re-affirmed approval."""
+
+    @staticmethod
+    def _base_evidence() -> dict:
+        fixtures = REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json"
+        return copy.deepcopy(json.loads(fixtures.read_text(encoding="utf-8"))["base_evidence"])
+
+    @staticmethod
+    def _approved_fallback_case() -> dict:
+        fixtures = REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json"
+        payload = json.loads(fixtures.read_text(encoding="utf-8"))
+        base = payload["base_evidence"]
+        fallback_case = next(c for c in payload["cases"] if c["name"] == "approved-fallback")
+        return HELPER.deep_merge(base, fallback_case["override"])
+
+    def test_classify_context_partial_publish_state_transitions(self) -> None:
+        trusted_ctx = {
+            "dry_run": False,
+            "event_name": "workflow_dispatch",
+            "from_fork": False,
+            "partial_publish_state": "recovered",
+            "ref": "refs/heads/main",
+            "ref_protected": True,
+            "run_attempt": 1,
+        }
+
+        unreaffirmed = HELPER.classify_context(trusted_ctx)
+        self.assertEqual("rerun-review", unreaffirmed.context_class)
+        self.assertFalse(unreaffirmed.recovery_resume)
+        self.assertTrue(unreaffirmed.awaiting_recovery_reaffirmation)
+
+        non_bool_truthy = HELPER.classify_context(trusted_ctx, approval_reaffirmed="true")  # type: ignore[arg-type]
+        self.assertEqual("rerun-review", non_bool_truthy.context_class)
+        self.assertFalse(non_bool_truthy.recovery_resume)
+        self.assertTrue(non_bool_truthy.awaiting_recovery_reaffirmation)
+
+        resumed = HELPER.classify_context(trusted_ctx, approval_reaffirmed=True)
+        self.assertEqual("trusted-main-or-release", resumed.context_class)
+        self.assertTrue(resumed.recovery_resume)
+        self.assertFalse(resumed.awaiting_recovery_reaffirmation)
+
+        for blocked_state in ("partial", "full"):
+            with self.subTest(partial_publish_state=blocked_state):
+                ctx = HELPER.classify_context(
+                    {**trusted_ctx, "partial_publish_state": blocked_state},
+                    approval_reaffirmed=True,
+                )
+                self.assertEqual("rerun-review", ctx.context_class)
+                self.assertFalse(ctx.recovery_resume)
+                self.assertFalse(ctx.awaiting_recovery_reaffirmation)
+
+        rerun_attempt = HELPER.classify_context(
+            {**trusted_ctx, "run_attempt": 2},
+            approval_reaffirmed=True,
+        )
+        self.assertEqual("rerun-review", rerun_attempt.context_class)
+        self.assertFalse(rerun_attempt.recovery_resume)
+        self.assertFalse(rerun_attempt.awaiting_recovery_reaffirmation)
+
+        for label, overrides, expected_class in (
+            ("fork-pr", {"from_fork": True}, "fork-pr"),
+            ("pull-request", {"event_name": "pull_request", "ref": "refs/pull/1/merge", "ref_protected": False}, "pr-same-repo"),
+            ("local", {"event_name": "local", "ref": "local", "ref_protected": False}, "local-candidate"),
+            ("dry-run", {"dry_run": True}, "local-candidate"),
+            ("unprotected-branch", {"ref": "refs/heads/feature", "ref_protected": False}, "local-candidate"),
+        ):
+            with self.subTest(untrusted=label):
+                ctx = HELPER.classify_context({**trusted_ctx, **overrides}, approval_reaffirmed=True)
+                self.assertEqual(expected_class, ctx.context_class)
+                self.assertFalse(ctx.recovery_resume)
+
+    def test_recovered_without_valid_reaffirmed_approval_fails_closed(self) -> None:
+        base = self._base_evidence()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            cases = (
+                ("omitted-reaffirmed", {}),
+                ("false-reaffirmed", {"reaffirmed": False}),
+                ("string-true-reaffirmed", {"reaffirmed": "true"}),
+                ("int-one-reaffirmed", {"reaffirmed": 1}),
+                ("approved-false-with-reaffirmed-true", {"approved": False, "reaffirmed": True}),
+                ("string-approved-with-reaffirmed-true", {"approved": "true", "reaffirmed": True}),
+                ("missing-approver-with-reaffirmed-true", {"approver": "", "reaffirmed": True}),
+                ("whitespace-approver-with-reaffirmed-true", {"approver": "   ", "reaffirmed": True}),
+            )
+            for label, approval_override in cases:
+                with self.subTest(case=label):
+                    evidence = HELPER.deep_merge(
+                        base,
+                        {
+                            "approval": approval_override,
+                            "context": {"partial_publish_state": "recovered"},
+                        },
+                    )
+                    decision = HELPER.classify_release_payload(evidence, root, verify_drift=False)
+                    self.assertEqual("rerun-review", decision["context_class"], decision)
+                    self.assertEqual("blocked", decision["classification"], decision)
+                    self.assertIs(decision["publish_authorized"], False)
+                    self.assertIn(
+                        "recovered partial publish requires re-affirmed release-owner approval before publish resume",
+                        decision["grouped_reasons"]["blocking"],
+                    )
+                    self.assertIn("re-affirmed", decision["next_owner_action"])
+                    if label in ("string-true-reaffirmed", "int-one-reaffirmed"):
+                        self.assertIs(decision["approval"]["reaffirmed"], False)
+                        self.assertTrue(
+                            any("approval.reaffirmed must be a JSON boolean" in b for b in decision["grouped_reasons"]["blocking"]),
+                            decision["grouped_reasons"]["blocking"],
+                        )
+
+    def test_partial_to_recovered_to_ready_transition_succeeds_with_reaffirmed_approval(self) -> None:
+        base = self._base_evidence()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+
+            # 1. partial -> rerun-review / blocked
+            partial_decision = HELPER.classify_release_payload(
+                HELPER.deep_merge(base, {"context": {"partial_publish_state": "partial"}}),
+                root,
+                verify_drift=False,
+            )
+            self.assertEqual("rerun-review", partial_decision["context_class"])
+            self.assertEqual("blocked", partial_decision["classification"])
+            self.assertIs(partial_decision["publish_authorized"], False)
+
+            # 2. recovered without re-affirmation -> rerun-review / blocked
+            recovered_unreaffirmed = HELPER.classify_release_payload(
+                HELPER.deep_merge(base, {"context": {"partial_publish_state": "recovered"}}),
+                root,
+                verify_drift=False,
+            )
+            self.assertEqual("rerun-review", recovered_unreaffirmed["context_class"])
+            self.assertEqual("blocked", recovered_unreaffirmed["classification"])
+            self.assertIs(recovered_unreaffirmed["publish_authorized"], False)
+
+            # 3. recovered with explicit re-affirmed approval -> trusted-main-or-release / ready
+            resumed = HELPER.classify_release_payload(
+                HELPER.deep_merge(
+                    base,
+                    {
+                        "approval": {"reaffirmed": True},
+                        "context": {"partial_publish_state": "recovered"},
+                    },
+                ),
+                root,
+                verify_drift=False,
+            )
+            self.assertEqual("trusted-main-or-release", resumed["context_class"], resumed)
+            self.assertEqual("ready", resumed["classification"], resumed)
+            self.assertIs(resumed["publish_authorized"], True)
+            self.assertIs(resumed["approval"]["reaffirmed"], True)
+            self.assertEqual([], resumed["grouped_reasons"]["blocking"])
+            self.assertIn("publish-resume", resumed["next_owner_action"])
+            self.assertIn("re-affirmed", resumed["next_owner_action"])
+
+            # 4. recovered + re-affirmed + approved-unsupported fallback -> fallback-approved
+            fallback_evidence = HELPER.deep_merge(
+                self._approved_fallback_case(),
+                {
+                    "approval": {"reaffirmed": True},
+                    "context": {"partial_publish_state": "recovered"},
+                },
+            )
+            fallback_resumed = HELPER.classify_release_payload(fallback_evidence, root, verify_drift=False)
+            self.assertEqual("trusted-main-or-release", fallback_resumed["context_class"], fallback_resumed)
+            self.assertEqual("fallback-approved", fallback_resumed["classification"], fallback_resumed)
+            self.assertIs(fallback_resumed["publish_authorized"], True)
+            self.assertIn("approved fallback", fallback_resumed["next_owner_action"])
+            self.assertIn("publish-resume", fallback_resumed["next_owner_action"])
+
+    def test_recovered_with_reaffirmed_approval_cannot_bypass_release_gates(self) -> None:
+        base = self._base_evidence()
+        fallback_base = self._approved_fallback_case()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            gate_failures = (
+                ("zero-tests", base, {"checks": {"test_count": 0}}, "trusted-main-or-release"),
+                ("missing-trx", base, {"checks": {"trx_present": False}}, "trusted-main-or-release"),
+                ("definition-drift", base, {"checks": {"release_definition_drift": True}}, "trusted-main-or-release"),
+                ("post-seal-mutation", base, {"checks": {"post_seal_artifact_mutation": True}}, "trusted-main-or-release"),
+                ("concurrent-same-version", base, {"checks": {"concurrent_same_version": True}}, "trusted-main-or-release"),
+                ("redaction-failed", base, {"checks": {"redaction_status": "failed"}}, "trusted-main-or-release"),
+                ("bad-manifest-seal", base, {"manifest": {"seal": {"hash": "0" * 64}}}, "trusted-main-or-release"),
+                ("expired-fallback", fallback_base, {"attestation": {"fallback": {"expires_at": "2026-05-20T00:00:00Z"}}}, "trusted-main-or-release"),
+                ("drifted-fallback-digest", fallback_base, {"attestation": {"fallback": {"approved_against_fingerprints_sha256": "1" * 64}}}, "trusted-main-or-release"),
+                ("rerun-attempt-2", base, {"context": {"run_attempt": 2}}, "rerun-review"),
+                ("dry-run-cannot-authorize", base, {"context": {"dry_run": True}}, "local-candidate"),
+            )
+            for label, seed, failure_override, expected_context in gate_failures:
+                with self.subTest(gate=label):
+                    evidence = HELPER.deep_merge(
+                        seed,
+                        HELPER.deep_merge(
+                            {
+                                "approval": {"reaffirmed": True},
+                                "context": {"partial_publish_state": "recovered"},
+                            },
+                            failure_override,
+                        ),
+                    )
+                    decision = HELPER.classify_release_payload(evidence, root, verify_drift=False)
+                    self.assertEqual(expected_context, decision["context_class"], decision)
+                    self.assertIs(decision["publish_authorized"], False, decision)
+                    if label != "dry-run-cannot-authorize":
+                        self.assertEqual("blocked", decision["classification"], decision)
+                        self.assertTrue(decision["grouped_reasons"]["blocking"], decision)
+                        self.assertNotIn("may proceed", decision["next_owner_action"])
+
+    def test_partial_and_full_states_fail_closed_even_with_reaffirmed_approval(self) -> None:
+        base = self._base_evidence()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for state in ("partial", "full"):
+                with self.subTest(partial_publish_state=state):
+                    evidence = HELPER.deep_merge(
+                        base,
+                        {
+                            "approval": {"reaffirmed": True},
+                            "context": {"partial_publish_state": state},
+                        },
+                    )
+                    decision = HELPER.classify_release_payload(evidence, root, verify_drift=False)
+                    self.assertEqual("rerun-review", decision["context_class"], decision)
+                    self.assertEqual("blocked", decision["classification"], decision)
+                    self.assertIs(decision["publish_authorized"], False)
+                    self.assertIn("create a fresh dispatch or new tag", decision["next_owner_action"])
+
+    def test_classify_release_cli_supports_recovered_resume_and_rejects_invalid_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work_root = pathlib.Path(tmp)
+            stage = _run(
+                "python3",
+                str(REPOSITORY_ROOT / "tests/ci-governance/stage_release_state.py"),
+                "evidence",
+                str(REPOSITORY_ROOT),
+                str(work_root),
+                cwd=REPOSITORY_ROOT,
+            )
+            self.assertEqual(0, stage.returncode, stage.stderr)
+            staged = json.loads((work_root / "evidence.json").read_text(encoding="utf-8"))
+            evidence_dir = work_root / "release-evidence"
+            manifest_path = evidence_dir / "sealed-manifest.json"
+            _write_json(manifest_path, staged["manifest"])
+            _write_json(evidence_dir / "package-inventory.json", {"status": "valid"})
+            _write_json(evidence_dir / "release-verification.json", {"status": "valid"})
+            test_results_path = evidence_dir / "test-results.json"
+            _write_json(test_results_path, {"status": "valid", "test_count": 42, "trx_present": True})
+            output = work_root / "readiness.json"
+            common_cli = [
+                "python3",
+                str(REPOSITORY_ROOT / "eng/release_evidence.py"),
+                "classify-release",
+                "--root", str(work_root),
+                "--evidence-root", str(work_root / "release-evidence"),
+                "--manifest", str(manifest_path),
+                "--test-results", str(test_results_path),
+                "--output", str(output),
+                "--event-name", "workflow_dispatch",
+                "--ref", "refs/heads/main",
+                "--ref-protected", "true",
+                "--dry-run", "false",
+                "--concurrent-same-version", "false",
+                "--semantic-release-state", "matches",
+                "--owner-approved", "true",
+                "--approver", "release-owner",
+                "--approval-mechanism", "workflow_dispatch exact-source gate plus protected production environment approval",
+                "--attestation-status", staged["attestation"]["status"],
+                "--require-publishable",
+            ]
+            if staged["attestation"]["status"] == "approved-unsupported":
+                fb = staged["attestation"]["fallback"]
+                common_cli.extend([
+                    "--fallback-approver", fb["approver"],
+                    "--fallback-approved-at", fb["approved_at"],
+                    "--fallback-expires-at", fb["expires_at"],
+                    "--fallback-approved-against-fingerprints-sha256", fb["approved_against_fingerprints_sha256"],
+                    "--fallback-evidence", fb["evidence"],
+                    "--fallback-scope", fb["scope"],
+                ])
+
+            # Without --approval-reaffirmed: fails closed (exit 1, rerun-review)
+            blocked_run = _run(*common_cli, "--partial-publish-state", "recovered", cwd=REPOSITORY_ROOT)
+            self.assertEqual(1, blocked_run.returncode, blocked_run.stderr)
+            blocked_decision = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual("rerun-review", blocked_decision["context_class"])
+            self.assertEqual("blocked", blocked_decision["classification"])
+            self.assertIs(blocked_decision["publish_authorized"], False)
+            self.assertIs(blocked_decision["approval"]["reaffirmed"], False)
+
+            # With --approval-reaffirmed true: exits 0 and authorizes publish-resume
+            resumed_run = _run(
+                *common_cli,
+                "--partial-publish-state", "recovered",
+                "--approval-reaffirmed", "true",
+                cwd=REPOSITORY_ROOT,
+            )
+            self.assertEqual(0, resumed_run.returncode, resumed_run.stderr)
+            resumed_decision = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual("trusted-main-or-release", resumed_decision["context_class"])
+            self.assertIn(resumed_decision["classification"], {"ready", "fallback-approved"})
+            self.assertIs(resumed_decision["publish_authorized"], True)
+            self.assertIs(resumed_decision["approval"]["reaffirmed"], True)
+            self.assertIn("publish-resume", resumed_decision["next_owner_action"])
+            self.assertEqual(HELPER.__version__, resumed_decision["helper_version"]["version"])
+
+            # Via RELEASE_APPROVAL_REAFFIRMED=true environment variable
+            env_with_reaffirm = {**os.environ, "RELEASE_APPROVAL_REAFFIRMED": "true"}
+            env_run = subprocess.run(
+                [*common_cli, "--partial-publish-state", "recovered"],
+                cwd=REPOSITORY_ROOT,
+                env=env_with_reaffirm,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(0, env_run.returncode, env_run.stderr)
+            env_decision = json.loads(output.read_text(encoding="utf-8"))
+            self.assertIs(env_decision["publish_authorized"], True)
+            self.assertIs(env_decision["approval"]["reaffirmed"], True)
+
+            # Partial state with --approval-reaffirmed true: still blocked (exit 1)
+            partial_run = _run(
+                *common_cli,
+                "--partial-publish-state", "partial",
+                "--approval-reaffirmed", "true",
+                cwd=REPOSITORY_ROOT,
+            )
+            self.assertEqual(1, partial_run.returncode, partial_run.stderr)
+            partial_decision = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual("rerun-review", partial_decision["context_class"])
+            self.assertIs(partial_decision["publish_authorized"], False)
+
+            # Invalid CLI boolean for --approval-reaffirmed: exit 2 and fail closed
+            invalid_flag = _run(
+                *common_cli,
+                "--partial-publish-state", "recovered",
+                "--approval-reaffirmed", "yes",
+                cwd=REPOSITORY_ROOT,
+            )
+            self.assertEqual(2, invalid_flag.returncode, invalid_flag.stderr)
+            self.assertIn("invalid --approval-reaffirmed", invalid_flag.stderr)
+            invalid_decision = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual("blocked", invalid_decision["classification"])
+            self.assertIs(invalid_decision["publish_authorized"], False)
+
+    def test_incident_recovered_guidance_matrix_contract_and_fixtures(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            manifest = root / "manifest.json"
+            incident_out = root / "incident.json"
+            fixtures_out = root / "fixtures.json"
+            _write_json(manifest, {"seal": {"algorithm": "sha256", "hash": "a" * 64}})
+
+            recovered_incident = _run(
+                "python3",
+                str(REPOSITORY_ROOT / "eng/release_evidence.py"),
+                "partial-publish-incident",
+                "--manifest", str(manifest),
+                "--output", str(incident_out),
+                "--phase", "package-push",
+                "--classification", "recovered",
+                "--tag", "v1.2.3",
+                cwd=REPOSITORY_ROOT,
+            )
+            self.assertEqual(0, recovered_incident.returncode, recovered_incident.stderr)
+            incident_payload = json.loads(incident_out.read_text(encoding="utf-8"))
+            self.assertEqual("recovered", incident_payload["classification"])
+            self.assertIn("re-affirm", incident_payload["next_owner_action"])
+            self.assertIn("resume publishing", incident_payload["next_owner_action"])
+
+            recovery_row = next(
+                row for row in HELPER.APPROVAL_MATRIX if row["action"] == "partial-publish-recovery"
+            )
+            self.assertIn("approval.reaffirmed", recovery_row["mechanism_inputs"])
+
+            fixtures_run = _run(
+                "python3",
+                str(REPOSITORY_ROOT / "eng/release_evidence.py"),
+                "classify-fixtures",
+                "--root", str(REPOSITORY_ROOT),
+                "--fixtures", str(REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json"),
+                "--output", str(fixtures_out),
+                cwd=REPOSITORY_ROOT,
+            )
+            self.assertEqual(0, fixtures_run.returncode, fixtures_run.stderr)
+            fixtures_report = json.loads(fixtures_out.read_text(encoding="utf-8"))
+            self.assertEqual("valid", fixtures_report["status"], fixtures_report["diagnostics"])
+            by_name = {item["name"]: item for item in fixtures_report["results"]}
+            self.assertEqual("ready", by_name["partial-publish-state-recovered-reaffirmed"]["classification"])
+            self.assertIs(by_name["partial-publish-state-recovered-reaffirmed"]["publish_authorized"], True)
+            self.assertEqual("rerun-review", by_name["partial-publish-state-recovered"]["context_class"])
+            self.assertIs(by_name["partial-publish-state-recovered"]["publish_authorized"], False)
+
+
 if __name__ == "__main__":
     unittest.main()

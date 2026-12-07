@@ -50,7 +50,8 @@ from typing import Any, NamedTuple
 # 4.4.8: stabilize date-only fallback diagnostics across Python versions.
 # 4.4.9: enforce single provenance mode and committed CI caller verification in prepare-manifest.
 # 4.4.10: cross-check manifest test_count against test_payload and checks test_count.
-__version__ = "4.4.10"
+# 4.5.0: support publish-resume for partial_publish_state=recovered with explicit re-affirmed owner approval (DW-1477).
+__version__ = "4.5.0"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -288,9 +289,14 @@ APPROVAL_MATRIX = [
         "action": "partial-publish-recovery",
         "gate_id": "partial-publish-recovery",
         "owner": "release-owner",
-        "mechanism": "manual owner review of partial-publish-incident.json plus a fresh exact-source dispatch and production approval",
-        "mechanism_inputs": ["partial_publish_incident_review", "new workflow_dispatch", "environment:production"],
-        "evidence": "partial-publish-incident.json (failed_phase != none) plus reconciled NuGet/symbol state",
+        "mechanism": "manual owner review of partial-publish-incident.json plus a fresh exact-source dispatch, production approval, and re-affirmed release-owner approval",
+        "mechanism_inputs": [
+            "partial_publish_incident_review",
+            "new workflow_dispatch",
+            "environment:production",
+            "approval.reaffirmed",
+        ],
+        "evidence": "partial-publish-incident.json (failed_phase != none) plus reconciled NuGet/symbol state and approval.reaffirmed=true with partial_publish_state=recovered",
         "effect": "blocking",
         "fallback_action": None,
     },
@@ -2347,9 +2353,16 @@ class _ReleaseContext(NamedTuple):
     context_class: str
     dry_run: bool | None
     diagnostics: tuple[str, ...]
+    partial_publish_state: str = "none"
+    recovery_resume: bool = False
+    awaiting_recovery_reaffirmation: bool = False
 
 
-def classify_context(context: dict[str, Any]) -> _ReleaseContext:
+def classify_context(
+    context: dict[str, Any],
+    *,
+    approval_reaffirmed: bool = False,
+) -> _ReleaseContext:
     """Classify a release context and preserve invalid dry-run flags as None."""
     diagnostics: list[str] = []
     event_name = str(context.get("event_name", "local"))
@@ -2376,10 +2389,24 @@ def classify_context(context: dict[str, Any]) -> _ReleaseContext:
         # Default to "none" + emit diagnostic. Earlier code coerced to "partial" which
         # silently misclassified successful publishes as partial recoveries.
         partial_publish = "none"
+    # DW-1477: strict identity check so non-boolean truthy inputs cannot authorize
+    # the partial -> recovered -> ready publish-resume transition.
+    reaffirmed = approval_reaffirmed is True
+    trusted_event = event_name in {"push", "workflow_dispatch", "workflow_run", "schedule"}
+    trusted_ref = protected or ref in {"refs/heads/main", "main"} or ref.startswith("refs/tags/v")
+    is_trusted_candidate = (
+        dry_run is False
+        and event_name not in {"pull_request", "pull_request_target", "local", ""}
+        and ref != "local"
+        and trusted_event
+        and trusted_ref
+    )
+    recovery_resume = False
+    awaiting_recovery_reaffirmation = False
     # Fork status takes precedence over rerun status: remediation paths differ.
     if from_fork:
         context_class = "fork-pr"
-    elif partial_publish != "none":
+    elif partial_publish in {"partial", "full"}:
         context_class = "rerun-review"
     elif run_attempt > 1:
         if event_name in {"local", ""}:
@@ -2387,15 +2414,25 @@ def classify_context(context: dict[str, Any]) -> _ReleaseContext:
             context_class = "local-candidate"
         else:
             context_class = "rerun-review"
+    elif partial_publish == "recovered" and not reaffirmed:
+        context_class = "rerun-review"
+        awaiting_recovery_reaffirmation = is_trusted_candidate
     elif event_name in {"pull_request", "pull_request_target"}:
         context_class = "pr-same-repo"
     elif dry_run or event_name in {"local", ""} or ref == "local":
         context_class = "local-candidate"
     else:
-        trusted_event = event_name in {"push", "workflow_dispatch", "workflow_run", "schedule"}
-        trusted_ref = protected or ref in {"refs/heads/main", "main"} or ref.startswith("refs/tags/v")
         context_class = "trusted-main-or-release" if trusted_event and trusted_ref else "local-candidate"
-    return _ReleaseContext(context_class, dry_run, tuple(diagnostics))
+        if context_class == "trusted-main-or-release" and dry_run is False and partial_publish == "recovered" and reaffirmed:
+            recovery_resume = True
+    return _ReleaseContext(
+        context_class,
+        dry_run,
+        tuple(diagnostics),
+        partial_publish,
+        recovery_resume,
+        awaiting_recovery_reaffirmation,
+    )
 
 
 def release_definition_fingerprints(root: pathlib.Path) -> dict[str, str]:
@@ -2708,8 +2745,6 @@ def classify_release_payload(
     else:
         manifest = {}
         section_diagnostics.append("manifest section must be an object")
-    release_context = classify_context(context)
-    context_class = release_context.context_class
     blocking: list[str] = []
     fallback_reasons: list[str] = []
     bool_diagnostics: list[str] = []
@@ -2725,6 +2760,22 @@ def classify_release_payload(
     raw_approved = approval.get("approved")
     if raw_approved is not None and not isinstance(raw_approved, bool):
         bool_diagnostics.append(f"approval.approved must be a JSON boolean, not a string; actual={sanitize(raw_approved)}")
+    # DW-1477: `approval.reaffirmed` governs the partial -> recovered -> ready
+    # publish-resume transition. Enforce the same strict JSON-boolean discipline
+    # as `approval.approved`, and fail closed to False on any non-boolean input.
+    raw_reaffirmed = approval.get("reaffirmed")
+    approval_reaffirmed, reaffirmed_diagnostic = parse_approval_bool(raw_reaffirmed, field="approval.reaffirmed")
+    if reaffirmed_diagnostic:
+        bool_diagnostics.append(reaffirmed_diagnostic)
+    if raw_reaffirmed is not None and not isinstance(raw_reaffirmed, bool):
+        bool_diagnostics.append(f"approval.reaffirmed must be a JSON boolean; actual={sanitize(raw_reaffirmed)}")
+        approval_reaffirmed = False
+    approver_raw = approval.get("approver")
+    approver_valid = isinstance(approver_raw, str) and bool(approver_raw.strip())
+    reaffirmed_approval_valid = raw_reaffirmed is True and raw_approved is True and approver_valid
+
+    release_context = classify_context(context, approval_reaffirmed=reaffirmed_approval_valid)
+    context_class = release_context.context_class
     bool_checks: dict[str, bool] = {}
     for key in [
         "dry_run_side_effect_attempt",
@@ -2768,8 +2819,10 @@ def classify_release_payload(
         if context_class != "trusted-main-or-release" else None
     )
     candidate_blocker_index = len(blocking)
-    if not approval_approved or not approval.get("approver"):
+    if not approval_approved or not approver_valid:
         blocking.append("explicit release-owner approval is required before side effects")
+    if release_context.awaiting_recovery_reaffirmation:
+        blocking.append("recovered partial publish requires re-affirmed release-owner approval before publish resume")
 
     for key, expected in BLOCKING_CHECKS.items():
         actual = checks.get(key)
@@ -3042,9 +3095,22 @@ def classify_release_payload(
     dry_run_ready_carve_out = dry_run_carve_out and classification == "ready"
     dry_run_fallback_carve_out = dry_run_carve_out and classification == "fallback-approved"
     publish_authorized = classification in {"ready", "fallback-approved"} and context_class == "trusted-main-or-release" and approval_approved
-    next_action = "publish may proceed with approved owner action" if publish_authorized else "resolve blocking release gates before publishing"
+    if publish_authorized:
+        next_action = (
+            "publish-resume after partial-publish recovery may proceed with re-affirmed owner approval"
+            if release_context.recovery_resume
+            else "publish may proceed with approved owner action"
+        )
+    else:
+        next_action = "resolve blocking release gates before publishing"
     if context_class == "rerun-review":
-        next_action = "rerun-review contexts are never publish-authorized; create a fresh dispatch or new tag to retry"
+        if release_context.awaiting_recovery_reaffirmation:
+            next_action = (
+                "recovered partial publish requires explicit re-affirmed release-owner approval "
+                "to resume publishing, or create a fresh dispatch or new tag"
+            )
+        else:
+            next_action = "rerun-review contexts are never publish-authorized; create a fresh dispatch or new tag to retry"
     elif classification == "blocked" and release_context.dry_run is not True:
         if context_class == "fork-pr":
             next_action = (
@@ -3062,7 +3128,11 @@ def classify_release_payload(
                 "fix any local validation failures before requesting owner-approved validation from a trusted ref"
             )
     if classification == "fallback-approved":
-        next_action = "release owner must consciously accept the approved fallback before publish"
+        next_action = (
+            "release owner must consciously accept the approved fallback before publish-resume after partial-publish recovery"
+            if release_context.recovery_resume
+            else "release owner must consciously accept the approved fallback before publish"
+        )
     if dry_run_ready_carve_out:
         next_action = "dry-run carve-out: classification=ready with publish_authorized=false; merge to trusted-main-or-release to publish"
     elif dry_run_fallback_carve_out:
@@ -3077,6 +3147,7 @@ def classify_release_payload(
             "approved": approval_approved,
             "approver": sanitize(approval.get("approver", "")),
             "mechanism": sanitize(approval.get("mechanism", "")),
+            "reaffirmed": approval_reaffirmed,
         },
         # CR-12-4-D7 (round-5): emit the AC26 approval matrix as a top-level field so
         # consumers can enumerate the seven approval-dependent action types without
@@ -3937,12 +4008,17 @@ def partial_publish_incident(args: argparse.Namespace) -> int:
             "tag": "",
         }
     else:
+        incident_next_action = (
+            "partial publish recovered; re-affirm release-owner approval on a fresh trusted dispatch to resume publishing"
+            if classification == "recovered"
+            else "release owner must reconcile NuGet packages, symbols, tags, changelog, GitHub Release assets, and attestations before retry"
+        )
         payload = {
             "classification": classification,
             "decision_contract": "frontcomposer.partial-publish-incident.v1",
             "failed_phase": phase,
             "manifest_seal": manifest.get("seal", {}) if isinstance(manifest, dict) else {},
-            "next_owner_action": "release owner must reconcile NuGet packages, symbols, tags, changelog, GitHub Release assets, and attestations before retry",
+            "next_owner_action": incident_next_action,
             "run_attempt": run_attempt_value,
             "run_id": sanitize(args.run_id),
             "tag": sanitize(args.tag),
@@ -4145,6 +4221,7 @@ def classify_release(args: argparse.Namespace) -> int:
                 "approved": parse_cli_bool(args.owner_approved, field="owner_approved", approval=True),
                 "approver": args.approver,
                 "mechanism": args.approval_mechanism,
+                "reaffirmed": parse_cli_bool(args.approval_reaffirmed, field="approval_reaffirmed", approval=True),
             },
             "attestation": {
                 "fallback": {
@@ -4480,6 +4557,7 @@ def main() -> int:
     classify.add_argument("--run-attempt", default=os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
     classify.add_argument("--partial-publish-state", default="none")
     classify.add_argument("--owner-approved", default=os.environ.get("RELEASE_OWNER_APPROVED", "false"))
+    classify.add_argument("--approval-reaffirmed", default=os.environ.get("RELEASE_APPROVAL_REAFFIRMED", "false"))
     classify.add_argument("--approver", default=os.environ.get("RELEASE_APPROVER", ""))
     classify.add_argument("--approval-mechanism", default=os.environ.get("RELEASE_APPROVAL_MECHANISM", ""))
     classify.add_argument("--attestation-status", default=os.environ.get("RELEASE_ATTESTATION_STATUS", "approved-unsupported"))

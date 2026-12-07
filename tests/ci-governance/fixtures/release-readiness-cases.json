@@ -1144,6 +1144,63 @@
           }
         }
       }
+    },
+    {
+      "expected_classification": "ready",
+      "expected_context_class": "trusted-main-or-release",
+      "expected_next_owner_action_contains": "publish-resume",
+      "expected_publish_authorized": true,
+      "name": "partial-publish-state-recovered-reaffirmed",
+      "override": {
+        "approval": {
+          "reaffirmed": true
+        },
+        "context": {
+          "partial_publish_state": "recovered"
+        }
+      }
+    },
+    {
+      "expected_classification": "blocked",
+      "expected_context_class": "rerun-review",
+      "expected_publish_authorized": false,
+      "name": "partial-publish-state-partial-reaffirmed-still-blocked",
+      "override": {
+        "approval": {
+          "reaffirmed": true
+        },
+        "context": {
+          "partial_publish_state": "partial"
+        }
+      }
+    },
+    {
+      "expected_classification": "blocked",
+      "expected_context_class": "rerun-review",
+      "expected_publish_authorized": false,
+      "name": "partial-publish-state-full-reaffirmed-still-blocked",
+      "override": {
+        "approval": {
+          "reaffirmed": true
+        },
+        "context": {
+          "partial_publish_state": "full"
+        }
+      }
+    },
+    {
+      "expected_classification": "blocked",
+      "expected_context_class": "rerun-review",
+      "expected_publish_authorized": false,
+      "name": "partial-publish-state-recovered-string-reaffirmed-blocked",
+      "override": {
+        "approval": {
+          "reaffirmed": "true"
+        },
+        "context": {
+          "partial_publish_state": "recovered"
+        }
+      }
     }
   ]
 }
