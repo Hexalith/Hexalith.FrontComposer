@@ -1187,8 +1187,172 @@ public sealed class CiGovernanceTests {
         }
     }
 
+    /// <summary>
+    /// Verifies that every repository GitHub Actions workflow (<c>.yml</c> and <c>.yaml</c>)
+    /// uses root-level submodules only and never enables recursive submodule checkout or updates.
+    /// </summary>
     [Fact]
-    public void Workflows_UseRootLevelSubmodulesOnly() {
+    public void Workflows_UseRootLevelSubmodulesOnly()
+    {
+        string root = RepositoryRoot();
+        string workflowsDirectory = Path.Combine(root, ".github", "workflows");
+        string[] workflows = EnumerateWorkflowFiles(workflowsDirectory);
+        workflows.ShouldNotBeEmpty("the repository must contain GitHub Actions workflow files.");
+
+        string[] violations = FindRecursiveSubmoduleWorkflowViolations(workflowsDirectory);
+        violations.ShouldBeEmpty(string.Join(Environment.NewLine, violations));
+    }
+
+    /// <summary>
+    /// Verifies that workflow discovery includes both <c>.yml</c> and <c>.yaml</c> files
+    /// case-insensitively at the top level while ignoring non-workflow and nested files.
+    /// </summary>
+    [Fact]
+    public void EnumerateWorkflowFiles_MixedExtensionsAndNonWorkflowFiles_ReturnsYmlAndYamlCaseInsensitively()
+    {
+        DirectoryInfo tempDir = Directory.CreateTempSubdirectory("fc-workflows-discovery-");
+        try
+        {
+            File.WriteAllText(Path.Combine(tempDir.FullName, "ci.yml"), "name: CI\n");
+            File.WriteAllText(Path.Combine(tempDir.FullName, "release.yaml"), "name: Release\n");
+            File.WriteAllText(Path.Combine(tempDir.FullName, "NIGHTLY.YML"), "name: Nightly\n");
+            File.WriteAllText(Path.Combine(tempDir.FullName, "DEPLOY.YAML"), "name: Deploy\n");
+            File.WriteAllText(Path.Combine(tempDir.FullName, "README.md"), "# Workflows\n");
+            File.WriteAllText(Path.Combine(tempDir.FullName, "notes.txt"), "notes\n");
+            File.WriteAllText(Path.Combine(tempDir.FullName, "backup.yml.bak"), "name: Backup\n");
+
+            string nestedDir = Path.Combine(tempDir.FullName, "nested");
+            Directory.CreateDirectory(nestedDir);
+            File.WriteAllText(Path.Combine(nestedDir, "ignored.yaml"), "name: Nested\n");
+
+            string[] discovered = [.. EnumerateWorkflowFiles(tempDir.FullName).Select(Path.GetFileName)!];
+            discovered.ShouldBe(["DEPLOY.YAML", "NIGHTLY.YML", "ci.yml", "release.yaml"]);
+        }
+        finally
+        {
+            if (tempDir.Exists)
+            {
+                tempDir.Delete(recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Verifies that recursive submodule settings or commands in <c>.yaml</c> and <c>.yml</c>
+    /// workflows fail validation.
+    /// </summary>
+    /// <param name="fileName">The workflow filename to create in a temporary workflows directory.</param>
+    /// <param name="workflowContent">The workflow YAML content containing a disallowed recursive submodule directive.</param>
+    /// <param name="expectedViolationFragment">The expected diagnostic substring in the reported violation.</param>
+    [Theory]
+    [InlineData("recursive-action.yaml", "steps:\n  - uses: actions/checkout@v4\n    with:\n      submodules: recursive\n", "submodules: recursive")]
+    [InlineData("recursive-update.yaml", "steps:\n  - run: git submodule update --init --recursive\n", "recursive submodule updates")]
+    [InlineData("recursive-flag-true.yaml", "steps:\n  - run: git pull --recurse-submodules=true\n", "--recurse-submodules")]
+    [InlineData("recursive-flag-uppercase.YAML", "steps:\n  - run: git fetch --recurse-submodules origin\n", "--recurse-submodules")]
+    [InlineData("recursive-action.yml", "steps:\n  - uses: actions/checkout@v4\n    with:\n      submodules: recursive\n", "submodules: recursive")]
+    public void FindRecursiveSubmoduleWorkflowViolations_WorkflowWithRecursiveSubmodules_ReportsViolation(
+        string fileName,
+        string workflowContent,
+        string expectedViolationFragment)
+    {
+        DirectoryInfo tempDir = Directory.CreateTempSubdirectory("fc-workflows-violation-");
+        try
+        {
+            File.WriteAllText(Path.Combine(tempDir.FullName, fileName), workflowContent);
+
+            string[] violations = FindRecursiveSubmoduleWorkflowViolations(tempDir.FullName);
+
+            violations.Length.ShouldBe(1);
+            violations[0].ShouldContain(fileName);
+            violations[0].ShouldContain(expectedViolationFragment);
+        }
+        finally
+        {
+            if (tempDir.Exists)
+            {
+                tempDir.Delete(recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Verifies that safe root-level submodule commands, explicit disable flags, YAML comments,
+    /// and non-workflow files in the workflows directory do not produce violations.
+    /// </summary>
+    [Fact]
+    public void FindRecursiveSubmoduleWorkflowViolations_SafeYamlWorkflowAndNonWorkflowFiles_ReturnsEmpty()
+    {
+        DirectoryInfo tempDir = Directory.CreateTempSubdirectory("fc-workflows-safe-");
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(tempDir.FullName, "safe.yaml"),
+                """
+                name: Safe
+                jobs:
+                  build:
+                    runs-on: ubuntu-latest
+                    steps:
+                      # Never enable submodules: recursive or git submodule update --recursive or --recurse-submodules=true
+                      - uses: actions/checkout@v4
+                        with:
+                          submodules: true
+                      - run: git submodule update --init
+                      - run: git fetch --recurse-submodules=no
+                """);
+            File.WriteAllText(
+                Path.Combine(tempDir.FullName, "safe.yml"),
+                "name: SafeYml\njobs:\n  build:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          submodules: false\n");
+            File.WriteAllText(
+                Path.Combine(tempDir.FullName, "README.md"),
+                "Do not use submodules: recursive or git submodule update --recursive.\n");
+            File.WriteAllText(
+                Path.Combine(tempDir.FullName, "notes.txt"),
+                "git pull --recurse-submodules=true\n");
+
+            string[] violations = FindRecursiveSubmoduleWorkflowViolations(tempDir.FullName);
+
+            violations.ShouldBeEmpty();
+        }
+        finally
+        {
+            if (tempDir.Exists)
+            {
+                tempDir.Delete(recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Enumerates GitHub Actions workflow files (<c>.yml</c> and <c>.yaml</c>, case-insensitively)
+    /// in the specified top-level workflows directory in deterministic ordinal order.
+    /// </summary>
+    /// <param name="workflowsDirectory">The directory containing workflow files.</param>
+    /// <returns>The sorted workflow file paths.</returns>
+    internal static string[] EnumerateWorkflowFiles(string workflowsDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(workflowsDirectory);
+
+        return [.. Directory.EnumerateFiles(workflowsDirectory, "*", SearchOption.TopDirectoryOnly)
+            .Where(static path =>
+            {
+                string extension = Path.GetExtension(path);
+                return extension.Equals(".yml", StringComparison.OrdinalIgnoreCase)
+                    || extension.Equals(".yaml", StringComparison.OrdinalIgnoreCase);
+            })
+            .Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// Finds recursive submodule policy violations across all GitHub Actions workflow files
+    /// (<c>.yml</c> and <c>.yaml</c>) in the specified workflows directory.
+    /// </summary>
+    /// <param name="workflowsDirectory">The directory containing workflow files.</param>
+    /// <returns>Violation messages for any non-compliant workflow files, or an empty array when all workflows comply.</returns>
+    internal static string[] FindRecursiveSubmoduleWorkflowViolations(string workflowsDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(workflowsDirectory);
+
         // Story 11.7 code review P-7 — match enabling forms of recursive submodule commands
         // and flag values with whitespace tolerance. Explicitly allow disable-forms
         // (e.g. `--recurse-submodules=no`) and YAML comments that mention the flag.
@@ -1202,14 +1366,28 @@ public sealed class CiGovernanceTests {
             @"\bsubmodules\s*:\s*recursive\b",
             RegexOptions.CultureInvariant);
 
-        string root = RepositoryRoot();
-        foreach (string workflow in Directory.EnumerateFiles(Path.Combine(root, ".github/workflows"), "*.yml")) {
+        List<string> violations = [];
+        foreach (string workflow in EnumerateWorkflowFiles(workflowsDirectory))
+        {
             string name = Path.GetFileName(workflow);
             string text = StripYamlComments(File.ReadAllText(workflow));
-            recursiveCommand.IsMatch(text).ShouldBeFalse($"{name} must not enable recursive submodule updates.");
-            recurseFlagEnabling.IsMatch(text).ShouldBeFalse($"{name} must not enable --recurse-submodules.");
-            submodulesRecursive.IsMatch(text).ShouldBeFalse($"{name} must not use submodules: recursive.");
+            if (recursiveCommand.IsMatch(text))
+            {
+                violations.Add($"{name} must not enable recursive submodule updates.");
+            }
+
+            if (recurseFlagEnabling.IsMatch(text))
+            {
+                violations.Add($"{name} must not enable --recurse-submodules.");
+            }
+
+            if (submodulesRecursive.IsMatch(text))
+            {
+                violations.Add($"{name} must not use submodules: recursive.");
+            }
         }
+
+        return [.. violations];
     }
 
     [Fact]

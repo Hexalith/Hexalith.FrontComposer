@@ -6670,7 +6670,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: *.yml
 source_spec: `_bmad-output/implementation-artifacts/rel-3-enforce-fr24-pre-publish-and-reconcile-releases.md`
 reason: summary: Pre-existing `*.yml`-only glob in `Workflows_UseRootLevelSubmodulesOnly` misses `.yaml` workflow files. evidence: GitHub Actions loads both extensions; `Workflows_HaveNoPublishPathOutsideGatedReleaseWorkflow` was fixed to enumerate both during REL-3 review, but the older submodule-scan test still enumerates `*.yml` only, so a future `.yaml` workflow would evade its recursive-submodule pins.
-status: open
+status: done 2026-12-07
+resolution: Extracted case-insensitive `.yml`/`.yaml` workflow discovery (`EnumerateWorkflowFiles`) and reusable recursive-submodule validation (`FindRecursiveSubmoduleWorkflowViolations`) in `CiGovernanceTests`, updated `Workflows_UseRootLevelSubmodulesOnly` to use them, added 7 focused regression tests covering `.yml`/`.yaml` discovery, `.yaml` recursive-submodule failures, safe root-level commands/comments, and non-workflow file exclusion, and resealed the CA1707 test identifier inventory.
 
 ### DW-1674: Archived
 
