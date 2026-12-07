@@ -5686,7 +5686,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-19, round 9)"), 2026-08-27
 location: eng/release_evidence.py:1108-1117
 reason: **CR-12-4-Def77 — Manifest `test_count` vs `test_payload.test_count` not cross-checked:** Edge Case Hunter EC-19 — defense-in-depth. Pick up alongside evidence cross-validation pass. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:1108-1117`.
-status: open
+status: done 2026-12-07
+resolution: Added strict integer parsing and defense-in-depth cross-checking of optional manifest.test_count against test_payload.test_count, checks.test_count, and explicit --test-count across prepare-manifest, manifest_diagnostics, derive_release_checks, classify_release_payload, and classify-release (bumped helper to 4.4.10), with unit and end-to-end tests in tests/eng/test_release_evidence_v2.py.
 
 ### DW-1537: Archived
 

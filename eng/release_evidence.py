@@ -49,7 +49,8 @@ from typing import Any, NamedTuple
 # 4.4.7: require the selected attestation bundle to be covered by the redaction scan.
 # 4.4.8: stabilize date-only fallback diagnostics across Python versions.
 # 4.4.9: enforce single provenance mode and committed CI caller verification in prepare-manifest.
-__version__ = "4.4.9"
+# 4.4.10: cross-check manifest test_count against test_payload and checks test_count.
+__version__ = "4.4.10"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -1482,7 +1483,7 @@ def _manifest_v2_diagnostics(
         "dependency_policy",
         "workflow_provenance",
     }
-    optional = {"attestation_bundle"}
+    optional = {"attestation_bundle", "test_count"}
     if require_seal:
         required.add("seal")
     else:
@@ -1683,6 +1684,23 @@ def _live_manifest_v2_diagnostics(
     return diagnostics
 
 
+def _parse_test_count(raw: Any, *, field: str) -> tuple[int | None, str | None]:
+    """Strictly parse a test_count value as an integer, failing closed on booleans/floats/non-numeric values."""
+    if isinstance(raw, bool):
+        return None, f"{field} must not be boolean; actual={sanitize(raw)}"
+    if raw is None:
+        return None, f"{field} must be numeric; actual=null"
+    if isinstance(raw, int):
+        return raw, None
+    if isinstance(raw, float):
+        return None, f"{field} must be an integer; actual={sanitize(raw)}"
+    if isinstance(raw, str):
+        if re.fullmatch(r"-?[0-9]+", raw) is not None:
+            return int(raw, 10), None
+        return None, f"{field} must be numeric; actual={sanitize(raw)}"
+    return None, f"{field} must be numeric; actual={sanitize(raw)}"
+
+
 def manifest_diagnostics(
     manifest: dict[str, Any],
     root: pathlib.Path | None = None,
@@ -1789,6 +1807,17 @@ def manifest_diagnostics(
     benchmark_hash = manifest.get("benchmark_summary_hash")
     if benchmark_hash and (str(benchmark_hash).startswith("pending-") or not looks_like_sha256(benchmark_hash)):
         diagnostics.append("manifest benchmark_summary_hash must be a concrete sha256")
+    # CR-12-4-Def77 (DW-1536): when a manifest carries an optional test_count, validate
+    # its integer type and positive value so malformed or boolean counts fail closed.
+    if "test_count" in manifest:
+        manifest_test_count, manifest_test_count_diag = _parse_test_count(
+            manifest["test_count"],
+            field="manifest.test_count",
+        )
+        if manifest_test_count_diag is not None:
+            diagnostics.append(manifest_test_count_diag)
+        elif manifest_test_count is not None and manifest_test_count <= 0:
+            diagnostics.append(f"manifest.test_count must be positive; actual={manifest_test_count}")
     seal = manifest.get("seal", {})
     if not isinstance(seal, dict) or seal.get("algorithm") != "sha256" or not looks_like_sha256(seal.get("hash")):
         diagnostics.append("manifest seal with sha256 hash is required")
@@ -2160,24 +2189,76 @@ def derive_release_checks(args: argparse.Namespace, manifest: dict[str, Any], te
         and "sealed artifact checksum does not match" not in diagnostic
     )
 
-    # CR-12-4-P101 (round-5): defend against non-numeric test_count values. A producer
-    # writing `"test_count": "unknown"` used to crash `int(...)` and bubble up as exit 2
-    # (helper crash) instead of producing a typed `blocked` classification. Now the
-    # crash branch records a diagnostic and forces test_count=0.
-    # CR-12-4-P206 (round-8): also reject Python ``bool`` instances. ``bool`` is a
-    # subtype of ``int`` so ``True or 0`` short-circuits to ``True`` and ``int(True) == 1``
-    # passes the ``test_count > 0`` gate with a phantom value. A JSON producer writing
-    # ``"test_count": true`` previously satisfied the test gate without running tests.
-    raw_test_count = test_payload.get("test_count", args.test_count)
-    if isinstance(raw_test_count, bool):
-        diagnostics.append(f"test_count must not be boolean; actual={sanitize(raw_test_count)}")
-        coerced_test_count = 0
-    else:
-        try:
-            coerced_test_count = int(raw_test_count or 0)
-        except (TypeError, ValueError):
-            diagnostics.append(f"test_count must be numeric; actual={sanitize(raw_test_count)}")
+    # CR-12-4-P101 (round-5), CR-12-4-P206 (round-8), CR-12-4-Def77 (DW-1536):
+    # defend against non-numeric/boolean/float test_count values and cross-check
+    # manifest.test_count and explicit --test-count against test_payload.test_count
+    # so conflicting or tampered counts fail closed.
+    payload_has_test_count = "test_count" in test_payload
+    payload_test_count: int | None = None
+    cli_test_count_raw = getattr(args, "test_count", 0)
+    if payload_has_test_count:
+        payload_test_count, payload_test_count_diag = _parse_test_count(
+            test_payload["test_count"],
+            field="test_count",
+        )
+        if payload_test_count_diag is not None:
+            diagnostics.append(payload_test_count_diag)
             coerced_test_count = 0
+            test_count_valid = False
+        else:
+            assert payload_test_count is not None
+            coerced_test_count = payload_test_count
+            test_count_valid = True
+        if cli_test_count_raw is not None and (isinstance(cli_test_count_raw, bool) or cli_test_count_raw != 0):
+            cli_test_count, cli_test_count_diag = _parse_test_count(
+                cli_test_count_raw,
+                field="--test-count",
+            )
+            if cli_test_count_diag is not None:
+                diagnostics.append(cli_test_count_diag)
+            elif payload_test_count is not None and cli_test_count != payload_test_count:
+                diagnostics.append(
+                    f"test_count mismatch between --test-count ({cli_test_count}) "
+                    f"and test_payload.test_count ({payload_test_count})"
+                )
+    else:
+        parsed_cli_count, cli_test_count_diag = _parse_test_count(
+            cli_test_count_raw,
+            field="test_count",
+        )
+        if cli_test_count_diag is not None:
+            diagnostics.append(cli_test_count_diag)
+            coerced_test_count = 0
+            test_count_valid = False
+        else:
+            assert parsed_cli_count is not None
+            coerced_test_count = parsed_cli_count
+            test_count_valid = True
+
+    if isinstance(manifest, dict) and "test_count" in manifest:
+        manifest_test_count, manifest_test_count_diag = _parse_test_count(
+            manifest["test_count"],
+            field="manifest.test_count",
+        )
+        if manifest_test_count_diag is not None:
+            if manifest_test_count_diag not in diagnostics:
+                diagnostics.append(manifest_test_count_diag)
+        elif manifest_test_count is not None and manifest_test_count <= 0:
+            positive_diag = f"manifest.test_count must be positive; actual={manifest_test_count}"
+            if positive_diag not in diagnostics:
+                diagnostics.append(positive_diag)
+        elif manifest_test_count is not None:
+            if payload_has_test_count:
+                if payload_test_count is not None and manifest_test_count != payload_test_count:
+                    diagnostics.append(
+                        f"manifest.test_count ({manifest_test_count}) does not match "
+                        f"test_payload.test_count ({payload_test_count})"
+                    )
+            elif test_count_valid and manifest_test_count != coerced_test_count:
+                diagnostics.append(
+                    f"manifest.test_count ({manifest_test_count}) does not match "
+                    f"test_count ({coerced_test_count})"
+                )
 
     # CR-12-4-P204 (round-8): route trx_present through `parse_strict_bool` so a JSON
     # producer writing `"trx_present": "false"` (non-empty string) is correctly read as
@@ -2698,20 +2779,20 @@ def classify_release_payload(
         elif actual != expected:
             blocking.append(f"{key} must be {expected}; actual={sanitize(actual)}")
 
-    # CR-12-4-P206 (round-8): mirror the bool guard in `derive_release_checks`. The
-    # classifier consumes the typed evidence file (e.g., when --evidence is passed) so a
-    # malformed ``"test_count": true`` JSON value must fail closed here too rather than
-    # silently coerce to 1.
-    raw_test_count = checks.get("test_count", 0)
-    if isinstance(raw_test_count, bool):
-        blocking.append(f"evidence: test_count must not be boolean; actual={sanitize(raw_test_count)}")
+    # CR-12-4-P206 (round-8), CR-12-4-Def77 (DW-1536): strictly parse checks.test_count
+    # (rejecting booleans, floats, and non-numeric values) before gating and cross-checking
+    # against manifest.test_count.
+    if "test_count" not in checks:
         test_count = 0
+        test_count_diag: str | None = None
     else:
-        try:
-            test_count = int(raw_test_count or 0)
-        except (TypeError, ValueError):
-            blocking.append(f"evidence: test_count must be numeric; actual={sanitize(raw_test_count)}")
+        parsed_test_count, test_count_diag = _parse_test_count(checks["test_count"], field="test_count")
+        if test_count_diag is not None:
+            blocking.append(f"evidence: {test_count_diag}")
             test_count = 0
+        else:
+            assert parsed_test_count is not None
+            test_count = parsed_test_count
     if test_count <= 0:
         blocking.append("release tests must record at least one executed test")
     if not bool_checks["trx_present"]:
@@ -2736,6 +2817,24 @@ def classify_release_payload(
         drift_root = root if verify_drift else None
         for diagnostic in manifest_diagnostics(manifest, drift_root):
             blocking.append(f"manifest: {diagnostic}")
+        # CR-12-4-Def77 (DW-1536): cross-check manifest.test_count against checks.test_count
+        # on the typed-evidence classification path as well so disagreement fails closed.
+        if "test_count" in manifest:
+            manifest_test_count, manifest_test_count_diag = _parse_test_count(
+                manifest["test_count"],
+                field="manifest.test_count",
+            )
+            if (
+                manifest_test_count_diag is None
+                and manifest_test_count is not None
+                and manifest_test_count > 0
+                and test_count_diag is None
+                and manifest_test_count != test_count
+            ):
+                blocking.append(
+                    f"manifest: manifest.test_count ({manifest_test_count}) does not match "
+                    f"checks.test_count ({test_count})"
+                )
     else:
         blocking.append("manifest evidence is required")
 
@@ -3556,8 +3655,52 @@ def prepare_manifest(args: argparse.Namespace) -> int:
         "dependency_policy": dependency_policy,
         "workflow_provenance": workflow_provenance,
     }
+    manifest_test_count: int | None = None
+    payload_test_count: int | None = None
+    cli_test_count: int | None = None
+    test_results_arg = getattr(args, "test_results", "") or ""
+    if test_results_arg:
+        test_payload = read_json(test_results_arg)
+        if not isinstance(test_payload, dict):
+            diagnostics.append("test results evidence must be a JSON object")
+        elif "test_count" not in test_payload:
+            diagnostics.append("test results evidence is missing test_count")
+        else:
+            parsed_payload_count, payload_count_diag = _parse_test_count(
+                test_payload["test_count"],
+                field="test_payload.test_count",
+            )
+            if payload_count_diag is not None:
+                diagnostics.append(payload_count_diag)
+            elif parsed_payload_count is not None and parsed_payload_count <= 0:
+                diagnostics.append(f"test_payload.test_count must be positive; actual={parsed_payload_count}")
+            else:
+                payload_test_count = parsed_payload_count
+    cli_test_count_arg = getattr(args, "test_count", None)
+    if cli_test_count_arg is not None:
+        parsed_cli_count, cli_count_diag = _parse_test_count(
+            cli_test_count_arg,
+            field="--test-count",
+        )
+        if cli_count_diag is not None:
+            diagnostics.append(cli_count_diag)
+        elif parsed_cli_count is not None and parsed_cli_count <= 0:
+            diagnostics.append(f"--test-count must be positive; actual={parsed_cli_count}")
+        else:
+            cli_test_count = parsed_cli_count
+    if payload_test_count is not None and cli_test_count is not None and payload_test_count != cli_test_count:
+        diagnostics.append(
+            f"prepare-manifest --test-count ({cli_test_count}) does not match "
+            f"test_payload.test_count ({payload_test_count})"
+        )
+    elif payload_test_count is not None:
+        manifest_test_count = payload_test_count
+    elif cli_test_count is not None:
+        manifest_test_count = cli_test_count
     if attestation_bundle:
         manifest["attestation_bundle"] = attestation_bundle
+    if manifest_test_count is not None:
+        manifest["test_count"] = manifest_test_count
     write_json(args.output, manifest)
     if diagnostics:
         if args.diagnostics_output:
@@ -3930,6 +4073,7 @@ def classify_release(args: argparse.Namespace) -> int:
             cli_diagnostics.append(f"classify-release: invalid --{field.replace('_', '-')}: {diagnostic}")
         return parsed
 
+    evidence_cross_check_diagnostics: list[str] = []
     if args.evidence:
         evidence = read_json(args.evidence)
         if isinstance(evidence, dict):
@@ -3942,6 +4086,39 @@ def classify_release(args: argparse.Namespace) -> int:
                 scanned, attestation_scan_diagnostics = _read_classification_evidence(root, evidence_root_arg, bundle)
                 if contains_dangerous_evidence(scanned):
                     attestation_scan_diagnostics.insert(0, "attestation redaction scan found unsafe evidence")
+            if getattr(args, "test_results", None):
+                extra_test_payload = read_json(args.test_results)
+                if not isinstance(extra_test_payload, dict):
+                    evidence_cross_check_diagnostics.append("test-results payload must be a JSON object")
+                elif "test_count" in extra_test_payload:
+                    payload_count, payload_diag = _parse_test_count(
+                        extra_test_payload["test_count"],
+                        field="test_payload.test_count",
+                    )
+                    if payload_diag is not None:
+                        evidence_cross_check_diagnostics.append(payload_diag)
+                    elif payload_count is not None:
+                        evidence_checks = evidence.get("checks")
+                        if isinstance(evidence_checks, dict) and "test_count" in evidence_checks:
+                            checks_count, checks_diag = _parse_test_count(
+                                evidence_checks["test_count"],
+                                field="checks.test_count",
+                            )
+                            if checks_diag is None and checks_count is not None and checks_count != payload_count:
+                                evidence_cross_check_diagnostics.append(
+                                    f"checks.test_count ({checks_count}) does not match "
+                                    f"test_payload.test_count ({payload_count})"
+                                )
+                        if isinstance(manifest, dict) and "test_count" in manifest:
+                            manifest_count, manifest_diag = _parse_test_count(
+                                manifest["test_count"],
+                                field="manifest.test_count",
+                            )
+                            if manifest_diag is None and manifest_count is not None and manifest_count != payload_count:
+                                evidence_cross_check_diagnostics.append(
+                                    f"manifest.test_count ({manifest_count}) does not match "
+                                    f"test_payload.test_count ({payload_count})"
+                                )
     else:
         manifest = read_json(args.manifest) if args.manifest else {}
         test_payload = read_json(args.test_results) if args.test_results else {}
@@ -3956,6 +4133,8 @@ def classify_release(args: argparse.Namespace) -> int:
         args.from_fork = parse_cli_bool(args.from_fork, field="from_fork")
         args.ref_protected = parse_cli_bool(args.ref_protected, field="ref_protected")
         checks, helper_diagnostics = derive_release_checks(args, manifest, test_payload if isinstance(test_payload, dict) else {})
+        if args.test_results and not isinstance(test_payload, dict):
+            helper_diagnostics.append("test-results payload must be a JSON object")
         helper_diagnostics.extend(cli_diagnostics)
         if helper_diagnostics and checks["helper_state"] == "success":
             checks["helper_state"] = "partial"
@@ -4036,22 +4215,29 @@ def classify_release(args: argparse.Namespace) -> int:
     # the caller's dict — a future refactor that calls `classify_release_payload`
     # twice for comparison would see the second call's evidence already mutated.
     # Mutation-free spread also pairs with the typed-evidence-as-read-only convention.
-    if concurrency_probe_diagnostics:
+    if concurrency_probe_diagnostics or evidence_cross_check_diagnostics:
         existing_checks = evidence.get("checks") if isinstance(evidence, dict) else None
+        extra_diagnostics = [*concurrency_probe_diagnostics, *evidence_cross_check_diagnostics]
         if not isinstance(existing_checks, dict):
             existing_checks = {}
-            concurrency_probe_diagnostics.insert(0, "checks section missing or malformed while applying concurrency guard")
+            missing_checks_reason = (
+                "checks section missing or malformed while applying concurrency guard"
+                if concurrency_probe_diagnostics
+                else "checks section missing or malformed while applying evidence diagnostics"
+            )
+            extra_diagnostics.insert(0, missing_checks_reason)
         raw_check_diagnostics = existing_checks.get("diagnostics", [])
         check_diagnostics = raw_check_diagnostics if isinstance(raw_check_diagnostics, list) else []
         augmented_checks = {
             **existing_checks,
-            "concurrent_same_version": True,
             "helper_state": "partial",
             "diagnostics": [
                 *check_diagnostics,
-                *concurrency_probe_diagnostics,
+                *extra_diagnostics,
             ],
         }
+        if concurrency_probe_diagnostics:
+            augmented_checks["concurrent_same_version"] = True
         evidence_for_classify = {**evidence, "checks": augmented_checks} if isinstance(evidence, dict) else {"checks": augmented_checks}
     else:
         evidence_for_classify = evidence
@@ -4224,6 +4410,8 @@ def main() -> int:
     prep.add_argument("--benchmark-summary-hash", default="")
     prep.add_argument("--attestation-status", default=os.environ.get("RELEASE_ATTESTATION_STATUS", "approved-unsupported"))
     prep.add_argument("--attestation-bundle", default="")
+    prep.add_argument("--test-results", default="")
+    prep.add_argument("--test-count", default=None)
     prep.add_argument("--diagnostics-output")
     prep.set_defaults(func=prepare_manifest)
 

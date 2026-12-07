@@ -730,6 +730,164 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
                         self.assertTrue(any("redaction" in item and "unsafe" in item for item in blockers), blockers)
         bundle.write_bytes(original)
 
+    def test_prepare_manifest_and_classify_release_cross_check_test_count(self) -> None:
+        execution_sha, _ = self._create_builds_execution_checkout()
+        package_id = "Hexalith.FrontComposer.Contracts"
+        version = "3.0.0"
+        package = self.root / f"nupkgs/{package_id}.{version}.nupkg"
+        symbol = self.root / f"nupkgs/{package_id}.{version}.snupkg"
+        sbom = self.root / "release-evidence/sbom/bom.json"
+        package.parent.mkdir(parents=True, exist_ok=True)
+        for artifact in (package, symbol):
+            with zipfile.ZipFile(artifact, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr(
+                    f"{package_id}.nuspec",
+                    '<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">'
+                    f"<metadata><id>{package_id}</id><version>{version}</version></metadata></package>",
+                )
+        sbom.parent.mkdir(parents=True, exist_ok=True)
+        sbom.write_bytes(b"{}")
+        evidence_root = self.root / "release-evidence"
+        inventory = evidence_root / "package-inventory.json"
+        checksums = evidence_root / "checksums.json"
+        output = evidence_root / "test-count-pre-manifest.json"
+        diagnostics = evidence_root / "test-count-diagnostics.json"
+        _write_json(inventory, {
+            "status": "valid",
+            "rows": [{
+                "package_id": package_id,
+                "packable": True,
+                "symbol_required": True,
+                "exception": "not-required",
+            }],
+        })
+        _write_json(evidence_root / "release-verification.json", {"status": "valid"})
+        _write_json(checksums, {"files": [
+            {"path": str(package.relative_to(self.root)), "sha256": hashlib.sha256(package.read_bytes()).hexdigest()},
+            {"path": str(symbol.relative_to(self.root)), "sha256": hashlib.sha256(symbol.read_bytes()).hexdigest()},
+            {"path": str(sbom.relative_to(self.root)), "sha256": hashlib.sha256(sbom.read_bytes()).hexdigest()},
+        ]})
+        source_proof = evidence_root / "dependency-release-source.json"
+        _write_json(source_proof, {
+            "schema": HELPER._load_dependency_handoff_engine().SOURCE_PROOF_SCHEMA,
+            "run": {
+                "repository": ROOT_IDENTITY,
+                "workflow_path": HELPER.CI_WORKFLOW_PATH,
+                "run_id": 42,
+                "run_attempt": 1,
+                "event": "push",
+                "branch": "main",
+                "candidate": self.commit,
+            },
+            "revisions": {"base": self.base, "candidate": self.commit},
+            "dependency_policy": self.policy_projection,
+            "dependency_graph": self.graph,
+        })
+        bundle = evidence_root / "attestations/run/selected.json"
+        bundle.parent.mkdir(parents=True, exist_ok=True)
+        bundle.write_bytes(b'{"fixture":"attestation"}')
+        results = evidence_root / "test-results.json"
+        _write_json(results, {"status": "valid", "test_count": 12, "trx_present": True})
+
+        prepare_base = (
+            "python3", str(REPOSITORY_ROOT / "eng/release_evidence.py"), "prepare-manifest",
+            "--inventory", str(inventory),
+            "--checksums", str(checksums),
+            "--output", str(output),
+            "--diagnostics-output", str(diagnostics),
+            "--version", version,
+            "--root", str(self.root),
+            "--graph-root", str(self.root),
+            "--commit-sha", self.commit,
+            "--source-proof", str(source_proof),
+            "--builds-execution-sha", execution_sha,
+            "--tag", f"v{version}",
+            "--run-id", "42",
+            "--workflow-ref", "Hexalith/Hexalith.FrontComposer/.github/workflows/release.yml@refs/heads/main",
+            "--sbom-hash", hashlib.sha256(sbom.read_bytes()).hexdigest(),
+            "--benchmark-summary-hash", "f" * 64,
+            "--attestation-status", "attested",
+            "--attestation-bundle", bundle.relative_to(self.root).as_posix(),
+        )
+
+        # Disagreement between --test-count and test_payload.test_count fails closed at prepare time.
+        conflict = _run(*prepare_base, "--test-results", str(results), "--test-count", "9", cwd=REPOSITORY_ROOT)
+        self.assertEqual(1, conflict.returncode, conflict.stdout + conflict.stderr)
+        self.assertIn(
+            "prepare-manifest --test-count (9) does not match test_payload.test_count (12)",
+            diagnostics.read_text(encoding="utf-8"),
+        )
+
+        # Boolean test_payload.test_count fails closed at prepare time.
+        bad_results = evidence_root / "bad-test-results.json"
+        _write_json(bad_results, {"status": "valid", "test_count": True, "trx_present": True})
+        boolean_prepare = _run(*prepare_base, "--test-results", str(bad_results), cwd=REPOSITORY_ROOT)
+        self.assertEqual(1, boolean_prepare.returncode, boolean_prepare.stdout + boolean_prepare.stderr)
+        self.assertIn("test_payload.test_count must not be boolean", diagnostics.read_text(encoding="utf-8"))
+        bad_results.unlink()
+
+        # Matching --test-results and --test-count binds test_count into the sealed manifest.
+        diagnostics.unlink()
+        prepared = _run(*prepare_base, "--test-results", str(results), "--test-count", "12", cwd=REPOSITORY_ROOT)
+        self.assertEqual(0, prepared.returncode, prepared.stdout + prepared.stderr)
+        self.assertEqual(12, json.loads(output.read_text(encoding="utf-8"))["test_count"])
+
+        sealed = evidence_root / "test-count-sealed-manifest.json"
+        self.assertEqual(0, _run(
+            "python3", str(REPOSITORY_ROOT / "eng/release_evidence.py"), "seal-manifest",
+            "--manifest", str(output), "--output", str(sealed),
+            cwd=REPOSITORY_ROOT,
+        ).returncode)
+        self.assertEqual(0, _run(
+            "python3", str(REPOSITORY_ROOT / "eng/release_evidence.py"), "verify-manifest",
+            "--manifest", str(sealed), "--root", str(self.root), "--graph-root", str(self.root),
+            cwd=REPOSITORY_ROOT,
+        ).returncode)
+
+        decision_file = self.root / "test-count-decision.json"
+        classify_cmd = (
+            "python3", str(REPOSITORY_ROOT / "eng/release_evidence.py"), "classify-release",
+            "--require-publishable",
+            "--root", str(self.root),
+            "--evidence-root", str(evidence_root),
+            "--manifest", str(sealed),
+            "--test-results", str(results),
+            "--output", str(decision_file),
+            "--attestation-status", "attested",
+            "--event-name", "workflow_dispatch",
+            "--ref", "refs/heads/main",
+            "--ref-protected", "true",
+            "--run-attempt", "1",
+            "--concurrent-same-version", "false",
+            "--semantic-release-state", "matches",
+            "--owner-approved", "true",
+            "--approver", "fixture-owner",
+            "--approval-mechanism", "fixture",
+        )
+
+        # Matching test_payload.test_count authorizes publication cleanly.
+        matched = _run(*classify_cmd, cwd=REPOSITORY_ROOT)
+        self.assertEqual(0, matched.returncode, matched.stdout + matched.stderr)
+        matched_decision = json.loads(decision_file.read_text(encoding="utf-8"))
+        self.assertEqual("ready", matched_decision["classification"], matched_decision)
+        self.assertTrue(matched_decision["publish_authorized"], matched_decision)
+
+        # Mismatched or boolean test_payload.test_count fails closed.
+        for tampered_count, expected_fragment in (
+            (7, "manifest.test_count (12) does not match test_payload.test_count (7)"),
+            (True, "test_count must not be boolean; actual=True"),
+            ("unknown", "test_count must be numeric; actual=unknown"),
+        ):
+            with self.subTest(tampered_count=tampered_count):
+                _write_json(results, {"status": "valid", "test_count": tampered_count, "trx_present": True})
+                rejected = _run(*classify_cmd, cwd=REPOSITORY_ROOT)
+                self.assertEqual(1, rejected.returncode, rejected.stdout + rejected.stderr)
+                decision = json.loads(decision_file.read_text(encoding="utf-8"))
+                self.assertEqual("blocked", decision["classification"], decision)
+                self.assertFalse(decision["publish_authorized"], decision)
+                blockers = decision["grouped_reasons"]["blocking"]
+                self.assertTrue(any(expected_fragment in item for item in blockers), blockers)
+
     def test_offline_accepts_structural_graph_but_live_rejects_exact_graph_drift(self) -> None:
         _, sealed = self._prepare()
         payload = json.loads(sealed.read_text(encoding="utf-8"))
@@ -3288,6 +3446,214 @@ class BoundedEvidencePathsTests(unittest.TestCase):
 
             self.assertEqual("partial", checks["helper_state"])
             self.assertTrue(any("skipped oversized evidence file" in item for item in diagnostics), diagnostics)
+
+
+class TestCountCrossCheckTests(unittest.TestCase):
+    """DW-1536 (CR-12-4-Def77): defense-in-depth cross-checking of manifest/test_payload/checks test_count."""
+
+    @staticmethod
+    def _base_evidence_with_manifest_test_count(
+        manifest_test_count: object,
+        *,
+        checks_test_count: object = 42,
+    ) -> dict[str, object]:
+        fixtures = REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json"
+        evidence = copy.deepcopy(json.loads(fixtures.read_text(encoding="utf-8"))["base_evidence"])
+        evidence["checks"]["test_count"] = checks_test_count
+        manifest = evidence["manifest"]
+        manifest["test_count"] = manifest_test_count
+        canonical = json.dumps(
+            {k: v for k, v in manifest.items() if k != "seal"},
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        manifest["seal"] = {
+            **manifest.get("seal", {}),
+            "algorithm": "sha256",
+            "hash": HELPER.sha256_text(canonical),
+        }
+        return evidence
+
+    @staticmethod
+    def _derive_args(root: pathlib.Path, *, test_count: object = 0) -> argparse.Namespace:
+        return argparse.Namespace(
+            evidence_root="",
+            root=str(root),
+            test_status="valid",
+            inventory_status="valid",
+            paths_status="normalized",
+            redaction_status="passed",
+            helper_state="success",
+            raw_evidence="",
+            sbom_status="present",
+            checksums_status="valid",
+            release_definition_drift=False,
+            post_seal_artifact_mutation=False,
+            test_count=test_count,
+            trx_present=True,
+            concurrent_same_version=False,
+            dry_run_side_effect_attempt=False,
+            recursive_submodule_command=False,
+            semantic_release_state="matches",
+        )
+
+    def test_derive_release_checks_blocks_manifest_vs_test_payload_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            args = self._derive_args(root, test_count=0)
+            manifest = {"test_count": 42}
+
+            checks, diagnostics = HELPER.derive_release_checks(
+                args,
+                manifest,
+                {"status": "valid", "test_count": 17, "trx_present": True},
+            )
+            self.assertEqual(17, checks["test_count"])
+            self.assertIn(
+                "manifest.test_count (42) does not match test_payload.test_count (17)",
+                diagnostics,
+            )
+
+            matching_checks, matching_diagnostics = HELPER.derive_release_checks(
+                args,
+                manifest,
+                {"status": "valid", "test_count": 42, "trx_present": True},
+            )
+            self.assertEqual(42, matching_checks["test_count"])
+            self.assertFalse(
+                any("test_count" in item for item in matching_diagnostics),
+                matching_diagnostics,
+            )
+
+    def test_derive_release_checks_blocks_malformed_and_boolean_test_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            args = self._derive_args(root, test_count=0)
+
+            for bad_value, expected in (
+                (True, "test_count must not be boolean; actual=True"),
+                (False, "test_count must not be boolean; actual=False"),
+                ("unknown", "test_count must be numeric; actual=unknown"),
+                (1.5, "test_count must be an integer; actual=1.5"),
+                (None, "test_count must be numeric; actual=null"),
+                ([], "test_count must be numeric; actual=[]"),
+            ):
+                with self.subTest(source="test_payload", bad_value=bad_value):
+                    checks, diagnostics = HELPER.derive_release_checks(
+                        args,
+                        {"test_count": 42},
+                        {"status": "valid", "test_count": bad_value, "trx_present": True},
+                    )
+                    self.assertEqual(0, checks["test_count"])
+                    self.assertIn(expected, diagnostics)
+
+            for bad_value, expected in (
+                (True, "manifest.test_count must not be boolean; actual=True"),
+                (False, "manifest.test_count must not be boolean; actual=False"),
+                ("bad", "manifest.test_count must be numeric; actual=bad"),
+                (2.5, "manifest.test_count must be an integer; actual=2.5"),
+                (None, "manifest.test_count must be numeric; actual=null"),
+                (0, "manifest.test_count must be positive; actual=0"),
+                (-3, "manifest.test_count must be positive; actual=-3"),
+            ):
+                with self.subTest(source="manifest", bad_value=bad_value):
+                    _, diagnostics = HELPER.derive_release_checks(
+                        args,
+                        {"test_count": bad_value},
+                        {"status": "valid", "test_count": 42, "trx_present": True},
+                    )
+                    self.assertIn(expected, diagnostics)
+
+    def test_derive_release_checks_cross_checks_explicit_cli_test_count(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            payload = {"status": "valid", "test_count": 42, "trx_present": True}
+
+            _, mismatch_diags = HELPER.derive_release_checks(
+                self._derive_args(root, test_count=10),
+                {},
+                payload,
+            )
+            self.assertIn(
+                "test_count mismatch between --test-count (10) and test_payload.test_count (42)",
+                mismatch_diags,
+            )
+
+            for cli_count in (0, 42):
+                with self.subTest(cli_count=cli_count):
+                    checks, diags = HELPER.derive_release_checks(
+                        self._derive_args(root, test_count=cli_count),
+                        {},
+                        payload,
+                    )
+                    self.assertEqual(42, checks["test_count"])
+                    self.assertFalse(any("test_count" in item for item in diags), diags)
+
+    def test_classify_release_payload_enforces_manifest_vs_checks_test_count(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            matching = self._base_evidence_with_manifest_test_count(42, checks_test_count=42)
+            ready = HELPER.classify_release_payload(matching, root, verify_drift=False)
+            self.assertEqual("ready", ready["classification"], ready)
+            self.assertTrue(ready["publish_authorized"], ready)
+            self.assertEqual([], ready["grouped_reasons"]["blocking"])
+
+            mismatched = self._base_evidence_with_manifest_test_count(99, checks_test_count=42)
+            blocked = HELPER.classify_release_payload(mismatched, root, verify_drift=False)
+            self.assertEqual("blocked", blocked["classification"], blocked)
+            self.assertFalse(blocked["publish_authorized"], blocked)
+            self.assertIn(
+                "manifest: manifest.test_count (99) does not match checks.test_count (42)",
+                blocked["grouped_reasons"]["blocking"],
+            )
+
+            for bad_value, expected in (
+                (True, "manifest: manifest.test_count must not be boolean; actual=True"),
+                ("unknown", "manifest: manifest.test_count must be numeric; actual=unknown"),
+                (3.5, "manifest: manifest.test_count must be an integer; actual=3.5"),
+                (0, "manifest: manifest.test_count must be positive; actual=0"),
+            ):
+                with self.subTest(bad_value=bad_value):
+                    malformed = self._base_evidence_with_manifest_test_count(bad_value, checks_test_count=42)
+                    decision = HELPER.classify_release_payload(malformed, root, verify_drift=False)
+                    self.assertEqual("blocked", decision["classification"], decision)
+                    self.assertFalse(decision["publish_authorized"], decision)
+                    self.assertIn(expected, decision["grouped_reasons"]["blocking"])
+
+    def test_classify_release_cli_evidence_cross_checks_supplied_test_results(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            evidence_file = root / "evidence.json"
+            results_file = root / "test-results.json"
+            output_file = root / "decision.json"
+            _write_json(evidence_file, self._base_evidence_with_manifest_test_count(42, checks_test_count=42))
+
+            for payload, expected_fragment in (
+                ({"status": "valid", "test_count": 7, "trx_present": True}, "does not match test_payload.test_count (7)"),
+                ({"status": "valid", "test_count": True, "trx_present": True}, "test_payload.test_count must not be boolean"),
+                (["not", "an", "object"], "test-results payload must be a JSON object"),
+            ):
+                with self.subTest(payload=payload):
+                    _write_json(results_file, payload)
+                    result = _run(
+                        "python3",
+                        str(REPOSITORY_ROOT / "eng/release_evidence.py"),
+                        "classify-release",
+                        "--root", str(root),
+                        "--evidence", str(evidence_file),
+                        "--test-results", str(results_file),
+                        "--output", str(output_file),
+                        cwd=REPOSITORY_ROOT,
+                    )
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    decision = json.loads(output_file.read_text(encoding="utf-8"))
+                    self.assertEqual("blocked", decision["classification"], decision)
+                    self.assertFalse(decision["publish_authorized"], decision)
+                    blockers = decision["grouped_reasons"]["blocking"]
+                    self.assertTrue(
+                        any(expected_fragment in item for item in blockers),
+                        blockers,
+                    )
 
 
 if __name__ == "__main__":
