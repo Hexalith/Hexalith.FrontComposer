@@ -8,14 +8,14 @@ internal sealed class CommandOptions {
     private CommandOptions() {
     }
 
-    public static CommandOptions Parse(IEnumerable<string> args, string? requiredValueOption = null) {
+    public static CommandOptions Parse(IEnumerable<string> args, params ReadOnlySpan<string> requiredValueOptions) {
         CommandOptions options = new();
         string? pending = null;
         bool positionalOnly = false;
         foreach (string token in args) {
             if (!positionalOnly && token == "--") {
                 if (pending is not null) {
-                    options.AddImplicit(pending, requiredValueOption);
+                    options.AddImplicit(pending, requiredValueOptions);
                     pending = null;
                 }
 
@@ -25,7 +25,7 @@ internal sealed class CommandOptions {
 
             if (!positionalOnly && token.StartsWith("--", StringComparison.Ordinal)) {
                 if (pending is not null) {
-                    options.AddImplicit(pending, requiredValueOption);
+                    options.AddImplicit(pending, requiredValueOptions);
                 }
 
                 string name = token[2..];
@@ -55,7 +55,7 @@ internal sealed class CommandOptions {
 
             if (!positionalOnly && token.StartsWith('-') && token.Length > 1) {
                 if (pending is not null) {
-                    options.AddImplicit(pending, requiredValueOption);
+                    options.AddImplicit(pending, requiredValueOptions);
                 }
 
                 string shortName = token[1..];
@@ -80,7 +80,7 @@ internal sealed class CommandOptions {
         }
 
         if (pending is not null) {
-            options.AddImplicit(pending, requiredValueOption);
+            options.AddImplicit(pending, requiredValueOptions);
         }
 
         foreach ((string name, List<string> values) in options._values) {
@@ -106,8 +106,8 @@ internal sealed class CommandOptions {
     private static bool IsValidLongName(string name)
         => !string.IsNullOrEmpty(name) && name.All(c => char.IsLetterOrDigit(c) || c is '-' or '_');
 
-    private void AddImplicit(string name, string? requiredValueOption) {
-        if (name == requiredValueOption) {
+    private void AddImplicit(string name, ReadOnlySpan<string> requiredValueOptions) {
+        if (requiredValueOptions.Contains(name)) {
             throw new CommandLineException("--" + name + " requires a value.");
         }
 

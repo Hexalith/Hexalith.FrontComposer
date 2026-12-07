@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
 using Microsoft.CodeAnalysis;
@@ -13,26 +14,47 @@ internal static class GeneratedOutputLoader {
     private const string GeneratedRoot = "generated";
     private const string FrontComposerGeneratedRoot = "HexalithFrontComposer";
     private static readonly SearchValues<char> InvalidConfigurationChars = SearchValues.Create("/\\:;,%=*?$<>|\"'");
+    private static readonly SearchValues<char> InvalidFrameworkChars = SearchValues.Create("/\\:;,%=*?$<>|\"'\0");
 
-    public static async Task<InspectLoadResult> LoadAsync(
+    public static Task<InspectLoadResult> LoadAsync(
         string projectPath,
         string configuration,
         string? framework,
         bool build,
         bool absolutePaths,
         TextWriter error,
+        CancellationToken cancellationToken)
+        => LoadAsync(projectPath, configuration, framework, build, absolutePaths, error, RunDotnetAsync, cancellationToken);
+
+    /// <summary>
+    /// Loads FrontComposer generated output for a project using the supplied <c>dotnet</c> process runner.
+    /// </summary>
+    internal static async Task<InspectLoadResult> LoadAsync(
+        string projectPath,
+        string configuration,
+        string? framework,
+        bool build,
+        bool absolutePaths,
+        TextWriter error,
+        Func<IReadOnlyList<string>, TextWriter, CancellationToken, Task<(int ExitCode, string Output)>> runDotnetAsync,
         CancellationToken cancellationToken) {
+        ArgumentNullException.ThrowIfNull(runDotnetAsync);
+
         if (!IsValidConfigurationName(configuration)) {
             return InspectLoadResult.Fail("--configuration must be a single MSBuild configuration name.", ExitCodes.InvalidArguments);
+        }
+
+        if (framework is not null && !IsValidFrameworkName(framework)) {
+            return InspectLoadResult.Fail("--framework must be a target framework moniker, not a path.", ExitCodes.InvalidArguments);
         }
 
         string projectFullPath = Path.GetFullPath(projectPath);
         string projectDirectory = Path.GetDirectoryName(projectFullPath)!;
 
         if (build) {
-            if (string.IsNullOrWhiteSpace(framework)) {
+            if (framework is null) {
                 // MSBuild does not expand $(TargetFramework) inside a command-line global property.
-                var (evaluationExit, properties) = await RunDotnetAsync(
+                var (evaluationExit, properties) = await runDotnetAsync(
                     ["msbuild", projectFullPath, "-nologo", "-p:Configuration=" + configuration, "-getProperty:TargetFramework,TargetFrameworks"],
                     error, cancellationToken).ConfigureAwait(false);
                 if (evaluationExit != 0) {
@@ -56,14 +78,14 @@ internal static class GeneratedOutputLoader {
                 catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) {
                     return InspectLoadResult.Fail("Could not read the evaluated target frameworks. Pass --framework to select one.", ExitCodes.GeneratedOutputUnavailable);
                 }
-            }
 
-            if (!IsValidFrameworkName(framework)) {
-                return InspectLoadResult.Fail("--framework must be a target framework moniker, not a path.", ExitCodes.InvalidArguments);
+                if (!IsValidFrameworkName(framework)) {
+                    return InspectLoadResult.Fail("--framework must be a target framework moniker, not a path.", ExitCodes.InvalidArguments);
+                }
             }
 
             IReadOnlyList<string> buildArguments = CreateBuildArguments(projectFullPath, configuration, framework);
-            var (buildExit, _) = await RunDotnetAsync(buildArguments, error, cancellationToken).ConfigureAwait(false);
+            var (buildExit, _) = await runDotnetAsync(buildArguments, error, cancellationToken).ConfigureAwait(false);
             if (buildExit != 0) {
                 return InspectLoadResult.Fail(
                     "Build did not complete successfully; generated output may be stale. Re-run with a successful build before inspecting.",
@@ -91,7 +113,7 @@ internal static class GeneratedOutputLoader {
             if (build && !EnumerateGeneratedFiles(generatedDirectory).Any()) {
                 // A warm SDK build can skip CoreCompile when disk emission is first requested.
                 // References were built above, so only the selected project needs recompiling.
-                var (rebuildExit, _) = await RunDotnetAsync(
+                var (rebuildExit, _) = await runDotnetAsync(
                     [.. CreateBuildArguments(projectFullPath, configuration, selectedFramework.Framework!), "--no-incremental", "--no-dependencies", "--no-restore"],
                     error, cancellationToken).ConfigureAwait(false);
                 if (rebuildExit != 0) {
@@ -206,7 +228,7 @@ internal static class GeneratedOutputLoader {
                 ExitCodes.GeneratedOutputUnavailable);
         }
 
-        if (!string.IsNullOrWhiteSpace(framework)) {
+        if (framework is not null) {
             if (!IsValidFrameworkName(framework)) {
                 return FrameworkSelection.Fail("--framework must be a target framework moniker, not a path.", ExitCodes.InvalidArguments);
             }
@@ -280,19 +302,24 @@ internal static class GeneratedOutputLoader {
             && !configuration.AsSpan().ContainsAny(InvalidConfigurationChars)
             && !configuration.Any(char.IsControl);
 
-    private static readonly char[] InvalidFrameworkChars = ['/', '\\', ':', ';', '*', '?', '$', '<', '>', '|', '"', '\'', '\0'];
-
-    private static bool IsValidFrameworkName(string framework) {
+    private static bool IsValidFrameworkName([NotNullWhen(true)] string? framework) {
         if (string.IsNullOrWhiteSpace(framework) || framework.Length > 80 || framework != framework.Trim()) {
             return false;
         }
 
-        if (framework.Contains("..", StringComparison.Ordinal)) {
+        if (framework.StartsWith('-')
+            || framework.StartsWith('.')
+            || framework.EndsWith('.')
+            || framework.Contains("..", StringComparison.Ordinal)) {
+            return false;
+        }
+
+        if (framework.AsSpan().ContainsAny(InvalidFrameworkChars)) {
             return false;
         }
 
         foreach (char c in framework) {
-            if (char.IsControl(c) || Array.IndexOf(InvalidFrameworkChars, c) >= 0) {
+            if (char.IsControl(c) || char.IsWhiteSpace(c)) {
                 return false;
             }
         }

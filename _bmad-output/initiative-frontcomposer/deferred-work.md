@@ -6322,7 +6322,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/GeneratedOutputLoader.cs:25-34
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Validate the requested framework before invoking `dotnet build`. evidence: `GeneratedOutputLoader.LoadAsync` launches `dotnet build` before `SelectFramework` calls `IsValidFrameworkName`, so `--build --framework ../../etc` reaches both the `--framework` argument and compiler-generated-output property before the CLI returns its intended invalid-argument result (`src/Hexalith.FrontComposer.Cli/GeneratedOutputLoader.cs:25-34,131-162`). The ordering is pre-existing and behavior changes are excluded from Story 11.17a.
-status: open
+status: done 2026-12-07
+resolution: Validated explicit and MSBuild-evaluated target framework monikers with tightened `IsValidFrameworkName` before invoking `dotnet msbuild` or `dotnet build`, required an explicit value for `--framework`, and verified with regression tests in `GeneratedOutputLoaderFrameworkValidationTests` (308/308 CLI tests passed).
 
 ### DW-1628: Archived
 
