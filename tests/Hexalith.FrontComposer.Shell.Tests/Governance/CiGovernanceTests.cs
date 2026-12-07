@@ -364,6 +364,31 @@ public sealed class CiGovernanceTests {
     }
 
     [Fact]
+    public void NightlyPropertyLane_IsAdvisoryInQualityWorkflowAndDocumented() {
+        string root = RepositoryRoot();
+        string quality = StripYamlComments(File.ReadAllText(Path.Combine(root, ".github/workflows/quality.yml")));
+        string developmentGuide = File.ReadAllText(Path.Combine(root, "_bmad-output/project-docs/development-guide.md"));
+        string projectContext = File.ReadAllText(Path.Combine(root, "_bmad-output/project-context.md"));
+
+        string defaultLane = ExtractNamedStep(quality, "Gate 3a: Unit + bUnit (default lane)");
+        defaultLane.ShouldContain("--filter-not-trait \"Category=NightlyProperty\"");
+        defaultLane.ShouldNotContain("continue-on-error: true");
+
+        string nightlyPropertyLane = ExtractNamedStep(quality, "Gate 3e: Nightly property tests (NightlyProperty lane)");
+        nightlyPropertyLane.ShouldContain("continue-on-error: true");
+        nightlyPropertyLane.ShouldContain("DiffEngine_Disabled: true");
+        nightlyPropertyLane.ShouldContain("--configuration Release --no-build");
+        nightlyPropertyLane.ShouldContain("--filter-trait \"Category=NightlyProperty\"");
+        nightlyPropertyLane.ShouldContain("--ignore-exit-code 8");
+        nightlyPropertyLane.ShouldContain("--results-directory ./TestResults/nightly-property --report-xunit-trx");
+        nightlyPropertyLane.ShouldNotContain("--report-xunit-trx-filename");
+
+        developmentGuide.ShouldContain("nightly property (`NightlyProperty`), and quarantine (`Quarantined`) lanes are advisory");
+        projectContext.ShouldContain("`e2e-palette`, `Performance`, `NightlyProperty`, and `Quarantined` are");
+        projectContext.ShouldContain("advisory/warning-only");
+    }
+
+    [Fact]
     public void QualityWorkflow_PinsContractPactStaleAndArtifactGates() {
         // REL-2 code-review P3 (2026-07-13): Gate 2c (Contract pacts + contract-artifact validation +
         // the stale-pact-diff guard) relocated from the inline ci.yml into the supplemental

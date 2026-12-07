@@ -333,14 +333,16 @@ jobs:
       # Shell.Tests / SourceTools.Tests advisory and quarantine traits stay excluded from the
       # blocking gate.
       #
-      # Story 3-7 D6: Gate 3 is split into three lanes so Story 3-4 closure can gate on
-      # `e2e-palette` independently of latency/perf variance:
-      #   - Gate 3a (default): excludes GovernanceBuild, Performance, e2e-palette,
+      # Story 3-7 D6 / DW-1799: Gate 3 is split into blocking default plus advisory trait lanes:
+      #   - Gate 3a (default): blocking; excludes GovernanceBuild, Performance, e2e-palette,
       #     NightlyProperty, and Quarantined traits.
-      #   - Gate 3b (palette): selects the Category=e2e-palette trait (Story 3-7 T1 — bUnit-level flow gate).
-      #   - Gate 3c (perf bench): selects the Category=Performance trait (Story 1-8 + Story 3-7 T2 BDN bench).
-      # Palette/performance lanes remain advisory while Story 3-7 stabilizes browser and latency
-      # variance; governance and default unit/bUnit lanes above are blocking.
+      #   - Gate 3b (palette): advisory; selects the Category=e2e-palette trait (Story 3-7 T1 — bUnit-level flow gate).
+      #   - Gate 3c (perf bench): advisory; selects the Category=Performance trait (Story 1-8 + Story 3-7 T2 BDN bench).
+      #   - Gate 3d (quarantine): advisory; selects the Category=Quarantined trait (warning-only).
+      #   - Gate 3e (nightly property): advisory; selects the Category=NightlyProperty trait
+      #     (authoritative high-count nightly verification runs in mutation-property-nightly.yml).
+      # Palette, performance, quarantine, and nightly-property lanes remain advisory in quality.yml;
+      # governance and default unit/bUnit lanes above are blocking.
       # Repair pass for an open runner-side defect: since 2026-08-11 the Gate 2 output has
       # intermittently reached the test lanes with a random copy-local package assembly absent
       # from a test project's bin (observed: OpenIdConnect, xunit.v3.assert,
@@ -388,6 +390,12 @@ jobs:
         env:
           DiffEngine_Disabled: true
         run: dotnet test Hexalith.FrontComposer.slnx --configuration Release --no-build --filter-trait "Category=Quarantined" --ignore-exit-code 8 --results-directory ./TestResults/quarantine --report-xunit-trx
+
+      - name: 'Gate 3e: Nightly property tests (NightlyProperty lane)'
+        continue-on-error: true
+        env:
+          DiffEngine_Disabled: true
+        run: dotnet test Hexalith.FrontComposer.slnx --configuration Release --no-build --filter-trait "Category=NightlyProperty" --ignore-exit-code 8 --results-directory ./TestResults/nightly-property --report-xunit-trx
 
       # Gate 4: ApiCompat/package validation against the published baseline for every packable
       # library `eng/release-package-inventory.json` declares, minus the documented `pack_as_tool`

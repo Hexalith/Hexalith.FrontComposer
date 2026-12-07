@@ -44,6 +44,9 @@ from the solution default lane, with a nonzero aggregate test total.
 # Main blocking lane: excludes advisory and quarantined tests.
 DiffEngine_Disabled=true dotnet test --solution Hexalith.FrontComposer.slnx --configuration Release --filter-not-trait "Category=GovernanceBuild" --filter-not-trait "Category=Performance" --filter-not-trait "Category=e2e-palette" --filter-not-trait "Category=NightlyProperty" --filter-not-trait "Category=Quarantined" --results-directory ./TestResults/default --report-xunit-trx --coverage --coverage-output-format cobertura
 
+# Advisory NightlyProperty lane in quality.yml (high-count nightly runs use mutation-property-nightly.yml).
+DiffEngine_Disabled=true dotnet test --solution Hexalith.FrontComposer.slnx --configuration Release --filter-trait "Category=NightlyProperty" --ignore-exit-code 8 --results-directory ./TestResults/nightly-property --report-xunit-trx
+
 # Quarantine lane: runs only quarantined tests and writes TRX evidence.
 DiffEngine_Disabled=true dotnet test --solution Hexalith.FrontComposer.slnx --configuration Release --filter-trait "Category=Quarantined" --ignore-exit-code 8 --results-directory ./TestResults/quarantine --report-xunit-trx
 
@@ -53,6 +56,8 @@ python .github/scripts/ci_governance.py summarize-quarantine --results-dir ./Tes
 # Validate that every manually quarantined test has issue, owner, reason, and reintroduction metadata.
 python .github/scripts/ci_governance.py validate-quarantine-metadata --root .
 ```
+
+The `e2e-palette`, `Performance`, `NightlyProperty`, and `Quarantined` lanes are advisory (`continue-on-error: true`) in `.github/workflows/quality.yml` and excluded from blocking CI and release default lanes. Authoritative high-count `NightlyProperty` verification runs in `.github/workflows/mutation-property-nightly.yml`.
 
 For Shell chrome or visual stories, the verification record must name the Shell Fluent governance lane,
 including `FluentConformanceTests.Shell_chrome_styles_never_use_accent_as_surface_background`, so the
