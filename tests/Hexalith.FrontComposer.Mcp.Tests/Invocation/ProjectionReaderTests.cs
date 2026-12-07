@@ -31,6 +31,7 @@ public sealed class ProjectionReaderTests {
         result.Text.ShouldContain("# Invoices");
         result.Text.ShouldContain("| Number | Amount |");
         result.Text.ShouldContain("INV-1");
+        result.StructuredContent!["contentType"]!.GetValue<string>().ShouldBe("text/markdown");
     }
 
     /// <summary>Verifies that canceling during materialization releases the enumerator before rendering.</summary>
@@ -295,6 +296,96 @@ public sealed class ProjectionReaderTests {
         entry.Message.ShouldNotContain("agent-a");
         entry.Message.ShouldNotContain("raw query failure");
         entry.Exception.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(FrontComposerMcpFailureCategory.UnsupportedRender, "unsupported_render")]
+    [InlineData(FrontComposerMcpFailureCategory.ResponseTooLarge, "response_too_large")]
+    [InlineData(FrontComposerMcpFailureCategory.Canceled, "canceled")]
+    [InlineData(FrontComposerMcpFailureCategory.DownstreamFailed, "downstream_failed")]
+    public async Task ReadAsync_RenderFailure_MapsFailureWithoutContentTypePayloadAsync(
+        FrontComposerMcpFailureCategory category,
+        string expectedTaxonomyCategory)
+    {
+        McpProjectionRenderResult renderFailure = McpProjectionRenderResult.Failure(category);
+        renderFailure.ContentType.ShouldBeNull();
+        var renderer = Substitute.For<IFrontComposerMcpProjectionRenderer>();
+        _ = renderer.Render(
+                Arg.Any<McpProjectionRenderRequest>(),
+                Arg.Any<FrontComposerMcpOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(renderFailure);
+        IServiceCollection services = Services(new RecordingQueryService());
+        _ = services.AddSingleton(renderer);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        FrontComposerMcpProjectionReader reader = provider.GetRequiredService<FrontComposerMcpProjectionReader>();
+
+        FrontComposerMcpResult result = await reader.ReadAsync(
+            "frontcomposer://Billing/projections/InvoiceProjection",
+            TestContext.Current.CancellationToken);
+
+        result.IsError.ShouldBeTrue();
+        result.Category.ShouldBe(category);
+        _ = result.StructuredContent.ShouldNotBeNull();
+        result.StructuredContent!["category"]!.GetValue<string>().ShouldBe(expectedTaxonomyCategory);
+        result.StructuredContent.ContainsKey("contentType").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ReadAsync_CustomRendererSuccessWithNullContentType_DefaultsToMarkdownContentTypeAsync()
+    {
+        McpMarkdownProjectionDocument document = new(
+            "InvoiceProjection",
+            McpProjectionRenderStrategy.Default.ToString(),
+            "Billing",
+            "visible",
+            IsTruncated: false,
+            RequestId: "req-1",
+            CorrelationId: null,
+            Text: "## Invoices");
+        var renderer = Substitute.For<IFrontComposerMcpProjectionRenderer>();
+        _ = renderer.Render(
+                Arg.Any<McpProjectionRenderRequest>(),
+                Arg.Any<FrontComposerMcpOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new McpProjectionRenderResult(true, FrontComposerMcpFailureCategory.None, null, document));
+        IServiceCollection services = Services(new RecordingQueryService());
+        _ = services.AddSingleton(renderer);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        FrontComposerMcpProjectionReader reader = provider.GetRequiredService<FrontComposerMcpProjectionReader>();
+
+        FrontComposerMcpResult result = await reader.ReadAsync(
+            "frontcomposer://Billing/projections/InvoiceProjection",
+            TestContext.Current.CancellationToken);
+
+        result.IsError.ShouldBeFalse();
+        result.Text.ShouldBe("## Invoices");
+        result.StructuredContent!["contentType"]!.GetValue<string>().ShouldBe("text/markdown");
+    }
+
+    [Fact]
+    public async Task ReadAsync_CustomRendererSuccessWithNullDocument_FailsClosedWithoutContentTypeAsync()
+    {
+        var renderer = Substitute.For<IFrontComposerMcpProjectionRenderer>();
+        _ = renderer.Render(
+                Arg.Any<McpProjectionRenderRequest>(),
+                Arg.Any<FrontComposerMcpOptions>(),
+                Arg.Any<CancellationToken>())
+            .Returns(new McpProjectionRenderResult(true, FrontComposerMcpFailureCategory.None, "text/markdown", null));
+        IServiceCollection services = Services(new RecordingQueryService());
+        _ = services.AddSingleton(renderer);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        FrontComposerMcpProjectionReader reader = provider.GetRequiredService<FrontComposerMcpProjectionReader>();
+
+        FrontComposerMcpResult result = await reader.ReadAsync(
+            "frontcomposer://Billing/projections/InvoiceProjection",
+            TestContext.Current.CancellationToken);
+
+        result.IsError.ShouldBeTrue();
+        result.Category.ShouldBe(FrontComposerMcpFailureCategory.DownstreamFailed);
+        _ = result.StructuredContent.ShouldNotBeNull();
+        result.StructuredContent!["category"]!.GetValue<string>().ShouldBe("downstream_failed");
+        result.StructuredContent.ContainsKey("contentType").ShouldBeFalse();
     }
 
     private static ServiceCollection Services(IQueryService queryService, McpManifest? manifest = null) {

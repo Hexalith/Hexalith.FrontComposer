@@ -97,8 +97,8 @@
   },
   "identifierInventory": {
     "algorithm": "SHA-256 over sorted repo-relative path, declaration kind, and underscore-containing identifier for CA1707-relevant public/protected declarations; source line numbers are excluded",
-    "testPublicDeclarationIdentifiers": 3759,
-    "testInventorySha256": "81a42591bc9feec54b026a4d96e9f20f74b43fe795a15e8ba04787cf4353f6fb",
+    "testPublicDeclarationIdentifiers": 3765,
+    "testInventorySha256": "32e12ce86c81a6cf457041671c11d1a4c98b65346d3848516e5b7aed223c1c00",
     "contractsPublicDeclarationIdentifiers": 90,
     "contractsInventorySha256": "f34cb1763f2e1c5439c154972a5c428150a4e0325413e56d59be152b9699beb2"
   },

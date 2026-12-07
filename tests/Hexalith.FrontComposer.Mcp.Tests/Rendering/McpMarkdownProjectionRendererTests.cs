@@ -422,6 +422,7 @@ public sealed class McpMarkdownProjectionRendererTests {
 
         result.IsSuccess.ShouldBeFalse();
         result.Category.ShouldBe(FrontComposerMcpFailureCategory.Canceled);
+        result.ContentType.ShouldBeNull();
         result.Document.ShouldBeNull();
     }
 
@@ -443,6 +444,7 @@ public sealed class McpMarkdownProjectionRendererTests {
 
         result.IsSuccess.ShouldBeFalse();
         result.Category.ShouldBe(FrontComposerMcpFailureCategory.DownstreamFailed);
+        result.ContentType.ShouldBeNull();
         result.Document.ShouldBeNull();
     }
 
@@ -483,6 +485,61 @@ public sealed class McpMarkdownProjectionRendererTests {
 
         result.IsSuccess.ShouldBeFalse();
         result.Category.ShouldBe(FrontComposerMcpFailureCategory.ResponseTooLarge);
+        result.ContentType.ShouldBeNull();
+        result.Document.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(FrontComposerMcpFailureCategory.UnsupportedRender)]
+    [InlineData(FrontComposerMcpFailureCategory.Canceled)]
+    [InlineData(FrontComposerMcpFailureCategory.ResponseTooLarge)]
+    [InlineData(FrontComposerMcpFailureCategory.DownstreamFailed)]
+    public void McpProjectionRenderResult_Failure_SetsNullContentTypeAndDocument(FrontComposerMcpFailureCategory category)
+    {
+        McpProjectionRenderResult result = McpProjectionRenderResult.Failure(category);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.Category.ShouldBe(category);
+        result.ContentType.ShouldBeNull();
+        result.Document.ShouldBeNull();
+    }
+
+    [Fact]
+    public void McpProjectionRenderResult_Success_SetsMarkdownContentTypeAndRejectsNullDocument()
+    {
+        McpMarkdownProjectionDocument document = new(
+            "InvoiceProjection",
+            McpProjectionRenderStrategy.Default.ToString(),
+            "Billing",
+            "visible",
+            IsTruncated: false,
+            RequestId: "req-1",
+            CorrelationId: null,
+            Text: "## Invoices");
+
+        McpProjectionRenderResult result = McpProjectionRenderResult.Success(document);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Category.ShouldBe(FrontComposerMcpFailureCategory.None);
+        result.ContentType.ShouldBe("text/markdown");
+        result.Document.ShouldBeSameAs(document);
+        _ = Should.Throw<ArgumentNullException>(() => McpProjectionRenderResult.Success(null!));
+    }
+
+    [Fact]
+    public void Render_UnsupportedRenderStrategy_ReturnsNullContentTypeAndDocument()
+    {
+        McpProjectionRenderResult result = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(
+                Descriptor(renderStrategy: McpProjectionRenderStrategy.Dashboard),
+                [new InvoiceProjection("INV-1", 42, null, BillingStatus.Pending)],
+                TotalCount: 1),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.Category.ShouldBe(FrontComposerMcpFailureCategory.UnsupportedRender);
+        result.ContentType.ShouldBeNull();
         result.Document.ShouldBeNull();
     }
 
@@ -601,6 +658,7 @@ public sealed class McpMarkdownProjectionRendererTests {
 
         result.IsSuccess.ShouldBeFalse();
         result.Category.ShouldBe(FrontComposerMcpFailureCategory.DownstreamFailed);
+        result.ContentType.ShouldBeNull();
         result.Document.ShouldBeNull();
     }
 
@@ -626,6 +684,7 @@ public sealed class McpMarkdownProjectionRendererTests {
 
         result.IsSuccess.ShouldBeFalse();
         result.Category.ShouldBe(FrontComposerMcpFailureCategory.Canceled);
+        result.ContentType.ShouldBeNull();
         result.Document.ShouldBeNull();
     }
 
@@ -777,6 +836,7 @@ public sealed class McpMarkdownProjectionRendererTests {
         rowFormatted.ShouldBeFalse();
         result.IsSuccess.ShouldBeFalse();
         result.Category.ShouldBe(FrontComposerMcpFailureCategory.DownstreamFailed);
+        result.ContentType.ShouldBeNull();
         result.Document.ShouldBeNull();
     }
 

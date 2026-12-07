@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 using Hexalith.FrontComposer.Contracts.Mcp;
 
 namespace Hexalith.FrontComposer.Mcp.Rendering;
@@ -21,13 +23,23 @@ public sealed record McpProjectionRenderRequest(
 public sealed record McpProjectionRenderResult(
     bool IsSuccess,
     FrontComposerMcpFailureCategory Category,
-    string ContentType,
-    McpMarkdownProjectionDocument? Document) {
+    string? ContentType,
+    McpMarkdownProjectionDocument? Document)
+{
+    /// <summary>
+    /// Gets a value indicating whether rendering succeeded and produced a content type and document.
+    /// </summary>
+    [MemberNotNullWhen(true, nameof(ContentType), nameof(Document))]
+    public bool IsSuccess { get; init; } = IsSuccess;
+
     public static McpProjectionRenderResult Success(McpMarkdownProjectionDocument document)
-        => new(true, FrontComposerMcpFailureCategory.None, "text/markdown", document);
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return new(true, FrontComposerMcpFailureCategory.None, "text/markdown", document);
+    }
 
     public static McpProjectionRenderResult Failure(FrontComposerMcpFailureCategory category)
-        => new(false, category, "text/plain", null);
+        => new(false, category, null, null);
 }
 
 public sealed record McpMarkdownProjectionDocument(

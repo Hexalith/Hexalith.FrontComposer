@@ -107,9 +107,19 @@ public sealed class FrontComposerMcpProjectionReader(
                 options.Value,
                 cancellationToken);
 
-            return render.IsSuccess
-                ? FrontComposerMcpResult.Success(render.Document!.Text, new JsonObject { ["contentType"] = render.ContentType })
-                : FrontComposerMcpProjectionFailureMapper.ToResult(render.Category);
+            return render.IsSuccess && render.Document is not null
+                ? FrontComposerMcpResult.Success(
+                    render.Document.Text,
+                    new JsonObject
+                    {
+                        ["contentType"] = string.IsNullOrWhiteSpace(render.ContentType)
+                            ? "text/markdown"
+                            : render.ContentType,
+                    })
+                : FrontComposerMcpProjectionFailureMapper.ToResult(
+                    render.IsSuccess
+                        ? FrontComposerMcpFailureCategory.DownstreamFailed
+                        : render.Category);
         }
         catch (OperationCanceledException) {
             // DN-5: collapse to a single Canceled handler. Linked-CTS timeouts surface here too;
