@@ -222,6 +222,8 @@ jobs:
           python3 -m unittest tests/eng/test_trace_mutation_run.py
           python3 -m unittest tests/eng/test_release_evidence_v2.py
           python3 -m unittest tests/eng/test_validate_contract_artifacts.py
+          python3 -m unittest tests/eng/test_release_handoff_v3.py
+          python3 -m unittest tests/eng/test_release_attempt_ledger.py
 
       - name: 'Gate 2b: AppHost Memories dependency modes'
         run: python3 -m unittest discover -s tests/eng -p test_apphost_dependency_modes.py -v
