@@ -1,10 +1,9 @@
 name: Flaky Test Governance
 
 on:
-  workflow_run:
-    workflows: ['CI']
-    types: [completed]
-    branches: [main]
+  # DW-1790: Automatic workflow_run execution on CI completion is disabled because
+  # no CI producer emits validated mixed pass/fail *flake-evidence*.json artifacts yet.
+  # Re-enable workflow_run once CI produces validated mixed pass/fail evidence.
   workflow_dispatch:
     inputs:
       evidence:
@@ -26,7 +25,7 @@ jobs:
   propose-quarantine:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -38,25 +37,13 @@ jobs:
       - name: Initialize build submodules
         uses: Hexalith/Hexalith.Builds/Github/initialize-build@main
 
-      - name: Download CI evidence artifacts
-        if: github.event_name == 'workflow_run'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p artifacts/downloaded
-          gh run download "${{ github.event.workflow_run.id }}" --dir artifacts/downloaded || true
-
       - name: Evaluate flaky-test evidence
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p artifacts/flaky-governance
-          gh auth setup-git
           evidence="${{ inputs.evidence }}"
-          if [ -z "$evidence" ]; then
-            evidence="$(find artifacts/downloaded -name '*flake-evidence*.json' -type f | head -n 1 || true)"
-          fi
           if [ -z "$evidence" ]; then
             cat > artifacts/flaky-governance/no-evidence.md <<'EOF'
           ## Flaky Test Governance
@@ -66,6 +53,7 @@ jobs:
             cat artifacts/flaky-governance/no-evidence.md >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          gh auth setup-git
           python3 .github/scripts/ci_governance.py classify-flake \
             --evidence "$evidence" \
             --output artifacts/flaky-governance/quarantine-proposal.json \

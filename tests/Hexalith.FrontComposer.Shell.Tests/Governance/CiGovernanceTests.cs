@@ -3632,16 +3632,32 @@ public sealed class CiGovernanceTests {
     public void GovernanceAutomation_UsesTrustedWriteContextsAndStableMarkers() {
         string root = RepositoryRoot();
         string flaky = File.ReadAllText(Path.Combine(root, ".github/workflows/flaky-test-governance.yml"));
+        string flakyExecutable = StripYamlComments(flaky);
+        string flakyOnBlock = ExtractOnBlock(flakyExecutable);
         string nightly = File.ReadAllText(Path.Combine(root, ".github/workflows/quarantine-governance-nightly.yml"));
         string script = File.ReadAllText(Path.Combine(root, ".github/scripts/ci_governance.py"));
 
-        flaky.ShouldContain("workflow_run:");
-        flaky.ShouldContain("workflow_dispatch:");
+        // DW-1790: automatic workflow_run execution stays disabled until CI produces
+        // validated mixed pass/fail flake-evidence artifacts; manual workflow_dispatch
+        // remains available with the same trusted write controls.
+        flakyOnBlock.ShouldNotContain("workflow_run:");
+        flakyExecutable.ShouldNotContain("workflow_run:");
+        flakyExecutable.ShouldNotContain("github.event.workflow_run");
+        flakyExecutable.ShouldNotContain("github.event_name == 'workflow_run'");
+        flakyOnBlock.ShouldContain("workflow_dispatch:");
+        flakyOnBlock.ShouldContain("evidence:");
+        flakyExecutable.ShouldContain("if: github.event_name == 'workflow_dispatch'");
+        flakyExecutable.ShouldContain("Evaluate flaky-test evidence");
+        flakyExecutable.ShouldContain("no-evidence.md");
+        flakyExecutable.ShouldContain("Upload flaky governance artifacts");
+        flakyExecutable.ShouldContain("group: flaky-test-governance-${{ github.run_id }}");
+        flakyExecutable.ShouldContain("cancel-in-progress: false");
         nightly.ShouldContain("schedule:");
         nightly.ShouldContain("workflow_dispatch:");
-        flaky.ShouldContain("contents: write");
-        flaky.ShouldContain("issues: write");
-        flaky.ShouldContain("pull-requests: write");
+        flakyExecutable.ShouldContain("actions: read");
+        flakyExecutable.ShouldContain("contents: write");
+        flakyExecutable.ShouldContain("issues: write");
+        flakyExecutable.ShouldContain("pull-requests: write");
         nightly.ShouldContain("contents: write");
         nightly.ShouldContain("issues: write");
         nightly.ShouldContain("pull-requests: write");
