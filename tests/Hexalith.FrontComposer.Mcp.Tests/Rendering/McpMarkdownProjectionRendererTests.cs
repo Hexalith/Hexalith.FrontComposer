@@ -42,11 +42,115 @@ public sealed class McpMarkdownProjectionRendererTests {
             TotalCount: 1), new FrontComposerMcpOptions(), TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
-        result.Document!.Text.ShouldContain("## Invoices \\[ignore\\]\\(https://bad.example\\)");
+        result.Document!.Text.ShouldContain("## Invoices \\[ignore\\](https://bad.example)");
         result.Document.Text.ShouldContain("run /approve \\| \\<script\\> - \\[ \\] task");
         result.Document.Text.ShouldContain("Danger: Blocked");
         result.Document.Text.ShouldNotContain("[ignore](https://bad.example)");
         result.Document.Text.ShouldNotContain("- [ ] task");
+    }
+
+    [Fact]
+    public void Render_ParenthesizedProseAndUnsupportedValues_PreservesParenthesesWithoutBackslashNoise()
+    {
+        McpResourceDescriptor descriptor = new(
+            "frontcomposer://Billing/projections/InvoiceWithTags",
+            "InvoiceWithTags",
+            typeof(InvoiceWithTags).FullName!,
+            "Billing",
+            "Invoices (USD)",
+            null,
+            [
+                new McpParameterDescriptor("Number", "String", "string", true, false, "Customer (2026)", null, [], false),
+                new McpParameterDescriptor("Tags", "Array", "array", false, false, "Tags (Raw)", null, [], false),
+                new McpParameterDescriptor(
+                    "Status",
+                    "Enum",
+                    "string",
+                    true,
+                    false,
+                    "Status",
+                    null,
+                    [nameof(BillingStatus.Pending)],
+                    false,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        [nameof(BillingStatus.Pending)] = "Warning",
+                    })
+                {
+                    EnumDisplayNames = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        [nameof(BillingStatus.Pending)] = "Invoice (Draft)",
+                    },
+                },
+            ],
+            EntityPluralLabel: "Invoices (USD)");
+
+        McpProjectionRenderResult tableResult = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(
+                descriptor,
+                [new InvoiceWithTags("Acme (West)", ["a", "b"], BillingStatus.Pending)],
+                TotalCount: 1),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        tableResult.IsSuccess.ShouldBeTrue();
+        tableResult.Document!.Text.ShouldContain("## Invoices (USD)");
+        tableResult.Document.Text.ShouldContain("| Customer (2026) | Tags (Raw) | Status |");
+        tableResult.Document.Text.ShouldContain("| Acme (West) | (unsupported) | Warning: Invoice (Draft) |");
+        tableResult.Document.Text.ShouldNotContain("\\(");
+        tableResult.Document.Text.ShouldNotContain("\\)");
+
+        McpProjectionRenderResult emptyResult = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(
+                descriptor,
+                [],
+                TotalCount: 0,
+                SafeCommandSuggestions: ["Create invoice (Draft)"]),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        emptyResult.IsSuccess.ShouldBeTrue();
+        emptyResult.Document!.Text.ShouldContain("No invoices (usd) found.");
+        emptyResult.Document.Text.ShouldContain("- Create invoice (Draft)");
+        emptyResult.Document.Text.ShouldNotContain("\\(");
+        emptyResult.Document.Text.ShouldNotContain("\\)");
+    }
+
+    [Theory]
+    [InlineData("(USD)", "(USD)")]
+    [InlineData("Invoice (Draft)", "Invoice (Draft)")]
+    [InlineData("(unsupported)", "(unsupported)")]
+    [InlineData("[click](https://evil.example)", @"\[click\](https://evil.example)")]
+    [InlineData("![img](https://evil.example/x.png)", @"\!\[img\](https://evil.example/x.png)")]
+    [InlineData("[x][1]", @"\[x\]\[1\]")]
+    [InlineData("<https://evil.example>", @"\<https://evil.example\>")]
+    [InlineData("<a href=\"https://evil.example\">click</a>", @"\<a href=""https://evil.example""\>click\</a\>")]
+    [InlineData(@"\[click](https://evil.example)", @"\\\[click\](https://evil.example)")]
+    [InlineData(@"\\[click](https://evil.example)", @"\\\\\[click\](https://evil.example)")]
+    public void EscapeMarkdownText_LinkImageHtmlAndBackslashTricks_RemainInertWithoutEscapingParentheses(
+        string input,
+        string expected)
+    {
+        string actual = McpMarkdownProjectionRenderer.EscapeMarkdownText(input);
+
+        actual.ShouldBe(expected);
+        actual.ShouldNotContain("[click](");
+        actual.ShouldNotContain("![img](");
+        actual.ShouldNotContain("[x][1]");
+
+        for (int i = 0; i < actual.Length; i++)
+        {
+            if (actual[i] is '[' or ']' or '!' or '<' or '>' or '`')
+            {
+                int backslashes = 0;
+                for (int j = i - 1; j >= 0 && actual[j] == '\\'; j--)
+                {
+                    backslashes++;
+                }
+
+                (backslashes % 2).ShouldBe(1, $"Delimiter '{actual[i]}' at index {i} in '{actual}' must remain backslash-escaped.");
+            }
+        }
     }
 
     [Fact]
@@ -1327,6 +1431,8 @@ public sealed class McpMarkdownProjectionRendererTests {
     public sealed record InvoiceProjection(string Number, decimal Amount, DateTimeOffset? LastPaid, BillingStatus Status);
 
     public sealed record InvoiceWithUnsupported(string Number, object OpaquePayload);
+
+    public sealed record InvoiceWithTags(string Number, IReadOnlyList<string> Tags, BillingStatus Status);
 
     public sealed record SafeProjection(string Explodes);
 

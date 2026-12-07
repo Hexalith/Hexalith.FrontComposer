@@ -823,9 +823,11 @@ public static class McpMarkdownProjectionRenderer {
     private const string UnsupportedPlaceholder = "(unsupported)";
 
     // P-27: only block characters that survive escaping as link/code constructs after
-    // EscapeMarkdownText neutralizes `[`, `]`, `(`, `)`, `<`, `>`. Backticks remain in the
-    // shape filter because consecutive backticks form code fences even with per-char escape.
-    // The caller still drops `://` URLs and slash-style commands explicitly below.
+    // EscapeMarkdownText neutralizes `[`, `]`, `!`, `<`, `>`, and `\` (leaving standalone
+    // `(` and `)` unescaped because they cannot form Markdown links or images without
+    // unescaped brackets). Backticks remain in the shape filter because consecutive
+    // backticks form code fences even with per-char escape. The caller still drops `://`
+    // URLs and slash-style commands explicitly below.
     private static readonly System.Buffers.SearchValues<char> LinkOrCommandChars =
         System.Buffers.SearchValues.Create("`");
 
@@ -1041,12 +1043,6 @@ public static class McpMarkdownProjectionRenderer {
                 case ']':
                     _ = sb.Append("\\]");
                     break;
-                case '(':
-                    _ = sb.Append("\\(");
-                    break;
-                case ')':
-                    _ = sb.Append("\\)");
-                    break;
                 case '<':
                     _ = sb.Append("\\<");
                     break;
@@ -1077,7 +1073,10 @@ public static class McpMarkdownProjectionRenderer {
         }
 
         // The per-character escape above already neutralizes GFM task-list markers (`[` → `\[`,
-        // `]` → `\]`), Markdown links/images, autolinks, fenced code, and HTML.
+        // `]` → `\]`), Markdown links/images, autolinks, fenced code, and HTML. Parentheses
+        // `(` and `)` are intentionally left unescaped: in CommonMark/GFM they cannot form inline
+        // links or images without unescaped brackets, and avoiding unconditional escaping removes
+        // noisy `\(` / `\)` sequences from ordinary prose such as `(USD)` or `(unsupported)`.
         return sb.ToString();
     }
 
