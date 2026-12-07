@@ -6339,7 +6339,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/MigrationPlanner.cs:43-52
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Preserve evaluated conditional-compilation symbols when scanning migration sources. evidence: `MigrationPlanner` creates its Roslyn project with `CSharpParseOptions.Default`, so obsolete APIs that exist only in an active project-defined conditional branch can remain disabled syntax and escape scanning (`src/Hexalith.FrontComposer.Cli/MigrationPlanner.cs:43-52`). The parse behavior predates the mechanical split.
-status: open
+status: done 2026-12-07
+resolution: Extracted project-defined `DefineConstants` preprocessor symbols in `ProjectDocumentLoader`, carried them on `ProjectDocumentSet`, applied them via `CSharpParseOptions.Default.WithPreprocessorSymbols` in `MigrationPlanner`, and verified with regression tests in `MigrationConditionalCompilationTests` (314/314 CLI tests passed).
 
 ### DW-1630: Evaluate the complete MSBuild `Compile` item set, including `Remove`, conditions, child `Link` metadata, and include globs.
 

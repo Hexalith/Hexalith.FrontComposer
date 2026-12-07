@@ -2,6 +2,8 @@ using System.IO.Enumeration;
 using System.Xml;
 using System.Xml.Linq;
 
+using Microsoft.CodeAnalysis.CSharp;
+
 namespace Hexalith.FrontComposer.Cli;
 
 internal static class ProjectDocumentLoader {
@@ -17,7 +19,7 @@ internal static class ProjectDocumentLoader {
         string projectDirectory = Path.GetDirectoryName(projectFullPath)!;
         (XElement? project, string? failure) = ReadProject(projectFullPath);
         if (project is null) {
-            return new ProjectDocumentSet(projectDirectory, [], failure);
+            return new ProjectDocumentSet(projectDirectory, [], [], failure);
         }
 
         List<ProjectDocument> documents = [];
@@ -49,8 +51,10 @@ internal static class ProjectDocumentLoader {
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return new ProjectDocumentSet(projectDirectory, [], "Project source files could not be enumerated during migration planning.");
+            return new ProjectDocumentSet(projectDirectory, [], [], "Project source files could not be enumerated during migration planning.");
         }
+
+        string[] preprocessorSymbols = ResolvePreprocessorSymbols(properties);
 
         return new ProjectDocumentSet(
             projectDirectory,
@@ -58,7 +62,8 @@ internal static class ProjectDocumentLoader {
                 .GroupBy(x => Path.GetFullPath(x.FullPath), PathUtilities.PathComparer)
                 .Select(group => group.FirstOrDefault(document => !PathUtilities.HasLinkedPathSegment(projectDirectory, document.FullPath)) ?? group.First())
                 .OrderBy(x => x.RelativePath, StringComparer.Ordinal)
-                .ToArray());
+                .ToArray(),
+            preprocessorSymbols);
     }
 
     private static bool AllowsDefaultCompileItems(XElement[] properties)
@@ -144,6 +149,50 @@ internal static class ProjectDocumentLoader {
 
         return patterns;
     }
+
+    private static string[] ResolvePreprocessorSymbols(XElement[] properties)
+    {
+        const string selfReference = "$(DefineConstants)";
+        List<string> symbols = [];
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        foreach (XElement property in properties.Where(property => string.Equals(property.Name.LocalName, "DefineConstants", StringComparison.OrdinalIgnoreCase)))
+        {
+            string[] parts = property.Value.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            // A literal assignment replaces the property. A standalone self-reference retains
+            // earlier symbols without expanding repeated references into duplicate entries.
+            if (!parts.Contains(selfReference, StringComparer.OrdinalIgnoreCase))
+            {
+                symbols.Clear();
+                seen.Clear();
+            }
+
+            foreach (string part in parts)
+            {
+                if (string.Equals(part, selfReference, StringComparison.OrdinalIgnoreCase)
+                    || part.Contains("$(", StringComparison.Ordinal)
+                    || part.Contains("@(", StringComparison.Ordinal)
+                    || part.Contains("%(", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                foreach (string candidate in part.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (IsValidPreprocessorSymbol(candidate) && seen.Add(candidate))
+                    {
+                        symbols.Add(candidate);
+                    }
+                }
+            }
+        }
+
+        return [.. symbols];
+    }
+
+    private static bool IsValidPreprocessorSymbol(string symbol)
+        => SyntaxFacts.IsValidIdentifier(symbol)
+            && !string.Equals(symbol, "true", StringComparison.Ordinal)
+            && !string.Equals(symbol, "false", StringComparison.Ordinal);
 
     private static IEnumerable<XElement> UnconditionalItems(XElement project, string groupName)
         => project.Elements(project.Name.Namespace + groupName)

@@ -59,6 +59,9 @@ internal static class MigrationPlanner {
 
         using AdhocWorkspace workspace = new(host);
         var projectId = ProjectId.CreateNewId(debugName: Path.GetFileNameWithoutExtension(projectPath));
+        CSharpParseOptions parseOptions = documentSet.PreprocessorSymbols.Count > 0
+            ? CSharpParseOptions.Default.WithPreprocessorSymbols(documentSet.PreprocessorSymbols)
+            : CSharpParseOptions.Default;
         var projectInfo = ProjectInfo.Create(
             projectId,
             VersionStamp.Create(),
@@ -66,7 +69,7 @@ internal static class MigrationPlanner {
             Path.GetFileNameWithoutExtension(projectPath),
             LanguageNames.CSharp,
             filePath: projectPath,
-            parseOptions: CSharpParseOptions.Default,
+            parseOptions: parseOptions,
             compilationOptions: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
             metadataReferences: References);
         Solution solution = workspace.CurrentSolution.AddProject(projectInfo);
