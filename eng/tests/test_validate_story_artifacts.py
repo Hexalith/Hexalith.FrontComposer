@@ -2839,6 +2839,82 @@ class CommitScopeEvidenceTests(unittest.TestCase):
                         for name in moving
                     ])
 
+    def test_deleted_refs_during_validation_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            baseline = init_repo(root)
+            candidate = commit_files(root, "fix(9.7): add input", {"input.txt": "input"})
+            self.write_story(root, baseline, ["input.txt"])
+            story = root / self.story_path
+            metadata = VALIDATOR_MODULE.parse_story_metadata(story)
+            snapshot = VALIDATOR_MODULE.collect_workspace_evidence(root)
+            original = {"baseline": baseline, "candidate": candidate}
+
+            def set_ref(name: str, sha: str) -> None:
+                result = git(root, "update-ref", f"refs/heads/fixture-{name}", sha)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+            def delete_ref(name: str) -> None:
+                result = git(root, "update-ref", "-d", f"refs/heads/fixture-{name}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+            def snapshots_while_refs_disappear(deleting):
+                yield snapshot
+                for name in deleting:
+                    delete_ref(name)
+                yield snapshot
+
+            for deleting in (("baseline",), ("candidate",), ("baseline", "candidate")):
+                with self.subTest(deleting=deleting):
+                    for name, sha in original.items():
+                        set_ref(name, sha)
+                    with mock.patch.object(
+                        VALIDATOR_MODULE, "collect_workspace_evidence",
+                        side_effect=snapshots_while_refs_disappear(deleting),
+                    ):
+                        evidence, failures = VALIDATOR_MODULE.collect_commit_scope_evidence(
+                            root, "fixture-baseline", "fixture-candidate", metadata, story,
+                        )
+
+                    self.assertIsNotNone(evidence)
+                    self.assertEqual((evidence.baseline, evidence.candidate), (baseline, candidate))
+                    self.assertEqual(len(failures), len(deleting), failures)
+                    for name in deleting:
+                        expected_prefix = (
+                            f"git failure while resolving {name} after evidence collection "
+                            f"ref 'fixture-{name}':"
+                        )
+                        self.assertTrue(
+                            any(failure.startswith(expected_prefix) for failure in failures),
+                            f"expected failure starting with {expected_prefix!r}, got {failures!r}",
+                        )
+
+    def test_stable_baseline_refs_pass_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            baseline = init_repo(root)
+            candidate = commit_files(root, "fix(9.7): add input", {"input.txt": "input"})
+            self.write_story(root, baseline, ["input.txt"])
+            story = root / self.story_path
+            metadata = VALIDATOR_MODULE.parse_story_metadata(story)
+
+            for name, sha in (("baseline", baseline), ("candidate", candidate)):
+                result = git(root, "update-ref", f"refs/heads/fixture-{name}", sha)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+            for label, base_ref in (("branch", "fixture-baseline"), ("sha", baseline)):
+                with self.subTest(base_kind=label):
+                    evidence, failures = VALIDATOR_MODULE.collect_commit_scope_evidence(
+                        root, base_ref, "fixture-candidate", metadata, story,
+                    )
+                    self.assertIsNotNone(evidence)
+                    self.assertEqual((evidence.baseline, evidence.candidate), (baseline, candidate))
+                    self.assertEqual(failures, [])
+
+                    cli_result = self.validate(root, candidate="fixture-candidate", base=base_ref)
+                    self.assertEqual(cli_result.returncode, 0, cli_result.stdout + cli_result.stderr)
+                    self.assertIn(f"baseline: {baseline}", cli_result.stdout)
+
     def test_stable_workspace_snapshots_pass_commit_evidence_collection(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

@@ -8012,7 +8012,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add
 location: n/a
 source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
 reason: summary: Re-resolve the baseline ref after evidence collection, as the candidate already is. evidence: `collect_commit_scope_evidence` re-resolves the candidate and fails on `candidate ref moved during validation`, but performs no equivalent check for the baseline. A `--base` naming a movable branch that advances mid-run is not detected.
-status: open
+status: done 2026-12-07
+resolution: Baseline ref re-resolution after evidence collection was already implemented in `collect_commit_scope_evidence` (commit `49e765dd`, DW-1885); added focused unit tests covering mid-run deleted/unresolvable baseline/candidate refs and stable branch/SHA `--base` refs and verified the full `test_validate_story_artifacts.py` suite.
 
 ### DW-1854: Archived
 
