@@ -227,7 +227,7 @@ public static class McpSchemaNegotiator {
             McpSchemaNegotiationResultKind.CompatibleWarning =>
                 ("schema-compatible-warning", "schema.compatible-warning", "HFC-SCHEMA-COMPATIBLE-WARNING"),
             McpSchemaNegotiationResultKind.CompatibleAdditive =>
-                ("schema-compatible-warning", "schema.compatible-additive", "HFC-SCHEMA-COMPATIBLE-ADDITIVE"),
+                ("schema-compatible-additive", "schema.compatible-additive", "HFC-SCHEMA-COMPATIBLE-ADDITIVE"),
             _ => ("unknown", "unknown", "unknown"),
         };
 

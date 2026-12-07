@@ -68,7 +68,9 @@ public sealed class SchemaNegotiationSnapshotInputTests {
 
         result.Kind.ShouldBe(McpSchemaNegotiationResultKind.CompatibleAdditive);
         result.AllowsSideEffects.ShouldBeTrue("AC5 requires CompatibleAdditive to admit dispatch (after revalidation).");
-        result.AgentCategory.ShouldBe("schema-compatible-warning");
+        result.AgentCategory.ShouldBe("schema-compatible-additive");
+        result.MessageKey.ShouldBe("schema.compatible-additive");
+        result.DocsCode.ShouldBe("HFC-SCHEMA-COMPATIBLE-ADDITIVE");
     }
 
     [Fact]

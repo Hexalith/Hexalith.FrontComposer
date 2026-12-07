@@ -147,8 +147,12 @@ public sealed class ProjectionReaderSchemaGateTests {
 
         result.IsError.ShouldBeFalse($"Projection admission returned {result.Category}.");
         if (additive) {
-            schemaLogger.Entries.ShouldHaveSingleItem().State["DecisionKind"]
+            CapturedLogEntry schemaEntry = schemaLogger.Entries.ShouldHaveSingleItem();
+            schemaEntry.State["DecisionKind"]
                 .ShouldBe(nameof(McpSchemaNegotiationResultKind.CompatibleAdditive));
+            schemaEntry.State["Category"].ShouldBe("schema-compatible-additive");
+            schemaEntry.State["MessageKey"].ShouldBe("schema.compatible-additive");
+            schemaEntry.State["DocsCode"].ShouldBe("HFC-SCHEMA-COMPATIBLE-ADDITIVE");
         }
         query.CallCount.ShouldBe(1);
         QueryRequest request = query.LastRequest.ShouldNotBeNull();

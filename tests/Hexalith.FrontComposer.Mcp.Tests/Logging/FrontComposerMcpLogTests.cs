@@ -117,7 +117,7 @@ public sealed class FrontComposerMcpLogTests
     [Theory]
     [InlineData(McpSchemaNegotiationResultKind.Exact, "schema-exact", "schema.exact", "HFC-SCHEMA-EXACT")]
     [InlineData(McpSchemaNegotiationResultKind.CompatibleWarning, "schema-compatible-warning", "schema.compatible-warning", "HFC-SCHEMA-COMPATIBLE-WARNING")]
-    [InlineData(McpSchemaNegotiationResultKind.CompatibleAdditive, "schema-compatible-warning", "schema.compatible-additive", "HFC-SCHEMA-COMPATIBLE-ADDITIVE")]
+    [InlineData(McpSchemaNegotiationResultKind.CompatibleAdditive, "schema-compatible-additive", "schema.compatible-additive", "HFC-SCHEMA-COMPATIBLE-ADDITIVE")]
     [InlineData(McpSchemaNegotiationResultKind.Incompatible, "schema-mismatch", "schema.incompatible", "HFC-SCHEMA-MISMATCH")]
     [InlineData(McpSchemaNegotiationResultKind.UnknownClientVersion, "unknown-version", "schema.client-version.unknown", "HFC-SCHEMA-UNKNOWN-CLIENT")]
     [InlineData(McpSchemaNegotiationResultKind.UnknownServerBaseline, "schema-unavailable", "schema.baseline.unknown", "HFC-SCHEMA-UNKNOWN-BASELINE")]
@@ -155,6 +155,7 @@ public sealed class FrontComposerMcpLogTests
 
     [Theory]
     [InlineData("schema-compatible-warning", "schema.compatible-additive", "hfc-schema-compatible-warning", true, false, false)]
+    [InlineData("schema-compatible-additive", "schema.compatible-warning", "HFC-SCHEMA-COMPATIBLE-WARNING", false, true, true)]
     [InlineData("schema-mismatch", "schema.compatible-warning", "HFC-SCHEMA-MISMATCH", false, true, false)]
     [InlineData("Schema-Compatible-Warning", "schema.compatible-warning", "HFC-SCHEMA-COMPATIBLE-WARNING", false, true, true)]
     [InlineData("schema-compatible-warning", "Schema.Compatible-Warning", "HFC-SCHEMA-COMPATIBLE-WARNING", true, false, true)]
@@ -172,6 +173,30 @@ public sealed class FrontComposerMcpLogTests
             keepMessageKey ? messageKey : "unknown",
             keepDocsCode ? docsCode : "unknown",
             "CompatibleWarning");
+    }
+
+    /// <summary>
+    /// Verifies that <see cref="McpSchemaNegotiationResultKind.CompatibleAdditive"/> redacts
+    /// the distinct <c>schema-compatible-warning</c> category rather than accepting it.
+    /// </summary>
+    [Fact]
+    public void SchemaDecisionCompatibleAdditiveRejectsWarningCategory()
+    {
+        CapturingLogger<FrontComposerMcpLogTests> logger = new();
+
+        FrontComposerMcpLog.SchemaNegotiationDecision(
+            logger,
+            "schema-compatible-warning",
+            "schema.compatible-additive",
+            "HFC-SCHEMA-COMPATIBLE-ADDITIVE",
+            McpSchemaNegotiationResultKind.CompatibleAdditive);
+
+        AssertSchemaDecision(
+            logger,
+            "unknown",
+            "schema.compatible-additive",
+            "HFC-SCHEMA-COMPATIBLE-ADDITIVE",
+            "CompatibleAdditive");
     }
 
     [Theory]

@@ -113,8 +113,12 @@ public sealed class CommandInvokerSchemaGateTests {
             "Billing.PayInvoiceCommand.Execute", Args("""{"Amount":1}"""), TestContext.Current.CancellationToken);
         admitted.IsError.ShouldBeFalse($"Command admission returned {admitted.Category}.");
         if (additive) {
-            schemaLogger.Entries.ShouldHaveSingleItem().State["DecisionKind"]
+            CapturedLogEntry schemaEntry = schemaLogger.Entries.ShouldHaveSingleItem();
+            schemaEntry.State["DecisionKind"]
                 .ShouldBe(nameof(McpSchemaNegotiationResultKind.CompatibleAdditive));
+            schemaEntry.State["Category"].ShouldBe("schema-compatible-additive");
+            schemaEntry.State["MessageKey"].ShouldBe("schema.compatible-additive");
+            schemaEntry.State["DocsCode"].ShouldBe("HFC-SCHEMA-COMPATIBLE-ADDITIVE");
         }
         dispatcher.Dispatched.ShouldBeOfType<PayInvoiceCommand>().Amount.ShouldBe(1);
         dispatcher.Clear();

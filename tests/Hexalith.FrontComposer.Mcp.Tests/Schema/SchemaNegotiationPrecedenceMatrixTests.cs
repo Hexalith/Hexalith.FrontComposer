@@ -33,7 +33,7 @@ public sealed class SchemaNegotiationPrecedenceMatrixTests {
             Expected: McpSchemaNegotiationResultKind.HiddenOrUnknown,
             ExpectedAgentCategory: "unknown_resource",
             ExpectedMessageKey: "schema.hidden-or-unknown",
-            ForbiddenAgentCategories: ["schema-mismatch", "schema-compatible-warning", "schema-unavailable", "unsupported-schema-fingerprint"],
+            ForbiddenAgentCategories: ["schema-mismatch", "schema-compatible-warning", "schema-compatible-additive", "schema-unavailable", "unsupported-schema-fingerprint"],
             ForbiddenMessageKey: "schema.incompatible"));
 
         data.Add(new PrecedenceCase(
@@ -43,7 +43,7 @@ public sealed class SchemaNegotiationPrecedenceMatrixTests {
             Expected: McpSchemaNegotiationResultKind.HiddenOrUnknown,
             ExpectedAgentCategory: "unknown_resource",
             ExpectedMessageKey: "schema.hidden-or-unknown",
-            ForbiddenAgentCategories: ["schema-mismatch", "schema-compatible-warning", "schema-unavailable", "unsupported-schema-fingerprint"],
+            ForbiddenAgentCategories: ["schema-mismatch", "schema-compatible-warning", "schema-compatible-additive", "schema-unavailable", "unsupported-schema-fingerprint"],
             ForbiddenMessageKey: "schema.incompatible"));
 
         // Row 2: stale wins over schema integrity.
@@ -107,7 +107,7 @@ public sealed class SchemaNegotiationPrecedenceMatrixTests {
             Expected: McpSchemaNegotiationResultKind.UnknownServerBaseline,
             ExpectedAgentCategory: "schema-unavailable",
             ExpectedMessageKey: "schema.baseline.unknown",
-            ForbiddenAgentCategories: ["schema-mismatch", "schema-compatible-warning"],
+            ForbiddenAgentCategories: ["schema-mismatch", "schema-compatible-warning", "schema-compatible-additive"],
             ForbiddenMessageKey: "schema.incompatible"));
 
         // Row 6: incompatible drift wins over additive when snapshots show breaking deltas.
@@ -118,7 +118,7 @@ public sealed class SchemaNegotiationPrecedenceMatrixTests {
             Expected: McpSchemaNegotiationResultKind.Incompatible,
             ExpectedAgentCategory: "schema-mismatch",
             ExpectedMessageKey: "schema.incompatible",
-            ForbiddenAgentCategories: ["schema-compatible-warning"],
+            ForbiddenAgentCategories: ["schema-compatible-warning", "schema-compatible-additive"],
             ForbiddenMessageKey: "schema.compatible-additive"));
 
         // Row 7: additive wins when only optional drift is present.
@@ -127,9 +127,9 @@ public sealed class SchemaNegotiationPrecedenceMatrixTests {
             IsHidden: false, IsStale: false, IntegrityMismatch: false, BaselineTrusted: true,
             ClientFingerprint: Client, ServerFingerprint: Server, AdditiveDrift: true,
             Expected: McpSchemaNegotiationResultKind.CompatibleAdditive,
-            ExpectedAgentCategory: "schema-compatible-warning",
+            ExpectedAgentCategory: "schema-compatible-additive",
             ExpectedMessageKey: "schema.compatible-additive",
-            ForbiddenAgentCategories: ["schema-mismatch", "unsupported-schema-fingerprint"],
+            ForbiddenAgentCategories: ["schema-mismatch", "schema-compatible-warning", "unsupported-schema-fingerprint"],
             ForbiddenMessageKey: "schema.incompatible",
             AllowsSideEffects: true));
 
