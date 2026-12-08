@@ -8344,7 +8344,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add-story-id-and-commit-scope-evidence (2026-08-26)"), 2026-08-27
 location: step-03-implement.md
 reason: `step-03-implement.md` in both `bmad-build` mirrors was never updated for the new gate, so the first implementation commit of any story hard-fails the strict validator this story introduces. The story-ID subject rule is stated only in `step-05-present.md` and only for the final transition commit; every commit made during implementation that touches a File List path is classified `unmapped` and blocks step 04. Pre-existing and already filed in this ledger.
-status: open
+status: done 2026-12-08
+resolution: Documented and verified strict story subject attribution before implementation and after final review on both attended Build routes.
 
 ### DW-1892: Archived
 

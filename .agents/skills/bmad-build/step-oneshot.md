@@ -23,6 +23,8 @@ If intent gaps remain, present each as a numbered question with its options and 
 
 Capture `baseline_revision` (current HEAD, or `NO_VCS` if version control is unavailable) into `{plan_file}` frontmatter before making any changes. If `baseline_revision` already holds a value (resumed run), preserve it.
 
+If the plan uses FrontComposer's strict story artifact check (`eng/validate-story-artifacts.py --story … --candidate …`), put the numeric story ID declared by the checked artifact in every authorized Conventional Commit subject touching its File List, including interim implementation or review fixes. A body or trailer reference alone does not count. Keep unrelated work separate and verify that the artifact lists every nonexcluded path in the story commit, including the plan if committed with delivery. See `docs/reference/story-artifact-validation.md`. This does not authorize an interim commit or add a strict check to plans that do not use one.
+
 Build the change from `{plan_file}`. The Intent section is what you implement. As you work, add notes to `## Implementation Notes`: decisions you made, files you changed, surprises.
 
 When you are done, run the commands in `{plan_file}`'s `## Verification` section, if present, and fix any that fail.
@@ -105,7 +107,7 @@ Update `{plan_file}`:
 
 ### Commit
 
-If git is available and there are uncommitted changes, commit with a conventional message based on the Intent. If git is not available, skip.
+If git is available and there are uncommitted changes, commit with a conventional message based on the Intent. Apply the strict story commit subject rule from Implement where applicable. For a plan using strict story artifact validation, rerun its strict check against the new commit before reporting success. If git is not available, skip.
 
 ### Present
 

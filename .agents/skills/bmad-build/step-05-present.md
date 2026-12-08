@@ -18,6 +18,8 @@ In `{plan_file}`, tick `- [x]` every completed execution task (keep existing `[x
 
 If version control is available and the tree is dirty, create a local commit with a conventional message derived from the plan title.
 
+If the plan uses FrontComposer's strict story artifact check (`eng/validate-story-artifacts.py --story … --candidate …`), put the numeric story ID declared by the checked artifact in the subject of any commit touching its File List. A body or trailer reference alone does not count. Keep unrelated work separate and verify that the artifact lists every nonexcluded path in the story commit, including the plan if committed with delivery. Rerun the plan's strict check against the new commit before reporting success. See `docs/reference/story-artifact-validation.md`.
+
 {{ workflow.open_plan }}
 
 ### Display Summary

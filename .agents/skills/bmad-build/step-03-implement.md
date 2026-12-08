@@ -20,6 +20,12 @@ Verify `{plan_file}` resolves to a non-empty path and the file exists on disk. I
 
 Capture `baseline_revision` (current HEAD, or `NO_VCS` if version control is unavailable) into `{plan_file}` frontmatter before making any changes. If `baseline_revision` already holds a value (resumed run), preserve it — never overwrite it.
 
+### Preserve strict story commit attribution
+
+If the plan uses FrontComposer's strict story artifact check (`eng/validate-story-artifacts.py --story … --candidate …`), use the numeric story ID declared by the artifact passed to that check. Before handing off implementation, record the ID and this constraint in the plan's Implementation Notes: every authorized commit touching the artifact's File List, including interim implementation or review fixes, must put the story ID in its Conventional Commit subject. A body or trailer reference alone does not count. Keep unrelated work separate and verify that the artifact lists every nonexcluded path in the story commit, including the plan if committed with delivery. See `docs/reference/story-artifact-validation.md`.
+
+This does not authorize an interim commit or add a strict check to plans that do not use one.
+
 ### Implement
 
 Change `{plan_file}` status to `in-progress` in the frontmatter before starting implementation.
