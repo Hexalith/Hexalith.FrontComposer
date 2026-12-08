@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Text.Json.Nodes;
 
 using Hexalith.FrontComposer.Contracts.Communication;
@@ -92,7 +93,7 @@ public sealed class FrontComposerMcpProjectionReader(
                 throw ex.InnerException;
             }
 
-            object queryResult = await AwaitDynamic(resultTask!).ConfigureAwait(false);
+            object queryResult = await AwaitDynamic(resultTask).ConfigureAwait(false);
             FrontComposerMcpFailureCategory? preRenderFailure = await ValidateSnapshotAsync(snapshot, context, epochProvider, visibilityGate, cancellationToken).ConfigureAwait(false);
             if (preRenderFailure is not null) {
                 return FrontComposerMcpProjectionFailureMapper.ToResult(preRenderFailure.Value);
@@ -237,12 +238,93 @@ public sealed class FrontComposerMcpProjectionReader(
         // rather than silently shipping unrestricted reads.
         => gate.IsVisibleAsync(descriptor, context, cancellationToken);
 
-    private static async Task<object> AwaitDynamic(object taskObject) {
-        await ((Task)taskObject).ConfigureAwait(false);
-        PropertyInfo? resultProperty = taskObject.GetType().GetProperty("Result");
-        return resultProperty?.GetValue(taskObject)
+    /// <summary>
+    /// Awaits a dynamically typed <see cref="Task{TResult}"/> or <see cref="ValueTask{TResult}"/>
+    /// and returns its non-null result, failing closed with <see cref="FrontComposerMcpFailureCategory.DownstreamFailed"/>
+    /// for null, non-generic, unsupported, or null-producing awaitables.
+    /// </summary>
+    /// <param name="taskObject">The dynamically invoked query return value.</param>
+    /// <returns>The non-null unwrapped result produced by the awaitable.</returns>
+    internal static async Task<object> AwaitDynamic(object? taskObject)
+    {
+        if (taskObject is null)
+        {
+            throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.DownstreamFailed);
+        }
+
+        Task task = taskObject switch
+        {
+            Task existingTask => existingTask,
+            _ when IsGenericValueTask(taskObject.GetType()) => ConvertValueTaskToTask(taskObject),
+            _ => throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.DownstreamFailed),
+        };
+
+        if (!TryGetTaskResultProperty(task.GetType(), out PropertyInfo? resultProperty) || resultProperty is null)
+        {
+            throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.DownstreamFailed);
+        }
+
+        await task.ConfigureAwait(false);
+        return resultProperty.GetValue(task)
             ?? throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.DownstreamFailed);
     }
+
+    private static bool IsGenericValueTask(Type type)
+        => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ValueTask<>);
+
+    private static Task ConvertValueTaskToTask(object valueTaskObject)
+    {
+        MethodInfo? asTaskMethod = valueTaskObject.GetType().GetMethod(
+            nameof(ValueTask<object>.AsTask),
+            BindingFlags.Instance | BindingFlags.Public,
+            Type.EmptyTypes);
+        if (asTaskMethod is null)
+        {
+            throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.DownstreamFailed);
+        }
+
+        object? converted;
+        try
+        {
+            converted = asTaskMethod.Invoke(valueTaskObject, null);
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is not null)
+        {
+            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+            throw;
+        }
+
+        return converted as Task
+            ?? throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.DownstreamFailed);
+    }
+
+    private static bool TryGetTaskResultProperty(Type taskType, out PropertyInfo? resultProperty)
+    {
+        for (Type? current = taskType; current is not null && current != typeof(object); current = current.BaseType)
+        {
+            if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(Task<>))
+            {
+                Type resultType = current.GetGenericArguments()[0];
+                if (IsVoidTaskResult(resultType))
+                {
+                    resultProperty = null;
+                    return false;
+                }
+
+                resultProperty = current.GetProperty(
+                    nameof(Task<object>.Result),
+                    BindingFlags.Instance | BindingFlags.Public);
+                return resultProperty is not null;
+            }
+        }
+
+        resultProperty = null;
+        return false;
+    }
+
+    private static bool IsVoidTaskResult(Type type)
+        => type.Assembly == typeof(Task).Assembly
+            && string.Equals(type.FullName, "System.Threading.Tasks.VoidTaskResult", StringComparison.Ordinal);
 
     private async Task<McpProjectionRenderRequest> BuildRenderRequestAsync(
         FrontComposerMcpProjectionReadSnapshot snapshot,
