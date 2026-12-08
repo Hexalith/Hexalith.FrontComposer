@@ -5152,7 +5152,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-2-mcp-ledger-closure-and-contract-snapshot-decisions (2026-05-15)"), 2026-08-27
 location: n/a
 reason: **W9 — Release Owner Summary is one ~9KB paragraph instead of structured tables:** Embedded comma-separated 205-row-ID lists defeat the row-addressable property the story claims to enforce. Cosmetic restructure deferred until W1–W7 rework lands so the summary can be regenerated against final row-state. Owner: Story 12.2.1 follow-up.
-status: open
+status: done 2026-12-08
+resolution: Published a [structured release-owner index](story-12-2-mcp-release-owner-summary.md) covering the exact 205 historical rows and their recorded risk, release-note, validation, and authority boundaries without rewriting the original certification.
 
 ### DW-1445: Archived
 
