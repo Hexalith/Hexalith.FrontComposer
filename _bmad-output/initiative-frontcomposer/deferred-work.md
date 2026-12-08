@@ -855,7 +855,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 9-1-build-time-drift-detection chunk A (2026-05-07)"), 2026-08-27
 location: src/Hexalith.FrontComposer.SourceTools/Parsing/AttributeParser.cs:97-101
 reason: **DEF-9-1A-12 — `AttributeParser` only orders properties when type is partial (P15 reverted during patching)** [`src/Hexalith.FrontComposer.SourceTools/Parsing/AttributeParser.cs:97-101`] — Roslyn's `GetMembers()` ordering for non-partial types is doc-soft but stable in current compiler versions. The unconditional sort attempted during Chunk A patching broke ~10 unrelated approval/declaration-order tests; revisit if a Roslyn upgrade ever changes member order. Until then, drift snapshot uses `BuildBadgeSignature` and per-property dictionaries as the byte-stability backstop. Source: blind. Reconciliation: Row: DW-0066; Accepted constraint 2026-05-12; Evidence: existing byte-stability regression tests plus focused metadata drift tests passed; Risk: likelihood low until Roslyn member ordering changes, impact medium if it does; Decision owner: Story 11.4; Reopen trigger: Roslyn upgrade or byte-stability test regression.
-status: open
+status: done 2026-12-08
+resolution: Order properties in a single declaration by source position, including positional records, while retaining canonical ordinal ordering across partial declarations.
 
 ### DW-798: Archived
 

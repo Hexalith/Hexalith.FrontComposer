@@ -118,26 +118,29 @@ public static class AttributeParser {
         // Parse properties
         ImmutableArray<PropertyModel>.Builder propertiesBuilder = ImmutableArray.CreateBuilder<PropertyModel>();
 
-        var propertySymbols = typeSymbol.GetMembers()
+        IEnumerable<IPropertySymbol> propertySymbols = typeSymbol.GetMembers()
             .OfType<IPropertySymbol>()
             .Where(static propertySymbol =>
                 propertySymbol.DeclaredAccessibility == Accessibility.Public
                 && !propertySymbol.IsStatic
-                && !propertySymbol.IsIndexer)
-            .ToImmutableArray();
+                && !propertySymbol.IsIndexer);
 
-        if (typeSymbol.DeclaringSyntaxReferences.Length > 1) {
-            propertySymbols = propertySymbols
-                .OrderBy(static propertySymbol => propertySymbol.Name, StringComparer.Ordinal)
-                .ToImmutableArray();
-        }
+        // Multiple declarations retain their canonical order across syntax-tree permutations.
+        // Within one declaration, use the source positions (including record parameters), not GetMembers order.
+        IOrderedEnumerable<IPropertySymbol> orderedProperties = typeSymbol.DeclaringSyntaxReferences.Length > 1
+            ? propertySymbols.OrderBy(static propertySymbol => propertySymbol.Name, StringComparer.Ordinal)
+            : propertySymbols
+                .OrderBy(static propertySymbol => propertySymbol.Locations
+                    .FirstOrDefault(static location => location.IsInSource)?.SourceSpan.Start ?? int.MaxValue)
+                .ThenBy(static propertySymbol => propertySymbol.Name, StringComparer.Ordinal);
 
-        for (int i = 0; i < propertySymbols.Length; i++) {
+        foreach (IPropertySymbol propertySymbol in orderedProperties)
+        {
             if (ct.IsCancellationRequested) {
                 return EmptyParseResult;
             }
 
-            PropertyModel property = ParseProperty(propertySymbols[i], typeSymbol, typeName, diagnostics, filePath, compilation);
+            PropertyModel property = ParseProperty(propertySymbol, typeSymbol, typeName, diagnostics, filePath, compilation);
             propertiesBuilder.Add(property);
         }
 

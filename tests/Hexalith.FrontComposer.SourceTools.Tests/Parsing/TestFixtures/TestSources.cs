@@ -112,6 +112,7 @@ namespace TestDomain;
 public class NonPartialProjection
 {
     public string Name { get; set; } = string.Empty;
+    public int Count { get; set; }
 }";
 
     internal const string StructProjection = @"

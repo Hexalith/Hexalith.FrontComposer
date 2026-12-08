@@ -1073,6 +1073,10 @@ public class AttributeParserTests {
         GeneratorDriverRunResult result = driver.GetRunResult();
 
         result.Diagnostics.ShouldContain(d => d.Id == "HFC1003");
+
+        DomainModel model = CompilationHelper.ParseProjection(compilation, "TestDomain.NonPartialProjection")
+            .Model.ShouldNotBeNull();
+        model.Properties.Select(static property => property.Name).ShouldBe(["Name", "Count"]);
     }
 
     [Fact]
