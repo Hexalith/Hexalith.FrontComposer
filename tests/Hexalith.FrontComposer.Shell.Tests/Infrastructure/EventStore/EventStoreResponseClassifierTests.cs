@@ -176,6 +176,143 @@ public class EventStoreResponseClassifierTests {
         ex.RetryAfter.ShouldBe(System.TimeSpan.FromSeconds(15));
     }
 
+    [Fact]
+    public async Task Command_503ServiceUnavailable_WithRetryableFalse_ProducesCommandRejectedException() {
+        using HttpResponseMessage response = new(HttpStatusCode.ServiceUnavailable) {
+            Content = new StringContent(
+                """{"type":"https://hexalith.io/problems/owner-command-refused","title":"Command execution unavailable.","status":503,"detail":"This command is unavailable in the current configuration.","code":"governed_command_required","reasonCode":"governed_command_required","category":"service_unavailable","retryable":false,"clientAction":"none"}""",
+                Encoding.UTF8,
+                "application/problem+json"),
+        };
+
+        EventStoreCommandClassification classification = await _classifier.ClassifyCommandAsync(response, TestContext.Current.CancellationToken);
+
+        classification.IsAccepted.ShouldBeFalse();
+        CommandRejectedException ex = classification.Failure.ShouldBeOfType<CommandRejectedException>();
+        ex.Message.ShouldBe("Command execution unavailable.");
+        ex.Resolution.ShouldBe("This command is unavailable in the current configuration.");
+        ex.ErrorCode.ShouldBe("governed_command_required");
+        ex.ReasonCategory.ShouldBe("service_unavailable");
+        ex.SuggestedAction.ShouldBe("This command is unavailable in the current configuration.");
+    }
+
+    [Fact]
+    public async Task Command_503ServiceUnavailable_WithRetryableFalse_FallsBackToReasonCodeWhenCodeAbsent() {
+        using HttpResponseMessage response = new(HttpStatusCode.ServiceUnavailable) {
+            Content = new StringContent(
+                """{"title":"Command refused","detail":"Use governed endpoint.","reasonCode":"owner_refused","category":"service_unavailable","retryable":false}""",
+                Encoding.UTF8,
+                "application/problem+json"),
+        };
+
+        EventStoreCommandClassification classification = await _classifier.ClassifyCommandAsync(response, TestContext.Current.CancellationToken);
+
+        CommandRejectedException ex = classification.Failure.ShouldBeOfType<CommandRejectedException>();
+        ex.ErrorCode.ShouldBe("owner_refused");
+        ex.ReasonCategory.ShouldBe("service_unavailable");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("not-json")]
+    [InlineData("""{"title":"Service unavailable","status":503}""")]
+    [InlineData("""{"title":"Service unavailable","status":503,"retryable":true}""")]
+    [InlineData("""{"title":"Service unavailable","status":503,"retryable":"false"}""")]
+    [InlineData("""{"title":"Service unavailable","status":503,"retryable":0}""")]
+    [InlineData("[]")]
+    public async Task Command_503ServiceUnavailable_WithoutBooleanRetryableFalse_PreservesHttpRequestException(string? body) {
+        using HttpResponseMessage response = new(HttpStatusCode.ServiceUnavailable) {
+            Content = body is null ? null : new StringContent(body, Encoding.UTF8, "application/problem+json"),
+        };
+
+        EventStoreCommandClassification classification = await _classifier.ClassifyCommandAsync(response, TestContext.Current.CancellationToken);
+
+        HttpRequestException ex = classification.Failure.ShouldBeOfType<HttpRequestException>();
+        ex.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+    }
+
+    [Fact]
+    public async Task Command_503ServiceUnavailable_OversizedBody_PreservesHttpRequestException() {
+        string oversized = "{\"retryable\":false,\"title\":\"" + new string('x', 70_000) + "\"}";
+        using HttpResponseMessage response = new(HttpStatusCode.ServiceUnavailable) {
+            Content = new StringContent(oversized, Encoding.UTF8, "application/problem+json"),
+        };
+
+        EventStoreCommandClassification classification = await _classifier.ClassifyCommandAsync(response, TestContext.Current.CancellationToken);
+
+        HttpRequestException ex = classification.Failure.ShouldBeOfType<HttpRequestException>();
+        ex.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+    }
+
+    [Theory]
+    [InlineData("text/html", "<html><body>503 Service Unavailable</body></html>")]
+    [InlineData("text/plain", "Service Unavailable")]
+    [InlineData("application/json", """{"title":"Command refused","retryable":false}""")]
+    public async Task Command_503ServiceUnavailable_NonProblemJsonContentType_PreservesHttpRequestException(
+        string mediaType,
+        string body) {
+        using HttpResponseMessage response = new(HttpStatusCode.ServiceUnavailable) {
+            Content = new StringContent(body, Encoding.UTF8, mediaType),
+        };
+
+        EventStoreCommandClassification classification = await _classifier.ClassifyCommandAsync(response, TestContext.Current.CancellationToken);
+
+        HttpRequestException ex = classification.Failure.ShouldBeOfType<HttpRequestException>();
+        ex.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+    }
+
+    [Fact]
+    public async Task Command_503ServiceUnavailable_MidBodyIoException_DegradesToHttpRequestException() {
+        using HttpResponseMessage response = new(HttpStatusCode.ServiceUnavailable) {
+            Content = new FaultingProblemJsonContent(new IOException("Connection reset mid-body.")),
+        };
+
+        EventStoreCommandClassification classification = await _classifier.ClassifyCommandAsync(response, TestContext.Current.CancellationToken);
+
+        HttpRequestException ex = classification.Failure.ShouldBeOfType<HttpRequestException>();
+        ex.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+    }
+
+    private sealed class FaultingProblemJsonContent : HttpContent {
+        private readonly Exception _failure;
+
+        public FaultingProblemJsonContent(Exception failure) {
+            _failure = failure;
+            Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/problem+json");
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+            => Task.FromException(_failure);
+
+        protected override Task<Stream> CreateContentReadStreamAsync(CancellationToken cancellationToken)
+            => Task.FromResult<Stream>(new FaultingStream(_failure));
+
+        protected override bool TryComputeLength(out long length) {
+            length = 0;
+            return false;
+        }
+
+        private sealed class FaultingStream(Exception failure) : Stream {
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position {
+                get => throw new NotSupportedException();
+                set => throw new NotSupportedException();
+            }
+
+            public override void Flush() => throw new NotSupportedException();
+            public override int Read(byte[] buffer, int offset, int count) => throw failure;
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+                => ValueTask.FromException<int>(failure);
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        }
+    }
+
     // -----------------------
     // Query response matrix
     // -----------------------

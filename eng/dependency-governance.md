@@ -1,5 +1,37 @@
 # Dependency governance source projection
 
+## 2026-12-08 EventStore 6.0.0 qualification and standalone cohort reseal
+
+FrontComposer now qualifies EventStore `6.0.0` in both standalone and umbrella
+catalogs (while retaining umbrella compatibility for `5.4.0`, `5.5.1`, `5.5.2`,
+`5.6.0`, `5.7.0`, `5.7.1`, and `5.8.0`). Standalone companion pins in
+`Directory.Packages.props` align with the pinned `Hexalith.Builds` catalog at
+`e4c75d97deb0a22ea277dcffe4712f65ba62aad0`: Commons `3.0.6`, Conversations
+`2.4.2`, PolymorphicSerializations `2.0.6`, Memories `4.1.5`, Tenants `8.1.3`,
+Parties `4.0.3`, and EventStore `6.0.0`.
+
+The consumer source projection in `eng/dependency-graph-policy.json` is resealed
+for the current `df004a32` submodule pins — including `Hexalith.Platform`
+`a3eb5d2f3d0a1805c9076ccaae23a87ef075b6d3`, `Hexalith.Builds`
+`e4c75d97deb0a22ea277dcffe4712f65ba62aad0`, and `Hexalith.EventStore`
+`11b8e5593f4eb6e61dc6d088f18bfde051aa5116` — together with the updated MSBuild
+files (`Directory.Build.targets` and `Directory.Packages.props`). Root selector
+digest is `c0ab9f30a1a49b12f010e51f84e7ce0ccbdc78cc7647c962686c3829ecc158d5`,
+Platform inventory digest is
+`f15102177624120c9f85069625dbe576dbed6e758cc622ebaf3e1da66c4a3d4e`, and consumer
+configuration digest is
+`80cef5f26967ab50e78527efbfa3bc632e187cbee6d466bfe99b0a005daffdb6`. Both
+canonical Platform source files and the seven inventory-only identities remain
+unchanged. The graph still contains 76 edges.
+
+Per CI's previous-commit policy evaluation rule, this reseal cannot authorize
+its own changed selectors or consumer configuration in a single push. Publish
+this seal commit first; after it lands on `main`, create and push a separate
+documentation-only later-base activation commit whose immediate parent is the
+landed seal so hosted CI and Quality evaluate the newly active policy. Local
+validation does not replace hosted CI and Quality gates, and G-3 release-owner
+migration sign-off remains owned by Story `16.3`.
+
 ## 2026-11-28 EventStore 5.7.0 compatibility in umbrella workspaces
 
 FrontComposer's standalone checkout retains its sealed EventStore `5.6.0`

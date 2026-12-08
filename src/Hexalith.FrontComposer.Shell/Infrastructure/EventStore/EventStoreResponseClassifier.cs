@@ -25,9 +25,13 @@ namespace Hexalith.FrontComposer.Shell.Infrastructure.EventStore;
 /// <see cref="QueryFailureException"/> for non-200 / non-304 / non-401 statuses.
 /// </para>
 /// <para>
-/// The classifier intentionally treats <c>503 Service Unavailable</c> the same as any other
-/// non-204 5xx response: a network-class exception is propagated rather than mapped to a
-/// warning banner. Reconnect / polling fallback UX belongs to Stories 5-3 through 5-5.
+/// For command responses, <c>503 Service Unavailable</c> carrying a bounded ProblemDetails
+/// payload with boolean <c>"retryable": false</c> (for example EventStore's
+/// <c>owner-command-refused</c> refusal) is classified as a non-retryable
+/// <see cref="CommandRejectedException"/>. All other <c>503</c> and 5xx responses (including
+/// empty, malformed, oversized, omitted <c>retryable</c>, or <c>"retryable": true</c> bodies)
+/// propagate as <see cref="HttpRequestException"/> so transient reconnect / warning semantics
+/// remain intact.
 /// </para>
 /// </remarks>
 public sealed class EventStoreResponseClassifier {
@@ -56,8 +60,9 @@ public sealed class EventStoreResponseClassifier {
     /// <returns>
     /// An <see cref="EventStoreCommandClassification"/> describing the response. For 202
     /// Accepted a non-throwing classification is returned with optional correlationId,
-    /// location, and retry-after metadata; for 400/401/403/404/409/429 a typed exception is
-    /// surfaced through <see cref="EventStoreCommandClassification.Failure"/>.
+    /// location, and retry-after metadata; for 400/401/403/404/409/429 and non-retryable 503
+    /// ProblemDetails a typed exception is surfaced through
+    /// <see cref="EventStoreCommandClassification.Failure"/>.
     /// </returns>
     public async Task<EventStoreCommandClassification> ClassifyCommandAsync(
         HttpResponseMessage response,
@@ -73,7 +78,7 @@ public sealed class EventStoreResponseClassifier {
                     retryAfter: retryAfter);
 
             case HttpStatusCode.BadRequest: {
-                    ProblemDetailsPayload problem = await ReadProblemDetailsAsync(response, cancellationToken).ConfigureAwait(false);
+                    (ProblemDetailsPayload problem, _) = await ReadProblemDetailsAsync(response, cancellationToken).ConfigureAwait(false);
                     return EventStoreCommandClassification.FromFailure(new CommandValidationException(problem));
                 }
 
@@ -83,31 +88,51 @@ public sealed class EventStoreResponseClassifier {
                 }
 
             case HttpStatusCode.Forbidden: {
-                    ProblemDetailsPayload problem = await ReadProblemDetailsAsync(response, cancellationToken).ConfigureAwait(false);
+                    (ProblemDetailsPayload problem, _) = await ReadProblemDetailsAsync(response, cancellationToken).ConfigureAwait(false);
                     return EventStoreCommandClassification.FromFailure(
                         new CommandWarningException(CommandWarningKind.Forbidden, problem));
                 }
 
             case HttpStatusCode.NotFound: {
-                    ProblemDetailsPayload problem = await ReadProblemDetailsAsync(response, cancellationToken).ConfigureAwait(false);
+                    (ProblemDetailsPayload problem, _) = await ReadProblemDetailsAsync(response, cancellationToken).ConfigureAwait(false);
                     return EventStoreCommandClassification.FromFailure(
                         new CommandWarningException(CommandWarningKind.NotFound, problem));
                 }
 
             case HttpStatusCode.Conflict: {
-                    ProblemDetailsPayload problem = await ReadProblemDetailsAsync(response, cancellationToken).ConfigureAwait(false);
-                    string reason = string.IsNullOrWhiteSpace(problem.Title)
-                        ? (problem.Detail ?? "The command was rejected by the server.")
-                        : problem.Title!;
-                    string resolution = problem.Detail ?? string.Empty;
-                    return EventStoreCommandClassification.FromFailure(
-                        CommandRejectedException.FromProblem(reason, resolution, problem));
+                    (ProblemDetailsPayload problem, _) = await ReadProblemDetailsAsync(response, cancellationToken).ConfigureAwait(false);
+                    return EventStoreCommandClassification.FromFailure(CreateCommandRejectedException(problem));
                 }
 
             case (HttpStatusCode)429: {
-                    ProblemDetailsPayload problem = await ReadProblemDetailsAsync(response, cancellationToken).ConfigureAwait(false);
+                    (ProblemDetailsPayload problem, _) = await ReadProblemDetailsAsync(response, cancellationToken).ConfigureAwait(false);
                     return EventStoreCommandClassification.FromFailure(
                         new CommandWarningException(CommandWarningKind.RateLimited, problem, retryAfter));
+                }
+
+            case HttpStatusCode.ServiceUnavailable: {
+                    if (string.Equals(
+                            response.Content?.Headers.ContentType?.MediaType,
+                            "application/problem+json",
+                            StringComparison.OrdinalIgnoreCase)) {
+                        try {
+                            (ProblemDetailsPayload problem, bool? retryable) = await ReadProblemDetailsAsync(
+                                response,
+                                cancellationToken).ConfigureAwait(false);
+                            if (retryable == false) {
+                                return EventStoreCommandClassification.FromFailure(CreateCommandRejectedException(problem));
+                            }
+                        }
+                        catch (Exception ex) when (ex is IOException or HttpRequestException) {
+                            // Mid-body transport read failure on 503 degrades to transient 503 HttpRequestException.
+                        }
+                    }
+
+                    return EventStoreCommandClassification.FromFailure(
+                        new HttpRequestException(
+                            $"EventStore command did not return 202 Accepted (status {(int)response.StatusCode}).",
+                            inner: null,
+                            statusCode: response.StatusCode));
                 }
 
             default:
@@ -151,19 +176,19 @@ public sealed class EventStoreResponseClassifier {
                 }
 
             case HttpStatusCode.Forbidden: {
-                    ProblemDetailsPayload problem = await ReadProblemDetailsAsync(response, cancellationToken).ConfigureAwait(false);
+                    (ProblemDetailsPayload problem, _) = await ReadProblemDetailsAsync(response, cancellationToken).ConfigureAwait(false);
                     return EventStoreQueryClassification.FromFailure(
                         new QueryFailureException(QueryFailureKind.Forbidden, problem));
                 }
 
             case HttpStatusCode.NotFound: {
-                    ProblemDetailsPayload problem = await ReadProblemDetailsAsync(response, cancellationToken).ConfigureAwait(false);
+                    (ProblemDetailsPayload problem, _) = await ReadProblemDetailsAsync(response, cancellationToken).ConfigureAwait(false);
                     return EventStoreQueryClassification.FromFailure(
                         new QueryFailureException(QueryFailureKind.NotFound, problem));
                 }
 
             case (HttpStatusCode)429: {
-                    ProblemDetailsPayload problem = await ReadProblemDetailsAsync(response, cancellationToken).ConfigureAwait(false);
+                    (ProblemDetailsPayload problem, _) = await ReadProblemDetailsAsync(response, cancellationToken).ConfigureAwait(false);
                     return EventStoreQueryClassification.FromFailure(
                         new QueryFailureException(QueryFailureKind.RateLimited, problem, retryAfter));
                 }
@@ -177,12 +202,12 @@ public sealed class EventStoreResponseClassifier {
         }
     }
 
-    private async Task<ProblemDetailsPayload> ReadProblemDetailsAsync(
+    private async Task<(ProblemDetailsPayload Problem, bool? Retryable)> ReadProblemDetailsAsync(
         HttpResponseMessage response,
         CancellationToken cancellationToken) {
         if (response.Content is null
             || (response.Content.Headers.ContentLength is { } length && length == 0)) {
-            return ProblemDetailsPayload.Empty;
+            return (ProblemDetailsPayload.Empty, null);
         }
 
         if (response.Content.Headers.ContentLength is { } contentLength
@@ -191,7 +216,7 @@ public sealed class EventStoreResponseClassifier {
                 _logger,
                 MaxProblemDetailsBytes,
                 response.Content.Headers.ContentType?.MediaType);
-            return ProblemDetailsPayload.Empty;
+            return (ProblemDetailsPayload.Empty, null);
         }
 
         try {
@@ -209,7 +234,7 @@ public sealed class EventStoreResponseClassifier {
                         _logger,
                         MaxProblemDetailsBytes,
                         response.Content.Headers.ContentType?.MediaType);
-                    return ProblemDetailsPayload.Empty;
+                    return (ProblemDetailsPayload.Empty, null);
                 }
 
                 bounded.Write(buffer, 0, read);
@@ -217,7 +242,13 @@ public sealed class EventStoreResponseClassifier {
 
             bounded.Position = 0;
             using JsonDocument document = await JsonDocument.ParseAsync(bounded, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return ParseProblemDetails(document.RootElement);
+            if (document.RootElement.ValueKind != JsonValueKind.Object) {
+                return (ProblemDetailsPayload.Empty, null);
+            }
+
+            return (
+                ParseProblemDetails(document.RootElement),
+                TryGetBoolean(document.RootElement, "retryable"));
         }
         catch (JsonException ex) {
             // Body intentionally not echoed: JsonException.Message can leak server payload fragments.
@@ -225,8 +256,16 @@ public sealed class EventStoreResponseClassifier {
                 _logger,
                 response.Content?.Headers.ContentType?.MediaType,
                 ex.GetType().Name);
-            return ProblemDetailsPayload.Empty;
+            return (ProblemDetailsPayload.Empty, null);
         }
+    }
+
+    private static CommandRejectedException CreateCommandRejectedException(ProblemDetailsPayload problem) {
+        string reason = string.IsNullOrWhiteSpace(problem.Title)
+            ? (problem.Detail ?? "The command was rejected by the server.")
+            : problem.Title!;
+        string resolution = problem.Detail ?? string.Empty;
+        return CommandRejectedException.FromProblem(reason, resolution, problem);
     }
 
     private static ProblemDetailsPayload ParseProblemDetails(JsonElement root) {
@@ -304,8 +343,11 @@ public sealed class EventStoreResponseClassifier {
     }
 
     private static CommandRejectionDetails? TryGetCommandRejectionDetails(JsonElement root, string? fallbackSuggestedAction) {
-        string? errorCode = TryGetString(root, "errorCode");
-        string? reasonCategory = TryGetString(root, "reasonCategory");
+        string? errorCode = TryGetNonWhitespaceString(root, "errorCode")
+            ?? TryGetNonWhitespaceString(root, "code")
+            ?? TryGetNonWhitespaceString(root, "reasonCode");
+        string? reasonCategory = TryGetNonWhitespaceString(root, "reasonCategory")
+            ?? TryGetNonWhitespaceString(root, "category");
         string? suggestedAction = TryGetString(root, "suggestedAction");
         string? docsCode = TryGetString(root, "docsCode");
 
@@ -320,6 +362,20 @@ public sealed class EventStoreResponseClassifier {
                 suggestedAction,
                 docsCode,
                 fallbackSuggestedAction);
+    }
+
+    private static bool? TryGetBoolean(JsonElement root, string propertyName)
+        => root.TryGetProperty(propertyName, out JsonElement value)
+            ? value.ValueKind switch {
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ => null,
+            }
+            : null;
+
+    private static string? TryGetNonWhitespaceString(JsonElement root, string propertyName) {
+        string? value = TryGetString(root, propertyName);
+        return string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
     private static string? TryGetString(JsonElement root, string propertyName)

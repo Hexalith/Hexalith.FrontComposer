@@ -10,14 +10,14 @@
   <!-- Preserve the published standalone cohort only with FrontComposer's own Builds checkout.
        An umbrella supplies its own catalog and owns all package versions evaluated from it. -->
   <PropertyGroup Condition="'$(Hexalith1BuildPackageProps)' == '$(_FrontComposerStandaloneCatalog)' and Exists('$(_FrontComposerStandaloneCatalog)')">
-    <HexalithCommonsVersion>3.0.5</HexalithCommonsVersion>
-    <HexalithConversationsVersion>2.2.1</HexalithConversationsVersion>
-    <HexalithPolymorphicSerializationsVersion>2.0.3</HexalithPolymorphicSerializationsVersion>
+    <HexalithCommonsVersion>3.0.6</HexalithCommonsVersion>
+    <HexalithConversationsVersion>2.4.2</HexalithConversationsVersion>
+    <HexalithPolymorphicSerializationsVersion>2.0.6</HexalithPolymorphicSerializationsVersion>
     <HexalithMemoriesVersion>4.1.5</HexalithMemoriesVersion>
-    <HexalithTenantsVersion>8.1.1</HexalithTenantsVersion>
+    <HexalithTenantsVersion>8.1.3</HexalithTenantsVersion>
     <HexalithPartiesVersion>4.0.3</HexalithPartiesVersion>
-    <HexalithEventStoreVersion>5.8.0</HexalithEventStoreVersion>
-    <HexalithCatalogEventStoreVersion>5.8.0</HexalithCatalogEventStoreVersion>
+    <HexalithEventStoreVersion>6.0.0</HexalithEventStoreVersion>
+    <HexalithCatalogEventStoreVersion>6.0.0</HexalithCatalogEventStoreVersion>
   </PropertyGroup>
   <!-- Import the required Hexalith.Packages.props file. -->
   <Import Project="$(Hexalith1BuildPackageProps)" Condition="Exists('$(Hexalith1BuildPackageProps)') And '$(HexalithVersionsLoaded)' != 'true'" />

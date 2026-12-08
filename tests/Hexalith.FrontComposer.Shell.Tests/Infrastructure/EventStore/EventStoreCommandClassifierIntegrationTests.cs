@@ -78,6 +78,41 @@ public class EventStoreCommandClassifierIntegrationTests {
     }
 
     [Fact]
+    public async Task DispatchAsync_503WithRetryableFalse_ThrowsCommandRejectedExceptionWithoutRetryableWarningWrapping() {
+        EventStoreCommandClient sut = NewClient(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) {
+            Content = new StringContent(
+                """{"type":"https://hexalith.io/problems/owner-command-refused","title":"Command execution unavailable.","status":503,"detail":"This command is unavailable in the current configuration.","code":"governed_command_required","category":"service_unavailable","retryable":false}""",
+                Encoding.UTF8,
+                "application/problem+json"),
+        });
+
+        CommandRejectedException ex = await Should.ThrowAsync<CommandRejectedException>(
+            async () => await sut.DispatchAsync(new ShipOrderCommand(), TestContext.Current.CancellationToken).ConfigureAwait(true))
+            .ConfigureAwait(true);
+
+        ex.Message.ShouldBe("Command execution unavailable.");
+        ex.Resolution.ShouldBe("This command is unavailable in the current configuration.");
+        ex.ErrorCode.ShouldBe("governed_command_required");
+        ex.ReasonCategory.ShouldBe("service_unavailable");
+    }
+
+    [Fact]
+    public async Task DispatchAsync_503Transient_ThrowsRetryableDispatchFailedWarning() {
+        EventStoreCommandClient sut = NewClient(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) {
+            Content = new StringContent(
+                """{"title":"Temporarily unavailable","status":503,"retryable":true}""",
+                Encoding.UTF8,
+                "application/problem+json"),
+        });
+
+        CommandWarningException ex = await Should.ThrowAsync<CommandWarningException>(
+            async () => await sut.DispatchAsync(new ShipOrderCommand(), TestContext.Current.CancellationToken).ConfigureAwait(true))
+            .ConfigureAwait(true);
+
+        ex.Kind.ShouldBe(CommandWarningKind.RetryableDispatchFailed);
+    }
+
+    [Fact]
     public async Task DispatchAsync_202AcceptedWithoutBody_ReturnsAcceptedResult() {
         EventStoreCommandClient sut = NewClient(_ => new HttpResponseMessage(HttpStatusCode.Accepted));
 

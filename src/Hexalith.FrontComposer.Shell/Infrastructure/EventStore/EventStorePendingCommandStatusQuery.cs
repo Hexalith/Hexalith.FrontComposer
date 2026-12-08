@@ -22,6 +22,7 @@ public sealed class EventStorePendingCommandStatusQuery(
     ILogger<EventStorePendingCommandStatusQuery> logger,
     IFrontComposerTenantContextAccessor? tenantContextAccessor = null) : IPendingCommandStatusQuery {
     private const string StatusEndpointPrefix = "/api/v1/commands/status/";
+    private const string TenantHeaderName = "X-Hexalith-Tenant";
     private const int MaxStatusTextLength = 512;
 
     /// <summary>
@@ -60,6 +61,7 @@ public sealed class EventStorePendingCommandStatusQuery(
         using HttpRequestMessage request = new(
             HttpMethod.Get,
             StatusEndpointPrefix + Uri.EscapeDataString(pendingCommand.MessageId));
+        request.Headers.Add(TenantHeaderName, scope.TenantId);
         await EventStoreHttp.ApplyAuthorizationAsync(request, current, cancellationToken).ConfigureAwait(false);
         _ = tenantContextAccessor!.Revalidate(scope, "pending-status-send").EnsureSuccess();
 
