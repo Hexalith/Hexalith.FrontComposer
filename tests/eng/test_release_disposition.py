@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import copy
+import contextlib
+import io
 import json
 import pathlib
 import subprocess
@@ -319,6 +321,35 @@ class ReleaseDispositionTests(unittest.TestCase):
                 "publish_authorized": True,
             }), encoding="utf-8")
             self.assertEqual(0, rd.main(["require-published-readiness", "--readiness", str(path)]))
+
+    def test_cli_readiness_distinguishes_missing_malformed_and_unauthorized_evidence(self) -> None:
+        malformed = "release readiness evidence is malformed"
+        unauthorized = "published release was not authorized by its sealed readiness evidence"
+        cases = (
+            (None, "release readiness evidence is missing"),
+            (b"[", malformed),
+            (b"[]", malformed),
+            (b"{\"classification\":[],\"publish_authorized\":true}", malformed),
+            (b"{\"classification\":\"ready\",\"publish_authorized\":\"true\"}", malformed),
+            (b"{\"classification\":\"ready\",\"publish_authorized\":false,\"publish_authorized\":true}", malformed),
+            (b"{\"classification\":\"ready\",\"publish_authorized\":true,\"other\":NaN}", malformed),
+            (b"\xff", malformed),
+            (b" " * (1024 * 1024 + 1), malformed),
+            (b"{\"classification\":\"ready\",\"publish_authorized\":false}", unauthorized),
+            (b"{\"classification\":\"blocked\",\"publish_authorized\":false}", unauthorized),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            path = pathlib.Path(temporary) / "release-readiness.json"
+            for payload, expected in cases:
+                with self.subTest(expected=expected, size=len(payload) if payload else None):
+                    if payload is not None:
+                        path.write_bytes(payload)
+                    stdout, stderr = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                        status = rd.main(["require-published-readiness", "--readiness", str(path)])
+                    self.assertEqual(1, status)
+                    self.assertEqual("", stdout.getvalue())
+                    self.assertEqual({"ok": False, "error": expected}, json.loads(stderr.getvalue()))
 
     def test_cli_classify_writes_github_output_lines(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

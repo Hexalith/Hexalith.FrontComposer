@@ -456,6 +456,34 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
             )
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
+    def test_live_verify_reports_malformed_readiness_without_changing_manifest_result(self) -> None:
+        _, sealed = self._prepare()
+        readiness = self.root / "release-evidence/release-readiness.json"
+        report = self.root / "verification-evidence/manifest-verification.json"
+        verify = (
+            "python3", str(REPOSITORY_ROOT / "eng/release_evidence.py"), "verify-manifest",
+            "--manifest", str(sealed), "--root", str(self.root), "--graph-root", str(self.root),
+            "--output", str(report),
+        )
+        cases = (
+            (None, ""),
+            ('{"classification":"ready","publish_authorized":true}', ""),
+            ('{"classification":"ready","publish_authorized":false}', ""),
+            ('{"classification":"blocked","publish_authorized":false}', ""),
+            ('{"classification":[', "release readiness evidence is malformed\n"),
+            ('{"classification":[],"publish_authorized":false}', "release readiness evidence is malformed\n"),
+        )
+        for payload, diagnostic in cases:
+            with self.subTest(payload=payload):
+                if payload is not None:
+                    readiness.write_text(payload, encoding="utf-8")
+                result = _run(*verify, cwd=REPOSITORY_ROOT)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertEqual(diagnostic, result.stderr)
+                self.assertEqual(
+                    {"status": "valid", "diagnostics": []}, json.loads(report.read_text(encoding="utf-8")),
+                )
+
     def test_live_verify_rejects_checksum_outside_release_asset_roots(self) -> None:
         _, sealed = self._prepare()
         checksums = self.root / "release-evidence/checksums.json"

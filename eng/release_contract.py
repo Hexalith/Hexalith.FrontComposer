@@ -8,6 +8,7 @@ import hashlib
 import json
 import pathlib
 import re
+import stat
 import subprocess
 import sys
 import zipfile
@@ -29,6 +30,7 @@ MAX_PACKAGE_ENTRIES = 65_536
 MAX_PACKAGE_MEMBER_BYTES = 512 * 1024 * 1024
 MAX_PACKAGE_CONTENT_BYTES = 2 * 1024 * 1024 * 1024
 MAX_SIGNATURE_BYTES = 16 * 1024 * 1024
+MAX_READINESS_BYTES = 1024 * 1024
 # Keep the release-candidate grammar aligned with release_compatibility.py without
 # adding a runtime dependency to this independently executable verification script.
 _SEMVER_PRERELEASE_IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
@@ -47,6 +49,54 @@ _NUGET_ORG_SERVICE_INDEX_RE = re.compile(
 
 class ContractError(ValueError):
     """Raised when a release boundary input is missing or ambiguous."""
+
+
+class ReadinessEvidenceError(ContractError):
+    """A readiness artifact could not provide a well-formed authorization decision."""
+
+    def __init__(self, kind: str) -> None:
+        super().__init__(f"release readiness evidence is {kind}")
+
+
+def parse_release_readiness(value: Any) -> tuple[str, bool]:
+    """Read the typed decision fields without applying publication policy."""
+    if not isinstance(value, dict):
+        raise ReadinessEvidenceError("malformed")
+    classification = value.get("classification")
+    authorized = value.get("publish_authorized")
+    if not isinstance(classification, str) or not classification.strip() or type(authorized) is not bool:
+        raise ReadinessEvidenceError("malformed")
+    return classification, authorized
+
+
+def read_release_readiness(path: pathlib.Path) -> tuple[str, bool]:
+    """Read the bounded, strict JSON readiness artifact without echoing input or paths."""
+    def unique_members(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        members = dict(pairs)
+        if len(members) != len(pairs):
+            raise ReadinessEvidenceError("malformed")
+        return members
+
+    def reject_constant(_: str) -> None:
+        raise ReadinessEvidenceError("malformed")
+
+    try:
+        # Evidence should be a copied regular file, not a link or a special file.
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise ReadinessEvidenceError("unreadable")
+        with path.open("rb") as stream:
+            raw = stream.read(MAX_READINESS_BYTES + 1)
+    except FileNotFoundError:
+        raise ReadinessEvidenceError("missing") from None
+    except OSError:
+        raise ReadinessEvidenceError("unreadable") from None
+    if len(raw) > MAX_READINESS_BYTES:
+        raise ReadinessEvidenceError("malformed")
+    try:
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_members, parse_constant=reject_constant)
+    except (ValueError, RecursionError):
+        raise ReadinessEvidenceError("malformed") from None
+    return parse_release_readiness(value)
 
 
 def _sha256_stream(source: Any) -> str:

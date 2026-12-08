@@ -7570,7 +7570,8 @@ origin: migrated from legacy ledger ("Deferred from: REL-3 T8 residual review (2
 location: n/a
 source_spec: `_bmad-output/implementation-artifacts/rel-3-enforce-fr24-pre-publish-and-reconcile-releases.md`
 reason: summary: Surface distinct diagnostics when require-published-readiness fails for missing/malformed JSON vs unauthorized readiness. evidence: Evidence workflow readiness subprocess currently collapses failures into one authorization message; forensic clarity is secondary to fail-closed behavior already proven.
-status: open
+status: done 2026-12-08
+resolution: The readiness validator distinguishes unavailable or malformed evidence from denied publication, and live reconciliation surfaces malformed readiness independently.
 
 ### DW-1786: Add a full fixture-driven jq+CLI harness that executes the release.yml verify-publication step body end-to-end.
 

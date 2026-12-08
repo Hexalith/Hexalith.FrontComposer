@@ -55,7 +55,8 @@ from typing import Any, NamedTuple
 # 4.5.1: sanitize context_class values before formatting blocking messages and diagnostics (DW-1545).
 # 4.5.2: include engineering projects in the unexpected packability scan (DW-1500).
 # 4.5.3: confine downloaded checksum paths before publication reconciliation (DW-1741).
-__version__ = "4.5.3"
+# 4.5.4: distinguish malformed readiness evidence before publication reconciliation (DW-1785).
+__version__ = "4.5.4"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -3452,7 +3453,7 @@ def _is_release_checksum_asset(value: str, *, legacy_signed: bool) -> bool:
     return parts[1] == "sbom" and parts[-1].endswith(".json")
 
 
-def _is_confined_checksum_path(root: pathlib.Path, relative: pathlib.PurePosixPath) -> bool:
+def _is_confined_release_asset_path(root: pathlib.Path, relative: pathlib.PurePosixPath) -> bool:
     target = root
     for component in relative.parts:
         parent = target
@@ -3472,7 +3473,7 @@ def _release_checksum_path_diagnostics(root: pathlib.Path, *, legacy_signed: boo
     relative = pathlib.PurePosixPath(_RELEASE_EVIDENCE_DIRECTORY, "checksums.json")
     try:
         root = root.resolve(strict=True)
-        if not _is_confined_checksum_path(root, relative):
+        if not _is_confined_release_asset_path(root, relative):
             return ["release checksum evidence must use the exact, non-linked release-evidence/checksums.json path"]
         path = root / relative
         try:
@@ -3488,11 +3489,38 @@ def _release_checksum_path_diagnostics(root: pathlib.Path, *, legacy_signed: boo
             value = row.get("path") if isinstance(row, dict) else None
             if not isinstance(value, str) or not _is_release_checksum_asset(value, legacy_signed=legacy_signed):
                 return [f"checksum row {index} must use a normalized release asset path"]
-            if not _is_confined_checksum_path(root, pathlib.PurePosixPath(value)):
+            if not _is_confined_release_asset_path(root, pathlib.PurePosixPath(value)):
                 return [f"checksum row {index} must stay within the release asset roots without aliases or links"]
     except (OSError, RuntimeError, ValueError):
         return ["release checksum evidence could not be read as bounded UTF-8 JSON with confined paths"]
     return []
+
+
+def _report_available_readiness_problem(root: pathlib.Path) -> None:
+    """Explain malformed sidecar evidence without changing manifest or authorization status."""
+    relative = pathlib.PurePosixPath(_RELEASE_EVIDENCE_DIRECTORY, "release-readiness.json")
+    try:
+        root = root.resolve(strict=True)
+        path = root / relative
+        if not _is_confined_release_asset_path(root, relative):
+            print("release readiness evidence is unreadable", file=sys.stderr)
+            return
+        path.lstat()
+    except FileNotFoundError:
+        # The prepare phase verifies the manifest before it produces readiness.
+        # Independent Release Evidence requires the asset at its download boundary.
+        return
+    except (OSError, RuntimeError):
+        print("release readiness evidence is unreadable", file=sys.stderr)
+        return
+
+    # Load the shared parser only when live readiness evidence is available.
+    from release_contract import ReadinessEvidenceError, read_release_readiness
+
+    try:
+        read_release_readiness(path)
+    except ReadinessEvidenceError as exc:
+        print(str(exc), file=sys.stderr)
 
 
 def verify_manifest(args: argparse.Namespace) -> int:
@@ -3546,6 +3574,8 @@ def verify_manifest(args: argparse.Namespace) -> int:
             diagnostics.extend(checksum_diagnostics)
             return _report_manifest_verification(args.output, diagnostics)
     diagnostics.extend(manifest_diagnostics(manifest, root, graph_root=graph_root))
+    if root is not None and not diagnostics:
+        _report_available_readiness_problem(root)
     return _report_manifest_verification(args.output, diagnostics)
 
 

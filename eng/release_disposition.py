@@ -17,6 +17,7 @@ from typing import Any
 
 import dependency_handoff as dh
 from dependency_graph import GraphError
+from release_contract import ReadinessEvidenceError, parse_release_readiness, read_release_readiness
 
 HISTORICAL_GOVERNED_PUBLISHER = "release / governed-release"
 KNOWN_JOB_NAMES = frozenset({
@@ -146,9 +147,15 @@ def classify_release_run(
 
 def require_published_readiness(readiness: Any) -> None:
     """Fail closed when downloaded sealed readiness was not publish-authorized before publication."""
-    if not isinstance(readiness, dict):
-        raise DispositionError("release readiness must be a JSON object")
-    if readiness.get("publish_authorized") is not True or readiness.get("classification") not in AUTHORIZED_CLASSIFICATIONS:
+    try:
+        classification, authorized = parse_release_readiness(readiness)
+    except ReadinessEvidenceError as exc:
+        raise DispositionError(str(exc)) from exc
+    _require_authorized_release_readiness(classification, authorized)
+
+
+def _require_authorized_release_readiness(classification: str, authorized: bool) -> None:
+    if not authorized or classification not in AUTHORIZED_CLASSIFICATIONS:
         raise DispositionError("published release was not authorized by its sealed readiness evidence")
 
 
@@ -218,8 +225,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"ok": True, "disposition": result["status"], "governed_attempt": result["governed_attempt"]}, sort_keys=True))
             return 0
         if args.command == "require-published-readiness":
-            readiness = load_json(Path(args.readiness))
-            require_published_readiness(readiness)
+            readiness = read_release_readiness(Path(args.readiness))
+            _require_authorized_release_readiness(*readiness)
             print(json.dumps({"ok": True, "publish_authorized": True}, sort_keys=True))
             return 0
         raise DispositionError(f"unsupported command {args.command!r}")
