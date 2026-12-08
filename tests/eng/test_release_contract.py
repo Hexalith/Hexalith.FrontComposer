@@ -22,6 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "eng"))
 
 import release_contract as rc  # noqa: E402
+from release_compatibility import CANDIDATE_VERSION  # noqa: E402
 
 PLANNER = ROOT / "eng" / "semantic-release-plan.mjs"
 WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
@@ -1168,6 +1169,36 @@ class ReleaseContractTests(unittest.TestCase):
 
         with self.assertRaises(rc.ContractError):
             rc.validate_repository_signature_transcript(transcript, [package_ids[0], package_ids[0].upper()], version)
+
+    def test_repository_signature_transcript_requires_exact_valid_versions(self) -> None:
+        package_id = "Hexalith.2.Contracts"
+
+        def transcript(version: str, package: str = package_id) -> str:
+            return (
+                "Signature type: Repository\n"
+                "Service index: https://api.nuget.org/v3/index.json\n"
+                f"Successfully verified package '{package}.{version}'."
+            )
+
+        for version in ("1.2.3", "1.2.3-rc.1", "1.2.3-rc.1+build.9"):
+            with self.subTest(valid=version):
+                self.assertIsNotNone(CANDIDATE_VERSION.fullmatch(version))
+                result = rc.validate_repository_signature_transcript(transcript(version), [package_id], version)
+                self.assertEqual([package_id], result["packages"])
+
+        for version in ("1..0.0", "1.", "1.2.3-rc.", "1.2.3+build..9", "1.2.3-rc.01", "01.2.3"):
+            with self.subTest(malformed=version):
+                self.assertIsNone(CANDIDATE_VERSION.fullmatch(version))
+                plain_id = "Hexalith.Contracts"
+                with self.assertRaisesRegex(rc.ContractError, "version is malformed"):
+                    rc.validate_repository_signature_transcript(transcript(version, plain_id), [plain_id], version)
+
+        for version in ("1..0.0", "1.2.3-rc.", "1.2.3+build..9", "1.2.4"):
+            with self.subTest(unexpected=version):
+                with self.assertRaisesRegex(rc.ContractError, "unexpected package coordinate"):
+                    rc.validate_repository_signature_transcript(
+                        transcript("1.2.3") + "\n" + transcript(version), [package_id], "1.2.3"
+                    )
 
     def test_repository_signature_cli_writes_structured_eight_package_result(self) -> None:
         version = "2.0.0"

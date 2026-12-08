@@ -5401,7 +5401,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 8 verification (2026-05-19)"), 2026-08-27
 location: eng/release_evidence.py:569
 reason: **CR-12-4-Def42 — Version regex accepts malformed `1..0.0`/`1.` strings:** `(\d[0-9A-Za-z.+\-]*)` pattern accepts trailing/leading dots. NuGet rejects such versions upstream, so this is forensic-output cosmetics only. Pick up if a build-time version forgery scenario is added to threat model. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:569`.
-status: open
+status: done 2026-12-08
+resolution: Validated the exact SemVer coordinate in current NuGet repository-signature evidence, with focused regression coverage.
 
 ### DW-1486: Archived
 

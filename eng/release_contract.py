@@ -29,9 +29,15 @@ MAX_PACKAGE_ENTRIES = 65_536
 MAX_PACKAGE_MEMBER_BYTES = 512 * 1024 * 1024
 MAX_PACKAGE_CONTENT_BYTES = 2 * 1024 * 1024 * 1024
 MAX_SIGNATURE_BYTES = 16 * 1024 * 1024
-_VERIFIED_PACKAGE_RE = re.compile(
-    r"Successfully verified package '(.+?)\.(\d+(?:\.[0-9A-Za-z.+\-]+)*)'\."
+# Keep the release-candidate grammar aligned with release_compatibility.py without
+# adding a runtime dependency to this independently executable verification script.
+_SEMVER_PRERELEASE_IDENTIFIER = r"(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+_REPOSITORY_SIGNATURE_VERSION_RE = re.compile(
+    r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+    rf"(?:-{_SEMVER_PRERELEASE_IDENTIFIER}(?:\.{_SEMVER_PRERELEASE_IDENTIFIER})*)?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
 )
+_VERIFIED_PACKAGE_RE = re.compile(r"Successfully verified package '([^'\r\n]+)'\.")
 _REPOSITORY_SIGNATURE_RE = re.compile(r"^\s*Signature type:\s*Repository\s*$", re.IGNORECASE | re.MULTILINE)
 _NUGET_ORG_SERVICE_INDEX_RE = re.compile(
     r"^\s*Service index:\s*https://api\.nuget\.org/v3/index\.json\s*$",
@@ -152,19 +158,21 @@ def validate_repository_signature_transcript(text: str, package_ids: list[str], 
     folded_package_ids = [package_id.casefold() for package_id in package_ids]
     if not package_ids or len(set(folded_package_ids)) != len(package_ids):
         raise ContractError("expected repository-signature package IDs must be non-empty and case-insensitively unique")
-    if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[+-][0-9A-Za-z.-]+)?", version) is None:
+    if _REPOSITORY_SIGNATURE_VERSION_RE.fullmatch(version) is None:
         raise ContractError("repository-signature version is malformed")
+    version_suffix = f".{version}"
     expected = {package_id.lower(): package_id for package_id in package_ids}
     observed: dict[str, str] = {}
     previous_end = 0
     for match in _VERIFIED_PACKAGE_RE.finditer(text):
-        package_id = match.group(1)
-        observed_version = match.group(2)
+        coordinate = match.group(1)
+        # Match the validated version exactly rather than guessing where a dotted package ID ends.
+        package_id = coordinate.removesuffix(version_suffix)
+        key = package_id.lower()
+        if package_id == coordinate or key not in expected:
+            raise ContractError(f"signature transcript contains an unexpected package coordinate: {coordinate}")
         block = text[previous_end:match.end()]
         previous_end = match.end()
-        key = package_id.lower()
-        if key not in expected or observed_version != version:
-            raise ContractError(f"signature transcript contains an unexpected package coordinate: {package_id}.{observed_version}")
         if key in observed:
             raise ContractError(f"signature transcript contains duplicate verification for {package_id}")
         if _REPOSITORY_SIGNATURE_RE.search(block) is None:
