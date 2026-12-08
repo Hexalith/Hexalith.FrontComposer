@@ -49,6 +49,133 @@ public static class SchemaMigrationDeltaAnalyzer {
         SchemaFingerprintAlgorithm.Sha256SourceToolsBlobV1,
     };
 
+    static SchemaMigrationDeltaAnalyzer()
+    {
+        ValidateMetadataClassificationSets(
+            _rendererCapabilityKeys,
+            _boundsKeyPrefixes,
+            _skillCorpusKeys);
+    }
+
+    /// <summary>
+    /// Gets the metadata key prefixes classified as bounds changes.
+    /// </summary>
+    internal static IReadOnlyList<string> BoundsKeyPrefixes => _boundsKeyPrefixes;
+
+    /// <summary>
+    /// Gets the exact metadata keys classified as renderer capability changes.
+    /// </summary>
+    internal static IReadOnlyCollection<string> RendererCapabilityKeys => _rendererCapabilityKeys;
+
+    /// <summary>
+    /// Gets the exact metadata keys classified as skill-corpus resource changes.
+    /// </summary>
+    internal static IReadOnlyCollection<string> SkillCorpusKeys => _skillCorpusKeys;
+
+    /// <summary>
+    /// Validates that the metadata-key classification sets are well-formed and pairwise disjoint
+    /// so first-match-wins lookup in <see cref="AddMetadataDelta"/> cannot silently mask a category.
+    /// </summary>
+    /// <param name="rendererCapabilityKeys">Exact metadata keys classified as renderer capability changes.</param>
+    /// <param name="boundsKeyPrefixes">Metadata key prefixes classified as bounds changes.</param>
+    /// <param name="skillCorpusKeys">Exact metadata keys classified as skill-corpus resource changes.</param>
+    /// <exception cref="ArgumentNullException">Any collection argument is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// Any key or prefix is null, empty, or whitespace, or any two classification sets overlap.
+    /// </exception>
+    internal static void ValidateMetadataClassificationSets(
+        IEnumerable<string> rendererCapabilityKeys,
+        IEnumerable<string> boundsKeyPrefixes,
+        IEnumerable<string> skillCorpusKeys)
+    {
+#if NET10_0_OR_GREATER
+        ArgumentNullException.ThrowIfNull(rendererCapabilityKeys);
+        ArgumentNullException.ThrowIfNull(boundsKeyPrefixes);
+        ArgumentNullException.ThrowIfNull(skillCorpusKeys);
+#else
+        if (rendererCapabilityKeys is null)
+        {
+            throw new ArgumentNullException(nameof(rendererCapabilityKeys));
+        }
+
+        if (boundsKeyPrefixes is null)
+        {
+            throw new ArgumentNullException(nameof(boundsKeyPrefixes));
+        }
+
+        if (skillCorpusKeys is null)
+        {
+            throw new ArgumentNullException(nameof(skillCorpusKeys));
+        }
+#endif
+
+        HashSet<string> rendererSet = new(StringComparer.Ordinal);
+        foreach (string key in rendererCapabilityKeys)
+        {
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                throw new InvalidOperationException(
+                    "Renderer capability metadata key must not be null, empty, or whitespace.");
+            }
+
+            _ = rendererSet.Add(key);
+        }
+
+        List<string> boundsPrefixes = [];
+        foreach (string prefix in boundsKeyPrefixes)
+        {
+            if (string.IsNullOrWhiteSpace(prefix))
+            {
+                throw new InvalidOperationException(
+                    "Bounds metadata key prefix must not be null, empty, or whitespace.");
+            }
+
+            boundsPrefixes.Add(prefix);
+        }
+
+        HashSet<string> skillSet = new(StringComparer.Ordinal);
+        foreach (string key in skillCorpusKeys)
+        {
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                throw new InvalidOperationException(
+                    "Skill corpus metadata key must not be null, empty, or whitespace.");
+            }
+
+            if (rendererSet.Contains(key))
+            {
+                throw new InvalidOperationException(
+                    $"Metadata key '{key}' cannot belong to both renderer capability keys and skill corpus keys.");
+            }
+
+            _ = skillSet.Add(key);
+        }
+
+        foreach (string key in rendererSet)
+        {
+            foreach (string prefix in boundsPrefixes)
+            {
+                if (key.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException(
+                        $"Renderer capability metadata key '{key}' overlaps bounds key prefix '{prefix}'.");
+                }
+            }
+        }
+
+        foreach (string key in skillSet)
+        {
+            foreach (string prefix in boundsPrefixes)
+            {
+                if (key.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException(
+                        $"Skill corpus metadata key '{key}' overlaps bounds key prefix '{prefix}'.");
+                }
+            }
+        }
+    }
+
     /// <summary>
     /// Compares two schema snapshots and returns a bounded set of findings.
     /// </summary>

@@ -13,4 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Hexalith.FrontComposer.Contracts\Hexalith.FrontComposer.Contracts.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Hexalith.FrontComposer.SourceTools.Tests" />
+  </ItemGroup>
 </Project>

@@ -358,25 +358,152 @@ public sealed class SchemaMigrationDeltaAnalyzerTests {
         unmappedNegative.ShouldBe(("HFC-SCHEMA-UNKNOWN", "https://docs.hexalith.dev/frontcomposer/schema-migration#unknown"));
     }
 
+    /// <summary>
+    /// Checks that the production metadata classification sets pass the startup disjointness
+    /// invariant and that every member classifies exclusively into its expected delta kind.
+    /// </summary>
     [Fact]
     public void MetadataCategoriesArePairwiseDisjoint()
     {
-        IEnumerable<string> rendererKeys = ReadMetadataCategory("_rendererCapabilityKeys");
-        IEnumerable<string> skillCorpusKeys = ReadMetadataCategory("_skillCorpusKeys");
-        IEnumerable<string> boundsPrefixes = ReadMetadataCategory("_boundsKeyPrefixes");
+        IReadOnlyCollection<string> rendererKeys = SchemaMigrationDeltaAnalyzer.RendererCapabilityKeys;
+        IReadOnlyList<string> boundsPrefixes = SchemaMigrationDeltaAnalyzer.BoundsKeyPrefixes;
+        IReadOnlyCollection<string> skillCorpusKeys = SchemaMigrationDeltaAnalyzer.SkillCorpusKeys;
 
-        rendererKeys.Intersect(skillCorpusKeys, StringComparer.Ordinal)
-            .ShouldBeEmpty("Renderer capability and skill corpus categories must have distinct exact keys.");
-        rendererKeys.Concat(skillCorpusKeys)
-            .Where(key => boundsPrefixes.Any(prefix => key.StartsWith(prefix, StringComparison.Ordinal)))
-            .ShouldBeEmpty("An exact metadata key must not also match a bounds prefix.");
+        rendererKeys.ShouldNotBeEmpty();
+        boundsPrefixes.ShouldNotBeEmpty();
+        skillCorpusKeys.ShouldNotBeEmpty();
+
+        Should.NotThrow(() => SchemaMigrationDeltaAnalyzer.ValidateMetadataClassificationSets(
+            rendererKeys,
+            boundsPrefixes,
+            skillCorpusKeys));
+
+        SchemaBaselineSnapshot baseline = Snapshot([], requiresMigrationGuide: true);
+
+        foreach (string key in rendererKeys)
+        {
+            SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(
+                baseline,
+                Snapshot([], new Dictionary<string, string> { [key] = "value" }, requiresMigrationGuide: true));
+
+            result.Decision.ShouldBe(SchemaCompatibilityDecision.Breaking);
+            result.Deltas.ShouldHaveSingleItem().Kind.ShouldBe(SchemaDeltaKind.RendererCapabilityChanged);
+        }
+
+        foreach (string prefix in boundsPrefixes)
+        {
+            string sampleKey = prefix + "sample";
+            SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(
+                baseline,
+                Snapshot([], new Dictionary<string, string> { [sampleKey] = "value" }, requiresMigrationGuide: true));
+
+            result.Decision.ShouldBe(SchemaCompatibilityDecision.CompatibleWarning);
+            result.Deltas.ShouldHaveSingleItem().Kind.ShouldBe(SchemaDeltaKind.BoundsChanged);
+        }
+
+        foreach (string key in skillCorpusKeys)
+        {
+            SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(
+                baseline,
+                Snapshot([], new Dictionary<string, string> { [key] = "value" }, requiresMigrationGuide: true));
+
+            result.Decision.ShouldBe(SchemaCompatibilityDecision.CompatibleWarning);
+            result.Deltas.ShouldHaveSingleItem().Kind.ShouldBe(SchemaDeltaKind.SkillCorpusResourceChanged);
+        }
+
+        SchemaMigrationDeltaResult fallback = SchemaMigrationDeltaAnalyzer.Compare(
+            baseline,
+            Snapshot([], new Dictionary<string, string> { ["description"] = "value" }, requiresMigrationGuide: true));
+
+        fallback.Decision.ShouldBe(SchemaCompatibilityDecision.CompatibleWarning);
+        fallback.Deltas.ShouldHaveSingleItem().Kind.ShouldBe(SchemaDeltaKind.MetadataChanged);
     }
 
-    private static IEnumerable<string> ReadMetadataCategory(string fieldName)
-        => typeof(SchemaMigrationDeltaAnalyzer)
-            .GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Static)?
-            .GetValue(null) as IEnumerable<string>
-            ?? throw new InvalidOperationException($"SchemaMigrationDeltaAnalyzer.{fieldName} is unavailable.");
+    /// <summary>Checks that an exact key appearing in both renderer and skill sets fails validation.</summary>
+    [Fact]
+    public void ValidateMetadataClassificationSetsThrowsWhenRendererAndSkillKeysOverlap()
+    {
+        InvalidOperationException exception = Should.Throw<InvalidOperationException>(() =>
+            SchemaMigrationDeltaAnalyzer.ValidateMetadataClassificationSets(
+                ["capability", "sharedKey"],
+                ["bounds."],
+                ["sharedKey", "samplePaths"]));
+
+        exception.Message.ShouldContain("sharedKey");
+    }
+
+    /// <summary>Checks that a renderer capability key matching a bounds prefix fails validation.</summary>
+    [Theory]
+    [InlineData("bounds.")]
+    [InlineData("bounds.capability")]
+    public void ValidateMetadataClassificationSetsThrowsWhenRendererKeyMatchesBoundsPrefix(string overlappingKey)
+    {
+        InvalidOperationException exception = Should.Throw<InvalidOperationException>(() =>
+            SchemaMigrationDeltaAnalyzer.ValidateMetadataClassificationSets(
+                ["capability", overlappingKey],
+                ["bounds."],
+                ["samplePaths"]));
+
+        exception.Message.ShouldContain(overlappingKey);
+        exception.Message.ShouldContain("bounds.");
+    }
+
+    /// <summary>Checks that a skill corpus key matching a bounds prefix fails validation.</summary>
+    [Theory]
+    [InlineData("bounds.")]
+    [InlineData("bounds.samplePaths")]
+    public void ValidateMetadataClassificationSetsThrowsWhenSkillKeyMatchesBoundsPrefix(string overlappingKey)
+    {
+        InvalidOperationException exception = Should.Throw<InvalidOperationException>(() =>
+            SchemaMigrationDeltaAnalyzer.ValidateMetadataClassificationSets(
+                ["capability"],
+                ["bounds."],
+                ["samplePaths", overlappingKey]));
+
+        exception.Message.ShouldContain(overlappingKey);
+        exception.Message.ShouldContain("bounds.");
+    }
+
+    /// <summary>Checks that null, empty, or whitespace keys and prefixes fail validation.</summary>
+    [Theory]
+    [InlineData("renderer", null)]
+    [InlineData("renderer", "")]
+    [InlineData("renderer", "   ")]
+    [InlineData("bounds", null)]
+    [InlineData("bounds", "")]
+    [InlineData("bounds", "   ")]
+    [InlineData("skill", null)]
+    [InlineData("skill", "")]
+    [InlineData("skill", "   ")]
+    public void ValidateMetadataClassificationSetsThrowsWhenKeyOrPrefixIsBlank(string targetSet, string? blankValue)
+    {
+        string[] rendererKeys = targetSet == "renderer" ? ["capability", blankValue!] : ["capability"];
+        string[] boundsPrefixes = targetSet == "bounds" ? ["bounds.", blankValue!] : ["bounds."];
+        string[] skillKeys = targetSet == "skill" ? ["samplePaths", blankValue!] : ["samplePaths"];
+
+        _ = Should.Throw<InvalidOperationException>(() =>
+            SchemaMigrationDeltaAnalyzer.ValidateMetadataClassificationSets(
+                rendererKeys,
+                boundsPrefixes,
+                skillKeys));
+    }
+
+    /// <summary>Checks that null collection arguments fail fast with <see cref="ArgumentNullException"/>.</summary>
+    [Fact]
+    public void ValidateMetadataClassificationSetsThrowsWhenCollectionArgumentIsNull()
+    {
+        Should.Throw<ArgumentNullException>(() =>
+            SchemaMigrationDeltaAnalyzer.ValidateMetadataClassificationSets(null!, ["bounds."], ["samplePaths"]))
+            .ParamName.ShouldBe("rendererCapabilityKeys");
+
+        Should.Throw<ArgumentNullException>(() =>
+            SchemaMigrationDeltaAnalyzer.ValidateMetadataClassificationSets(["capability"], null!, ["samplePaths"]))
+            .ParamName.ShouldBe("boundsKeyPrefixes");
+
+        Should.Throw<ArgumentNullException>(() =>
+            SchemaMigrationDeltaAnalyzer.ValidateMetadataClassificationSets(["capability"], ["bounds."], null!))
+            .ParamName.ShouldBe("skillCorpusKeys");
+    }
 
     private static SchemaBaselineSnapshot Snapshot(
         IReadOnlyList<SchemaFieldContract> fields,
