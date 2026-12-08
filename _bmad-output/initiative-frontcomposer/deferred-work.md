@@ -7573,7 +7573,8 @@ origin: migrated from legacy ledger ("Deferred from: REL-3 T8 residual review (2
 location: release.yml
 source_spec: `_bmad-output/implementation-artifacts/rel-3-enforce-fr24-pre-publish-and-reconcile-releases.md`
 reason: summary: Add a full fixture-driven jq+CLI harness that executes the release.yml verify-publication step body end-to-end. evidence: Helper unit tests + CLI --require-immutable fixtures + workflow source pins cover the contract; an end-to-end workflow-body harness is extra scaffolding beyond T8.
-status: open
+status: done 2026-12-08
+resolution: Added a hermetic fixture-driven test of the checked-in release verify-publication step using real Bash, jq and the Python release contract with a local synthetic GitHub responder.
 
 ### DW-1787: Archived
 

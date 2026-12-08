@@ -1500,5 +1500,101 @@ class ReleaseContractTests(unittest.TestCase):
                 archive.writestr(name, content)
 
 
+@unittest.skipUnless(all(shutil.which(tool) for tool in ("bash", "jq", "node")),
+                     "publication fixture requires bash, jq, and Node with root npm dependencies")
+class ReleasePublicationWorkflowTests(unittest.TestCase):
+    sha = "a" * 40
+    tag = "v1.2.3"
+    repo = "Fixture/Publication"
+    release = {"id": 10, "tag_name": tag, "draft": False, "immutable": True,
+               "assets": [{"id": 1, "name": "fixture.nupkg"}]}
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        extract = """
+            const fs = require('node:fs');
+            const { load } = require('js-yaml');
+            const { jobs } = load(fs.readFileSync(process.argv[1], 'utf8'));
+            const matches = jobs['verify-publication'].steps.filter(step =>
+                step.name === 'Require a non-draft release tag resolving to the dispatched SHA');
+            if (matches.length !== 1 || typeof matches[0].run !== 'string') {
+                throw new Error('Could not locate the executable publication step');
+            }
+            process.stdout.write(matches[0].run);
+        """
+        cls.script = subprocess.run(["node", "-e", extract, str(WORKFLOW)], cwd=ROOT,
+                                    capture_output=True, text=True, check=True, timeout=15).stdout
+
+    def _execute(self, work: pathlib.Path, release: dict | None, target: dict,
+                 tag_objects: dict[str, dict] | None = None) -> subprocess.CompletedProcess[str]:
+        (work / "eng").mkdir()
+        shutil.copyfile(ROOT / "eng/release_contract.py", work / "eng/release_contract.py")
+        binary = work / "bin"
+        binary.mkdir()
+        gh = binary / "gh"
+        gh.write_text(
+            "#!/usr/bin/env python3\nimport json, pathlib, sys\n"
+            "responses = json.loads(pathlib.Path('github-fixtures.json').read_text(encoding='utf-8'))\n"
+            "if len(sys.argv) != 3 or sys.argv[1] != 'api' or sys.argv[2] not in responses:\n"
+            "    raise SystemExit('No synthetic GitHub response for this request')\n"
+            "print(json.dumps(responses[sys.argv[2]]))\n",
+            encoding="utf-8",
+        )
+        gh.chmod(0o755)
+        root = f"repos/{self.repo}"
+        fixtures = {f"{root}/git/ref/tags/{self.tag}": {"ref": f"refs/tags/{self.tag}", "object": target}}
+        if release is not None:
+            fixtures[f"{root}/releases/tags/{self.tag}"] = release
+        for requested_sha, response in (tag_objects or {}).items():
+            fixtures[f"{root}/git/tags/{requested_sha}"] = response
+        (work / "github-fixtures.json").write_text(json.dumps(fixtures), encoding="utf-8")
+        # Do not inherit credentials, GitHub endpoints, shell profiles, or Python overrides.
+        environment = {"PATH": str(binary) + os.pathsep + os.environ["PATH"],
+                       "REPOSITORY": self.repo, "VERSION": self.tag[1:], "DISPATCH_SHA": self.sha,
+                       "GITHUB_STEP_SUMMARY": str(work / "summary")}
+        return subprocess.run(["bash", "--noprofile", "--norc", "-c", self.script], cwd=work, env=environment,
+                              capture_output=True, text=True, check=False, timeout=15)
+
+    def test_publishes_evidence_for_lightweight_and_nested_annotated_tags(self) -> None:
+        commit = {"type": "commit", "sha": self.sha}
+        first_sha, second_sha = "b" * 40, "c" * 40
+        first_target, second_target = ({"type": "tag", "sha": sha} for sha in (first_sha, second_sha))
+        chain = {first_sha: {"sha": first_sha, "object": second_target},
+                 second_sha: {"sha": second_sha, "object": commit}}
+        for target, objects in ((commit, {}), (first_target, chain)):
+            with self.subTest(tag_type=target["type"]), tempfile.TemporaryDirectory() as temporary:
+                work = pathlib.Path(temporary)
+                result = self._execute(work, self.release, target, objects)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertEqual({"ok": True, "tag": self.tag, "source_sha": self.sha}, json.loads(result.stdout))
+                evidence = work / "release-verification"
+                self.assertEqual(self.release, json.loads((evidence / "github-release.json").read_text()))
+                self.assertEqual({"ref": f"refs/tags/{self.tag}", "object": target},
+                                 json.loads((evidence / "tag-ref.json").read_text()))
+                self.assertEqual(list(objects.values()), json.loads((evidence / "tag-objects.json").read_text()))
+                self.assertIn(f"Published {self.tag} from exact source {self.sha}.", (work / "summary").read_text())
+
+    def test_fails_closed_before_writing_a_publication_summary(self) -> None:
+        commit = {"type": "commit", "sha": self.sha}
+        tag_sha = "b" * 40
+        cases = (
+            (None, commit, {}, "without the required GitHub Release"),
+            ({**self.release, "immutable": False}, commit, {}, "metadata is mutable"),
+            (self.release, {**commit, "sha": "c" * 40}, {}, "does not resolve to the exact dispatched SHA"),
+            # jq accepts a numeric id, but the real Python validator requires an integer.
+            ({**self.release, "id": 10.5}, commit, {}, "release contract rejected: GitHub Release API response has malformed id/assets"),
+            # Bash resolves the commit, but Python must bind the returned tag object to the requested SHA.
+            (self.release, {"type": "tag", "sha": tag_sha}, {tag_sha: {"sha": "c" * 40, "object": commit}},
+             "release contract rejected: annotated tag API response does not match the requested object"),
+        )
+        for release, target, objects, error in cases:
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as temporary:
+                work = pathlib.Path(temporary)
+                result = self._execute(work, release, target, objects)
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertIn(error, result.stderr)
+                self.assertFalse((work / "summary").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
