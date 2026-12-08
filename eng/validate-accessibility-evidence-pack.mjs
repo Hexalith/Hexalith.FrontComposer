@@ -3,6 +3,7 @@ import { CORE_SCHEMA, load, types } from 'js-yaml';
 import { marked } from 'marked';
 
 const classificationHeading = 'Machine-Readable Classification';
+const finalClassificationHeading = 'Final Release Classification';
 // Recognize unquoted dates as a different type, but do not enable YAML merge keys.
 const packSchema = CORE_SCHEMA.extend({ implicit: [types.timestamp] });
 const classifications = ['ready', 'blocked', 'ready-with-accepted-constraints'];
@@ -103,9 +104,49 @@ function textList(value, path) {
     }
 }
 
-/** Validates the YAML shape of a release-candidate accessibility evidence pack. */
+function visibleInlines(paragraph) {
+    const inlines = [];
+    for (const token of paragraph.tokens) {
+        if (token.type === 'html' && token.raw.startsWith('<!--')) continue;
+        const previous = inlines.at(-1);
+        if (token.type === 'text' && previous?.type === 'text') {
+            // Removing an inline comment can join the two text parts of a label.
+            previous.text += token.text;
+        } else {
+            inlines.push({ ...token });
+        }
+    }
+    return inlines.filter(inline => inline.type !== 'text' || inline.text.trim());
+}
+
+function validateProseFinalClassification(tokens, expected) {
+    const section = evidenceSection(tokens, finalClassificationHeading);
+    const nestedHeading = section.findIndex(token => token.type === 'heading');
+    const directContent = nestedHeading < 0 ? section : section.slice(0, nestedHeading);
+    const declarations = directContent.filter(token => token.type === 'paragraph')
+        .map(visibleInlines)
+        .filter(([leading]) => leading && ['text', 'strong', 'em'].includes(leading.type)
+            && /^\s*Final\s+classification(?:\s*:|\s*$)/iu.test(leading.text));
+    if (declarations.length !== 1) {
+        throw new Error(`expected exactly one Final classification paragraph under ## ${finalClassificationHeading}`);
+    }
+
+    const [label, status, trailing, ...extra] = declarations[0];
+    if (label?.type !== 'text' || label.text.trim().replace(/\s+/gu, ' ') !== 'Final classification:'
+        || status?.type !== 'codespan' || !classifications.includes(status.text)
+        || (trailing && (trailing.type !== 'text' || !/^[ \t]*\.?[ \t]*$/u.test(trailing.text)))
+        || extra.length) {
+        throw new Error('Final classification paragraph must contain one supported status formatted as inline code');
+    }
+    if (status.text !== expected) {
+        throw new Error('Final classification paragraph does not match YAML final_classification');
+    }
+}
+
+/** Validates the YAML shape and the final classification declaration of an evidence pack. */
 export function validateEvidencePack(markdown) {
-    const yaml = extractClassification(marked.lexer(markdown));
+    const tokens = marked.lexer(markdown);
+    const yaml = extractClassification(tokens);
     let pack;
     try {
         pack = load(yaml, { schema: packSchema, listener: rejectNonStringMappingKeys });
@@ -170,6 +211,7 @@ export function validateEvidencePack(markdown) {
     if (pack.final_classification === 'ready' && pack.residual_gates.length) {
         throw new Error('ready classification must not have residual gates');
     }
+    validateProseFinalClassification(tokens, pack.final_classification);
 }
 
 if (import.meta.main) {
@@ -180,7 +222,7 @@ if (import.meta.main) {
     } else {
         try {
             validateEvidencePack(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path)));
-            console.log('Accessibility evidence pack YAML schema is valid.');
+            console.log('Accessibility evidence pack YAML schema and final classification are valid.');
         } catch (error) {
             console.error(`Accessibility evidence pack validation failed: ${error.message}`);
             process.exitCode = 1;

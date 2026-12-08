@@ -5572,7 +5572,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 12-5-accessibility-and-stakeholder-acceptance-evidence-pack (2026-05-19)"), 2026-08-27
 location: docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:16
 reason: **CR-12-5-Def11 — Prose final classification vs YAML automated equivalence check missing:** Edge Case Hunter EC-33 — T6 subtask "no prose contradicts machine-readable classification" is a manual checkbox, not enforced. A future edit can drift prose from YAML undetected. Pick up alongside Def12 (YAML schema validation). Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:16,151`.
-status: open
+status: done 2026-12-08
+resolution: The accessibility evidence-pack validator now requires one direct, explicit final classification paragraph and rejects a missing, malformed, duplicate, or YAML-conflicting status. The unchanged pack, 14 Node tests, and documentation checks passed. Details: [DW-1512 plan](plan-dw-1512-check-evidence-pack-final-classification.md).
 
 ### DW-1513: YAML schema validation for the machine-readable block: Edge Case Hunter EC-32 — Dev Agent Record's check was `rg`-style keyword counting, not full YAML parsing or schema validation. Duplicate keys, missing colons, or wrong-typed fields would not be caught. Pick up when the evidence-pack generator/validator script is added. Owner: release-evidence/workflow maintainer. Evidence: `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:13-44`, story `Debug Log References:323`.
 

@@ -73,7 +73,9 @@ Run the local YAML schema check from the repository root before reviewing a new 
 node eng/validate-accessibility-evidence-pack.mjs docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md
 ```
 
-The command checks the single fenced YAML block under `## Machine-Readable Classification` and exits nonzero for invalid YAML, duplicate or non-string keys, fields that do not match the classification schema, or mismatches between the YAML classification, blockers, and sign-offs. A schema pass does not check the prose or tables, confirm that evidence references are valid, or authorize a release.
+The command checks the single fenced YAML block under `## Machine-Readable Classification` and exits nonzero for invalid YAML, duplicate or non-string keys, fields that do not match the classification schema, or mismatches between the YAML classification, blockers, and sign-offs.
+
+In `## Final Release Classification`, include exactly one standalone paragraph in the form ``Final classification: `blocked` ``. Use the actual status from `final_classification`. The command compares that declaration to the YAML. It does not interpret other prose or tables, confirm that evidence references are valid, or authorize a release.
 
 ### Machine-readable stakeholder sign-offs
 

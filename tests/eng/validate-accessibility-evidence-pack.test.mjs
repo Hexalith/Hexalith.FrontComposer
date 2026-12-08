@@ -32,8 +32,12 @@ stakeholder_sign_offs:
 sanitization_status: "Reviewed"
 `;
 
-function markdown(body = yaml, marker = '```') {
+function machineReadableMarkdown(body = yaml, marker = '```') {
     return `# Example\n\n${heading}\n\n${marker}yaml\n${body}${marker}\n`;
+}
+
+function markdown(body = yaml, marker = '```', status = 'blocked') {
+    return `${machineReadableMarkdown(body, marker)}\n## Final Release Classification\n\nFinal classification: \`${status}\`\n`;
 }
 
 test('validates the committed pack and conventional CRLF, backtick and tilde fences', () => {
@@ -46,8 +50,9 @@ test('accepts both documented non-blocked shapes after substituting a bound fixt
     const readme = readFileSync(new URL('../../docs/accessibility-verification/README.md', import.meta.url), 'utf8');
     const examples = [...readme.matchAll(/^```yaml\r?\n([\s\S]*?)^```$/gmu)];
     assert.equal(examples.length, 2);
-    for (const [, body] of examples) {
-        assert.doesNotThrow(() => validateEvidencePack(markdown(body.replace('0'.repeat(40), commit))));
+    const statuses = ['ready', 'ready-with-accepted-constraints'];
+    for (const [index, [, body]] of examples.entries()) {
+        assert.doesNotThrow(() => validateEvidencePack(markdown(body.replace('0'.repeat(40), commit), '```', statuses[index])));
     }
 });
 
@@ -68,8 +73,8 @@ test('handles Setext headings and ignores HTML comments and lower sections', () 
 
 test('rejects duplicate sections, duplicate YAML blocks and an unclosed block', () => {
     assert.throws(() => validateEvidencePack(`${markdown()}\n${markdown().slice('# Example\n\n'.length)}`), /expected exactly one/u);
-    assert.throws(() => validateEvidencePack(`${markdown()}\n\`\`\`yaml\n${yaml}\`\`\`\n`), /expected exactly one/u);
-    assert.throws(() => validateEvidencePack(markdown().slice(0, -4)), /expected exactly one/u);
+    assert.throws(() => validateEvidencePack(`${machineReadableMarkdown()}\n\`\`\`yaml\n${yaml}\`\`\`\n`), /expected exactly one/u);
+    assert.throws(() => validateEvidencePack(machineReadableMarkdown().slice(0, -4)), /expected exactly one/u);
 });
 
 test('rejects duplicate mapping keys and malformed or multiple YAML documents', () => {
@@ -132,10 +137,46 @@ test('checks approval reference order and obvious non-blocked contradictions', (
         .replace('blockers: ["Manual evidence pending."]', 'blockers: []'))), /requires all four sign-offs/u);
 });
 
+test('requires a valid final-classification paragraph that matches the YAML', () => {
+    const written = 'Final classification: `blocked`';
+    assert.throws(() => validateEvidencePack(machineReadableMarkdown()), /expected exactly one ## Final Release Classification/u);
+    assert.throws(() => validateEvidencePack(markdown().replace(written, 'Other discussion.')), /expected exactly one Final classification paragraph/u);
+    assert.throws(() => validateEvidencePack(markdown().replace('## Final Release Classification', '### Final Release Classification')), /expected exactly one ##/u);
+    for (const invalid of ['Final classification: blocked', 'Final classification `blocked`',
+        'Final classification: `unrecognized`', 'Final classification: `blocked` or `ready`']) {
+        assert.throws(() => validateEvidencePack(markdown().replace(written, invalid)), /one supported status formatted as inline code/u);
+    }
+    assert.throws(() => validateEvidencePack(markdown(yaml, '```', 'ready')), /does not match YAML final_classification/u);
+});
+
+test('rejects repeated declarations but ignores examples, HTML comments and other sections', () => {
+    const valid = markdown();
+    const otherStatus = 'Final classification: `ready`';
+    assert.throws(() => validateEvidencePack(`${valid}\n${otherStatus}\n`), /expected exactly one Final classification paragraph/u);
+    assert.throws(() => validateEvidencePack(`${valid}\nFinal classification: \`blocked\`\n`), /expected exactly one Final classification paragraph/u);
+    assert.throws(() => validateEvidencePack(`${valid}${otherStatus}\n`), /one supported status formatted as inline code/u);
+    assert.throws(() => validateEvidencePack(`${valid}\n## Final Release Classification\n\n${otherStatus}\n`), /expected exactly one ##/u);
+    assert.doesNotThrow(() => validateEvidencePack(`${valid}\n<!--\n${otherStatus}\n-->\n\n\`\`\`markdown\n${otherStatus}\n\`\`\`\n`));
+    assert.doesNotThrow(() => validateEvidencePack(`${valid}\n## History\n\n${otherStatus}\n`));
+    assert.doesNotThrow(() => validateEvidencePack(valid.replace('Final classification: `blocked`', 'Final classification: `blocked`. <!-- note -->')));
+    assert.doesNotThrow(() => validateEvidencePack(valid.replace('Final classification: `blocked`', 'Final classification: <!-- note --> `blocked`')));
+});
+
+test('joins label pieces around inline comments and only considers leading direct prose', () => {
+    const valid = markdown();
+    const commentSplit = 'Final <!-- note -->classification: `blocked`';
+    const label = 'Final classification: `blocked`';
+    assert.doesNotThrow(() => validateEvidencePack(valid.replace(label, commentSplit)));
+    assert.throws(() => validateEvidencePack(`${valid}\n${commentSplit.replace('`blocked`', '`ready`')}\n`), /expected exactly one Final classification paragraph/u);
+    assert.doesNotThrow(() => validateEvidencePack(`${valid}\nWrite **Final classification:** only after review.\n`));
+    assert.doesNotThrow(() => validateEvidencePack(`${valid}\n### Example\n\nFinal classification: \`ready\`\n`));
+    assert.throws(() => validateEvidencePack(valid.replace(label, `### Example\n\n${label}`)), /expected exactly one Final classification paragraph/u);
+});
+
 test('CLI validates the real pack and fails closed without echoing invalid YAML contents', () => {
     const real = spawnSync(process.execPath, [cli, packPath], { encoding: 'utf8' });
     assert.equal(real.status, 0, real.stderr);
-    assert.match(real.stdout, /YAML schema is valid/u);
+    assert.match(real.stdout, /YAML schema and final classification are valid/u);
 
     const directory = mkdtempSync(join(tmpdir(), 'frontcomposer-a11y-pack-'));
     try {
@@ -145,6 +186,11 @@ test('CLI validates the real pack and fails closed without echoing invalid YAML 
         assert.equal(bad.status, 1);
         assert.match(bad.stderr, /duplicate mapping key/u);
         assert.doesNotMatch(bad.stderr, /SENSITIVE_INVALID_YAML_FIXTURE/u);
+
+        writeFileSync(path, markdown(yaml, '```', 'ready'));
+        const conflict = spawnSync(process.execPath, [cli, path], { encoding: 'utf8' });
+        assert.equal(conflict.status, 1);
+        assert.match(conflict.stderr, /does not match YAML final_classification/u);
     } finally {
         rmSync(directory, { recursive: true, force: true });
     }
