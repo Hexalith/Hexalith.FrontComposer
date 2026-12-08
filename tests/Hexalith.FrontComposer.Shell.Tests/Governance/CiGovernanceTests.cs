@@ -2292,43 +2292,80 @@ public sealed class CiGovernanceTests {
         string root = RepositoryRoot();
         string workflow = File.ReadAllText(Path.Combine(root, ".github/workflows/release.yml"));
         string publisher = File.ReadAllText(Path.Combine(root, ".github/workflows/release-publish.yml"));
+        string releaseEvidence = File.ReadAllText(Path.Combine(root, ".github/workflows/release-evidence.yml"));
         string releaseConfig = File.ReadAllText(Path.Combine(root, ".releaserc.json"));
+        string strippedWorkflow = StripYamlComments(workflow);
+        string strippedPublisher = StripYamlComments(publisher);
+        string strippedEvidence = StripYamlComments(releaseEvidence);
+
         workflow.ShouldContain("uses: ./.github/workflows/release-publish.yml");
+
+        // Count every live occurrence of each pin site (not only 40-hex matches) so a
+        // duplicate branch, expression, or `<sha>-suffix` value cannot slip past the gate.
+        Regex.Count(strippedPublisher, @"(?m)^[ \t]*(?:-[ \t]+)?uses:[ \t]*Hexalith/Hexalith\.Builds/Github/prepare-domain-release@")
+            .ShouldBe(1, "release-publish.yml must declare exactly one prepare-domain-release@ action reference.");
         MatchCollection publisherActionPins = Regex.Matches(
-            publisher,
-            @"uses: Hexalith/Hexalith\.Builds/Github/prepare-domain-release@(?<sha>[0-9a-f]{40})\b");
-        publisherActionPins.Count.ShouldBe(1);
+            strippedPublisher,
+            @"(?m)^[ \t]*(?:-[ \t]+)?uses:[ \t]*Hexalith/Hexalith\.Builds/Github/prepare-domain-release@(?<sha>[0-9a-f]{40})[ \t]*\r?$");
+        publisherActionPins.Count.ShouldBe(
+            1,
+            "release-publish.yml prepare-domain-release@ must pin an exact 40-hex lowercase Builds commit.");
+
+        Regex.Count(strippedWorkflow, @"(?m)^[ \t]+BUILDS_EXECUTION_SHA:")
+            .ShouldBe(1, "release.yml must declare exactly one BUILDS_EXECUTION_SHA env entry.");
         MatchCollection buildsExecutionEnvs = Regex.Matches(
-            workflow,
-            @"(?m)^  BUILDS_EXECUTION_SHA: (?<sha>[0-9a-f]{40})\s*$");
-        buildsExecutionEnvs.Count.ShouldBeGreaterThanOrEqualTo(
+            strippedWorkflow,
+            @"(?m)^  BUILDS_EXECUTION_SHA: (?<sha>[0-9a-f]{40})[ \t]*\r?$");
+        buildsExecutionEnvs.Count.ShouldBe(
             1,
             "release.yml must declare env.BUILDS_EXECUTION_SHA as an exact 40-hex lowercase Builds commit.");
+
+        Regex.Count(strippedWorkflow, @"(?m)^[ \t]+HEXALITH_BUILDS_EXECUTION_SHA:")
+            .ShouldBe(1, "release.yml must declare exactly one HEXALITH_BUILDS_EXECUTION_SHA env entry.");
         MatchCollection hexalithBuildsExecutionEnvs = Regex.Matches(
-            workflow,
-            @"(?m)^          HEXALITH_BUILDS_EXECUTION_SHA: (?<sha>[0-9a-f]{40})\s*$");
-        hexalithBuildsExecutionEnvs.Count.ShouldBeGreaterThanOrEqualTo(
+            strippedWorkflow,
+            @"(?m)^          HEXALITH_BUILDS_EXECUTION_SHA: (?<sha>[0-9a-f]{40})[ \t]*\r?$");
+        hexalithBuildsExecutionEnvs.Count.ShouldBe(
             1,
-            "release.yml must declare HEXALITH_BUILDS_EXECUTION_SHA as an exact 40-hex lowercase Builds commit.");
+            "release.yml prepare-candidate must declare HEXALITH_BUILDS_EXECUTION_SHA as an exact 40-hex lowercase Builds commit.");
+
+        Regex.Count(strippedWorkflow, @"(?m)^[ \t]+repository:[ \t]*Hexalith/Hexalith\.Builds[ \t]*\r?$")
+            .ShouldBe(1, "release.yml must check out Hexalith/Hexalith.Builds exactly once.");
+        Regex.Count(strippedWorkflow, @"(?m)^[ \t]+path:[ \t]*\.hexalith/builds-execution[ \t]*\r?$")
+            .ShouldBe(1, "release.yml must check out into .hexalith/builds-execution exactly once.");
         MatchCollection prepareBuildsRefs = Regex.Matches(
-            workflow,
-            @"(?ms)repository: Hexalith/Hexalith\.Builds\r?\n\s+ref: (?<sha>[0-9a-f]{40})\r?\n\s+path: \.hexalith/builds-execution");
-        prepareBuildsRefs.Count.ShouldBeGreaterThanOrEqualTo(
+            strippedWorkflow,
+            @"(?ms)repository: Hexalith/Hexalith\.Builds\r?\n\s+ref: (?<sha>[0-9a-f]{40})[ \t]*\r?\n\s+path: \.hexalith/builds-execution[ \t]*\r?$");
+        prepareBuildsRefs.Count.ShouldBe(
             1,
             "release.yml prepare-candidate must check out Hexalith.Builds at an exact 40-hex ref into .hexalith/builds-execution.");
-        MatchCollection buildsExecutionShas = Regex.Matches(
-            workflow,
-            @"builds-execution-sha: (?<sha>[0-9a-f]{40})\b");
-        buildsExecutionShas.Count.ShouldBeGreaterThanOrEqualTo(1);
 
-        // The selected package catalog and the immutable reusable-workflow execution
-        // coordinate are separate contracts. A catalog-only gitlink move must not silently
-        // retarget CI or Release execution; BUILDS_EXECUTION_SHA owns that coordinate.
-        string approvedBuildsSha = buildsExecutionEnvs
-            .Cast<Match>()
-            .Select(match => match.Groups["sha"].Value)
-            .Distinct(StringComparer.Ordinal)
-            .Single();
+        Regex.Count(strippedWorkflow, @"(?m)^[ \t]+builds-execution-sha:")
+            .ShouldBe(1, "release.yml must declare exactly one builds-execution-sha input.");
+        MatchCollection buildsExecutionShas = Regex.Matches(
+            strippedWorkflow,
+            @"(?m)^      builds-execution-sha: (?<sha>[0-9a-f]{40})[ \t]*\r?$");
+        buildsExecutionShas.Count.ShouldBe(
+            1,
+            "release.yml release job must pass builds-execution-sha as an exact 40-hex lowercase Builds commit.");
+
+        Regex.Count(strippedEvidence, @"(?m)^[ \t]+repository:[ \t]*Hexalith/Hexalith\.Builds[ \t]*\r?$")
+            .ShouldBe(1, "release-evidence.yml must check out Hexalith/Hexalith.Builds exactly once.");
+        Regex.Count(strippedEvidence, @"(?m)^[ \t]+path:[ \t]*\.hexalith/builds-execution[ \t]*\r?$")
+            .ShouldBe(1, "release-evidence.yml must check out into .hexalith/builds-execution exactly once.");
+        MatchCollection evidenceBuildsRefs = Regex.Matches(
+            strippedEvidence,
+            @"(?ms)repository: Hexalith/Hexalith\.Builds\r?\n\s+ref: (?<sha>[0-9a-f]{40})[ \t]*\r?\n\s+path: \.hexalith/builds-execution[ \t]*\r?$");
+        evidenceBuildsRefs.Count.ShouldBe(
+            1,
+            "release-evidence.yml must check out Hexalith.Builds at an exact 40-hex ref into .hexalith/builds-execution.");
+
+        // The selected package catalog (references/Hexalith.Builds gitlink) and the immutable
+        // Release/post-release execution coordinate are separate contracts under AD-13 / Story 17.1.
+        // A catalog-only gitlink move must not silently retarget CI or Release execution;
+        // BUILDS_EXECUTION_SHA owns the Release + Release Evidence execution coordinate, while
+        // the gitlink is independently verified as a 160000 40-hex submodule commit below.
+        string approvedBuildsSha = buildsExecutionEnvs[0].Groups["sha"].Value;
 
         string[] releaseBuildsCoordinates =
         [
@@ -2337,8 +2374,37 @@ public sealed class CiGovernanceTests {
             .. hexalithBuildsExecutionEnvs.Cast<Match>().Select(match => match.Groups["sha"].Value),
             .. prepareBuildsRefs.Cast<Match>().Select(match => match.Groups["sha"].Value),
             .. buildsExecutionShas.Cast<Match>().Select(match => match.Groups["sha"].Value),
+            .. evidenceBuildsRefs.Cast<Match>().Select(match => match.Groups["sha"].Value),
         ];
-        releaseBuildsCoordinates.ShouldAllBe(sha => sha == approvedBuildsSha);
+        releaseBuildsCoordinates.Length.ShouldBe(6);
+        releaseBuildsCoordinates.ShouldAllBe(
+            sha => sha == approvedBuildsSha,
+            "all Release, prepare-candidate, publisher, and release-evidence Builds execution pins must equal env.BUILDS_EXECUTION_SHA.");
+
+        ProcessResult gitlinkEntry = RunProcess(root, "git", ["ls-tree", "HEAD", "references/Hexalith.Builds"]);
+        gitlinkEntry.ExitCode.ShouldBe(0, gitlinkEntry.Error);
+        Match gitlinkMatch = Regex.Match(
+            gitlinkEntry.Output.Trim(),
+            @"^160000 commit (?<sha>[0-9a-f]{40})\treferences/Hexalith\.Builds$");
+        gitlinkMatch.Success.ShouldBeTrue(
+            $"references/Hexalith.Builds must resolve to a 160000 lowercase 40-hex gitlink commit; actual: {gitlinkEntry.Output.Trim()}");
+        string catalogBuildsSha = gitlinkMatch.Groups["sha"].Value;
+
+        ProcessResult releaseContractCheck = RunPython(
+            root,
+            [
+                "-B",
+                "-c",
+                "import pathlib, sys; sys.path.insert(0, 'eng'); import release_contract as rc; "
+                + "rc.validate_builds_identity("
+                + "pathlib.Path('.github/workflows/release.yml').read_text(encoding='utf-8'), "
+                + "pathlib.Path('.github/workflows/release-publish.yml').read_text(encoding='utf-8'), "
+                + "pathlib.Path('.github/workflows/release-evidence.yml').read_text(encoding='utf-8'), "
+                + "sys.argv[1], sys.argv[2])",
+                catalogBuildsSha,
+                approvedBuildsSha,
+            ]);
+        releaseContractCheck.ExitCode.ShouldBe(0, releaseContractCheck.Error);
 
         string ciWorkflow = File.ReadAllText(Path.Combine(root, ".github/workflows/ci.yml"));
         MatchCollection domainCiPins = Regex.Matches(
@@ -2348,15 +2414,6 @@ public sealed class CiGovernanceTests {
             1,
             "ci.yml must pin domain-ci.yml to an exact 40-hex lowercase Builds commit SHA (never @main).");
         domainCiPins.Cast<Match>().ShouldAllBe(match => match.Groups["sha"].Value.Length == 40);
-
-        string releaseEvidence = File.ReadAllText(Path.Combine(root, ".github/workflows/release-evidence.yml"));
-        MatchCollection evidenceBuildsRefs = Regex.Matches(
-            releaseEvidence,
-            @"(?ms)repository: Hexalith/Hexalith\.Builds\r?\n\s+ref: (?<sha>[0-9a-f]{40})\r?\n\s+path: \.hexalith/builds-execution");
-        evidenceBuildsRefs.Count.ShouldBeGreaterThanOrEqualTo(
-            1,
-            "release-evidence.yml must check out Hexalith.Builds at an exact 40-hex ref into .hexalith/builds-execution.");
-        evidenceBuildsRefs.Cast<Match>().ShouldAllBe(match => match.Groups["sha"].Value.Length == 40);
         // The local reusable job needs OIDC and release write permissions; the caller
         // must grant them too because reusable permissions cannot be elevated.
         string releasePermissions = ExtractJobPermissionsBlock(workflow, "release");

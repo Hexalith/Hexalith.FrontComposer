@@ -354,13 +354,23 @@ def validate_publication(
 
 RELEASE_WORKFLOW_PATH = ".github/workflows/release.yml"
 RELEASE_PUBLISHER_PATH = ".github/workflows/release-publish.yml"
+RELEASE_EVIDENCE_WORKFLOW_PATH = ".github/workflows/release-evidence.yml"
 BUILDS_GITLINK_PATH = "references/Hexalith.Builds"
 _PUBLISHER_DELEGATION_LINE = f"    uses: ./{RELEASE_PUBLISHER_PATH}"
 _PUBLISHER_DELEGATION_RE = re.compile(rf"(?m)^{re.escape(_PUBLISHER_DELEGATION_LINE)}$")
+_BUILDS_ENV_FIELD = "BUILDS_EXECUTION_SHA"
+_HEXALITH_BUILDS_ENV_FIELD = "HEXALITH_BUILDS_EXECUTION_SHA"
 _BUILDS_INPUT_FIELD = "builds-execution-sha"
+_BUILDS_REPOSITORY = "Hexalith/Hexalith.Builds"
+_BUILDS_EXECUTION_PATH = ".hexalith/builds-execution"
+_CHECKOUT_ACTION_PREFIX = "actions/checkout@"
 _PUBLISHER_ACTION_REFERENCE = "Hexalith/Hexalith.Builds/Github/prepare-domain-release@"
 _PUBLISHER_ACTION_FIELD = f"uses: {_PUBLISHER_ACTION_REFERENCE}"
 # Line-anchored so neither pattern crosses a newline or reads a commented-out line.
+_BUILDS_ENV_PIN_RE = re.compile(rf"(?m)^[ \t]+{re.escape(_BUILDS_ENV_FIELD)}:[ \t]*(.*?)[ \t\r]*$")
+_HEXALITH_BUILDS_ENV_PIN_RE = re.compile(
+    rf"(?m)^[ \t]+{re.escape(_HEXALITH_BUILDS_ENV_FIELD)}:[ \t]*(.*?)[ \t\r]*$"
+)
 _INPUT_PIN_RE = re.compile(rf"(?m)^[ \t]+{re.escape(_BUILDS_INPUT_FIELD)}:[ \t]*(.*?)[ \t\r]*$")
 _ACTION_PIN_RE = re.compile(
     rf"(?m)^[ \t]*(?:-[ \t]+)?uses:[ \t]*{re.escape(_PUBLISHER_ACTION_REFERENCE)}(.*?)[ \t\r]*$"
@@ -371,7 +381,7 @@ _PIN_VALUE_RE = re.compile(r"([0-9a-f]{40})(?:[ \t]+#.*)?")
 # Let the scanner count equivalent quoted spellings in the relevant mappings.
 # The selected active keys must still have plain block form in the original text.
 _QUOTED_COORDINATE_KEY_RE = re.compile(
-    rf"""(?m)^( *(?:- +)?)(['"])(jobs|release|with|publish|steps|{re.escape(_BUILDS_INPUT_FIELD)})\2(?= *:)"""
+    rf"""(?m)^( *(?:- +)?)(['"])(env|jobs|prepare-candidate|release|verify-published-release|with|publish|steps|repository|ref|path|{re.escape(_BUILDS_ENV_FIELD)}|{re.escape(_HEXALITH_BUILDS_ENV_FIELD)}|{re.escape(_BUILDS_INPUT_FIELD)})\2(?= *:)"""
 )
 
 
@@ -389,6 +399,12 @@ def _pin_value(observed: str) -> str:
 def _plain_yaml_key(line: str, key: str) -> bool:
     # Requiring YAML delimiter whitespace also excludes lookalike plain scalars.
     return re.match(rf"^ *{re.escape(key)} *:(?:[ \t]|$)", line) is not None
+
+
+def _strip_yaml_quotes(value: str) -> str:
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        return value[1:-1]
+    return value
 
 
 def _yaml_scalar_continues(lines: list[str], line_number: int, column: int) -> bool:
@@ -412,33 +428,212 @@ def _yaml_step_start(lines: list[str], line_number: int, column: int) -> int | N
     return None
 
 
-def _require_active_builds_coordinates(workflow_text: str, publisher_text: str, approved: str) -> None:
-    """Bind the literal coordinates to the owned caller job and publisher steps.
+def _yaml_enclosing_step_start(lines: list[str], line_number: int, steps_line: int) -> int | None:
+    steps_source = lines[steps_line - 1]
+    steps_indent = len(steps_source) - len(steps_source.lstrip(" "))
+    item_indent: int | None = None
+    for line in lines[steps_line:]:
+        stripped = line.lstrip(" ")
+        if not stripped or stripped.startswith("#"):
+            continue
+        item_indent = len(line) - len(stripped)
+        break
+    if item_indent is None or item_indent <= steps_indent:
+        return None
+    for candidate in range(line_number, steps_line, -1):
+        line = lines[candidate - 1]
+        stripped = line.lstrip(" ")
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(stripped)
+        if indent < item_indent:
+            return None
+        if indent == item_indent:
+            return candidate if stripped == "-" or stripped.startswith("- ") else None
+    return None
+
+
+def _scan_coordinate_yaml(text: str, source: str) -> list[tuple[tuple[str, ...], str, int]]:
+    from workflow_source_closure import _scan_yaml
+
+    # Keep line offsets stable so checked coordinates can be verified against
+    # the original spelling. Comments and block scalar content remain inactive.
+    return _scan_yaml(_QUOTED_COORDINATE_KEY_RE.sub(r"\1\3", text).encode("utf-8"), source)
+
+
+def _is_builds_checkout_marker(path: tuple[str, ...], value: str) -> bool:
+    unquoted = _strip_yaml_quotes(value).casefold()
+    return (
+        (path[-1] == "repository" and unquoted == _BUILDS_REPOSITORY.casefold())
+        or (path[-1] == "path" and unquoted == _BUILDS_EXECUTION_PATH.casefold())
+    )
+
+
+def _observed_builds_checkout_refs(text: str, source: str, job_name: str) -> list[str] | None:
+    """Return observed Builds checkout ref values for diagnostic reporting, or None on structural failure."""
+    from workflow_source_closure import WorkflowClosureError
+
+    try:
+        entries = _scan_coordinate_yaml(text, source)
+    except WorkflowClosureError:
+        return None
+    steps_path = ("jobs", job_name, "steps")
+    steps_lines = [line_number for path, value, line_number in entries if path == steps_path and not value]
+    if len(steps_lines) != 1:
+        return None
+    steps_line = steps_lines[0]
+    lines = text.splitlines()
+    repo_path = (*steps_path, "with", "repository")
+    path_field = (*steps_path, "with", "path")
+    ref_path = (*steps_path, "with", "ref")
+    markers = [(path, line_number) for path, value, line_number in entries if _is_builds_checkout_marker(path, value)]
+    if any(path not in (repo_path, path_field) for path, _ in markers):
+        return None
+    step_starts: set[int] = set()
+    for _, line_number in markers:
+        step_start = _yaml_enclosing_step_start(lines, line_number, steps_line)
+        if step_start is None:
+            return None
+        step_starts.add(step_start)
+    if not step_starts:
+        return []
+    return [
+        value
+        for path, value, line_number in entries
+        if path == ref_path and _yaml_enclosing_step_start(lines, line_number, steps_line) in step_starts
+    ]
+
+
+def _require_builds_checkout_step(
+    source: str,
+    entries: list[tuple[tuple[str, ...], str, int]],
+    lines: list[str],
+    job_path: tuple[str, ...],
+    approved: str,
+) -> None:
+    from workflow_source_closure import WorkflowClosureError, _parse_yaml_scalar
+
+    steps_path = (*job_path, "steps")
+    steps_line = next(number for path, _, number in entries if path == steps_path)
+    repo_path = (*steps_path, "with", "repository")
+    path_field = (*steps_path, "with", "path")
+    ref_path = (*steps_path, "with", "ref")
+    with_path = (*steps_path, "with")
+    uses_path = (*steps_path, "uses")
+    label = f"{source}: expected one active {'.'.join(steps_path)} Builds checkout"
+
+    markers = [(path, value, line_number) for path, value, line_number in entries if _is_builds_checkout_marker(path, value)]
+    step_starts: set[int] = set()
+    for path, _, line_number in markers:
+        if path not in (repo_path, path_field):
+            raise ContractError(
+                f"{label} into {json.dumps(_BUILDS_EXECUTION_PATH)} from {json.dumps(_BUILDS_REPOSITORY)} "
+                f"at ref {json.dumps(approved)}"
+            )
+        step_start = _yaml_enclosing_step_start(lines, line_number, steps_line)
+        if step_start is None:
+            raise ContractError(
+                f"{label} into {json.dumps(_BUILDS_EXECUTION_PATH)} from {json.dumps(_BUILDS_REPOSITORY)} "
+                f"at ref {json.dumps(approved)}"
+            )
+        step_starts.add(step_start)
+    if len(step_starts) != 1:
+        raise ContractError(
+            f"{label} into {json.dumps(_BUILDS_EXECUTION_PATH)} from {json.dumps(_BUILDS_REPOSITORY)} "
+            f"at ref {json.dumps(approved)}"
+        )
+
+    step_start = next(iter(step_starts))
+    step_entries = [
+        (path, value, line_number)
+        for path, value, line_number in entries
+        if path[: len(steps_path)] == steps_path
+        and len(path) > len(steps_path)
+        and _yaml_enclosing_step_start(lines, line_number, steps_line) == step_start
+    ]
+
+    uses_entries = [(value, line_number) for path, value, line_number in step_entries if path == uses_path]
+    if len(uses_entries) != 1:
+        raise ContractError(f"{label} using actions/checkout at ref {json.dumps(approved)}")
+    uses_value, uses_line = uses_entries[0]
+    uses_source = lines[uses_line - 1]
+    uses_column = uses_source.find("uses")
+    try:
+        parsed_uses = _parse_yaml_scalar(uses_value, f"{source}:{uses_line}")
+    except WorkflowClosureError as error:
+        raise ContractError(f"cannot verify active Builds execution coordinates: {error}") from error
+    if (
+        uses_column < 0
+        or not _plain_yaml_key(uses_source[uses_column:], "uses")
+        or _yaml_scalar_continues(lines, uses_line, uses_column)
+        or not parsed_uses.casefold().startswith(_CHECKOUT_ACTION_PREFIX)
+    ):
+        raise ContractError(f"{label} using actions/checkout at ref {json.dumps(approved)}")
+
+    with_entries = [(value, line_number) for path, value, line_number in step_entries if path == with_path]
+    if len(with_entries) != 1 or with_entries[0][0] or not _plain_yaml_key(lines[with_entries[0][1] - 1], "with"):
+        raise ContractError(f"{source}: expected exactly one block-form {'.'.join(with_path)} on the Builds checkout step")
+
+    for field, expected in (
+        (repo_path, _BUILDS_REPOSITORY),
+        (path_field, _BUILDS_EXECUTION_PATH),
+        (ref_path, approved),
+    ):
+        matches = [(value, line_number) for path, value, line_number in step_entries if path == field]
+        if len(matches) == 1:
+            value, line_number = matches[0]
+            line = lines[line_number - 1]
+            if (
+                value == expected
+                and _plain_yaml_key(line, field[-1])
+                and not _yaml_scalar_continues(lines, line_number, len(line) - len(line.lstrip()))
+            ):
+                continue
+        raise ContractError(
+            f"{source}: expected one active {'.'.join(field)} equal to {json.dumps(expected)}"
+        )
+
+
+def _require_active_builds_coordinates(
+    workflow_text: str,
+    publisher_text: str,
+    evidence_text: str,
+    approved: str,
+) -> None:
+    """Bind the literal coordinates to the owned caller, prepare, publisher, and evidence steps.
 
     This uses the shared scanner's static YAML subset, not a general YAML loader.
     The scanner requires active uses fields to contain one supported scalar token.
     """
-    from workflow_source_closure import WorkflowClosureError, _parse_yaml_scalar, _scan_yaml
+    from workflow_source_closure import WorkflowClosureError, _parse_yaml_scalar
 
+    prepare_job = ("jobs", "prepare-candidate")
+    prepare_steps = (*prepare_job, "steps")
     release_job = ("jobs", "release")
     publish_job = ("jobs", "publish")
     publisher_steps = (*publish_job, "steps")
-    def scan(text: str, source: str) -> list[tuple[tuple[str, ...], str, int]]:
-        # Keep line offsets stable so checked coordinates can be verified against
-        # the original spelling. Comments and block scalar content remain inactive.
-        return _scan_yaml(_QUOTED_COORDINATE_KEY_RE.sub(r"\1\3", text).encode("utf-8"), source)
+    evidence_job = ("jobs", "verify-published-release")
+    evidence_steps = (*evidence_job, "steps")
 
     try:
-        workflow = scan(workflow_text, RELEASE_WORKFLOW_PATH)
-        publisher = scan(publisher_text, RELEASE_PUBLISHER_PATH)
+        workflow = _scan_coordinate_yaml(workflow_text, RELEASE_WORKFLOW_PATH)
+        publisher = _scan_coordinate_yaml(publisher_text, RELEASE_PUBLISHER_PATH)
+        evidence = _scan_coordinate_yaml(evidence_text, RELEASE_EVIDENCE_WORKFLOW_PATH)
     except WorkflowClosureError as error:
         raise ContractError(f"cannot verify active Builds execution coordinates: {error}") from error
 
     workflow_lines = workflow_text.splitlines()
     publisher_lines = publisher_text.splitlines()
+    evidence_lines = evidence_text.splitlines()
     for source, entries, lines, containers in (
-        (RELEASE_WORKFLOW_PATH, workflow, workflow_lines, (("jobs",), release_job, (*release_job, "with"))),
+        (
+            RELEASE_WORKFLOW_PATH,
+            workflow,
+            workflow_lines,
+            (("env",), ("jobs",), prepare_job, prepare_steps, release_job, (*release_job, "with")),
+        ),
         (RELEASE_PUBLISHER_PATH, publisher, publisher_lines, (("jobs",), publish_job, publisher_steps)),
+        (RELEASE_EVIDENCE_WORKFLOW_PATH, evidence, evidence_lines, (("jobs",), evidence_job, evidence_steps)),
     ):
         for container in containers:
             declarations = [(value, number) for path, value, number in entries if path == container]
@@ -450,13 +645,18 @@ def _require_active_builds_coordinates(workflow_text: str, publisher_text: str, 
                 f"{source}: expected exactly one block-form {'.'.join(container)} for the Builds execution coordinates"
             )
 
-    for field, expected in (
-        ((*release_job, "uses"), f"./{RELEASE_PUBLISHER_PATH}"),
-        ((*release_job, "with", _BUILDS_INPUT_FIELD), approved),
+    for field, expected, unique_key in (
+        (("env", _BUILDS_ENV_FIELD), approved, True),
+        ((*release_job, "uses"), f"./{RELEASE_PUBLISHER_PATH}", False),
+        ((*release_job, "with", _BUILDS_INPUT_FIELD), approved, True),
     ):
-        coordinates = [(value, line_number) for path, value, line_number in workflow if path == field]
-        if len(coordinates) == 1:
-            value, line_number = coordinates[0]
+        coordinates = [
+            (path, value, line_number)
+            for path, value, line_number in workflow
+            if (path[-1] == field[-1] if unique_key else path == field)
+        ]
+        if len(coordinates) == 1 and coordinates[0][0] == field:
+            _, value, line_number = coordinates[0]
             line = workflow_lines[line_number - 1]
             if (
                 value == expected
@@ -467,6 +667,43 @@ def _require_active_builds_coordinates(workflow_text: str, publisher_text: str, 
         raise ContractError(
             f"{RELEASE_WORKFLOW_PATH}: expected one active {'.'.join(field)} equal to {json.dumps(expected)}"
         )
+
+    prepare_steps_line = next(number for path, _, number in workflow if path == prepare_steps)
+    hexalith_env_field = (*prepare_steps, "env", _HEXALITH_BUILDS_ENV_FIELD)
+    hexalith_env_occurrences = [
+        (path, value, line_number)
+        for path, value, line_number in workflow
+        if path[-1] == _HEXALITH_BUILDS_ENV_FIELD
+    ]
+    hexalith_env_ok = False
+    if len(hexalith_env_occurrences) == 1 and hexalith_env_occurrences[0][0] == hexalith_env_field:
+        _, value, line_number = hexalith_env_occurrences[0]
+        line = workflow_lines[line_number - 1]
+        step_start = _yaml_enclosing_step_start(workflow_lines, line_number, prepare_steps_line)
+        if (
+            step_start is not None
+            and value == approved
+            and _plain_yaml_key(line, _HEXALITH_BUILDS_ENV_FIELD)
+            and not _yaml_scalar_continues(workflow_lines, line_number, len(line) - len(line.lstrip()))
+        ):
+            step_envs = [
+                (env_value, env_line)
+                for path, env_value, env_line in workflow
+                if path == (*prepare_steps, "env")
+                and _yaml_enclosing_step_start(workflow_lines, env_line, prepare_steps_line) == step_start
+            ]
+            hexalith_env_ok = (
+                len(step_envs) == 1
+                and not step_envs[0][0]
+                and _plain_yaml_key(workflow_lines[step_envs[0][1] - 1], "env")
+            )
+    if not hexalith_env_ok:
+        raise ContractError(
+            f"{RELEASE_WORKFLOW_PATH}: expected one active {'.'.join(hexalith_env_field)} equal to {json.dumps(approved)}"
+        )
+
+    _require_builds_checkout_step(RELEASE_WORKFLOW_PATH, workflow, workflow_lines, prepare_job, approved)
+    _require_builds_checkout_step(RELEASE_EVIDENCE_WORKFLOW_PATH, evidence, evidence_lines, evidence_job, approved)
 
     action_field = (*publisher_steps, "uses")
     actions = [
@@ -506,8 +743,14 @@ def _require_active_builds_coordinates(workflow_text: str, publisher_text: str, 
     )
 
 
-def validate_builds_identity(workflow_text: str, publisher_text: str, selected_gitlink: str, approved: str) -> None:
-    """Require both Release execution-pin members to equal the exact approved Builds commit.
+def validate_builds_identity(
+    workflow_text: str,
+    publisher_text: str,
+    evidence_text: str,
+    selected_gitlink: str,
+    approved: str,
+) -> None:
+    """Require all Release and Release Evidence execution-pin members to equal the exact approved Builds commit.
 
     Each rejection names the source file and field together with the expected and actual values,
     so a drifting pin, a label presented as an identity, or a missing delegation is attributable.
@@ -533,10 +776,19 @@ def validate_builds_identity(workflow_text: str, publisher_text: str, selected_g
     # Every observed occurrence decides: a member passes only when it holds exactly one value and that
     # value names the approved commit, so a second expression, a live `@main` beside a commented pin,
     # or `@<sha>-suffix` all fail and are shown verbatim.
-    members = (
+    members: list[tuple[str, str, list[str]]] = [
+        (RELEASE_WORKFLOW_PATH, _BUILDS_ENV_FIELD, _BUILDS_ENV_PIN_RE.findall(workflow_text)),
+        (RELEASE_WORKFLOW_PATH, _HEXALITH_BUILDS_ENV_FIELD, _HEXALITH_BUILDS_ENV_PIN_RE.findall(workflow_text)),
         (RELEASE_WORKFLOW_PATH, _BUILDS_INPUT_FIELD, _INPUT_PIN_RE.findall(workflow_text)),
         (RELEASE_PUBLISHER_PATH, _PUBLISHER_ACTION_FIELD, _ACTION_PIN_RE.findall(publisher_text)),
-    )
+    ]
+    for source, text, job_name in (
+        (RELEASE_WORKFLOW_PATH, workflow_text, "prepare-candidate"),
+        (RELEASE_EVIDENCE_WORKFLOW_PATH, evidence_text, "verify-published-release"),
+    ):
+        observed_refs = _observed_builds_checkout_refs(text, source, job_name)
+        if observed_refs is not None:
+            members.append((source, f"jobs.{job_name}.steps Builds checkout ref", observed_refs))
     mismatches = [
         f"{path} {field}: expected exactly one {_shown([approved])}; actual {_shown(observed)}"
         for path, field, observed in members
@@ -544,10 +796,10 @@ def validate_builds_identity(workflow_text: str, publisher_text: str, selected_g
     ]
     if mismatches:
         raise ContractError(
-            f"release publisher action and {_BUILDS_INPUT_FIELD} must use the identical approved Builds commit: "
+            f"release Builds execution pins must use the identical approved Builds commit: "
             + "; ".join(mismatches)
         )
-    _require_active_builds_coordinates(workflow_text, publisher_text, approved)
+    _require_active_builds_coordinates(workflow_text, publisher_text, evidence_text, approved)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -655,9 +907,21 @@ def main(argv: list[str] | None = None) -> int:
                     f"at commit {_shown([args.commit])}; "
                     f"actual {_shown([publisher_bytes.stderr.decode('utf-8', errors='replace').strip()])}"
                 )
+            evidence_bytes = subprocess.run(
+                ["git", "-C", str(root), "show", f"{args.commit}:{RELEASE_EVIDENCE_WORKFLOW_PATH}"],
+                capture_output=True,
+                check=False,
+            )
+            if evidence_bytes.returncode != 0:
+                raise ContractError(
+                    f"cannot resolve the exact candidate release evidence workflow: {RELEASE_EVIDENCE_WORKFLOW_PATH} "
+                    f"at commit {_shown([args.commit])}; "
+                    f"actual {_shown([evidence_bytes.stderr.decode('utf-8', errors='replace').strip()])}"
+                )
             validate_builds_identity(
                 workflow_bytes.stdout.decode("utf-8-sig"),
                 publisher_bytes.stdout.decode("utf-8-sig"),
+                evidence_bytes.stdout.decode("utf-8-sig"),
                 fields[2],
                 args.approved,
             )

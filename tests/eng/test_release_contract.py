@@ -294,29 +294,59 @@ class ReleaseContractTests(unittest.TestCase):
     def test_builds_identity_accepts_diverged_gitlink_and_rejects_pin_mismatch(self) -> None:
         approved = "a" * 40
         catalog = "b" * 40
-        workflow, publisher = self._builds_identity_sources(approved, approved)
-        rc.validate_builds_identity(workflow, publisher, approved, approved)
-        rc.validate_builds_identity(workflow, publisher, catalog, approved)
-        for changed_workflow, changed_publisher in (
-            (workflow.replace(approved, catalog), publisher),
-            (workflow, publisher.replace(approved, catalog)),
-            (workflow.replace("release-publish.yml", "other.yml"), publisher),
+        workflow, publisher, evidence = self._builds_identity_sources(approved)
+        rc.validate_builds_identity(workflow, publisher, evidence, approved, approved)
+        rc.validate_builds_identity(workflow, publisher, evidence, catalog, approved)
+        for changed_workflow, changed_publisher, changed_evidence in (
+            (workflow.replace(approved, catalog), publisher, evidence),
+            (workflow, publisher.replace(approved, catalog), evidence),
+            (workflow, publisher, evidence.replace(approved, catalog)),
+            (workflow.replace("release-publish.yml", "other.yml"), publisher, evidence),
         ):
             with self.assertRaises(rc.ContractError):
-                rc.validate_builds_identity(changed_workflow, changed_publisher, catalog, approved)
+                rc.validate_builds_identity(changed_workflow, changed_publisher, changed_evidence, catalog, approved)
 
     def test_builds_identity_rejects_malformed_catalog_or_execution_sha(self) -> None:
         approved = "a" * 40
-        workflow, publisher = self._builds_identity_sources(approved, approved)
+        workflow, publisher, evidence = self._builds_identity_sources(approved)
         for catalog, execution in (("b" * 39, approved), ("B" * 40, approved), ("b" * 40, "A" * 40)):
             with self.subTest(catalog=catalog, execution=execution):
                 with self.assertRaises(rc.ContractError):
-                    rc.validate_builds_identity(workflow, publisher, catalog, execution)
+                    rc.validate_builds_identity(workflow, publisher, evidence, catalog, execution)
 
     @staticmethod
-    def _builds_identity_sources(input_pin: str, action_pin: str) -> tuple[str, str]:
+    def _builds_identity_sources(
+        approved: str,
+        *,
+        env_pin: str | None = None,
+        prepare_checkout_pin: str | None = None,
+        prepare_env_pin: str | None = None,
+        input_pin: str | None = None,
+        action_pin: str | None = None,
+        evidence_checkout_pin: str | None = None,
+    ) -> tuple[str, str, str]:
+        env_pin = approved if env_pin is None else env_pin
+        prepare_checkout_pin = approved if prepare_checkout_pin is None else prepare_checkout_pin
+        prepare_env_pin = approved if prepare_env_pin is None else prepare_env_pin
+        input_pin = approved if input_pin is None else input_pin
+        action_pin = approved if action_pin is None else action_pin
+        evidence_checkout_pin = approved if evidence_checkout_pin is None else evidence_checkout_pin
         workflow = (
+            "env:\n"
+            f"  BUILDS_EXECUTION_SHA: {env_pin}\n"
             "jobs:\n"
+            "  prepare-candidate:\n"
+            "    steps:\n"
+            "      - name: Checkout approved Builds actions\n"
+            "        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0\n"
+            "        with:\n"
+            "          repository: Hexalith/Hexalith.Builds\n"
+            f"          ref: {prepare_checkout_pin}\n"
+            "          path: .hexalith/builds-execution\n"
+            "      - name: Prepare and seal the pack-once candidate\n"
+            "        env:\n"
+            f"          HEXALITH_BUILDS_EXECUTION_SHA: {prepare_env_pin}\n"
+            "        run: echo prepare\n"
             "  release:\n"
             "    uses: ./.github/workflows/release-publish.yml\n"
             "    with:\n"
@@ -328,56 +358,124 @@ class ReleaseContractTests(unittest.TestCase):
             "    steps:\n"
             f"      - uses: Hexalith/Hexalith.Builds/Github/prepare-domain-release@{action_pin}\n"
         )
-        return workflow, publisher
+        evidence = (
+            "jobs:\n"
+            "  verify-published-release:\n"
+            "    steps:\n"
+            "      - name: Checkout approved Builds actions\n"
+            "        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0\n"
+            "        with:\n"
+            "          repository: Hexalith/Hexalith.Builds\n"
+            f"          ref: {evidence_checkout_pin}\n"
+            "          path: .hexalith/builds-execution\n"
+        )
+        return workflow, publisher, evidence
 
     def test_builds_identity_pin_drift_names_file_field_expected_and_actual(self) -> None:
         approved = "a" * 40
         drifted = "c" * 40
+        env_member = ".github/workflows/release.yml BUILDS_EXECUTION_SHA"
+        prepare_checkout_member = ".github/workflows/release.yml jobs.prepare-candidate.steps Builds checkout ref"
+        prepare_env_member = ".github/workflows/release.yml HEXALITH_BUILDS_EXECUTION_SHA"
         input_member = ".github/workflows/release.yml builds-execution-sha"
         action_member = (
             ".github/workflows/release-publish.yml "
             "uses: Hexalith/Hexalith.Builds/Github/prepare-domain-release@"
         )
-        for label, input_pin, action_pin, named, unnamed in (
-            ("workflow input drift", drifted, approved, [input_member], [action_member]),
-            ("publisher action drift", approved, drifted, [action_member], [input_member]),
-            ("both members drift", drifted, drifted, [input_member, action_member], []),
+        evidence_checkout_member = (
+            ".github/workflows/release-evidence.yml jobs.verify-published-release.steps Builds checkout ref"
+        )
+        all_members = [
+            env_member,
+            prepare_checkout_member,
+            prepare_env_member,
+            input_member,
+            action_member,
+            evidence_checkout_member,
+        ]
+        for label, overrides, named in (
+            ("workflow env drift", {"env_pin": drifted}, [env_member]),
+            ("prepare-candidate checkout ref drift", {"prepare_checkout_pin": drifted}, [prepare_checkout_member]),
+            ("prepare-candidate env drift", {"prepare_env_pin": drifted}, [prepare_env_member]),
+            ("workflow input drift", {"input_pin": drifted}, [input_member]),
+            ("publisher action drift", {"action_pin": drifted}, [action_member]),
+            ("release-evidence checkout ref drift", {"evidence_checkout_pin": drifted}, [evidence_checkout_member]),
+            (
+                "all six members drift",
+                {
+                    "env_pin": drifted,
+                    "prepare_checkout_pin": drifted,
+                    "prepare_env_pin": drifted,
+                    "input_pin": drifted,
+                    "action_pin": drifted,
+                    "evidence_checkout_pin": drifted,
+                },
+                all_members,
+            ),
         ):
             with self.subTest(label):
-                workflow, publisher = self._builds_identity_sources(input_pin, action_pin)
+                workflow, publisher, evidence = self._builds_identity_sources(approved, **overrides)
                 with self.assertRaises(rc.ContractError) as raised:
-                    rc.validate_builds_identity(workflow, publisher, "b" * 40, approved)
+                    rc.validate_builds_identity(workflow, publisher, evidence, "b" * 40, approved)
                 message = str(raised.exception)
                 for member in named:
                     self.assertIn(f'{member}: expected exactly one "{approved}"; actual "{drifted}"', message)
-                for member in unnamed:
-                    self.assertNotIn(member, message)
+                for member in all_members:
+                    if member not in named:
+                        self.assertNotIn(member, message)
 
     def test_builds_identity_duplicate_or_missing_pin_reports_every_observed_value(self) -> None:
         approved = "a" * 40
-        workflow, publisher = self._builds_identity_sources(approved, approved)
+        workflow, publisher, evidence = self._builds_identity_sources(approved)
         duplicated = workflow + "      builds-execution-sha: " + "d" * 40 + "\n"
         with self.assertRaises(rc.ContractError) as raised:
-            rc.validate_builds_identity(duplicated, publisher, "b" * 40, approved)
+            rc.validate_builds_identity(duplicated, publisher, evidence, "b" * 40, approved)
         self.assertIn(
             f'.github/workflows/release.yml builds-execution-sha: expected exactly one "{approved}"; '
             f'actual "{approved}", "{"d" * 40}"',
             str(raised.exception),
         )
         with self.assertRaises(rc.ContractError) as raised:
-            rc.validate_builds_identity(workflow, "name: publisher\n", "b" * 40, approved)
+            rc.validate_builds_identity(workflow, "name: publisher\n", evidence, "b" * 40, approved)
         self.assertIn(
             "prepare-domain-release@: expected exactly one " + f'"{approved}"; actual none',
+            str(raised.exception),
+        )
+        missing_prepare_ref = workflow.replace(f"          ref: {approved}\n", "")
+        with self.assertRaises(rc.ContractError) as raised:
+            rc.validate_builds_identity(missing_prepare_ref, publisher, evidence, "b" * 40, approved)
+        self.assertIn(
+            f'.github/workflows/release.yml jobs.prepare-candidate.steps Builds checkout ref: '
+            f'expected exactly one "{approved}"; actual none',
+            str(raised.exception),
+        )
+        missing_evidence_ref = evidence.replace(f"          ref: {approved}\n", "")
+        with self.assertRaises(rc.ContractError) as raised:
+            rc.validate_builds_identity(workflow, publisher, missing_evidence_ref, "b" * 40, approved)
+        self.assertIn(
+            f'.github/workflows/release-evidence.yml jobs.verify-published-release.steps Builds checkout ref: '
+            f'expected exactly one "{approved}"; actual none',
+            str(raised.exception),
+        )
+        duplicated_evidence_ref = evidence.replace(
+            f"          ref: {approved}\n",
+            f"          ref: {approved}\n          ref: {'d' * 40}\n",
+        )
+        with self.assertRaises(rc.ContractError) as raised:
+            rc.validate_builds_identity(workflow, publisher, duplicated_evidence_ref, "b" * 40, approved)
+        self.assertIn(
+            f'.github/workflows/release-evidence.yml jobs.verify-published-release.steps Builds checkout ref: '
+            f'expected exactly one "{approved}"; actual "{approved}", "{"d" * 40}"',
             str(raised.exception),
         )
 
     def test_builds_identity_rejects_labels_and_names_the_field(self) -> None:
         approved = "a" * 40
-        workflow, publisher = self._builds_identity_sources(approved, approved)
+        workflow, publisher, evidence = self._builds_identity_sources(approved)
         for label in ("v4.6.0", "main", "refs/heads/main", "a" * 8, "A" * 40, "a" * 41, ""):
             with self.subTest(approved=label):
                 with self.assertRaises(rc.ContractError) as raised:
-                    rc.validate_builds_identity(workflow, publisher, "b" * 40, label)
+                    rc.validate_builds_identity(workflow, publisher, evidence, "b" * 40, label)
                 self.assertIn(
                     "--approved (Builds execution SHA): expected an exact lowercase 40-hex commit; "
                     f"actual {json.dumps(label)}",
@@ -385,64 +483,94 @@ class ReleaseContractTests(unittest.TestCase):
                 )
         for label in ("v4.6.0", "main", "a" * 8, "${{ env.BUILDS_EXECUTION_SHA }}"):
             with self.subTest(workflow_label=label):
-                labelled_workflow, labelled_publisher = self._builds_identity_sources(label, label)
+                labelled_workflow, labelled_publisher, labelled_evidence = self._builds_identity_sources(label)
                 with self.assertRaises(rc.ContractError) as raised:
-                    rc.validate_builds_identity(labelled_workflow, labelled_publisher, "b" * 40, approved)
+                    rc.validate_builds_identity(labelled_workflow, labelled_publisher, labelled_evidence, "b" * 40, approved)
                 message = str(raised.exception)
-                self.assertIn(
-                    f'.github/workflows/release.yml builds-execution-sha: expected exactly one "{approved}"; '
-                    f"actual {json.dumps(label)}",
-                    message,
-                )
-                self.assertIn(
-                    f'prepare-domain-release@: expected exactly one "{approved}"; actual {json.dumps(label)}',
-                    message,
-                )
+                for member in (
+                    ".github/workflows/release.yml BUILDS_EXECUTION_SHA",
+                    ".github/workflows/release.yml HEXALITH_BUILDS_EXECUTION_SHA",
+                    ".github/workflows/release.yml builds-execution-sha",
+                    ".github/workflows/release.yml jobs.prepare-candidate.steps Builds checkout ref",
+                    ".github/workflows/release-publish.yml uses: Hexalith/Hexalith.Builds/Github/prepare-domain-release@",
+                    ".github/workflows/release-evidence.yml jobs.verify-published-release.steps Builds checkout ref",
+                ):
+                    self.assertIn(
+                        f'{member}: expected exactly one "{approved}"; actual {json.dumps(label)}',
+                        message,
+                    )
 
     def test_builds_identity_every_observed_value_decides_each_member(self) -> None:
         approved = "a" * 40
-        workflow, publisher = self._builds_identity_sources(approved, approved)
+        workflow, publisher, evidence = self._builds_identity_sources(approved)
         action = "uses: Hexalith/Hexalith.Builds/Github/prepare-domain-release@"
         input_member = '.github/workflows/release.yml builds-execution-sha: expected exactly one "' + approved + '"'
         action_member = (
             '.github/workflows/release-publish.yml uses: Hexalith/Hexalith.Builds/Github/'
             'prepare-domain-release@: expected exactly one "' + approved + '"'
         )
-        for label, changed_workflow, changed_publisher, fragment in (
+        prepare_checkout_member = (
+            '.github/workflows/release.yml jobs.prepare-candidate.steps Builds checkout ref: '
+            'expected exactly one "' + approved + '"'
+        )
+        evidence_checkout_member = (
+            '.github/workflows/release-evidence.yml jobs.verify-published-release.steps Builds checkout ref: '
+            'expected exactly one "' + approved + '"'
+        )
+        for label, changed_workflow, changed_publisher, changed_evidence, fragment in (
             (
                 "expression beside the approved input",
                 workflow + "      builds-execution-sha: ${{ env.X }}\n",
                 publisher,
+                evidence,
                 input_member + f'; actual "{approved}", "${{{{ env.X }}}}"',
             ),
             (
                 "commented approved pin beside a live branch pin",
                 workflow,
                 "        # " + action + approved + "\n        " + action + "main\n",
+                evidence,
                 action_member + '; actual "main"',
             ),
             (
                 "suffixed action pin",
                 workflow,
                 action + approved + "-suffix\n",
+                evidence,
                 action_member + f'; actual "{approved}-suffix"',
             ),
             (
                 "suffixed input pin",
-                workflow.replace(approved, approved + "-suffix"),
+                workflow.replace(f"builds-execution-sha: {approved}", f"builds-execution-sha: {approved}-suffix"),
                 publisher,
+                evidence,
                 input_member + f'; actual "{approved}-suffix"',
             ),
             (
-                "input value on the following line",
-                "    uses: ./.github/workflows/release-publish.yml\n      builds-execution-sha:\n        " + approved + "\n",
+                "suffixed prepare-candidate checkout ref",
+                workflow.replace(f"          ref: {approved}", f"          ref: {approved}-suffix"),
                 publisher,
+                evidence,
+                prepare_checkout_member + f'; actual "{approved}-suffix"',
+            ),
+            (
+                "suffixed release-evidence checkout ref",
+                workflow,
+                publisher,
+                evidence.replace(f"          ref: {approved}", f"          ref: {approved}-suffix"),
+                evidence_checkout_member + f'; actual "{approved}-suffix"',
+            ),
+            (
+                "input value on the following line",
+                workflow.replace(f"      builds-execution-sha: {approved}\n", f"      builds-execution-sha:\n        {approved}\n"),
+                publisher,
+                evidence,
                 input_member + '; actual ""',
             ),
         ):
             with self.subTest(label):
                 with self.assertRaises(rc.ContractError) as raised:
-                    rc.validate_builds_identity(changed_workflow, changed_publisher, "b" * 40, approved)
+                    rc.validate_builds_identity(changed_workflow, changed_publisher, changed_evidence, "b" * 40, approved)
                 self.assertIn(fragment, str(raised.exception))
         # A trailing comment after the exact SHA is accepted; commented-out lines are not pins.
         rc.validate_builds_identity(
@@ -451,73 +579,86 @@ class ReleaseContractTests(unittest.TestCase):
                 f"      - {action}{approved}",
                 f"      # {action}main\n      - {action}{approved} # v-pin",
             ),
+            evidence.replace(approved, approved + "  # evidence pin") + "          # ref: main\n",
             "b" * 40,
             approved,
         )
 
     def test_builds_identity_requires_active_job_input_and_action(self) -> None:
         approved = "a" * 40
-        workflow, publisher = self._builds_identity_sources(approved, approved)
+        workflow, publisher, evidence = self._builds_identity_sources(approved)
         action_ref = f"Hexalith/Hexalith.Builds/Github/prepare-domain-release@{approved}"
-        for label, changed_workflow, changed_publisher, diagnostic in (
+        for label, changed_workflow, changed_publisher, changed_evidence, diagnostic in (
             (
                 "input in an unrelated mapping",
-                workflow.replace("    with:", "    env:") + "    with:\n",
+                workflow.replace("  release:\n    uses: ./.github/workflows/release-publish.yml\n    with:",
+                                 "  release:\n    uses: ./.github/workflows/release-publish.yml\n    env:") + "    with:\n",
                 publisher,
+                evidence,
                 "jobs.release.with.builds-execution-sha",
             ),
             (
                 "delegation text in a block scalar",
                 "notes: |\n" + workflow.replace("jobs:\n", ""),
                 publisher,
+                evidence,
                 "block-form jobs",
             ),
             (
                 "duplicate caller container",
                 workflow + "  release:\n    name: duplicate\n",
                 publisher,
+                evidence,
                 "exactly one block-form jobs.release",
             ),
             (
                 "quoted duplicate caller job",
                 workflow + '  "release":\n    name: duplicate\n',
                 publisher,
+                evidence,
                 "exactly one block-form jobs.release",
             ),
             (
                 "quoted duplicate caller input",
                 workflow + '      "builds-execution-sha": main\n',
                 publisher,
+                evidence,
                 "jobs.release.with.builds-execution-sha",
             ),
             (
                 "sequence instead of caller input mapping",
-                workflow.replace("    with:", "    - with:"),
+                workflow.replace("  release:\n    uses: ./.github/workflows/release-publish.yml\n    with:",
+                                 "  release:\n    uses: ./.github/workflows/release-publish.yml\n    - with:"),
                 publisher,
+                evidence,
                 "exactly one block-form jobs.release.with",
             ),
             (
                 "sequence instead of publisher jobs mapping",
                 workflow,
                 "- jobs:\n" + "".join("  " + line for line in publisher.splitlines(keepends=True)[1:]),
+                evidence,
                 "exactly one block-form jobs",
             ),
             (
                 "sequence instead of publisher job",
                 workflow,
                 publisher.replace("  publish:", "  - publish:"),
+                evidence,
                 "exactly one block-form jobs.publish",
             ),
             (
                 "sequence instead of publisher steps key",
                 workflow,
                 publisher.replace("    steps:", "    - steps:"),
+                evidence,
                 "exactly one block-form jobs.publish.steps",
             ),
             (
                 "action in a different job",
                 workflow,
                 publisher.replace("  publish:\n", "  prepare:\n") + "  publish:\n    steps:\n",
+                evidence,
                 "active jobs.publish.steps action",
             ),
             (
@@ -527,52 +668,171 @@ class ReleaseContractTests(unittest.TestCase):
                     "jobs:\n  publish:\n    steps:\n      - run: >-\n"
                     f"          uses: {action_ref}\n"
                 ),
+                evidence,
                 "active jobs.publish.steps action",
             ),
             (
                 "multiline input value",
                 workflow + "        continued\n",
                 publisher,
+                evidence,
                 "jobs.release.with.builds-execution-sha",
             ),
             (
                 "duplicate step uses key",
                 workflow,
                 publisher + "        uses: actions/example@" + "c" * 40 + "\n",
+                evidence,
                 "active jobs.publish.steps action",
             ),
             (
                 "step given as a mapping",
                 workflow,
                 publisher.replace("      - uses:", "      uses:"),
+                evidence,
                 "active jobs.publish.steps action",
             ),
             (
                 "duplicate quoted action occurrence",
                 workflow,
                 publisher + f'      - uses: "{action_ref}"\n',
+                evidence,
                 "active jobs.publish.steps action",
+            ),
+            (
+                "prepare-candidate checkout placed in another job",
+                workflow.replace("  prepare-candidate:\n", "  other-job:\n")
+                + "  prepare-candidate:\n    steps:\n      - run: echo hi\n",
+                publisher,
+                evidence,
+                "jobs.prepare-candidate.steps",
+            ),
+            (
+                "prepare-candidate checkout missing builds-execution path",
+                workflow.replace("          path: .hexalith/builds-execution\n", "          path: .hexalith/other\n"),
+                publisher,
+                evidence,
+                "jobs.prepare-candidate.steps.with.path",
+            ),
+            (
+                "prepare-candidate checkout wrong action",
+                workflow.replace(
+                    "        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0\n",
+                    "        uses: actions/other@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0\n",
+                ),
+                publisher,
+                evidence,
+                "jobs.prepare-candidate.steps Builds checkout using actions/checkout",
+            ),
+            (
+                "prepare-candidate HEXALITH_BUILDS_EXECUTION_SHA in wrong mapping",
+                workflow.replace(
+                    "      - name: Prepare and seal the pack-once candidate\n        env:\n",
+                    "      - name: Prepare and seal the pack-once candidate\n        with:\n",
+                ),
+                publisher,
+                evidence,
+                "jobs.prepare-candidate.steps.env.HEXALITH_BUILDS_EXECUTION_SHA",
+            ),
+            (
+                "duplicate Builds checkout in release-evidence.yml",
+                workflow,
+                publisher,
+                evidence
+                + "      - name: Second Builds checkout\n"
+                + "        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0\n"
+                + "        with:\n"
+                + "          repository: Hexalith/Hexalith.Builds\n"
+                + f"          ref: {approved}\n"
+                + "          path: .hexalith/builds-execution\n",
+                "jobs.verify-published-release.steps Builds checkout",
+            ),
+            (
+                "release-evidence.yml checkout in wrong job",
+                workflow,
+                publisher,
+                evidence.replace("  verify-published-release:\n", "  other:\n")
+                + "  verify-published-release:\n    steps:\n      - run: echo hi\n",
+                "jobs.verify-published-release.steps Builds checkout",
+            ),
+            (
+                "release-evidence.yml checkout wrong repository",
+                workflow,
+                publisher,
+                evidence.replace("          repository: Hexalith/Hexalith.Builds\n", "          repository: Evil/Builds\n"),
+                "jobs.verify-published-release.steps.with.repository",
+            ),
+            (
+                "release-evidence.yml quoted duplicate ref",
+                workflow,
+                publisher,
+                evidence + '          "ref": main\n',
+                "jobs.verify-published-release.steps Builds checkout ref",
+            ),
+            (
+                "release.yml quoted duplicate BUILDS_EXECUTION_SHA",
+                workflow.replace(
+                    f"  BUILDS_EXECUTION_SHA: {approved}\n",
+                    f'  BUILDS_EXECUTION_SHA: {approved}\n  "BUILDS_EXECUTION_SHA": main\n',
+                ),
+                publisher,
+                evidence,
+                "env.BUILDS_EXECUTION_SHA",
             ),
         ):
             with self.subTest(label), self.assertRaisesRegex(rc.ContractError, re.escape(diagnostic)):
-                rc.validate_builds_identity(changed_workflow, changed_publisher, "b" * 40, approved)
+                rc.validate_builds_identity(changed_workflow, changed_publisher, changed_evidence, "b" * 40, approved)
 
     def test_builds_identity_accepts_initial_step_marker_and_ignores_quoted_scalar_text(self) -> None:
         approved = "a" * 40
-        workflow, publisher = self._builds_identity_sources(approved, approved)
+        workflow, publisher, evidence = self._builds_identity_sources(approved)
         workflow = 'notes: |\n  "builds-execution-sha": main\n' + workflow
         publisher = publisher.replace("      - uses:", "      -\n        uses:")
-        rc.validate_builds_identity(workflow, publisher, "b" * 40, approved)
+        evidence = evidence.replace(
+            "      - name: Checkout approved Builds actions\n",
+            "      -\n        name: Checkout approved Builds actions\n",
+        )
+        rc.validate_builds_identity(workflow, publisher, evidence, "b" * 40, approved)
+
+    def test_builds_identity_passes_checked_in_workflows(self) -> None:
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        publisher = (ROOT / rc.RELEASE_PUBLISHER_PATH).read_text(encoding="utf-8")
+        evidence = EVIDENCE_WORKFLOW.read_text(encoding="utf-8")
+        match = re.search(r"(?m)^  BUILDS_EXECUTION_SHA:\s*([0-9a-f]{40})\s*$", workflow)
+        self.assertIsNotNone(match)
+        approved = match.group(1)
+        rc.validate_builds_identity(workflow, publisher, evidence, "b" * 40, approved)
 
     def test_builds_identity_diagnostics_escape_control_characters(self) -> None:
         approved = "a" * 40
-        workflow, publisher = self._builds_identity_sources(approved, approved)
+        workflow, publisher, evidence = self._builds_identity_sources(approved)
         forged = "x\x1b[2K\r::error::forged"
         for label, args, rendered in (
-            ("forged input value", (workflow.replace(approved, forged), publisher, "b" * 40, approved), json.dumps(forged)),
-            ("forged approved value", (workflow, publisher, "b" * 40, approved + "\n::error::forged"),
+            (
+                "forged input value",
+                (
+                    workflow.replace(f"builds-execution-sha: {approved}", f"builds-execution-sha: {forged}"),
+                    publisher,
+                    evidence,
+                    "b" * 40,
+                    approved,
+                ),
+                json.dumps(forged),
+            ),
+            (
+                "forged evidence checkout ref",
+                (
+                    workflow,
+                    publisher,
+                    evidence.replace(f"ref: {approved}", "ref: x\x1b[2K::error::forged"),
+                    "b" * 40,
+                    approved,
+                ),
+                json.dumps("x\x1b[2K::error::forged"),
+            ),
+            ("forged approved value", (workflow, publisher, evidence, "b" * 40, approved + "\n::error::forged"),
              json.dumps(approved + "\n::error::forged")),
-            ("malformed gitlink", (workflow, publisher, "b" * 39, approved),
+            ("malformed gitlink", (workflow, publisher, evidence, "b" * 39, approved),
              'references/Hexalith.Builds gitlink: expected an exact lowercase 40-hex commit; actual "' + "b" * 39 + '"'),
         ):
             with self.subTest(label):
@@ -585,7 +845,7 @@ class ReleaseContractTests(unittest.TestCase):
 
     def test_builds_identity_missing_delegation_names_workflow_and_observed_uses(self) -> None:
         approved = "a" * 40
-        workflow, publisher = self._builds_identity_sources(approved, approved)
+        workflow, publisher, evidence = self._builds_identity_sources(approved)
         expected = (
             '.github/workflows/release.yml job uses: expected exactly one '
             '"    uses: ./.github/workflows/release-publish.yml" line; actual '
@@ -605,42 +865,24 @@ class ReleaseContractTests(unittest.TestCase):
         ):
             with self.subTest(label):
                 with self.assertRaises(rc.ContractError) as raised:
-                    rc.validate_builds_identity(changed_workflow, publisher, "b" * 40, approved)
+                    rc.validate_builds_identity(changed_workflow, publisher, evidence, "b" * 40, approved)
                 self.assertIn(expected + actual, str(raised.exception))
 
     def test_builds_cli_reports_distinct_catalog_and_execution_sha(self) -> None:
         approved = "a" * 40
         catalog = "b" * 40
-        workflow, publisher = self._builds_identity_sources(approved, approved)
+        workflow, publisher, evidence = self._builds_identity_sources(approved)
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
-            subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
-            subprocess.run(["git", "config", "user.email", "builds-identity@example.test"], cwd=root, check=True)
-            subprocess.run(["git", "config", "user.name", "Builds Identity Fixture"], cwd=root, check=True)
-            workflow_path = root / ".github" / "workflows" / "release.yml"
-            workflow_path.parent.mkdir(parents=True, exist_ok=True)
-            workflow_path.write_text(workflow, encoding="utf-8")
-            (workflow_path.parent / "release-publish.yml").write_text(publisher, encoding="utf-8")
-            subprocess.run(["git", "add", "."], cwd=root, check=True, capture_output=True)
-            subprocess.run(
-                ["git", "update-index", "--add", "--cacheinfo", f"160000,{catalog},references/Hexalith.Builds"],
-                cwd=root,
-                check=True,
-                capture_output=True,
+            commit = self._builds_fixture_commit(
+                root,
+                {
+                    ".github/workflows/release.yml": workflow,
+                    ".github/workflows/release-publish.yml": publisher,
+                    ".github/workflows/release-evidence.yml": evidence,
+                },
+                catalog,
             )
-            subprocess.run(
-                ["git", "commit", "-q", "-m", "test: seed divergent Builds identities"],
-                cwd=root,
-                check=True,
-                capture_output=True,
-            )
-            commit = subprocess.run(
-                ["git", "rev-parse", "HEAD"],
-                cwd=root,
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout.strip()
             stdout = io.StringIO()
             with contextlib.redirect_stdout(stdout):
                 status = rc.main(["builds", "--root", str(root), "--commit", commit, "--approved", approved])
@@ -649,10 +891,15 @@ class ReleaseContractTests(unittest.TestCase):
                 {"ok": True, "builds_catalog_sha": catalog, "builds_execution_sha": approved},
                 json.loads(stdout.getvalue()),
             )
+
     def test_builds_cli_reports_missing_or_non_gitlink_actual_entry(self) -> None:
         approved = "a" * 40
-        workflow, publisher = self._builds_identity_sources(approved, approved)
-        files = {".github/workflows/release.yml": workflow, ".github/workflows/release-publish.yml": publisher}
+        workflow, publisher, evidence = self._builds_identity_sources(approved)
+        files = {
+            ".github/workflows/release.yml": workflow,
+            ".github/workflows/release-publish.yml": publisher,
+            ".github/workflows/release-evidence.yml": evidence,
+        }
         for label, extra_files in (
             ("missing gitlink", {}),
             ("regular file at gitlink path", {"references/Hexalith.Builds": "not a submodule\n"}),
@@ -719,17 +966,25 @@ class ReleaseContractTests(unittest.TestCase):
 
     def test_builds_cli_names_missing_workflow_or_publisher_and_commit(self) -> None:
         approved = "a" * 40
-        workflow, publisher = self._builds_identity_sources(approved, approved)
-        for label, files, fragment in (
+        workflow, publisher, evidence = self._builds_identity_sources(approved)
+        for label, files, missing, fragment in (
             (
                 "missing release workflow",
-                {".github/workflows/release-publish.yml": publisher},
+                {".github/workflows/release-publish.yml": publisher, ".github/workflows/release-evidence.yml": evidence},
+                ".github/workflows/release.yml",
                 "cannot resolve the exact candidate release workflow: .github/workflows/release.yml at commit ",
             ),
             (
                 "missing release publisher",
-                {".github/workflows/release.yml": workflow},
+                {".github/workflows/release.yml": workflow, ".github/workflows/release-evidence.yml": evidence},
+                ".github/workflows/release-publish.yml",
                 "cannot resolve the exact candidate release publisher: .github/workflows/release-publish.yml at commit ",
+            ),
+            (
+                "missing release evidence workflow",
+                {".github/workflows/release.yml": workflow, ".github/workflows/release-publish.yml": publisher},
+                ".github/workflows/release-evidence.yml",
+                "cannot resolve the exact candidate release evidence workflow: .github/workflows/release-evidence.yml at commit ",
             ),
         ):
             with self.subTest(label), tempfile.TemporaryDirectory() as temporary:
@@ -739,7 +994,6 @@ class ReleaseContractTests(unittest.TestCase):
                     ["builds", "--root", str(root), "--commit", commit, "--approved", approved]
                 )
                 self.assertIn(fragment + json.dumps(commit), stderr)
-                missing = ".github/workflows/release.yml" if "workflow" in label else ".github/workflows/release-publish.yml"
                 git_error = subprocess.run(
                     ["git", "-C", str(root), "show", f"{commit}:{missing}"],
                     capture_output=True, check=False,
@@ -763,12 +1017,16 @@ class ReleaseContractTests(unittest.TestCase):
                     f"actual {json.dumps(label)}",
                     stderr,
                 )
-        workflow, publisher = self._builds_identity_sources(approved, approved)
+        workflow, publisher, evidence = self._builds_identity_sources(approved)
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
             self._builds_fixture_commit(
                 root,
-                {".github/workflows/release.yml": workflow, ".github/workflows/release-publish.yml": publisher},
+                {
+                    ".github/workflows/release.yml": workflow,
+                    ".github/workflows/release-publish.yml": publisher,
+                    ".github/workflows/release-evidence.yml": evidence,
+                },
                 "b" * 40,
             )
             unknown = "f" * 40
@@ -785,24 +1043,36 @@ class ReleaseContractTests(unittest.TestCase):
     def test_builds_cli_rejects_drift_and_labels_naming_source_and_field(self) -> None:
         committed = "a" * 40
         catalog = "b" * 40
-        workflow, publisher = self._builds_identity_sources(committed, committed)
+        workflow, publisher, evidence = self._builds_identity_sources(committed)
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
             commit = self._builds_fixture_commit(
                 root,
-                {".github/workflows/release.yml": workflow, ".github/workflows/release-publish.yml": publisher},
+                {
+                    ".github/workflows/release.yml": workflow,
+                    ".github/workflows/release-publish.yml": publisher,
+                    ".github/workflows/release-evidence.yml": evidence,
+                },
                 catalog,
             )
             approved = "c" * 40
             for label, value, expected in (
                 (
-                    "approved differs from both committed pins",
+                    "approved differs from all committed pins",
                     approved,
                     [
+                        f'.github/workflows/release.yml BUILDS_EXECUTION_SHA: expected exactly one "{approved}"; '
+                        f'actual "{committed}"',
+                        f'.github/workflows/release.yml HEXALITH_BUILDS_EXECUTION_SHA: expected exactly one "{approved}"; '
+                        f'actual "{committed}"',
                         f'.github/workflows/release.yml builds-execution-sha: expected exactly one "{approved}"; '
                         f'actual "{committed}"',
+                        f'.github/workflows/release.yml jobs.prepare-candidate.steps Builds checkout ref: '
+                        f'expected exactly one "{approved}"; actual "{committed}"',
                         ".github/workflows/release-publish.yml uses: Hexalith/Hexalith.Builds/Github/"
                         f'prepare-domain-release@: expected exactly one "{approved}"; actual "{committed}"',
+                        f'.github/workflows/release-evidence.yml jobs.verify-published-release.steps Builds checkout ref: '
+                        f'expected exactly one "{approved}"; actual "{committed}"',
                     ],
                 ),
                 ("tag", "v6.0.0", ['--approved (Builds execution SHA): expected an exact lowercase 40-hex commit; actual "v6.0.0"']),
