@@ -1484,8 +1484,7 @@ public static class AttributeParser {
             return false;
         }
 
-        if (!(checkId.Equals(diagnosticId, StringComparison.OrdinalIgnoreCase)
-            || checkId.StartsWith(diagnosticId + ":", StringComparison.OrdinalIgnoreCase)))
+        if (!MatchesSuppressMessageCheckId(checkId, diagnosticId))
         {
             return false;
         }
@@ -1509,6 +1508,28 @@ public static class AttributeParser {
         }
 
         return hasJustification;
+    }
+
+    private static bool MatchesSuppressMessageCheckId(string checkId, string diagnosticId)
+    {
+        if (string.IsNullOrEmpty(diagnosticId))
+        {
+            return false;
+        }
+
+        string trimmedCheckId = checkId.Trim();
+        if (!trimmedCheckId.StartsWith(diagnosticId, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (trimmedCheckId.Length == diagnosticId.Length)
+        {
+            return true;
+        }
+
+        char separator = trimmedCheckId[diagnosticId.Length];
+        return separator is ':' or '-' || char.IsWhiteSpace(separator);
     }
 
     private static bool MatchesScopedTarget(

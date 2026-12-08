@@ -741,6 +741,159 @@ public class AttributeParserTests {
 
     [Theory]
     [Trait("Category", "MutationErrorRegression")]
+    [InlineData("SuppressMessage", "HFC1002")]
+    [InlineData("SuppressMessage", "hfc1002")]
+    [InlineData("SuppressMessage", "  HFC1002  ")]
+    [InlineData("SuppressMessage", "HFC1002:UnsupportedFieldType")]
+    [InlineData("SuppressMessage", "HFC1002: Unsupported type")]
+    [InlineData("SuppressMessage", "HFC1002 - unsupported type")]
+    [InlineData("SuppressMessage", "hfc1002 - unsupported type")]
+    [InlineData("SuppressMessage", "HFC1002\tunsupported type")]
+    [InlineData("SuppressMessage", "HFC1002-unsupported type")]
+    [InlineData("SuppressMessage", "  HFC1002 - unsupported type  ")]
+    [InlineData("UnconditionalSuppressMessage", "HFC1002")]
+    [InlineData("UnconditionalSuppressMessage", "HFC1002:UnsupportedFieldType")]
+    [InlineData("UnconditionalSuppressMessage", "HFC1002 - unsupported type")]
+    [InlineData("UnconditionalSuppressMessage", "hfc1002 - unsupported type")]
+    [InlineData("UnconditionalSuppressMessage", "HFC1002-unsupported type")]
+    public void Parse_PropertySuppressMessageWithSupportedCheckIdFormats_SuppressesHFC1002(
+        string attributeName,
+        string checkId)
+    {
+        ArgumentNullException.ThrowIfNull(checkId);
+        string escapedCheckId = checkId.Replace("\t", "\\t", StringComparison.Ordinal);
+        string source = $$"""
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace TestDomain;
+
+            [Projection]
+            public partial class SupportedCheckIdFormatProjection
+            {
+                [{{attributeName}}(
+                    "HexalithFrontComposer",
+                    "{{escapedCheckId}}",
+                    Justification = "Intentional unsupported projection fixture.")]
+                public Dictionary<string, string> SuppressedProjectionProp { get; set; } = new();
+            }
+
+            [Command]
+            public sealed class SupportedCheckIdFormatCommand
+            {
+                public string MessageId { get; set; } = string.Empty;
+
+                [{{attributeName}}(
+                    "HexalithFrontComposer",
+                    "{{escapedCheckId}}",
+                    Justification = "Intentional unsupported command fixture.")]
+                public Dictionary<string, string> SuppressedCommandProp { get; set; } = new();
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [Trait("Category", "MutationErrorRegression")]
+    [InlineData("SuppressMessage", "HFC10020")]
+    [InlineData("SuppressMessage", "HFC1002A")]
+    [InlineData("SuppressMessage", "HFC1002_Extra")]
+    [InlineData("SuppressMessage", "HFC10020:Foo")]
+    [InlineData("SuppressMessage", "HFC10020 - unsupported type")]
+    [InlineData("SuppressMessage", "Prefix HFC1002")]
+    [InlineData("SuppressMessage", "X-HFC1002")]
+    [InlineData("SuppressMessage", "HFC1002.Extra")]
+    [InlineData("SuppressMessage", "")]
+    [InlineData("SuppressMessage", "   ")]
+    [InlineData("UnconditionalSuppressMessage", "HFC10020")]
+    [InlineData("UnconditionalSuppressMessage", "HFC1002A")]
+    [InlineData("UnconditionalSuppressMessage", "HFC1002_Extra")]
+    [InlineData("UnconditionalSuppressMessage", "HFC10020 - unsupported type")]
+    [InlineData("UnconditionalSuppressMessage", "Prefix HFC1002")]
+    public void Parse_PropertySuppressMessageWithInvalidCheckIdFormats_StillReportsHFC1002(
+        string attributeName,
+        string checkId)
+    {
+        string source = $$"""
+            using System.Collections.Generic;
+            using System.Diagnostics.CodeAnalysis;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace TestDomain;
+
+            [Projection]
+            public partial class InvalidCheckIdFormatProjection
+            {
+                [{{attributeName}}(
+                    "HexalithFrontComposer",
+                    "{{checkId}}",
+                    Justification = "Invalid checkId must not suppress HFC1002.")]
+                public Dictionary<string, string> UnsuppressedProp { get; set; } = new();
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.Length.ShouldBe(1);
+        diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture)
+            .ShouldContain("UnsuppressedProp");
+    }
+
+    [Fact]
+    [Trait("Category", "MutationErrorRegression")]
+    public void Parse_GlobalSuppressionsWithDashSeparatedCheckId_SuppressesOnlyTargetedProperty()
+    {
+        const string domainSource = """
+            using System.Collections.Generic;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace TestDomain;
+
+            [Projection]
+            public partial class DashSeparatedGlobalSuppressedProjection
+            {
+                public Dictionary<string, string> TargetedProp { get; set; } = new();
+                public object SiblingProp { get; set; } = new();
+            }
+            """;
+        const string globalSuppressions = """
+            using System.Diagnostics.CodeAnalysis;
+
+            [assembly: SuppressMessage(
+                "HexalithFrontComposer",
+                "HFC1002 - unsupported type",
+                Justification = "Dash-separated checkId in GlobalSuppressions.",
+                Scope = "member",
+                Target = "~P:TestDomain.DashSeparatedGlobalSuppressedProjection.TargetedProp")]
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(domainSource)
+            .AddSyntaxTrees(CSharpSyntaxTree.ParseText(
+                globalSuppressions,
+                path: "GlobalSuppressions.cs",
+                cancellationToken: TestContext.Current.CancellationToken));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new FrontComposerGenerator());
+
+        driver = driver.RunGenerators(compilation, TestContext.Current.CancellationToken);
+        Diagnostic[] diagnostics = driver.GetRunResult().Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1002").ToArray();
+
+        diagnostics.Length.ShouldBe(1);
+        string message = diagnostics[0].GetMessage(System.Globalization.CultureInfo.InvariantCulture);
+        message.ShouldContain("SiblingProp");
+        message.ShouldNotContain("TargetedProp");
+    }
+
+    [Theory]
+    [Trait("Category", "MutationErrorRegression")]
     [InlineData("SuppressMessage", "\"Anything\"")]
     [InlineData("SuppressMessage", "\"\"")]
     [InlineData("SuppressMessage", "\"   \"")]
