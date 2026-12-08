@@ -1,68 +1,64 @@
 using System.Collections.Frozen;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Hexalith.FrontComposer.Mcp.Skills;
 
-public sealed class FrontComposerSkillResourceProvider {
-    private readonly IReadOnlyList<SkillCorpusResource> _resources;
-    private readonly FrozenDictionary<string, SkillCorpusResource> _byUri;
+public sealed class FrontComposerSkillResourceProvider
+{
     private readonly SkillResourceReadOptions _readOptions;
-    private readonly string _aggregateMarkdown;
+    private CompiledCorpus _corpus;
 
     public FrontComposerSkillResourceProvider(SkillCorpusSnapshot snapshot)
-        : this(snapshot, SkillResourceReadOptions.Default) {
+        : this(snapshot, SkillResourceReadOptions.Default)
+    {
     }
 
-    public FrontComposerSkillResourceProvider(SkillCorpusSnapshot snapshot, SkillResourceReadOptions readOptions) {
+    public FrontComposerSkillResourceProvider(SkillCorpusSnapshot snapshot, SkillResourceReadOptions readOptions)
+    {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(readOptions);
 
-        // P-45: fail fast at startup with a structured exception that carries the diagnostics
-        // list, so an operator can triage which file failed without rebuilding under a debugger.
-        var validation = new SkillCorpusValidationResult(snapshot.Diagnostics);
-        if (!validation.IsValid) {
-            throw new InvalidSkillCorpusException(snapshot.Diagnostics);
-        }
-
-        _resources = [.. snapshot.Resources.Select(resource => resource with {
-            PublicApiReferences = [.. resource.PublicApiReferences],
-            SamplePaths = [.. resource.SamplePaths],
-        })];
-        // P-37: URIs are canonicalized to lowercase at parse time, so all lookups use Ordinal.
-        _byUri = _resources.ToFrozenDictionary(r => r.ResourceUri, StringComparer.Ordinal);
         _readOptions = readOptions;
-        AggregateManifest = SkillCorpusAggregateManifestBuilder.Build(snapshot with { Resources = _resources });
-        _aggregateMarkdown = SkillCorpusAggregateManifestBuilder.Render(AggregateManifest);
+        _corpus = Compile(snapshot);
     }
 
-    public IReadOnlyList<SkillResourceDescriptor> ListResources() {
-        List<SkillResourceDescriptor> descriptors = [.. _resources.Select(ToDescriptor)];
-        descriptors.Add(AggregateDescriptor);
+    public IReadOnlyList<SkillResourceDescriptor> ListResources()
+    {
+        CompiledCorpus corpus = Volatile.Read(ref _corpus);
+        List<SkillResourceDescriptor> descriptors = [.. corpus.Descriptors];
         return descriptors;
     }
 
-    public SkillCorpusAggregateManifest AggregateManifest { get; }
+    public SkillCorpusAggregateManifest AggregateManifest => Volatile.Read(ref _corpus).AggregateManifest;
 
-    public SkillResourceReadResult Read(string uri, CancellationToken cancellationToken) {
+    public SkillResourceReadResult Read(string uri, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(uri);
 
-        if (cancellationToken.IsCancellationRequested) {
+        if (cancellationToken.IsCancellationRequested)
+        {
             return SkillResourceReadResult.Failure(FrontComposerMcpFailureCategory.Canceled);
         }
+
+        CompiledCorpus corpus = Volatile.Read(ref _corpus);
 
         // P-43: aggregate manifest is served as a deterministic synthetic resource. Its size is
         // bounded by the per-resource cap so consumers cannot trigger an oversized payload via
         // the manifest URI either.
-        if (string.Equals(uri, SkillCorpusAggregateManifestBuilder.ManifestResourceUri, StringComparison.Ordinal)) {
-            return _aggregateMarkdown.Length > _readOptions.MaxCharacters
+        if (string.Equals(uri, SkillCorpusAggregateManifestBuilder.ManifestResourceUri, StringComparison.Ordinal))
+        {
+            return corpus.AggregateMarkdown.Length > _readOptions.MaxCharacters
                 ? SkillResourceReadResult.Failure(FrontComposerMcpFailureCategory.SkillResourceTooLarge)
-                : SkillResourceReadResult.Success(_aggregateMarkdown);
+                : SkillResourceReadResult.Success(corpus.AggregateMarkdown);
         }
 
-        if (!_byUri.TryGetValue(uri, out SkillCorpusResource? resource)) {
+        if (!corpus.ByUri.TryGetValue(uri, out SkillCorpusResource? resource))
+        {
             return SkillResourceReadResult.Failure(FrontComposerMcpFailureCategory.UnknownResource);
         }
 
-        if (cancellationToken.IsCancellationRequested) {
+        if (cancellationToken.IsCancellationRequested)
+        {
             return SkillResourceReadResult.Failure(FrontComposerMcpFailureCategory.Canceled);
         }
 
@@ -71,9 +67,10 @@ public sealed class FrontComposerSkillResourceProvider {
             : SkillResourceReadResult.Success(resource.Markdown);
     }
 
-    public IReadOnlyList<FrontComposerSkillMcpResource> CreateMcpResources() {
-        List<FrontComposerSkillMcpResource> result = [.. _resources.Select(r => new FrontComposerSkillMcpResource(ToDescriptor(r), this))];
-        result.Add(new FrontComposerSkillMcpResource(AggregateDescriptor, this));
+    public IReadOnlyList<FrontComposerSkillMcpResource> CreateMcpResources()
+    {
+        CompiledCorpus corpus = Volatile.Read(ref _corpus);
+        List<FrontComposerSkillMcpResource> result = [.. corpus.Descriptors.Select(descriptor => new FrontComposerSkillMcpResource(descriptor, this))];
         return result;
     }
 
@@ -81,16 +78,88 @@ public sealed class FrontComposerSkillResourceProvider {
     /// P-24: callers must verify that skill resource URIs do not collide with manifest projection
     /// resource URIs at registration time. This method exposes the raw URI set for that check.
     /// </summary>
-    public IReadOnlyCollection<string> ResourceUris {
-        get {
+    public IReadOnlyCollection<string> ResourceUris
+    {
+        get
+        {
+            CompiledCorpus corpus = Volatile.Read(ref _corpus);
             HashSet<string> set = new(StringComparer.Ordinal);
-            foreach (SkillCorpusResource r in _resources) {
+            foreach (SkillCorpusResource r in corpus.Resources)
+            {
                 _ = set.Add(r.ResourceUri);
             }
 
             _ = set.Add(SkillCorpusAggregateManifestBuilder.ManifestResourceUri);
             return set;
         }
+    }
+
+    /// <summary>
+    /// Resolves the live descriptor for <paramref name="uri"/> from the active corpus snapshot.
+    /// </summary>
+    /// <param name="uri">The canonical skill resource URI.</param>
+    /// <param name="descriptor">When this method returns <see langword="true"/>, contains the live descriptor.</param>
+    /// <returns><see langword="true"/> when <paramref name="uri"/> exists in the active corpus; otherwise <see langword="false"/>.</returns>
+    internal bool TryGetDescriptor(string uri, [NotNullWhen(true)] out SkillResourceDescriptor? descriptor)
+    {
+        ArgumentNullException.ThrowIfNull(uri);
+
+        return Volatile.Read(ref _corpus).DescriptorsByUri.TryGetValue(uri, out descriptor);
+    }
+
+    /// <summary>
+    /// Atomically replaces the active skill corpus snapshot after validating it.
+    /// </summary>
+    /// <param name="snapshot">The replacement skill corpus snapshot.</param>
+    internal void Reload(SkillCorpusSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        CompiledCorpus compiled = Compile(snapshot);
+        Volatile.Write(ref _corpus, compiled);
+    }
+
+    private static CompiledCorpus Compile(SkillCorpusSnapshot snapshot)
+    {
+        // P-45: fail fast with a structured exception that carries the diagnostics list, so an
+        // operator can triage which file failed without rebuilding under a debugger.
+        var validation = new SkillCorpusValidationResult(snapshot.Diagnostics);
+        if (!validation.IsValid)
+        {
+            throw new InvalidSkillCorpusException(snapshot.Diagnostics);
+        }
+
+        SkillCorpusResource[] resources = [.. snapshot.Resources.Select(resource => resource with
+        {
+            PublicApiReferences = [.. resource.PublicApiReferences],
+            SamplePaths = [.. resource.SamplePaths],
+        })];
+
+        // P-37: URIs are canonicalized to lowercase at parse time, so all lookups use Ordinal.
+        FrozenDictionary<string, SkillCorpusResource> byUri = resources.ToFrozenDictionary(r => r.ResourceUri, StringComparer.Ordinal);
+
+        List<SkillResourceDescriptor> descriptors = new(resources.Length + 1);
+        Dictionary<string, SkillResourceDescriptor> descriptorsByUri = new(resources.Length + 1, StringComparer.Ordinal);
+        foreach (SkillCorpusResource resource in resources)
+        {
+            SkillResourceDescriptor descriptor = ToDescriptor(resource);
+            descriptors.Add(descriptor);
+            descriptorsByUri[descriptor.ResourceUri] = descriptor;
+        }
+
+        descriptors.Add(AggregateDescriptor);
+        descriptorsByUri[AggregateDescriptor.ResourceUri] = AggregateDescriptor;
+
+        SkillCorpusAggregateManifest aggregateManifest = SkillCorpusAggregateManifestBuilder.Build(snapshot with { Resources = resources });
+        string aggregateMarkdown = SkillCorpusAggregateManifestBuilder.Render(aggregateManifest);
+
+        return new CompiledCorpus(
+            resources,
+            byUri,
+            descriptors,
+            descriptorsByUri.ToFrozenDictionary(StringComparer.Ordinal),
+            aggregateManifest,
+            aggregateMarkdown);
     }
 
     private static SkillResourceDescriptor ToDescriptor(SkillCorpusResource resource)
@@ -111,4 +180,12 @@ public sealed class FrontComposerSkillResourceProvider {
         "text/markdown",
         int.MaxValue,
         null);
+
+    private sealed record CompiledCorpus(
+        IReadOnlyList<SkillCorpusResource> Resources,
+        FrozenDictionary<string, SkillCorpusResource> ByUri,
+        IReadOnlyList<SkillResourceDescriptor> Descriptors,
+        FrozenDictionary<string, SkillResourceDescriptor> DescriptorsByUri,
+        SkillCorpusAggregateManifest AggregateManifest,
+        string AggregateMarkdown);
 }

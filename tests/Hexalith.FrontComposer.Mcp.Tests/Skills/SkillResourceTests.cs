@@ -1,4 +1,5 @@
 using Hexalith.FrontComposer.Contracts.Mcp;
+using Hexalith.FrontComposer.Contracts.Schema;
 using Hexalith.FrontComposer.Mcp.Skills;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -265,6 +266,222 @@ public sealed class SkillResourceTests {
             .Count()
             .ShouldBe(12);
         embeddedNames.ShouldNotContain("Hexalith.FrontComposer.Mcp.Skills.benchmark-prompts.v1.prompt-set.json");
+    }
+
+    [Fact]
+    public async Task SkillMcpResourceReflectsReloadedDescriptorMetadataAndContent()
+    {
+        SchemaFingerprint fingerprintV1 = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('a', 64));
+        SchemaFingerprint fingerprintV2 = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('b', 64));
+        SkillCorpusResource initial = SkillCorpusLoader.LoadEmbedded().Resources[0] with
+        {
+            Id = "skill-v1",
+            Title = "Initial Skill Title",
+            Version = "1.0.0",
+            McpResource = true,
+            Order = 1,
+            Markdown = "# Initial skill markdown",
+            Fingerprint = fingerprintV1,
+        };
+        var provider = new FrontComposerSkillResourceProvider(new SkillCorpusSnapshot([initial], []));
+        IReadOnlyList<FrontComposerSkillMcpResource> mcpResources = provider.CreateMcpResources();
+        FrontComposerSkillMcpResource resource = mcpResources.Single(r => r.Descriptor.ResourceUri == initial.ResourceUri);
+        FrontComposerSkillMcpResource manifestResource = mcpResources.Single(
+            r => r.Descriptor.ResourceUri == SkillCorpusAggregateManifestBuilder.ManifestResourceUri);
+
+        resource.Descriptor.Id.ShouldBe("skill-v1");
+        resource.Descriptor.Title.ShouldBe("Initial Skill Title");
+        resource.Descriptor.ContentType.ShouldBe("text/markdown");
+        resource.Descriptor.Order.ShouldBe(1);
+        resource.Descriptor.Fingerprint.ShouldBe(fingerprintV1);
+        resource.ProtocolResource.Name.ShouldBe("skill-v1");
+        resource.ProtocolResource.Title.ShouldBe("Initial Skill Title");
+        resource.ProtocolResource.MimeType.ShouldBe("text/markdown");
+        resource.ProtocolResourceTemplate.Name.ShouldBe("skill-v1");
+        resource.ProtocolResourceTemplate.Title.ShouldBe("Initial Skill Title");
+        resource.ProtocolResourceTemplate.MimeType.ShouldBe("text/markdown");
+        resource.Metadata.ShouldHaveSingleItem().ShouldBe(resource.Descriptor);
+        ((IMcpServerPrimitive)resource).Id.ShouldBe(initial.ResourceUri);
+        resource.IsMatch(initial.ResourceUri).ShouldBeTrue();
+        resource.IsMatch(initial.ResourceUri.ToUpperInvariant()).ShouldBeFalse();
+
+        SkillCorpusResource reloaded = initial with
+        {
+            Id = "skill-v2",
+            Title = "Reloaded Skill Title",
+            Version = "2.0.0",
+            McpResource = false,
+            Order = 7,
+            Markdown = "# Reloaded skill markdown",
+            Fingerprint = fingerprintV2,
+        };
+        provider.Reload(new SkillCorpusSnapshot([reloaded], []));
+
+        resource.Descriptor.Id.ShouldBe("skill-v2");
+        resource.Descriptor.Title.ShouldBe("Reloaded Skill Title");
+        resource.Descriptor.ContentType.ShouldBe("text/plain");
+        resource.Descriptor.Order.ShouldBe(7);
+        resource.Descriptor.Fingerprint.ShouldBe(fingerprintV2);
+
+        resource.ProtocolResource.Uri.ShouldBe(initial.ResourceUri);
+        resource.ProtocolResource.Name.ShouldBe("skill-v2");
+        resource.ProtocolResource.Title.ShouldBe("Reloaded Skill Title");
+        resource.ProtocolResource.Description.ShouldBe(resource.Descriptor.Description);
+        resource.ProtocolResource.MimeType.ShouldBe("text/plain");
+
+        resource.ProtocolResourceTemplate.UriTemplate.ShouldBe(initial.ResourceUri);
+        resource.ProtocolResourceTemplate.Name.ShouldBe("skill-v2");
+        resource.ProtocolResourceTemplate.Title.ShouldBe("Reloaded Skill Title");
+        resource.ProtocolResourceTemplate.Description.ShouldBe(resource.Descriptor.Description);
+        resource.ProtocolResourceTemplate.MimeType.ShouldBe("text/plain");
+
+        resource.Metadata.ShouldHaveSingleItem().ShouldBe(resource.Descriptor);
+        ((IMcpServerPrimitive)resource).Id.ShouldBe(initial.ResourceUri);
+        resource.IsMatch(initial.ResourceUri).ShouldBeTrue();
+        resource.IsMatch(initial.ResourceUri.ToUpperInvariant()).ShouldBeFalse();
+
+        ReadResourceResult readResult = await resource.ReadAsync(
+            Request(initial.ResourceUri),
+            TestContext.Current.CancellationToken);
+        TextResourceContents text = readResult.Contents.Single().ShouldBeOfType<TextResourceContents>();
+        text.Uri.ShouldBe(initial.ResourceUri);
+        text.Text.ShouldBe("# Reloaded skill markdown");
+
+        provider.AggregateManifest.CorpusVersion.ShouldBe("2.0.0");
+        ReadResourceResult manifestRead = await manifestResource.ReadAsync(
+            Request(SkillCorpusAggregateManifestBuilder.ManifestResourceUri),
+            TestContext.Current.CancellationToken);
+        TextResourceContents manifestText = manifestRead.Contents.Single().ShouldBeOfType<TextResourceContents>();
+        manifestText.Text.ShouldContain("`2.0.0`");
+    }
+
+    [Fact]
+    public async Task SkillMcpResourceReusesCachedProjectionWhenDescriptorIsUnchanged()
+    {
+        SkillCorpusResource initial = SkillCorpusLoader.LoadEmbedded().Resources[0] with
+        {
+            Title = "Stable Title",
+            Markdown = "# First body",
+        };
+        var provider = new FrontComposerSkillResourceProvider(new SkillCorpusSnapshot([initial], []));
+        FrontComposerSkillMcpResource resource = provider.CreateMcpResources().Single(r => r.Descriptor.ResourceUri == initial.ResourceUri);
+
+        Resource firstProtocolResource = resource.ProtocolResource;
+        ResourceTemplate firstTemplate = resource.ProtocolResourceTemplate;
+        IReadOnlyList<object> firstMetadata = resource.Metadata;
+
+        ReferenceEquals(firstProtocolResource, resource.ProtocolResource).ShouldBeTrue();
+        ReferenceEquals(firstTemplate, resource.ProtocolResourceTemplate).ShouldBeTrue();
+        ReferenceEquals(firstMetadata, resource.Metadata).ShouldBeTrue();
+
+        // Reloading with identical descriptor fields but updated markdown reuses the cached projection.
+        SkillCorpusResource bodyOnlyUpdate = initial with { Markdown = "# Second body" };
+        provider.Reload(new SkillCorpusSnapshot([bodyOnlyUpdate], []));
+
+        ReferenceEquals(firstProtocolResource, resource.ProtocolResource).ShouldBeTrue();
+        ReferenceEquals(firstTemplate, resource.ProtocolResourceTemplate).ShouldBeTrue();
+        ReferenceEquals(firstMetadata, resource.Metadata).ShouldBeTrue();
+
+        ReadResourceResult bodyRead = await resource.ReadAsync(
+            Request(initial.ResourceUri),
+            TestContext.Current.CancellationToken);
+        bodyRead.Contents.Single().ShouldBeOfType<TextResourceContents>().Text.ShouldBe("# Second body");
+
+        // Changing descriptor metadata invalidates and caches the new projection.
+        SkillCorpusResource metadataUpdate = bodyOnlyUpdate with { Title = "Updated Title" };
+        provider.Reload(new SkillCorpusSnapshot([metadataUpdate], []));
+
+        Resource updatedProtocolResource = resource.ProtocolResource;
+        ResourceTemplate updatedTemplate = resource.ProtocolResourceTemplate;
+        IReadOnlyList<object> updatedMetadata = resource.Metadata;
+
+        ReferenceEquals(firstProtocolResource, updatedProtocolResource).ShouldBeFalse();
+        ReferenceEquals(firstTemplate, updatedTemplate).ShouldBeFalse();
+        ReferenceEquals(firstMetadata, updatedMetadata).ShouldBeFalse();
+        updatedProtocolResource.Title.ShouldBe("Updated Title");
+        updatedTemplate.Title.ShouldBe("Updated Title");
+
+        ReferenceEquals(updatedProtocolResource, resource.ProtocolResource).ShouldBeTrue();
+        ReferenceEquals(updatedTemplate, resource.ProtocolResourceTemplate).ShouldBeTrue();
+        ReferenceEquals(updatedMetadata, resource.Metadata).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task SkillMcpResourceFallsBackToInitialDescriptorWhenUriIsRemovedOnReload()
+    {
+        SkillCorpusResource initial = SkillCorpusLoader.LoadEmbedded().Resources[0] with
+        {
+            Title = "Initial Skill",
+            Markdown = "# Initial body",
+        };
+        var provider = new FrontComposerSkillResourceProvider(new SkillCorpusSnapshot([initial], []));
+        FrontComposerSkillMcpResource resource = provider.CreateMcpResources().Single(r => r.Descriptor.ResourceUri == initial.ResourceUri);
+        SkillResourceDescriptor initialDescriptor = resource.Descriptor;
+
+        // Advance cached projection first so fallback is proven even after prior hot-reload updates.
+        provider.Reload(new SkillCorpusSnapshot([initial with { Title = "Intermediate Skill" }], []));
+        resource.Descriptor.Title.ShouldBe("Intermediate Skill");
+
+        // Remove the URI from the reloaded corpus snapshot.
+        provider.Reload(new SkillCorpusSnapshot([], []));
+
+        resource.Descriptor.ShouldBe(initialDescriptor);
+        resource.ProtocolResource.Title.ShouldBe("Initial Skill");
+        resource.ProtocolResourceTemplate.Title.ShouldBe("Initial Skill");
+        resource.Metadata.ShouldHaveSingleItem().ShouldBe(initialDescriptor);
+        ((IMcpServerPrimitive)resource).Id.ShouldBe(initial.ResourceUri);
+        resource.IsMatch(initial.ResourceUri).ShouldBeTrue();
+        resource.IsMatch(initial.ResourceUri.ToUpperInvariant()).ShouldBeFalse();
+
+        Resource fallbackProtocolResource = resource.ProtocolResource;
+        ReferenceEquals(fallbackProtocolResource, resource.ProtocolResource).ShouldBeTrue();
+
+        ReadResourceResult missingRead = await resource.ReadAsync(
+            Request(initial.ResourceUri),
+            TestContext.Current.CancellationToken);
+        TextResourceContents missingText = missingRead.Contents.Single().ShouldBeOfType<TextResourceContents>();
+        missingText.Uri.ShouldBe(initial.ResourceUri);
+        missingText.MimeType.ShouldBe("text/plain");
+        missingText.Text.ShouldBe("unknown_resource");
+
+        // Re-introducing the URI in a later reload immediately resumes live updates.
+        provider.Reload(new SkillCorpusSnapshot([initial with { Title = "Restored Skill", Markdown = "# Restored body" }], []));
+        resource.Descriptor.Title.ShouldBe("Restored Skill");
+        resource.ProtocolResource.Title.ShouldBe("Restored Skill");
+        ReadResourceResult restoredRead = await resource.ReadAsync(
+            Request(initial.ResourceUri),
+            TestContext.Current.CancellationToken);
+        restoredRead.Contents.Single().ShouldBeOfType<TextResourceContents>().Text.ShouldBe("# Restored body");
+    }
+
+    [Fact]
+    public async Task SkillMcpResourceGuardsArgumentsAndPreservesValidCorpusOnFailedReload()
+    {
+        SkillCorpusResource initial = SkillCorpusLoader.LoadEmbedded().Resources[0] with
+        {
+            Title = "Healthy Skill",
+            Markdown = "# Healthy body",
+        };
+        var provider = new FrontComposerSkillResourceProvider(new SkillCorpusSnapshot([initial], []));
+        FrontComposerSkillMcpResource resource = provider.CreateMcpResources().Single(r => r.Descriptor.ResourceUri == initial.ResourceUri);
+
+        Should.Throw<ArgumentNullException>(() => new FrontComposerSkillMcpResource(null!, provider)).ParamName.ShouldBe("descriptor");
+        Should.Throw<ArgumentNullException>(() => new FrontComposerSkillMcpResource(resource.Descriptor, null!)).ParamName.ShouldBe("provider");
+        Should.Throw<ArgumentNullException>(() => provider.Reload(null!)).ParamName.ShouldBe("snapshot");
+        Should.Throw<ArgumentNullException>(() => provider.TryGetDescriptor(null!, out _)).ParamName.ShouldBe("uri");
+
+        SkillCorpusSnapshot invalidSnapshot = new(
+            [initial with { Title = "Corrupted Skill", Markdown = "# Corrupted body" }],
+            [new SkillCorpusDiagnostic(SkillCorpusDiagnosticCategory.InvalidFrontMatter, "skill.md", "broken front matter")]);
+
+        _ = Should.Throw<InvalidSkillCorpusException>(() => provider.Reload(invalidSnapshot));
+
+        resource.Descriptor.Title.ShouldBe("Healthy Skill");
+        resource.ProtocolResource.Title.ShouldBe("Healthy Skill");
+        ReadResourceResult readResult = await resource.ReadAsync(
+            Request(initial.ResourceUri),
+            TestContext.Current.CancellationToken);
+        readResult.Contents.Single().ShouldBeOfType<TextResourceContents>().Text.ShouldBe("# Healthy body");
     }
 
     private static RequestContext<ReadResourceRequestParams> Request(
