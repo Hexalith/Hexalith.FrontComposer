@@ -5096,7 +5096,8 @@ resolution: Reconciled the 28 historical resolved MCP rows against row-specific 
 origin: migrated from legacy ledger ("Deferred from: code review of 12-2-mcp-ledger-closure-and-contract-snapshot-decisions (2026-05-15)"), 2026-08-27
 location: System.Text.Json
 reason: **W2 — 35 `accepted-constraint` rows are bulk-filled with identical risk/regression-guard metadata:** Concrete mismatch confirmed: DW-0590 (System.Text.Json last-wins duplicate-key behavior) is not covered by any of the four named regression-guard test classes — `grep duplicate.*[Pp]ropert` returns zero hits across the cited test files. Violates AC17. Owner: Story 12.2.1 follow-up.
-status: open
+status: done 2026-12-08
+resolution: Reconciled all 35 rows in the [risk and regression lookup](story-12-2-mcp-constraint-evidence.md), including the exact duplicate-member rejection boundary and explicit evidence limits.
 
 ### DW-1438: Archived
 
