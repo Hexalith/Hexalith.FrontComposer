@@ -3570,8 +3570,9 @@ decision: 2026-11-27 Skipped. The finding records that the resource keys are pre
 origin: migrated from legacy ledger ("Deferred from: code review of 5-5-command-idempotency-and-optimistic-updates Pass 2 (2026-04-26)"), 2026-08-27
 location: NewItemIndicatorStateService.cs:865-878
 reason: **P2-D10 — `NewItemIndicatorStateService.Snapshot` returns expired entries between timer-due and timer-fire** [`State/PendingCommands/NewItemIndicatorStateService.cs:865-878`] — Window bounded by `TimeProvider` jitter (typically <100ms). Filter at read time only if user-visible flicker is reported. Reconciliation: Row: DW-0478; Accepted constraint 2026-05-13; Disposition: accepted-with-risk; Risk: likelihood medium, impact low; Release risk: expired indicator can show until timer jitter resolves; Downstream impact: transient visual flicker; Owner: Shell UX owner; Review by: 2026-06-30; Reopen trigger: user-visible stale badge report; Validation: NewItemIndicatorStateService timer review.; Evidence: State/PendingCommands/NewItemIndicatorStateService.cs:865-878.
-status: open
+status: done 2026-12-08
 decision: 2026-11-27 Skipped. Accepted timer jitter. No user-visible stale-badge report was identified.
+resolution: The built-in snapshot hides indicators whose timer-backed display lifetime has elapsed, even if a callback is delayed. Exact state ownership prevents a late mount from showing the expired entry as standalone. The original timer retains duplicate suppression, disposal, and notification responsibility. The rendered stale-badge reproduction and two review regressions went red before the fixes. Shell.Tests Release passed all 70 focused cases. See [build plan](plan-dw-1209-hide-expired-indicators.md).
 
 ### DW-1210: Archived
 

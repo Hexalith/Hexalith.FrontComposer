@@ -51,7 +51,8 @@ public interface INewItemIndicatorStateService : IDisposable {
     /// <returns>The view's active indicator entries.</returns>
     /// <remarks>
     /// The built-in service returns entries in the order it accepted them into active state.
-    /// <see cref="NewItemIndicatorEntry.CreatedAt"/> remains observation provenance, not a sort key.
+    /// It omits entries whose display lifetime elapsed even if timer cleanup is pending.
+    /// <see cref="NewItemIndicatorEntry.CreatedAt"/> remains observation provenance, not a sort or expiry key.
     /// </remarks>
     IReadOnlyList<NewItemIndicatorEntry> Snapshot(string viewKey);
 

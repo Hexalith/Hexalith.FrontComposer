@@ -121,6 +121,9 @@ public sealed class NewItemIndicatorStateService : INewItemIndicatorStateService
                         new TimerState(this, entry.ViewKey, entry.EntityKey, generation),
                         DefaultLifetime,
                         Timeout.InfiniteTimeSpan);
+                    // A provider can do work or reenter before it schedules the timer. Measure
+                    // from the returned timer so the snapshot never cuts short its lifetime.
+                    long timerStartedAt = _time.GetTimestamp();
 
                     // A custom time provider can reenter during creation. Do not revive a disposed
                     // service, publish into a different scope, or displace a reentrant winner.
@@ -128,7 +131,7 @@ public sealed class NewItemIndicatorStateService : INewItemIndicatorStateService
                     {
                         // Sequence acceptance after any reentrant timer creation, not when it starts.
                         long publicationOrder = _publicationCounter + 1;
-                        suppressed = !_entries.TryAdd(key, new TrackedEntry(entry, uninstalledTimer, generation, publicationOrder));
+                        suppressed = !_entries.TryAdd(key, new TrackedEntry(entry, uninstalledTimer, generation, publicationOrder, timerStartedAt));
                         if (!suppressed)
                         {
                             _publicationCounter = publicationOrder;
@@ -168,44 +171,22 @@ public sealed class NewItemIndicatorStateService : INewItemIndicatorStateService
     public IReadOnlyList<NewItemIndicatorEntry> Snapshot(string viewKey)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(viewKey);
-
-        List<ITimer> timers = [];
-        HashSet<string> affectedViewKeys = new(StringComparer.Ordinal);
-        bool scopeBoundaryChanged = false;
-        IReadOnlyList<NewItemIndicatorEntry> snapshot;
-        lock (_gate)
+        return ReadScoped<IReadOnlyList<NewItemIndicatorEntry>>([], () =>
         {
-            if (_disposed)
-            {
-                return [];
-            }
-
-            bool scopeValid = TryReadScope(out (string Tenant, string User)? currentScope);
-            if (!ApplyScopeBoundaryLocked(
-                currentScope,
-                scopeValid,
-                timers,
-                affectedViewKeys,
-                ref scopeBoundaryChanged))
-            {
-                snapshot = [];
-            }
-            else
-            {
-                snapshot = [.. _entries.Values
-                    .Where(tracked => string.Equals(tracked.Entry.ViewKey, viewKey, StringComparison.Ordinal))
-                    .OrderBy(static tracked => tracked.PublicationOrder)
-                    .Select(static tracked => tracked.Entry)];
-            }
-        }
-
-        CompleteMutation(
-            timers,
-            affectedViewKeys,
-            scopeBoundaryChanged,
-            scopeBoundaryChanged ? "TenantOrUserTransition" : null);
-        return snapshot;
+            long snapshotTime = _time.GetTimestamp();
+            // Hide expired entries immediately on read. Timer delivery still owns removal,
+            // duplicate suppression, disposal, and the change notification.
+            return [.. _entries.Values
+                .Where(tracked => string.Equals(tracked.Entry.ViewKey, viewKey, StringComparison.Ordinal)
+                    && _time.GetElapsedTime(tracked.TimerStartedAt, snapshotTime) < DefaultLifetime)
+                .OrderBy(static tracked => tracked.PublicationOrder)
+                .Select(static tracked => tracked.Entry)];
+        });
     }
+
+    /// <summary>Checks ownership of the exact entry even when it is hidden pending timer cleanup.</summary>
+    internal bool IsTracking(NewItemIndicatorEntry entry) => ReadScoped(false, () =>
+        _entries.TryGetValue((entry.ViewKey, entry.EntityKey), out TrackedEntry? tracked) && tracked.Entry == entry);
 
     /// <inheritdoc />
     public void DismissForFilterChange(string viewKey)
@@ -301,6 +282,36 @@ public sealed class NewItemIndicatorStateService : INewItemIndicatorStateService
         {
             DisposeTimer(timer);
         }
+    }
+
+    private TResult ReadScoped<TResult>(TResult unavailable, Func<TResult> readLocked)
+    {
+        List<ITimer> timers = [];
+        HashSet<string> affectedViewKeys = new(StringComparer.Ordinal);
+        bool scopeBoundaryChanged = false;
+        TResult result;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return unavailable;
+            }
+
+            bool scopeValid = TryReadScope(out (string Tenant, string User)? currentScope);
+            result = ApplyScopeBoundaryLocked(
+                currentScope,
+                scopeValid,
+                timers,
+                affectedViewKeys,
+                ref scopeBoundaryChanged) ? readLocked() : unavailable;
+        }
+
+        CompleteMutation(
+            timers,
+            affectedViewKeys,
+            scopeBoundaryChanged,
+            scopeBoundaryChanged ? "TenantOrUserTransition" : null);
+        return result;
     }
 
     private bool ApplyScopeBoundaryLocked(
@@ -446,7 +457,12 @@ public sealed class NewItemIndicatorStateService : INewItemIndicatorStateService
         }
     }
 
-    private sealed record TrackedEntry(NewItemIndicatorEntry Entry, ITimer Timer, long Generation, long PublicationOrder);
+    private sealed record TrackedEntry(
+        NewItemIndicatorEntry Entry,
+        ITimer Timer,
+        long Generation,
+        long PublicationOrder,
+        long TimerStartedAt);
 
     private sealed record TimerState(
         NewItemIndicatorStateService Owner,

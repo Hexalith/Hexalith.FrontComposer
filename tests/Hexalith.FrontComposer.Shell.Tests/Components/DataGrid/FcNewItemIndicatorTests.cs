@@ -5,13 +5,18 @@ using Bunit;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Components.DataGrid;
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
+using Hexalith.FrontComposer.Shell.Services.Announcements;
 using Hexalith.FrontComposer.Shell.State.PendingCommands;
 using Hexalith.FrontComposer.Shell.Tests.Components.Layout;
 using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Telemetry;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.FluentUI.AspNetCore.Components;
+
+using NSubstitute;
 
 using Shouldly;
 
@@ -127,6 +132,93 @@ public sealed class FcNewItemIndicatorTests : LayoutComponentTestBase {
 
         sut.Snapshot("view-1").ShouldBeEmpty();
         notifications.ShouldBe(1);
+    }
+
+    [Fact]
+    public void StateOwnedIndicator_DelayedTimer_HidesAtDeadlineWithoutEarlyRemoval() {
+        const string viewKey = "view-1";
+        const string indicator = "[data-testid=fc-new-item-indicator]";
+        RecordingTimerTimeProvider time = new(false, false);
+        var scope = new MutableUserContextAccessor("tenant-1", "user-1");
+        using NewItemIndicatorStateService state = CreateScopedState(time, scope);
+        using BunitContext context = CreateEntryIndicatorContext(time, scope, state);
+        int notifications = 0;
+        using IDisposable subscription = state.Subscribe(viewKey, () => notifications++);
+        NewItemIndicatorEntry entry = new(viewKey, "counter-1", "message-1", time.GetUtcNow().AddDays(-1));
+        state.Add(entry);
+        IRenderedComponent<FcNewItemIndicator> cut = context.Render<FcNewItemIndicator>(p => p
+            .Add(c => c.Entry, entry)
+            .Add(c => c.SharedStatusOwner, true));
+        RecordingTimer timer = time.Timers.ShouldHaveSingleItem();
+
+        time.Timestamp = TimeSpan.FromSeconds(10).Ticks - 1;
+        cut.Render();
+        cut.FindAll(indicator).ShouldHaveSingleItem();
+
+        time.Timestamp++;
+        cut.Render();
+        cut.FindAll(indicator).ShouldBeEmpty();
+        notifications.ShouldBe(1);
+        timer.DisposeCount.ShouldBe(0);
+
+        NewItemIndicatorEntry next = entry with { MessageId = "message-2" };
+        state.Add(next);
+        time.Timers.ShouldHaveSingleItem();
+        notifications.ShouldBe(1);
+
+        timer.Fire();
+        timer.DisposeCount.ShouldBe(1);
+        notifications.ShouldBe(2);
+        state.Add(next);
+        state.Snapshot(viewKey).ShouldBe([next]);
+        notifications.ShouldBe(3);
+
+        RecordingTimer reopenedTimer = time.Timers[1];
+        time.Timestamp += TimeSpan.FromSeconds(10).Ticks - 1;
+        state.Snapshot(viewKey).ShouldBe([next]);
+        time.Timestamp++;
+        state.Snapshot(viewKey).ShouldBeEmpty();
+        notifications.ShouldBe(3);
+        reopenedTimer.DisposeCount.ShouldBe(0);
+        reopenedTimer.Fire();
+        reopenedTimer.DisposeCount.ShouldBe(1);
+        notifications.ShouldBe(4);
+    }
+
+    [Fact]
+    public void StateOwnedIndicator_MountedAtDeadline_DoesNotFallBackToStandalone() {
+        const string viewKey = "view-1";
+        const string indicator = "[data-testid=fc-new-item-indicator]";
+        RecordingTimerTimeProvider time = new(false, false);
+        var scope = new MutableUserContextAccessor("tenant-1", "user-1");
+        using NewItemIndicatorStateService state = CreateScopedState(time, scope);
+        using BunitContext context = CreateEntryIndicatorContext(time, scope, state);
+        NewItemIndicatorEntry entry = new(viewKey, "counter-1", "message-1", time.GetUtcNow().AddMinutes(1));
+        state.Add(entry);
+        time.Timestamp = TimeSpan.FromSeconds(10).Ticks;
+
+        var expired = context.Render<FcNewItemIndicator>(p => p.Add(c => c.Entry, entry with { })
+            .Add(c => c.SharedStatusOwner, true));
+        expired.FindAll(indicator).ShouldBeEmpty();
+        time.Timers.ShouldHaveSingleItem();
+
+        var standalone = context.Render<FcNewItemIndicator>(p => p.Add(c => c.Entry, entry with { MessageId = "standalone" })
+            .Add(c => c.SharedStatusOwner, true));
+        standalone.FindAll(indicator).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void Snapshot_DelayedTimerCreation_RetainsFullScheduledLifetime() {
+        RecordingTimerTimeProvider time = new(false);
+        time.BeforeCreate = () => time.Timestamp += TimeSpan.FromSeconds(11).Ticks;
+        using NewItemIndicatorStateService state = new(time);
+        NewItemIndicatorEntry entry = new("view-1", "counter-1", "message-1", time.GetUtcNow());
+        state.Add(entry);
+
+        time.Timestamp += TimeSpan.FromSeconds(10).Ticks - 1;
+        state.Snapshot(entry.ViewKey).ShouldBe([entry]);
+        time.Timestamp++;
+        state.Snapshot(entry.ViewKey).ShouldBeEmpty();
     }
 
     /// <summary>Source time remains provenance and does not sort or expire indicators.</summary>
@@ -651,6 +743,21 @@ public sealed class FcNewItemIndicatorTests : LayoutComponentTestBase {
         Should.Throw<ArgumentException>(() => sut.Clear(" "));
     }
 
+    private static BunitContext CreateEntryIndicatorContext(
+        TimeProvider time, IUserContextAccessor scope, NewItemIndicatorStateService state) {
+        BunitContext context = new();
+        context.JSInterop.Mode = JSRuntimeMode.Loose;
+        _ = context.Services.AddLogging();
+        _ = context.Services.AddLocalization();
+        _ = context.Services.AddFluentUIComponents();
+        _ = context.Services.AddSingleton<TimeProvider>(time);
+        _ = context.Services.AddSingleton<IUserContextAccessor>(scope);
+        _ = context.Services.AddSingleton<INewItemIndicatorStateService>(state);
+        _ = context.Services.AddScoped<FreshRowAnnouncementLedger>();
+        _ = context.Services.AddSingleton(Substitute.For<ISurfaceAnnouncementCoordinator>());
+        return context;
+    }
+
     private static NewItemIndicatorStateService CreateScopedState(
         TimeProvider time,
         IUserContextAccessor accessor) =>
@@ -665,6 +772,12 @@ public sealed class FcNewItemIndicatorTests : LayoutComponentTestBase {
 
         /// <summary>The controllable clock; entries stamped from this provider stay deterministic.</summary>
         public DateTimeOffset UtcNow { get; set; } = new(2026, 4, 26, 12, 0, 0, TimeSpan.Zero);
+
+        public long Timestamp { get; set; }
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Timestamp;
 
         public override DateTimeOffset GetUtcNow() => UtcNow;
 

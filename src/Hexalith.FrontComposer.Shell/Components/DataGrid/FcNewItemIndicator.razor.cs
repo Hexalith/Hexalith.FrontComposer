@@ -75,9 +75,7 @@ public partial class FcNewItemIndicator : ComponentBase, IDisposable {
             _stateSubscription = null;
             _observedEntry = Entry;
             _delivered = false;
-            _stateOwned = Entry is not null && !string.IsNullOrWhiteSpace(Entry.ViewKey)
-                && Services.GetService<INewItemIndicatorStateService>()?.Snapshot(Entry.ViewKey)
-                    .Any(entry => entry == Entry) == true;
+            _stateOwned = IsStateOwned(Entry);
             if (_stateOwned && Entry is not null)
             {
                 _stateSubscription = Services.GetRequiredService<INewItemIndicatorStateService>()
@@ -128,6 +126,13 @@ public partial class FcNewItemIndicator : ComponentBase, IDisposable {
             CancelAnnouncement();
         }
     }
+
+    private bool IsStateOwned(NewItemIndicatorEntry? entry)
+        => entry is not null && !string.IsNullOrWhiteSpace(entry.ViewKey)
+            && Services.GetService<INewItemIndicatorStateService>() is { } state
+            && (state is NewItemIndicatorStateService builtIn
+                ? builtIn.IsTracking(entry)
+                : state.Snapshot(entry.ViewKey).Any(candidate => candidate == entry));
 
     private bool IsEligibleEntry(NewItemIndicatorEntry? entry) => entry is not null && Ledger.IsOriginatingScope(entry)
         && (_stateOwned
