@@ -13,12 +13,22 @@ public partial class FcPendingCommandSummary : ComponentBase, IDisposable {
     [Inject]
     private IStringLocalizer<FcShellResources> Localizer { get; set; } = default!;
 
-    /// <summary>Optional auto-source seam — when <see cref="Entries"/> is empty the component pulls a snapshot from the registered pending-command state service.</summary>
     [Inject]
     private IPendingCommandStateService? PendingCommandState { get; set; }
 
+    /// <summary>
+    /// Entries to summarize. An empty list falls back to the scoped state service when
+    /// <see cref="UseSnapshotWhenEntriesEmpty"/> is enabled.
+    /// </summary>
     [Parameter]
     public IReadOnlyList<PendingCommandEntry> Entries { get; set; } = [];
+
+    /// <summary>
+    /// Whether an empty list selects the scoped service snapshot when available. Defaults to
+    /// <see langword="true"/>. Set to <see langword="false"/> to render only <see cref="Entries"/>.
+    /// </summary>
+    [Parameter]
+    public bool UseSnapshotWhenEntriesEmpty { get; set; } = true;
 
     [Parameter]
     public int MaxDetails { get; set; } = 5;
@@ -26,7 +36,7 @@ public partial class FcPendingCommandSummary : ComponentBase, IDisposable {
     private bool _disposed;
 
     private IReadOnlyList<PendingCommandEntry> EffectiveEntries =>
-        Entries.Count > 0 || PendingCommandState is null
+        Entries.Count > 0 || !UseSnapshotWhenEntriesEmpty || PendingCommandState is null
             ? Entries
             : PendingCommandState.Snapshot();
 

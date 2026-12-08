@@ -50,8 +50,16 @@ The tables describe the public component parameters. Injected services and inter
 
 | Parameter | Type | Contract |
 |---|---|---|
-| `Entries` | `IReadOnlyList<PendingCommandEntry>` | Pending-command entries; an empty list uses the registered scoped service snapshot when available. |
+| `Entries` | `IReadOnlyList<PendingCommandEntry>` | Pending-command entries. By default an empty list uses the registered scoped service snapshot when available. |
+| `UseSnapshotWhenEntriesEmpty` | `bool` | Defaults to `true`. Set to `false` to render only the supplied entries, including no summary when the list is empty. |
 | `MaxDetails` | `int` | Maximum visible details; defaults to 5 and nonpositive values fall back to 5. |
+
+Use the opt-out when the caller owns the list, for example when displaying only
+entries that match an adopter's filter.
+
+```razor
+<FcPendingCommandSummary Entries="@FilteredEntries" UseSnapshotWhenEntriesEmpty="false" />
+```
 
 ### `FcAuthorizedCommandRegion`
 

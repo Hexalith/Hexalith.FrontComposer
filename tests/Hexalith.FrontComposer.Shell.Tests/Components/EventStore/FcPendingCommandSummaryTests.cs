@@ -54,18 +54,33 @@ public sealed class FcPendingCommandSummaryTests : LayoutComponentTestBase {
         cut.Find("fluent-message-bar").GetAttribute("aria-live").ShouldBe("off");
     }
 
-    [Fact]
-    public void SnapshotSourceIncludesPendingEntriesWhenEntriesParameterIsEmpty() {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SnapshotSourceIncludesPendingEntriesWhenEntriesParameterIsEmpty(bool supplyEmptyEntries) {
         IPendingCommandStateService state = Services.GetRequiredService<IPendingCommandStateService>();
         _ = state.Register(new PendingCommandRegistration(
             CorrelationId: "01H00000000000000000000000",
             MessageId: "01H00000000000000000000001",
             CommandTypeName: "Counter.Increment"));
 
-        IRenderedComponent<FcPendingCommandSummary> cut = Render<FcPendingCommandSummary>();
+        PendingCommandEntry[] emptyEntries = Array.Empty<PendingCommandEntry>();
+        IRenderedComponent<FcPendingCommandSummary> cut = supplyEmptyEntries
+            ? Render<FcPendingCommandSummary>(p => p.Add(c => c.Entries, emptyEntries))
+            : Render<FcPendingCommandSummary>();
 
         cut.Markup.ShouldContain("Increment is still pending");
         cut.Markup.ShouldContain("aria-live=\"off\"");
+
+        cut.Render(p => p.Add(c => c.UseSnapshotWhenEntriesEmpty, false));
+        cut.FindAll(".fc-pending-command-summary").ShouldBeEmpty();
+
+        PendingCommandEntry[] callerEntries = [Entry("caller", PendingCommandStatus.Pending) with {
+            CommandTypeName = "Orders.PlaceOrder",
+        }];
+        cut.Render(p => p.Add(c => c.Entries, callerEntries));
+        cut.Markup.ShouldContain("PlaceOrder is still pending");
+        cut.Markup.ShouldNotContain("Increment is still pending");
     }
 
     [Fact]
