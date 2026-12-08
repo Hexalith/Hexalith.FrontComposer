@@ -5134,7 +5134,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 12-2-mcp-ledger-closure-and-contract-snapshot-decisions (2026-05-15)"), 2026-08-27
 location: n/a
 reason: **W7 — AC18 / D13: 8 accepted-constraint rows have team-level `Decision owner: MCP v1.x contract-hardening owner`:** L10 forbids generic / team-only owners. Each of the 8 rows needs a named release artifact / story decision. Owner: Story 12.2.1 follow-up.
-status: open
+status: done 2026-12-08
+resolution: Mapped the eight team-only entries to concrete story and successor decision artifacts in the [decision-owner lookup](story-12-2-mcp-decision-owners.md), without changing historical dispositions or current successor states.
 decision: 2026-08-27 Implement the change — Implement the behavior requested by DW-1442, update affected contracts and consumers, and add focused regression evidence.
 
 ### DW-1443: Archived
