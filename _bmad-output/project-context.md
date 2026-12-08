@@ -231,12 +231,17 @@ _This file contains critical rules and patterns that AI agents must follow when 
 - **`DiffEngine_Disabled=true` is REQUIRED** when running tests — otherwise a Verify snapshot
   mismatch launches a diff tool and hangs CI/local runs
 - **Trait categories:** `Governance`, `GovernanceBuild`, `Contract`, `Performance`, `e2e-palette`,
-  `NightlyProperty`, `Quarantined`. CI runs Governance, GovernanceBuild, and the default lane as
-  **blocking**; `e2e-palette`, `Performance`, `NightlyProperty`, and `Quarantined` are
-  advisory/warning-only in `.github/workflows/quality.yml` (authoritative high-count
-  `NightlyProperty` verification runs in `.github/workflows/mutation-property-nightly.yml`).
-  Release prepare-candidate `phase_tests()` uses the same five native Gate 3a `--filter-not-trait`
-  exclusions (GovernanceBuild, Performance, e2e-palette, NightlyProperty, and Quarantined)
+  `NightlyProperty`, `Quarantined`. CI runs Governance (`Gate 2b`), GovernanceBuild (`Gate 2b`), and
+  the default unit/bUnit lane (`Gate 3a`) as **blocking**; Gate 3a excludes `Category=Governance`
+  (already run authoritatively in Gate 2b) alongside `GovernanceBuild`, `Performance`, `e2e-palette`,
+  `NightlyProperty`, and `Quarantined` across the 7 default unit/bUnit test modules (excluding
+  `Shell.Tests.Bench`, which contains only `Performance` and `Governance` tests).
+  `e2e-palette`, `Performance`, `NightlyProperty`, and `Quarantined` are advisory/warning-only in
+  `.github/workflows/quality.yml` (authoritative high-count `NightlyProperty` verification runs in
+  `.github/workflows/mutation-property-nightly.yml`). Release prepare-candidate `phase_tests()`
+  keeps its five native `--filter-not-trait` exclusions (`GovernanceBuild`, `Performance`,
+  `e2e-palette`, `NightlyProperty`, and `Quarantined`) so Governance still executes during release
+  preparation.
 - **Naming:** test files are **plural `{Class}Tests.cs`** (matches Tenants, not Commons' singular);
   methods are three-part **`Subject_Scenario_Expectation`**
 - **Generator tests** go through `CompilationHelper.CreateCompilation()`; **Blazor component tests**

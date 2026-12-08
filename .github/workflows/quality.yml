@@ -333,16 +333,18 @@ jobs:
       # Shell.Tests / SourceTools.Tests advisory and quarantine traits stay excluded from the
       # blocking gate.
       #
-      # Story 3-7 D6 / DW-1799: Gate 3 is split into blocking default plus advisory trait lanes:
-      #   - Gate 3a (default): blocking; excludes GovernanceBuild, Performance, e2e-palette,
-      #     NightlyProperty, and Quarantined traits.
+      # Story 3-7 D6 / DW-1799 / DW-1789: Gate 3 is split into blocking default plus advisory trait lanes:
+      #   - Gate 3a (default): blocking; runs the seven default unit/bUnit test modules and excludes
+      #     Governance (already gated authoritatively in Gate 2b), GovernanceBuild, Performance,
+      #     e2e-palette, NightlyProperty, and Quarantined traits. (`Shell.Tests.Bench` contains only
+      #     Performance and Governance tests, covered by Gate 3c / nightly.yml and Gate 2b respectively.)
       #   - Gate 3b (palette): advisory; selects the Category=e2e-palette trait (Story 3-7 T1 — bUnit-level flow gate).
       #   - Gate 3c (perf bench): advisory; selects the Category=Performance trait (Story 1-8 + Story 3-7 T2 BDN bench).
       #   - Gate 3d (quarantine): advisory; selects the Category=Quarantined trait (warning-only).
       #   - Gate 3e (nightly property): advisory; selects the Category=NightlyProperty trait
       #     (authoritative high-count nightly verification runs in mutation-property-nightly.yml).
       # Palette, performance, quarantine, and nightly-property lanes remain advisory in quality.yml;
-      # governance and default unit/bUnit lanes above are blocking.
+      # governance (Gate 2b) and default unit/bUnit (Gate 3a) lanes are blocking without duplicating Governance.
       # Repair pass for an open runner-side defect: since 2026-08-11 the Gate 2 output has
       # intermittently reached the test lanes with a random copy-local package assembly absent
       # from a test project's bin (observed: OpenIdConnect, xunit.v3.assert,
@@ -359,19 +361,20 @@ jobs:
           # DIVERGENCE 2: FrontComposer has 16+ Verify .verified.txt snapshot files.
           # Without this env var, a snapshot mismatch launches a diff tool and hangs the CI runner.
           DiffEngine_Disabled: true
-        # SDK 11 adds merged artifacts; retain one complete report per module
-        # for the existing strict TRX and coverage inventory checks.
-        run: dotnet test Hexalith.FrontComposer.slnx --configuration Release --no-build --filter-not-trait "Category=GovernanceBuild" --filter-not-trait "Category=Performance" --filter-not-trait "Category=e2e-palette" --filter-not-trait "Category=NightlyProperty" --filter-not-trait "Category=Quarantined" --results-directory ./TestResults/default --report-xunit-trx --coverage --coverage-output-format cobertura --no-artifact-post-processing
+        # SDK 11 adds merged artifacts; retain one complete report per default unit/bUnit test module
+        # (excluding Shell.Tests.Bench, which contains only Performance and Governance tests)
+        # for the strict TRX and coverage inventory checks. Governance runs authoritatively in Gate 2b.
+        run: dotnet test --test-modules "tests/Hexalith.FrontComposer.*.Tests/bin/Release/*/Hexalith.FrontComposer.*.Tests.dll" --filter-not-trait "Category=Governance" --filter-not-trait "Category=GovernanceBuild" --filter-not-trait "Category=Performance" --filter-not-trait "Category=e2e-palette" --filter-not-trait "Category=NightlyProperty" --filter-not-trait "Category=Quarantined" --results-directory ./TestResults/default --report-xunit-trx --coverage --coverage-output-format cobertura --no-artifact-post-processing
 
       - name: 'Gate 3a: Verify default MTP evidence'
         run: >-
           python3 .github/scripts/ci_governance.py validate-mtp-evidence
           --results-dir ./TestResults/default
-          --expected-trx-files 8
+          --expected-trx-files 7
           --require-tests
           --require-distinct-modules
           --coverage-dir ./TestResults/default
-          --expected-coverage-files 8
+          --expected-coverage-files 7
 
       - name: 'Gate 3b: Palette E2E (e2e-palette lane)'
         continue-on-error: true

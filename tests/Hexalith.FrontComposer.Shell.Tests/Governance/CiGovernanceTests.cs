@@ -271,14 +271,16 @@ public sealed class CiGovernanceTests {
         string orchestrator = File.ReadAllText(Path.Combine(root, "eng/release_prepublish.py"));
 
         string defaultLane = ExtractNamedStep(quality, "Gate 3a: Unit + bUnit (default lane)");
-        foreach (string trait in new[] { "GovernanceBuild", "Performance", "e2e-palette", "NightlyProperty", "Quarantined" }) {
+        foreach (string trait in new[] { "Governance", "GovernanceBuild", "Performance", "e2e-palette", "NightlyProperty", "Quarantined" }) {
             defaultLane.ShouldContain($"--filter-not-trait \"Category={trait}\"");
         }
+        defaultLane.ShouldContain("--test-modules \"tests/Hexalith.FrontComposer.*.Tests/bin/Release/*/Hexalith.FrontComposer.*.Tests.dll\"");
         defaultLane.ShouldContain("--report-xunit-trx");
         defaultLane.ShouldContain("--coverage --coverage-output-format cobertura");
         defaultLane.ShouldContain("--results-directory ./TestResults/default");
         defaultLane.ShouldNotContain("--report-xunit-trx-filename");
         defaultLane.ShouldNotContain("--coverage-output ");
+        defaultLane.ShouldNotContain("--ignore-exit-code");
         defaultLane.ShouldNotContain("continue-on-error: true");
 
         string governanceLane = ExtractNamedStep(quality, "Gate 2b: Infrastructure governance and telemetry contracts");
@@ -386,6 +388,66 @@ public sealed class CiGovernanceTests {
         developmentGuide.ShouldContain("nightly property (`NightlyProperty`), and quarantine (`Quarantined`) lanes are advisory");
         projectContext.ShouldContain("`e2e-palette`, `Performance`, `NightlyProperty`, and `Quarantined` are");
         projectContext.ShouldContain("advisory/warning-only");
+    }
+
+    [Fact]
+    public void Gate3aDefaultLane_ExcludesGovernanceWhileGate2bRemainsAuthoritativeBlockingLane() {
+        // DW-1789: Gate 2b is the authoritative blocking Governance lane in quality.yml (covering
+        // both ordinary Category=Governance and isolated Category=GovernanceBuild proofs). Gate 3a
+        // must exclude Category=Governance to prevent duplicate Governance execution while keeping
+        // strict 7-module MTP evidence (Shell.Tests.Bench contains only Performance and Governance
+        // tests) and keeping release_prepublish.py's standalone phase_tests() running Governance.
+        string root = RepositoryRoot();
+        string quality = StripYamlComments(File.ReadAllText(Path.Combine(root, ".github/workflows/quality.yml")));
+        string orchestrator = File.ReadAllText(Path.Combine(root, "eng/release_prepublish.py"));
+
+        string buildJob = ExtractJobBlock(quality, "build-and-test");
+        buildJob.ShouldNotBeNullOrEmpty();
+
+        string governanceLane = ExtractNamedStep(buildJob, "Gate 2b: Infrastructure governance and telemetry contracts");
+        governanceLane.ShouldContain("--configuration Release --no-build");
+        governanceLane.ShouldContain("--filter-trait \"Category=Governance\"");
+        governanceLane.ShouldContain("--filter-not-trait \"Category=GovernanceBuild\"");
+        governanceLane.ShouldContain("--results-directory ./TestResults/governance --report-xunit-trx");
+        governanceLane.ShouldNotContain("continue-on-error: true");
+        governanceLane.ShouldNotContain("\n        if:");
+
+        string governanceEvidence = ExtractNamedStep(buildJob, "Gate 2b: Verify Governance MTP evidence");
+        governanceEvidence.ShouldContain("ci_governance.py validate-mtp-evidence");
+        governanceEvidence.ShouldContain("--results-dir ./TestResults/governance");
+        governanceEvidence.ShouldContain("--minimum-trx-files 1");
+        governanceEvidence.ShouldContain("--require-tests");
+        governanceEvidence.ShouldNotContain("continue-on-error: true");
+        governanceEvidence.ShouldNotContain("\n        if:");
+
+        string analyzerBuildLane = ExtractNamedStep(buildJob, "Gate 2b: Analyzer governance build proofs");
+        analyzerBuildLane.ShouldContain("--filter-trait \"Category=GovernanceBuild\"");
+        analyzerBuildLane.ShouldNotContain("continue-on-error: true");
+        analyzerBuildLane.ShouldNotContain("\n        if:");
+
+        string defaultLane = ExtractNamedStep(buildJob, "Gate 3a: Unit + bUnit (default lane)");
+        defaultLane.ShouldContain("--test-modules \"tests/Hexalith.FrontComposer.*.Tests/bin/Release/*/Hexalith.FrontComposer.*.Tests.dll\"");
+        defaultLane.ShouldContain("--filter-not-trait \"Category=Governance\"");
+        defaultLane.ShouldContain("--filter-not-trait \"Category=GovernanceBuild\"");
+        defaultLane.ShouldContain("--results-directory ./TestResults/default");
+        defaultLane.ShouldContain("--no-artifact-post-processing");
+        defaultLane.ShouldNotContain("--ignore-exit-code");
+        defaultLane.ShouldNotContain("continue-on-error: true");
+        defaultLane.ShouldNotContain("\n        if:");
+
+        string defaultEvidence = ExtractNamedStep(buildJob, "Gate 3a: Verify default MTP evidence");
+        defaultEvidence.ShouldContain("--results-dir ./TestResults/default");
+        defaultEvidence.ShouldContain("--expected-trx-files 7");
+        defaultEvidence.ShouldContain("--require-tests");
+        defaultEvidence.ShouldContain("--require-distinct-modules");
+        defaultEvidence.ShouldContain("--coverage-dir ./TestResults/default");
+        defaultEvidence.ShouldContain("--expected-coverage-files 7");
+        defaultEvidence.ShouldNotContain("continue-on-error: true");
+        defaultEvidence.ShouldNotContain("\n        if:");
+
+        buildJob.IndexOf("Gate 2b: Infrastructure governance and telemetry contracts", StringComparison.Ordinal)
+            .ShouldBeLessThan(buildJob.IndexOf("Gate 3a: Unit + bUnit (default lane)", StringComparison.Ordinal));
+        orchestrator.ShouldNotContain("\"--filter-not-trait\", \"Category=Governance\",");
     }
 
     [Fact]
@@ -935,11 +997,11 @@ public sealed class CiGovernanceTests {
 
         string defaultEvidence = ExtractNamedStep(quality, "Gate 3a: Verify default MTP evidence");
         defaultEvidence.ShouldContain("--results-dir ./TestResults/default");
-        defaultEvidence.ShouldContain("--expected-trx-files 8");
+        defaultEvidence.ShouldContain("--expected-trx-files 7");
         defaultEvidence.ShouldContain("--require-tests");
         defaultEvidence.ShouldContain("--require-distinct-modules");
         defaultEvidence.ShouldContain("--coverage-dir ./TestResults/default");
-        defaultEvidence.ShouldContain("--expected-coverage-files 8");
+        defaultEvidence.ShouldContain("--expected-coverage-files 7");
         defaultEvidence.ShouldNotContain("continue-on-error: true");
 
         string trxUpload = ExtractNamedStep(quality, "Upload test results");

@@ -35,8 +35,10 @@ DiffEngine_Disabled=true dotnet test --project tests/Hexalith.FrontComposer.Shel
 `global.json` selects Microsoft.Testing.Platform, while `tests/Directory.Build.props` supplies its
 coverage extension. Use native `--filter-trait` / `--filter-not-trait`, `--report-xunit-trx`, and
 `--coverage` arguments; VSTest `--filter`, `--logger`, and `--collect` forms are not this repository's
-runner contract. Quality expects eight distinct module TRX files and eight non-empty Cobertura files
-from the solution default lane, with a nonzero aggregate test total.
+runner contract. Quality Gate 3a expects seven distinct default-module TRX files and seven non-empty
+Cobertura files (excluding `Category=Governance`, which runs authoritatively in Gate 2b, and
+`Shell.Tests.Bench`, which contains only `Performance` and `Governance` tests), with a nonzero
+aggregate test total.
 
 ### CI Quarantine Governance
 
@@ -57,7 +59,7 @@ python .github/scripts/ci_governance.py summarize-quarantine --results-dir ./Tes
 python .github/scripts/ci_governance.py validate-quarantine-metadata --root .
 ```
 
-The `e2e-palette`, `Performance`, `NightlyProperty`, and `Quarantined` lanes are advisory (`continue-on-error: true`) in `.github/workflows/quality.yml` and excluded from blocking CI and release default lanes. Authoritative high-count `NightlyProperty` verification runs in `.github/workflows/mutation-property-nightly.yml`.
+The `e2e-palette`, `Performance`, `NightlyProperty`, and `Quarantined` lanes are advisory (`continue-on-error: true`) in `.github/workflows/quality.yml` and excluded from blocking CI and release default lanes. Authoritative high-count `NightlyProperty` verification runs in `.github/workflows/mutation-property-nightly.yml`. In `.github/workflows/quality.yml`, `Gate 2b` is the authoritative blocking lane for `Category=Governance` and `Category=GovernanceBuild`, and `Gate 3a` excludes `Category=Governance` across the seven default unit/bUnit modules to avoid duplicate Governance execution.
 
 For Shell chrome or visual stories, the verification record must name the Shell Fluent governance lane,
 including `FluentConformanceTests.Shell_chrome_styles_never_use_accent_as_surface_background`, so the
