@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import pathlib
 import shutil
@@ -12,6 +13,7 @@ import tempfile
 import types
 import unittest
 import zipfile
+from contextlib import ExitStack
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -339,6 +341,122 @@ class ReleasePrepublishTests(unittest.TestCase):
 
         staged = self.root / "release-evidence/dependency-release-source.json"
         self.assertEqual(handoff.read_bytes(), staged.read_bytes())
+
+    def test_prepare_checksums_the_exact_fallback_explanation_selected_for_publication(self) -> None:
+        asset_config = json.loads((ROOT / ".releaserc.json").read_text(encoding="utf-8"))
+        assets = next(options["assets"] for plugin, options in asset_config["plugins"]
+                      if plugin == "@semantic-release/github")
+        path = "release-evidence/attestation-unavailable.md"
+        self.assertEqual(1, assets.count(path))
+        generated_digests = []
+
+        def run_phase(phase: str, cmd: list[str], **_kwargs) -> subprocess.CompletedProcess:
+            if phase == "checksums":
+                result = subprocess.run(
+                    [sys.executable, str(ROOT / cmd[1]), *cmd[2:]],
+                    cwd=self.root, capture_output=True, text=True, check=True,
+                )
+                generated_digests.append(json.loads((self.root / "release-evidence/checksums.json").read_text())["files"])
+                return result
+            if phase == "classify" and cmd[2] == "fallback-digest":
+                pathlib.Path(cmd[cmd.index("--output") + 1]).write_text(
+                    json.dumps({"digest_sha256": "a" * 64}), encoding="utf-8",
+                )
+            return subprocess.CompletedProcess(cmd, 0)
+
+        for non_publishing, status, expected in (
+            (False, "approved-unsupported", b"This document is not approval."),
+            (True, "approved-unsupported", b"publish_authorized=false"),
+            (False, "attested", None),
+        ):
+            with self.subTest(non_publishing=non_publishing, status=status), ExitStack() as stack:
+                stack.enter_context(mock.patch.dict(prepublish.os.environ, {
+                    "RELEASE_ATTESTATION_STATUS": status,
+                    "RELEASE_ATTESTATION_FALLBACK_FINGERPRINTS_SHA256": "b" * 64,
+                    "GITHUB_SHA": "a" * 40,
+                    "GITHUB_RUN_ID": "42",
+                    "GITHUB_RUN_ATTEMPT": "3",
+                }, clear=True))
+                for phase in ("release_policy", "build", "pack", "inventory", "tests",
+                              "consumer_validation", "sbom_and_symbols", "benchmark", "manifest"):
+                    stack.enter_context(mock.patch.object(prepublish, f"phase_{phase}"))
+                stack.enter_context(mock.patch.object(prepublish, "run", side_effect=run_phase))
+                result = prepublish.cmd_prepare(types.SimpleNamespace(
+                    version=self.version, non_publishing=non_publishing,
+                ))
+                self.assertEqual(0, result)
+                self.assertEqual(0, prepublish.cmd_bundle(types.SimpleNamespace(version=self.version)))
+                descriptor = prepublish._validate_candidate_descriptor(self.root, self.version)
+                bound = {row["path"]: row["sha256"] for row in descriptor["files"]}
+                index = "release-evidence/checksums.json"
+                self.assertEqual(hashlib.sha256((self.root / index).read_bytes()).hexdigest(), bound[index])
+                recorded = [row for row in generated_digests[-1] if row["path"] == path]
+                note = self.root / path
+                if expected is None:
+                    self.assertFalse(note.exists())
+                    self.assertEqual([], recorded)
+                    self.assertNotIn(path, bound)
+                else:
+                    published_bytes = note.read_bytes()
+                    self.assertIn(expected, published_bytes)
+                    digest = hashlib.sha256(published_bytes).hexdigest()
+                    # Reconciliation compares the downloaded asset with this exact inventory row.
+                    self.assertEqual([{"path": path, "sha256": digest}], recorded)
+                    self.assertEqual(digest, bound[path])
+                    note.write_bytes(b"changed after bundling")
+                    with self.assertRaisesRegex(prepublish.PhaseFailure, "prepared-candidate byte mismatch"):
+                        prepublish._validate_candidate_descriptor(self.root, self.version)
+
+    def test_restored_fallback_explanation_must_have_one_matching_checksum(self) -> None:
+        path = "release-evidence/attestation-unavailable.md"
+        note = self.root / path
+        contents = b"Attestation unavailable; release owner approval is separate.\n"
+        row = {"path": path, "sha256": hashlib.sha256(contents).hexdigest()}
+        readiness = note.parent / "release-readiness.json"
+        readiness.write_text('{"classification":"fallback-approved","publish_authorized":true}', encoding="utf-8")
+        args = types.SimpleNamespace(version=self.version)
+        cases = (
+            ("exact bytes", contents, [row], True),
+            ("missing note", None, [row], False),
+            ("changed note", b"tampered", [row], False),
+            ("missing checksum", contents, [], False),
+            ("duplicate checksum", contents, [row, row], False),
+        )
+        with (
+            mock.patch.object(prepublish, "_validate_candidate_descriptor"),
+            mock.patch.object(prepublish, "run", return_value=subprocess.CompletedProcess([], 0)),
+            mock.patch.object(prepublish, "_record_incident") as incident,
+        ):
+            for label, payload, rows, accepted in cases:
+                with self.subTest(label=label):
+                    incident.reset_mock()
+                    note.unlink(missing_ok=True)
+                    if payload is not None:
+                        note.write_bytes(payload)
+                    (note.parent / "checksums.json").write_text(json.dumps({"files": rows}), encoding="utf-8")
+                    if accepted:
+                        self.assertEqual(0, prepublish.cmd_verify_prepared(args))
+                        incident.assert_not_called()
+                    else:
+                        with self.assertRaisesRegex(prepublish.PhaseFailure, "fallback explanation"):
+                            prepublish.cmd_verify_prepared(args)
+                        incident.assert_called_once_with("post-seal-verification", self.root)
+
+    def test_publish_refuses_fallback_when_the_explanation_asset_is_missing(self) -> None:
+        (self.root / "release-evidence/release-readiness.json").write_text(
+            '{"classification":"fallback-approved","publish_authorized":true}', encoding="utf-8",
+        )
+        (self.root / "release-evidence/checksums.json").write_text('{"files":[]}', encoding="utf-8")
+        with (
+            mock.patch.dict(prepublish.os.environ, {"NUGET_API_KEY": "fixture-push-key"}),
+            mock.patch.object(prepublish, "run", return_value=subprocess.CompletedProcess([], 0)),
+            mock.patch.object(prepublish, "_record_incident") as incident,
+            mock.patch.object(prepublish.subprocess, "run") as push,
+        ):
+            with self.assertRaisesRegex(prepublish.PhaseFailure, "fallback explanation"):
+                prepublish.cmd_publish(types.SimpleNamespace(version=self.version))
+            incident.assert_called_once_with("post-seal-verification", self.root)
+            push.assert_not_called()
 
     def test_production_classification_forwards_the_exact_owner_fallback_digest(self) -> None:
         approved = "a" * 64

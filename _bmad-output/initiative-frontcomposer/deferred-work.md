@@ -7209,7 +7209,8 @@ origin: migrated from legacy ledger ("Deferred from: remove-author-signing-requi
 location: eng/release_prepublish.py
 source_spec: `_bmad-output/implementation-artifacts/spec-remove-author-signing-requirement.md`
 reason: summary: Publish and checksum the attestation-unavailable fallback explanation as durable GitHub Release evidence. evidence: `eng/release_prepublish.py` creates `release-evidence/attestation-unavailable.md`, but the pre-existing checksum list, Semantic Release asset globs, and verifier required-asset list omit it. The omission predates the signing removal.
-status: open
+status: done 2026-12-08
+resolution: Fallback explanations are hash-bound in the prepared candidate, published as exact release assets, and checked before any push.
 
 ### DW-1739: Guarantee a typed partial-publication incident when downloaded manifest verification or reconciliation JSON parsing fails.
 

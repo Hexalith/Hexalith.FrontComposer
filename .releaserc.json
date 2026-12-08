@@ -29,7 +29,8 @@
           "nupkgs/*.nupkg",
           "nupkgs/*.snupkg",
           "release-evidence/*.json",
-          "release-evidence/*.txt"
+          "release-evidence/*.txt",
+          "release-evidence/attestation-unavailable.md"
         ]
       }
     ]

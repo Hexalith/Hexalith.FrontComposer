@@ -69,6 +69,7 @@ from release_compatibility import (
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 EVIDENCE_DIR = pathlib.Path("release-evidence")
+FALLBACK_EXPLANATION = EVIDENCE_DIR / "attestation-unavailable.md"
 NUPKGS_DIR = pathlib.Path("nupkgs")
 TEST_RESULTS_DIR = pathlib.Path("TestResults")
 INVENTORY_FILE = pathlib.Path("eng/release-package-inventory.json")
@@ -462,6 +463,7 @@ def phase_checksums() -> None:
         "release-evidence/dependency-release-source.json",
         "release-evidence/consumer-validation.json",
         "release-evidence/benchmark-summary.json",
+        FALLBACK_EXPLANATION.as_posix(),
     ):
         cmd.extend(["--pattern", pattern])
     cmd.extend(["--output", str(EVIDENCE_DIR / "checksums.json")])
@@ -549,15 +551,6 @@ def _validation_fallback_args() -> list[str]:
         os.unlink(digest_name)
     if not _SHA256_RE.fullmatch(digest):
         raise PhaseFailure("classify", "fallback-digest did not produce a well-formed sha256 digest")
-    evidence_doc = REPO_ROOT / EVIDENCE_DIR / "attestation-unavailable.md"
-    evidence_doc.write_text(
-        "# Attestation unavailable — local non-publishing validation\n\n"
-        "This record is produced by `release_prepublish.py prepare --non-publishing` to\n"
-        "exercise the AC18 sealed-fallback machinery locally. It is NOT a Release Owner\n"
-        "approval and cannot authorize publication (local-candidate context;\n"
-        "`publish_authorized=false`). Real releases require the upstream governed\n"
-        "attestation bundle or the Release Owner-sealed fallback variables.\n",
-        encoding="utf-8", newline="\n")
     now = _dt.datetime.now(_dt.timezone.utc)
     return [
         "--fallback-approver", "local-validation (non-publishing; not a Release Owner approval)",
@@ -647,6 +640,27 @@ def _require_publishable_version(phase: str, version: str) -> None:
         raise PhaseFailure(phase, "AD-19 publication forbids SemVer build metadata; use a version without '+'")
 
 
+def _stage_fallback_explanation(non_publishing: bool) -> None:
+    """Write the final explanation before its bytes enter the checksum inventory."""
+    if non_publishing:
+        explanation = (
+            "# Attestation unavailable — local non-publishing validation\n\n"
+            "This record is produced by `release_prepublish.py prepare --non-publishing` to\n"
+            "exercise the AC18 sealed-fallback machinery locally. It is NOT a Release Owner\n"
+            "approval and cannot authorize publication (local-candidate context;\n"
+            "`publish_authorized=false`). Real releases require the upstream governed\n"
+            "attestation bundle or the Release Owner-sealed fallback variables.\n"
+        )
+    else:
+        explanation = (
+            "# Attestation unavailable\n\n"
+            "The current NuGet release path does not emit a supported platform attestation bundle.\n"
+            "Publication therefore requires the separately sealed, time-limited Release Owner fallback\n"
+            "record validated by the release evidence classifier. This document is not approval.\n"
+        )
+    (REPO_ROOT / FALLBACK_EXPLANATION).write_text(explanation, encoding="utf-8", newline="\n")
+
+
 def cmd_prepare(args: argparse.Namespace) -> int:
     if not args.non_publishing:
         _require_publishable_version("compatibility-policy", args.version)
@@ -668,14 +682,7 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     (REPO_ROOT / EVIDENCE_DIR).mkdir(parents=True, exist_ok=True)
     _stage_dependency_source_evidence()
     if os.environ.get("RELEASE_ATTESTATION_STATUS", "approved-unsupported") == "approved-unsupported":
-        (REPO_ROOT / EVIDENCE_DIR / "attestation-unavailable.md").write_text(
-            "# Attestation unavailable\n\n"
-            "The current NuGet release path does not emit a supported platform attestation bundle.\n"
-            "Publication therefore requires the separately sealed, time-limited Release Owner fallback\n"
-            "record validated by the release evidence classifier. This document is not approval.\n",
-            encoding="utf-8",
-            newline="\n",
-        )
+        _stage_fallback_explanation(args.non_publishing)
     tag = f"v{args.version}"
     phase_build(args.version)
     phase_pack(args.version)
@@ -821,6 +828,8 @@ def cmd_verify_prepared(args: argparse.Namespace) -> int:
     readiness = read_json(EVIDENCE_DIR / "release-readiness.json")
     if readiness.get("publish_authorized") is not True or readiness.get("classification") not in {"ready", "fallback-approved"}:
         raise PhaseFailure("prepared-verify", "restored release readiness is not publish-authorized")
+    if readiness.get("classification") == "fallback-approved":
+        _verify_fallback_explanation(REPO_ROOT, "prepared-verify")
     return 0
 
 
@@ -859,6 +868,30 @@ def _record_incident(phase: str, base: pathlib.Path | None = None) -> None:
             else {}
         )
         log("publish", f"incident record: {sanitize_paths(json.dumps(record, indent=2, sort_keys=True))}")
+
+
+def _verify_fallback_explanation(base: pathlib.Path, phase: str) -> None:
+    """Ensure fallback approval has exactly one durable checksum for the staged note."""
+    try:
+        index = read_json(base / EVIDENCE_DIR / "checksums.json")
+        rows = index.get("files") if isinstance(index, dict) else None
+        recorded = [
+            row.get("sha256") for row in rows
+            if isinstance(row, dict) and row.get("path") == FALLBACK_EXPLANATION.as_posix()
+        ] if isinstance(rows, list) else []
+        note = base / FALLBACK_EXPLANATION
+        if (
+            len(recorded) == 1
+            and note.is_file()
+            and not note.is_symlink()
+            and note.stat().st_size > 0
+            and sha256_file(FALLBACK_EXPLANATION, base) == recorded[0]
+        ):
+            return
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        pass
+    _record_incident("post-seal-verification", base)
+    raise PhaseFailure(phase, "fallback explanation is missing, unsealed, or does not match its checksum")
 
 
 def _confine_to_repo(package_id: str, raw_path: str, base: pathlib.Path | None = None) -> pathlib.Path:
@@ -904,6 +937,8 @@ def cmd_publish(args: argparse.Namespace) -> int:
             "publish-verify",
             f"release is not publish-authorized (classification={classification or 'missing'}); refusing to push",
         )
+    if classification == "fallback-approved":
+        _verify_fallback_explanation(base, "publish-verify")
 
     manifest = json.loads((base / EVIDENCE_DIR / "sealed-manifest.json").read_text(encoding="utf-8"))
     rows = [row for row in manifest.get("packages", []) if isinstance(row, dict)]
