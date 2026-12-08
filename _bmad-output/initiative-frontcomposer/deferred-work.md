@@ -9182,7 +9182,8 @@ archived: 2026-12-04
 
 ### DW-1984: Investigate the four lifecycle subscriber faults in the accepted Story 9.8 proof
 
-status: open
+status: done 2026-12-08
+resolution: Reproduced all four historical callback faults and isolated off-dispatcher confirmation handling. The existing renderer correction removed the faults in a one-change historical control. Added and verified a focused background confirmation regression. See the [investigation](plan-dw-1984-investigate-lifecycle-subscriber-faults.md).
 origin: Story 13.8 code review round 2, R2-A1; accepted Product limitation, 2026-10-20
 source_spec: `_bmad-output/implementation-artifacts/spec-13-8-accept-the-completed-fresh-row-live-proof.md`
 owner: FrontComposer Shell maintainer

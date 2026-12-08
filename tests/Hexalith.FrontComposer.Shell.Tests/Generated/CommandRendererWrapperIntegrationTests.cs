@@ -16,6 +16,7 @@ using Hexalith.FrontComposer.Shell.Infrastructure.Tenancy;
 using Hexalith.FrontComposer.Shell.Resources;
 using Hexalith.FrontComposer.Shell.Services.Authorization;
 using Hexalith.FrontComposer.Shell.Services.Feedback;
+using Hexalith.FrontComposer.Shell.Services.Lifecycle;
 using Hexalith.FrontComposer.Shell.State.Navigation;
 using Hexalith.FrontComposer.Shell.State.PendingCommands;
 using Hexalith.FrontComposer.Shell.State.ProjectionConnection;
@@ -442,6 +443,62 @@ public sealed class CommandRendererWrapperIntegrationTests : CommandRendererTest
             cut.Markup.ShouldContain("Submission confirmed", Case.Insensitive);
             cut.Find("form").ShouldNotBeNull();
         });
+    }
+
+    /// <summary>Verifies that a background lifecycle callback completes the form on its renderer.</summary>
+    [Fact]
+    public async Task Confirmation_FromBackground_CleansFormOnRenderer()
+    {
+        CancellationToken cancellationToken = Xunit.TestContext.Current.CancellationToken;
+        ControlledCommandService service = new();
+        Services.Replace(ServiceDescriptor.Scoped<ICommandService>(_ => service));
+        ILogger<LifecycleStateService> logger = Substitute.For<ILogger<LifecycleStateService>>();
+        logger.IsEnabled(LogLevel.Error).Returns(true);
+        Services.Replace(ServiceDescriptor.Singleton(logger));
+        await InitializeStoreAsync().ConfigureAwait(true);
+
+        ILifecycleStateService lifecycle = Services.GetRequiredService<ILifecycleStateService>();
+        IState<TwoFieldCompactCommandLifecycleState> state =
+            Services.GetRequiredService<IState<TwoFieldCompactCommandLifecycleState>>();
+        TaskCompletionSource<(bool OnRenderer, bool IsModified, bool IsDirty)> confirmation =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        EditContext? edit = null;
+        TwoFieldCompactCommandForm? form = null;
+        IRenderedComponent<TwoFieldCompactCommandForm> cut = Render<TwoFieldCompactCommandForm>(parameters => parameters
+            .Add(component => component.InitialValue, new TwoFieldCompactCommand { Name = "original", Amount = 7 })
+            .Add(component => component.OnConfirmed, () =>
+            {
+                _ = confirmation.TrySetResult((
+                    Renderer.Dispatcher.CheckAccess(),
+                    edit.ShouldNotBeNull().IsModified(),
+                    form.ShouldNotBeNull().IsDirty));
+            }));
+        form = cut.Instance;
+        edit = cut.FindComponent<EditForm>().Instance.EditContext.ShouldNotBeNull();
+        cut.Find("fluent-text-input[name='Name']").Change("edited");
+        edit.IsModified().ShouldBeTrue();
+        cut.Find("form").Submit();
+        await service.DispatchStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(true);
+        service.AllowAcknowledge.SetResult();
+        cut.WaitForAssertion(() => state.Value.State.ShouldBe(CommandLifecycleState.Acknowledged));
+        await cut.InvokeAsync(() =>
+        {
+            edit.IsModified().ShouldBeTrue();
+            form.IsDirty.ShouldBeTrue();
+        }).ConfigureAwait(true);
+        string correlationId = state.Value.CorrelationId.ShouldNotBeNull();
+
+        await Task.Run(() =>
+        {
+            Renderer.Dispatcher.CheckAccess().ShouldBeFalse();
+            lifecycle.Transition(correlationId, CommandLifecycleState.Confirmed);
+        }, cancellationToken).ConfigureAwait(true);
+
+        (await confirmation.Task.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(true))
+            .ShouldBe((OnRenderer: true, IsModified: false, IsDirty: false));
+        state.Value.State.ShouldBe(CommandLifecycleState.Confirmed);
+        cut.Instance.IsDirty.ShouldBeFalse();
+        logger.ReceivedCalls().ShouldNotContain(call => call.GetArguments().OfType<EventId>().Any(id => id.Id == 5740));
     }
 
     [Theory]
