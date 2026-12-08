@@ -43,6 +43,7 @@ Status: confirmed-stable.
 - Any-role is used when no exact-role descriptor exists.
 - Different fields do not match.
 - Duplicate different components for the same tuple fail closed: `Resolve(...)` returns `null`, the public descriptor snapshot omits the ambiguous entry, and generated default rendering wins.
+- Otherwise identical registrations with compatible contract versions resolve to one descriptor. The installed version takes precedence if registered. Otherwise, the highest registered compatible version is retained regardless of source order.
 - Invalid components fail soft: the registry logs HFC1039, ignores the descriptor, and generated default rendering wins.
 - Invalid or major-incompatible contract versions fail soft: the registry logs HFC1041, ignores the descriptor, and generated default rendering wins.
 - Minor contract drift is accepted and logged at Information level.

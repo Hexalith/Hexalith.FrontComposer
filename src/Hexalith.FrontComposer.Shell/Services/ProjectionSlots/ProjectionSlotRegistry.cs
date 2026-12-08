@@ -235,8 +235,15 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
             key,
             _ => new RegistryEntry(descriptor, Ambiguous: false),
             (_, existing) => {
-                if (existing.Descriptor == descriptor) {
-                    return existing;
+                // Both descriptors passed the version check for this key. An otherwise
+                // identical registration with compatible drift is not a competing override.
+                if (existing.Descriptor.ComponentType == descriptor.ComponentType
+                    && existing.Descriptor.FieldType == descriptor.FieldType) {
+                    int existingVersion = existing.Descriptor.ContractVersion;
+                    int incomingVersion = descriptor.ContractVersion;
+                    bool preferIncoming = existingVersion != ProjectionSlotContractVersion.Current
+                        && (incomingVersion == ProjectionSlotContractVersion.Current || incomingVersion > existingVersion);
+                    return preferIncoming ? existing with { Descriptor = descriptor } : existing;
                 }
 
                 FrontComposerWarningLog.ProjectionSlotDuplicate(

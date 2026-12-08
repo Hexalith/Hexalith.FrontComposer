@@ -293,6 +293,64 @@ public sealed class ProjectionSlotRegistryTests {
     }
 
     [Theory]
+    [InlineData(0, 1, false)]
+    [InlineData(0, 1, true)]
+    [InlineData(0, 1_000, false)]
+    [InlineData(0, 1_000, true)]
+    [InlineData(1, 1_000, false)]
+    [InlineData(1, 1_000, true)]
+    public void Register_EquivalentSlotVersions_ResolvesPreferredDescriptor(
+        int firstOffset, int secondOffset, bool reverse)
+    {
+        string field = nameof(SlotProjection.Priority);
+        ProjectionSlotDescriptor first = Descriptor(field, typeof(int), null, typeof(AnyPrioritySlot)) with
+        {
+            ContractVersion = ProjectionSlotContractVersion.Current + firstOffset,
+        };
+        ProjectionSlotDescriptor second = first with
+        {
+            ContractVersion = ProjectionSlotContractVersion.Current + secondOffset,
+        };
+        ListLogger<ProjectionSlotRegistry> logger = new();
+        ProjectionSlotRegistry registry = new(logger,
+        [
+            new ProjectionSlotDescriptorSource([reverse ? second : first]),
+            new ProjectionSlotDescriptorSource([reverse ? first : second]),
+        ]);
+
+        ProjectionSlotDescriptor expected = firstOffset == 0 ? first : second;
+        registry.Resolve(typeof(SlotProjection), null, field).ShouldBe(expected);
+        registry.Descriptors.ShouldHaveSingleItem().ShouldBe(expected);
+        logger.Entries.ShouldNotContain(static entry => entry.EventId.Name == "ProjectionSlotDuplicate");
+        if (secondOffset == 1_000)
+        {
+            logger.Entries.ShouldHaveSingleItem().EventId.Name.ShouldBe("ProjectionSlotContractVersionDrift");
+        }
+        else
+        {
+            logger.Entries.ShouldBeEmpty();
+        }
+    }
+
+    [Fact]
+    public void Register_CompatibleVersionAfterConflictingComponent_PreservesAmbiguity()
+    {
+        string field = nameof(SlotProjection.Priority);
+        ProjectionSlotDescriptor first = Descriptor(field, typeof(int), null, typeof(AnyPrioritySlot)) with
+        {
+            ContractVersion = ProjectionSlotContractVersion.Current + 1,
+        };
+        ProjectionSlotDescriptor conflict = Descriptor(field, typeof(int), null, typeof(SecondPrioritySlot));
+        ProjectionSlotDescriptor exact = first with { ContractVersion = ProjectionSlotContractVersion.Current };
+        ListLogger<ProjectionSlotRegistry> logger = new();
+        ProjectionSlotRegistry registry = new(logger, [new ProjectionSlotDescriptorSource([first, conflict, exact])]);
+
+        registry.Resolve(typeof(SlotProjection), null, field).ShouldBeNull();
+        registry.Descriptors.ShouldBeEmpty();
+        logger.Entries.Count(static entry => entry.EventId.Name == "ProjectionSlotDuplicate").ShouldBe(1);
+    }
+
+    [Theory]
     [MemberData(nameof(InvalidProjectionTypes), DisableDiscoveryEnumeration = true)]
     public void RegistrationLogsHfc1039AndSkipsInvalidProjectionType(Type projectionType) {
         ListLogger<ProjectionSlotRegistry> logger = new();

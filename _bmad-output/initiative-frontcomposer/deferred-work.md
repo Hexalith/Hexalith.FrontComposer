@@ -3926,7 +3926,8 @@ archived: 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group B — Shell Runtime (2026-04-30)"), 2026-08-27
 location: ProjectionSlotRegistry.cs:266
 reason: GB-D31 — `ProjectionSlotDescriptor` record equality includes `ContractVersion`; identical-component re-registration with bumped version triggers false HFC1040 [`ProjectionSlotRegistry.cs:266`] — bumping `ContractVersion` mid-process is a non-scenario; if it occurs, HFC1040 + a follow-on HFC1041 will fire correctly. Reconciliation: Row: DW-0528; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC14-AC16, AC30; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.2; Evidence: ProjectionSlotRegistry.cs:266.
-status: open
+status: done 2026-12-08
+resolution: Coalesced identical Level 3 slot registrations across accepted version drift while preserving true conflicts. The [build plan](plan-dw-1259-deduplicate-compatible-slot-versions.md) records 48 passing registry tests and the CA1707 reseal.
 
 ### DW-1260: Archived
 
