@@ -201,6 +201,21 @@ public sealed class ProjectionSlotRegistryGenericArgumentTests
         reason.ShouldNotContain(sensitiveDetail, Case.Sensitive);
     }
 
+    /// <summary>Verifies unexpected exceptions from <see cref="Type.MakeGenericType(Type[])"/> are not swallowed.</summary>
+    [Fact]
+    public void TryMakeSlotContextTypePropagatesUnexpectedReflectionExceptions()
+    {
+        ThrowingGenericContextType throwingDefinition = new(() => new InvalidOperationException("unexpected"));
+
+        _ = Should.Throw<InvalidOperationException>(() =>
+            ProjectionSlotRegistry.TryMakeSlotContextType(
+                throwingDefinition,
+                typeof(ProjectionSlotRegistryTests.SlotProjection),
+                typeof(int),
+                out _,
+                out _));
+    }
+
     /// <summary>Verifies programmer-error arguments to <see cref="ProjectionSlotRegistry.TryMakeSlotContextType"/> still fail fast.</summary>
     [Fact]
     public void TryMakeSlotContextTypeThrowsForInvalidGenericContextDefinition()

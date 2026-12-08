@@ -24,6 +24,12 @@ internal sealed class ThrowingGenericContextType : TypeDelegator
     }
 
     /// <inheritdoc />
+    public override bool IsGenericTypeDefinition => typeImpl.IsGenericTypeDefinition;
+
+    /// <inheritdoc />
+    public override Type[] GetGenericArguments() => typeImpl.GetGenericArguments();
+
+    /// <inheritdoc />
     public override Type MakeGenericType(params Type[] typeArguments)
         => throw _exceptionFactory();
 }
