@@ -6362,7 +6362,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/ProjectDocumentLoader.cs:20-37
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Evaluate the complete MSBuild `Compile` item set, including `Remove`, conditions, child `Link` metadata, and include globs. evidence: `ProjectDocumentLoader` approximates evaluated SDK items from raw XML `Include` attributes and a limited glob implementation; it does not evaluate `Remove`, conditions/properties, child `Link` metadata, or general directory wildcards (`src/Hexalith.FrontComposer.Cli/ProjectDocumentLoader.cs:20-37,100-151`). The loader behavior predates the split.
-status: open
+status: done 2026-12-08
+resolution: Evaluated MSBuild `PropertyGroup`/`ItemGroup`/`Choose` conditions, ordered `Compile` `Include`/`Exclude`/`Remove`/`Update`, child `<Link>` and `LinkBase` metadata, general directory/single-char globs, and explicit DTD prohibition in `src/Hexalith.FrontComposer.Cli/ProjectDocumentLoader.cs`; verified with `tests/Hexalith.FrontComposer.Cli.Tests/ProjectDocumentLoaderCompileEvaluationTests.cs` (325/325 CLI tests and 62/62 AnalyzerPolicyGovernanceTests passed in Release).
 
 ### DW-1631: Report malformed, missing, and unauthorized project-load failures instead of returning unchanged or crashing.
 
