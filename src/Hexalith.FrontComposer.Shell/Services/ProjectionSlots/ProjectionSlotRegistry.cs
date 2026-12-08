@@ -220,6 +220,68 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
             && !type.IsPointer
             && !type.IsFunctionPointer;
 
+    /// <summary>
+    /// Attempts to construct a closed slot context type from <paramref name="genericContextDefinition"/>,
+    /// <paramref name="projectionType"/>, and <paramref name="fieldType"/>, converting invalid generic
+    /// type arguments and reflection constraint failures into a fail-soft rejection reason.
+    /// </summary>
+    /// <param name="genericContextDefinition">Open generic slot context type definition with two type parameters.</param>
+    /// <param name="projectionType">Projection CLR type argument.</param>
+    /// <param name="fieldType">Field CLR type argument.</param>
+    /// <param name="contextType">The constructed closed context type when successful; otherwise <see langword="null"/>.</param>
+    /// <param name="reason">A fixed failure reason when construction fails; otherwise <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> when the closed context type was constructed; otherwise <see langword="false"/>.</returns>
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2055:MakeGenericType",
+        Justification = "Production callers supply typeof(FieldSlotContext<,>), whose type parameters carry no DynamicallyAccessedMembers annotations; the open generic parameter exists so internal tests can exercise generic constraint violations.")]
+    internal static bool TryMakeSlotContextType(
+        Type genericContextDefinition,
+        Type projectionType,
+        Type fieldType,
+        [NotNullWhen(true)] out Type? contextType,
+        out string? reason)
+    {
+        ArgumentNullException.ThrowIfNull(genericContextDefinition);
+        ArgumentNullException.ThrowIfNull(projectionType);
+        ArgumentNullException.ThrowIfNull(fieldType);
+
+        if (!genericContextDefinition.IsGenericTypeDefinition
+            || genericContextDefinition.GetGenericArguments().Length != 2)
+        {
+            throw new ArgumentException(
+                "Generic context definition must be an open generic type with two type parameters.",
+                nameof(genericContextDefinition));
+        }
+
+        if (!CanBeSlotContextTypeArgument(projectionType))
+        {
+            contextType = null;
+            reason = "Projection type cannot be used as a generic type argument for FieldSlotContext.";
+            return false;
+        }
+
+        if (!CanBeSlotContextTypeArgument(fieldType))
+        {
+            contextType = null;
+            reason = "Field type cannot be used as a generic type argument for FieldSlotContext.";
+            return false;
+        }
+
+        try
+        {
+            contextType = genericContextDefinition.MakeGenericType(projectionType, fieldType);
+            reason = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or TypeLoadException)
+        {
+            contextType = null;
+            reason = "Projection and field types do not satisfy FieldSlotContext generic constraints.";
+            return false;
+        }
+    }
+
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2075:DynamicallyAccessedMembers",
@@ -250,9 +312,15 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
             return false;
         }
 
-        Type expectedContextType = typeof(FieldSlotContext<,>).MakeGenericType(
+        if (!TryMakeSlotContextType(
+            typeof(FieldSlotContext<,>),
             descriptor.ProjectionType,
-            descriptor.FieldType);
+            descriptor.FieldType,
+            out Type? expectedContextType,
+            out reason))
+        {
+            return false;
+        }
 
         // GB-P3 — `GetProperty("Context")` throws AmbiguousMatchException when a derived component
         // shadows a base `Context` property via `new`. Catch and convert to HFC1039 fail-soft so
