@@ -5,7 +5,7 @@ archive date in the [current archive](deferred-work-archive.md) or
 [September 2026 archive](deferred-work-archive-2026-09.md).
 
 For rows split during the retired Story 12.2 release certification, the
-[split-row handoff](story-12-2-split-row-handoff.md) maps historical IDs to
+[split-row handoff](tickets/epic-adopters-launch-an-operations-ready-domain-shell/legacy-evidence/story-12-2-split-row-handoff.md) maps historical IDs to
 current items and explains how to verify their closure.
 
 Historical evidence referring to `Story11_5ResolutionTests` or `Story12_4_RedPhaseDefTests` now uses the test classes `Story115ResolutionTests` or `Story124RedPhaseDefTests`, respectively.
@@ -5112,7 +5112,8 @@ decision: 2026-08-28 Implement approved behavior — Implement the narrowest com
 origin: migrated from legacy ledger ("Deferred from: code review of 12-2-mcp-ledger-closure-and-contract-snapshot-decisions (2026-05-15)"), 2026-08-27
 location: n/a
 reason: **W5 — 142 split rows share identical Rationale and the non-decision `none or contract-adjacent` downstream impact:** T3.4 demanded a per-set decision. Tied to W3. Owner: Story 12.2.1 follow-up.
-status: open
+status: done 2026-12-08
+resolution: Gave the 142 split rows 15 distinct rationale and downstream-impact sets, verified exact coverage, and restored the live handoff link. Historic routes and current item states are unchanged.
 decision: 2026-08-27 Implement the change — Implement the behavior requested by DW-1440, update affected contracts and consumers, and add focused regression evidence.
 
 ### DW-1441: Spec-required matrix sub-fields missing on every accepted-constraint row: T5.5 names four sub-fields (`Watcher`, `Artifact to update`, `Release-note impact`, `Package-promotion impact`) that need row-specific values across 35 rows. Plus `target story or gate` is absent on every row (T5.5 row-level requirement). Owner: Story 12.2.1 follow-up.
