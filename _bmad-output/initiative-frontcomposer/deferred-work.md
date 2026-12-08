@@ -8486,7 +8486,8 @@ location: n/a
 source_spec: `spec-analyzer-governance-reliability.md`
 severity: low
 reason: The follow-up-review damping cap (limits.max_followup_reviews = 1) was spent with the story finalized (status: done, verify green) while the review pass still recommended an independent follow-up. The work was committed by bmad-loop run 20260830-234810-e850; this entry preserves the lingering recommendation for a deliberate later review.
-status: open
+status: done 2026-12-08
+resolution: Completed the independent governance review and preserved captured stdout and stderr when analyzer-governance process cleanup times out. Added a detached-writer regression.
 decision: 2026-11-24 Skipped. Review-only recommendation. It needs a deliberate follow-up review session rather than an implementation change.
 
 ### DW-1911: The generated audit artifact is written with platform line endings and no .gitattributes rule pins them, so regenerating on Windows rewrites all ~170k lines.

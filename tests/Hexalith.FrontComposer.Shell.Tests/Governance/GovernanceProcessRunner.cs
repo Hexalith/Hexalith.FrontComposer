@@ -58,13 +58,18 @@ internal static class GovernanceProcessRunner
             throw new InvalidOperationException($"Failed to start {startInfo.FileName}.");
         }
 
-        Task<string> standardOutput = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
-        Task<string> standardError = process.StandardError.ReadToEndAsync(CancellationToken.None);
-        Task<(int ExitCode, string StandardOutput, string StandardError)> completion = CompleteAsync(process, standardOutput, standardError);
+        // Process.Close does not own readers once StandardOutput and StandardError are accessed.
+        using StreamReader outputReader = process.StandardOutput;
+        using StreamReader errorReader = process.StandardError;
+        StringBuilder capturedOutput = new();
+        StringBuilder capturedError = new();
+        Task standardOutput = CapturePipeAsync(outputReader, capturedOutput);
+        Task standardError = CapturePipeAsync(errorReader, capturedError);
+        Task drainage = Task.WhenAll(standardOutput, standardError);
+        Task completion = Task.WhenAll(process.WaitForExitAsync(CancellationToken.None), drainage);
 
-        // On deadline or cancellation this task is abandoned while `process` is disposed under
-        // it, so reading ExitCode can fault. Observe it here to keep that an inert result rather
-        // than an unobserved task exception.
+        // On deadline or cancellation this task may outlive its process when a detached writer
+        // retains a pipe. Observe post-disposal faults so they cannot escape the governing error.
         _ = completion.ContinueWith(
             static abandoned => _ = abandoned.Exception,
             CancellationToken.None,
@@ -72,14 +77,16 @@ internal static class GovernanceProcessRunner
             TaskScheduler.Default);
         try
         {
-            return await completion.WaitAsync(deadline, cancellationToken).ConfigureAwait(false);
+            await completion.WaitAsync(deadline, cancellationToken).ConfigureAwait(false);
+            return (process.ExitCode, ReadCapturedOutput(capturedOutput), ReadCapturedOutput(capturedError));
         }
         catch (TimeoutException exception)
         {
             (string output, string cleanupFailure) = await TerminateAndDrainAsync(
                 process,
-                standardOutput,
-                standardError).ConfigureAwait(false);
+                drainage,
+                capturedOutput,
+                capturedError).ConfigureAwait(false);
             if (cancellationToken.IsCancellationRequested)
             {
                 throw new CallerCancellationSignalException(
@@ -98,8 +105,9 @@ internal static class GovernanceProcessRunner
         {
             (string output, string cleanupFailure) = await TerminateAndDrainAsync(
                 process,
-                standardOutput,
-                standardError).ConfigureAwait(false);
+                drainage,
+                capturedOutput,
+                capturedError).ConfigureAwait(false);
             throw new CallerCancellationSignalException(
                 $"{FormatCommand(startInfo)} was canceled by the caller."
                 + FormatFailureDetails(output, cleanupFailure),
@@ -108,7 +116,7 @@ internal static class GovernanceProcessRunner
         }
         catch
         {
-            _ = await TerminateAndDrainAsync(process, standardOutput, standardError).ConfigureAwait(false);
+            _ = await TerminateAndDrainAsync(process, drainage, capturedOutput, capturedError).ConfigureAwait(false);
             throw;
         }
     }
@@ -134,20 +142,34 @@ internal static class GovernanceProcessRunner
         }
     }
 
-    private static async Task<(int ExitCode, string StandardOutput, string StandardError)> CompleteAsync(
-        Process process,
-        Task<string> standardOutput,
-        Task<string> standardError)
+    private static async Task CapturePipeAsync(StreamReader reader, StringBuilder captured)
     {
-        await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-        string[] output = await Task.WhenAll(standardOutput, standardError).ConfigureAwait(false);
-        return (process.ExitCode, output[0], output[1]);
+        // Capture every chunk as it arrives. ReadToEndAsync exposes nothing from a pipe whose
+        // writer is still open when the cleanup grace expires.
+        char[] buffer = new char[4096];
+        int read;
+        while ((read = await reader.ReadAsync(buffer.AsMemory(), CancellationToken.None).ConfigureAwait(false)) != 0)
+        {
+            lock (captured)
+            {
+                _ = captured.Append(buffer, 0, read);
+            }
+        }
+    }
+
+    private static string ReadCapturedOutput(StringBuilder captured)
+    {
+        lock (captured)
+        {
+            return captured.ToString();
+        }
     }
 
     private static async Task<(string Output, string CleanupFailure)> TerminateAndDrainAsync(
         Process process,
-        Task<string> standardOutput,
-        Task<string> standardError)
+        Task drainage,
+        StringBuilder capturedOutput,
+        StringBuilder capturedError)
     {
         List<string> cleanupFailures = [];
         using CancellationTokenSource cleanupDeadline = new(CleanupGrace);
@@ -184,9 +206,7 @@ internal static class GovernanceProcessRunner
 
         try
         {
-            _ = await Task.WhenAll(standardOutput, standardError)
-                .WaitAsync(cleanupDeadline.Token)
-                .ConfigureAwait(false);
+            await drainage.WaitAsync(cleanupDeadline.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cleanupDeadline.IsCancellationRequested)
         {
@@ -198,27 +218,9 @@ internal static class GovernanceProcessRunner
             cleanupFailures.Add($"redirected pipe drainage failed: {exception.Message}");
         }
 
-        string stdout = CompletedPipeOutput(standardOutput, "stdout", cleanupFailures);
-        string stderr = CompletedPipeOutput(standardError, "stderr", cleanupFailures);
-        return (stdout + stderr, string.Join("; ", cleanupFailures));
-    }
-
-    private static string CompletedPipeOutput(
-        Task<string> pipe,
-        string name,
-        List<string> cleanupFailures)
-    {
-        if (pipe.IsCompletedSuccessfully)
-        {
-            return pipe.Result;
-        }
-
-        if (pipe.IsFaulted)
-        {
-            cleanupFailures.Add($"{name} drainage failed: {pipe.Exception?.GetBaseException().Message}");
-        }
-
-        return string.Empty;
+        return (
+            ReadCapturedOutput(capturedOutput) + ReadCapturedOutput(capturedError),
+            string.Join("; ", cleanupFailures));
     }
 
     private static string FormatCommand(ProcessStartInfo startInfo)

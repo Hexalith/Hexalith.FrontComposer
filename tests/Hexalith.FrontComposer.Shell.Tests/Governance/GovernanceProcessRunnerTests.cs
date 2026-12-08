@@ -119,7 +119,8 @@ public sealed class GovernanceProcessRunnerTests
             startInfo.ArgumentList.Add("-c");
             startInfo.ArgumentList.Add(
                 "setsid /bin/bash -c 'sleep 60' & child=$!; "
-                + "printf '%s' \"$child\" > \"$1\"; printf 'stdout-before-detach\\n'; exit 0");
+                + "printf '%s' \"$child\" > \"$1\"; printf 'stdout-before-detach\\n'; "
+                + "printf 'stderr-before-detach\\n' >&2; exit 0");
             startInfo.ArgumentList.Add("governance-runner");
             startInfo.ArgumentList.Add(childPidPath);
 
@@ -131,6 +132,9 @@ public sealed class GovernanceProcessRunnerTests
 
             stopwatch.Stop();
             exception.Message.ShouldContain("redirected pipe drainage exceeded");
+            // The command arguments also contain the marker text. Require actual output lines.
+            exception.Message.ShouldContain("\nstdout-before-detach\n");
+            exception.Message.ShouldContain("\nstderr-before-detach\n");
             // The bound this proves is "terminates" against a 60-second detached sleep, not a tight
             // latency budget. 500 ms deadline plus the 5-second cleanup grace left barely 2.5
             // seconds of slack on a loaded runner, which is a flake, not a stronger assertion.
