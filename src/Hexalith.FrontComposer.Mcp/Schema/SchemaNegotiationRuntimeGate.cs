@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
 
 using Hexalith.FrontComposer.Contracts.Mcp;
@@ -82,16 +83,124 @@ internal sealed class SchemaNegotiationRuntimeGate {
             Server: server)), accessor, services);
     }
 
-    public static FrontComposerMcpResult ToStructuredFailure(FrontComposerMcpFailureCategory category) {
-        SchemaFailureContract contract = MapSchemaFailureStrict(category);
-        return FrontComposerMcpResult.Failure(category, contract.SafeText, BuildStructuredPayload(contract));
+    /// <summary>
+    /// Attempts to narrow a general MCP failure category to the closed schema-failure subset.
+    /// </summary>
+    /// <param name="category">The general failure category to classify.</param>
+    /// <param name="schemaCategory">The narrowed schema failure category when the input is a schema failure.</param>
+    /// <returns><see langword="true"/> when <paramref name="category"/> is a schema failure category; otherwise, <see langword="false"/>.</returns>
+    public static bool TryAsSchemaFailureCategory(
+        FrontComposerMcpFailureCategory category,
+        out SchemaFailureCategory schemaCategory)
+    {
+        switch (category)
+        {
+            case FrontComposerMcpFailureCategory.SchemaMismatch:
+                schemaCategory = SchemaFailureCategory.SchemaMismatch;
+                return true;
+            case FrontComposerMcpFailureCategory.UnknownSchemaBaseline:
+                schemaCategory = SchemaFailureCategory.UnknownSchemaBaseline;
+                return true;
+            case FrontComposerMcpFailureCategory.UnsupportedSchemaAlgorithm:
+                schemaCategory = SchemaFailureCategory.UnsupportedSchemaAlgorithm;
+                return true;
+            case FrontComposerMcpFailureCategory.UnsupportedSchema:
+                schemaCategory = SchemaFailureCategory.UnsupportedSchema;
+                return true;
+            case FrontComposerMcpFailureCategory.SchemaIntegrityMismatch:
+                schemaCategory = SchemaFailureCategory.SchemaIntegrityMismatch;
+                return true;
+            default:
+                schemaCategory = default;
+                return false;
+        }
     }
 
-    public static JsonObject BuildStructuredFailure(FrontComposerMcpFailureCategory category)
-        => BuildStructuredPayload(MapSchemaFailureStrict(category));
+    /// <summary>
+    /// Converts a closed <see cref="SchemaFailureCategory"/> value back to its wire-level
+    /// <see cref="FrontComposerMcpFailureCategory"/> value.
+    /// </summary>
+    /// <param name="category">The closed schema failure category.</param>
+    /// <returns>The matching <see cref="FrontComposerMcpFailureCategory"/> value.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="category"/> is not a defined member.</exception>
+    public static FrontComposerMcpFailureCategory ToFailureCategory(SchemaFailureCategory category)
+        => category switch
+        {
+            SchemaFailureCategory.SchemaMismatch => FrontComposerMcpFailureCategory.SchemaMismatch,
+            SchemaFailureCategory.UnknownSchemaBaseline => FrontComposerMcpFailureCategory.UnknownSchemaBaseline,
+            SchemaFailureCategory.UnsupportedSchemaAlgorithm => FrontComposerMcpFailureCategory.UnsupportedSchemaAlgorithm,
+            SchemaFailureCategory.UnsupportedSchema => FrontComposerMcpFailureCategory.UnsupportedSchema,
+            SchemaFailureCategory.SchemaIntegrityMismatch => FrontComposerMcpFailureCategory.SchemaIntegrityMismatch,
+            _ => throw new ArgumentOutOfRangeException(nameof(category), category, "Unsupported schema failure category."),
+        };
+
+    /// <summary>
+    /// Attempts to build a structured schema-failure result when <paramref name="category"/>
+    /// belongs to the closed schema-failure subset.
+    /// </summary>
+    /// <param name="category">The general failure category to narrow and map.</param>
+    /// <param name="result">The structured failure result when <paramref name="category"/> is a schema failure; otherwise, <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> when a structured schema failure was produced; otherwise, <see langword="false"/>.</returns>
+    public static bool TryToStructuredFailure(
+        FrontComposerMcpFailureCategory category,
+        [NotNullWhen(true)] out FrontComposerMcpResult? result)
+    {
+        if (TryAsSchemaFailureCategory(category, out SchemaFailureCategory schemaCategory))
+        {
+            result = ToStructuredFailure(schemaCategory);
+            return true;
+        }
+
+        result = null;
+        return false;
+    }
+
+    /// <summary>
+    /// Attempts to build a structured schema-failure JSON payload when <paramref name="category"/>
+    /// belongs to the closed schema-failure subset.
+    /// </summary>
+    /// <param name="category">The general failure category to narrow and map.</param>
+    /// <param name="payload">The structured failure payload when <paramref name="category"/> is a schema failure; otherwise, <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> when a structured schema failure payload was produced; otherwise, <see langword="false"/>.</returns>
+    public static bool TryBuildStructuredFailure(
+        FrontComposerMcpFailureCategory category,
+        [NotNullWhen(true)] out JsonObject? payload)
+    {
+        if (TryAsSchemaFailureCategory(category, out SchemaFailureCategory schemaCategory))
+        {
+            payload = BuildStructuredFailure(schemaCategory);
+            return true;
+        }
+
+        payload = null;
+        return false;
+    }
+
+    /// <summary>
+    /// Builds a structured <see cref="FrontComposerMcpResult"/> for a closed schema failure category.
+    /// </summary>
+    /// <param name="category">The schema failure category.</param>
+    /// <returns>A failure result containing the sanitized text and structured payload.</returns>
+    public static FrontComposerMcpResult ToStructuredFailure(SchemaFailureCategory category)
+    {
+        SchemaFailureContract contract = MapSchemaFailure(category);
+        return FrontComposerMcpResult.Failure(
+            ToFailureCategory(category),
+            contract.SafeText,
+            BuildStructuredPayload(contract));
+    }
+
+    /// <summary>
+    /// Builds the structured JSON failure payload for a closed schema failure category.
+    /// </summary>
+    /// <param name="category">The schema failure category.</param>
+    /// <returns>The structured failure JSON payload.</returns>
+    public static JsonObject BuildStructuredFailure(SchemaFailureCategory category)
+        => BuildStructuredPayload(MapSchemaFailure(category));
 
     private static JsonObject BuildStructuredPayload(SchemaFailureContract contract)
-        => new() {
+        => new()
+        {
             ["category"] = contract.AgentCategory,
             ["message"] = contract.SafeText,
             ["docsCode"] = contract.DocsCode,
@@ -100,71 +209,52 @@ internal sealed class SchemaNegotiationRuntimeGate {
             ["isHiddenEquivalent"] = false,
         };
 
-    /// <summary>
-    /// 8-6a re-review: the default branch was reachable when callers passed a non-schema
-    /// category by mistake. The structured payload reported `downstream_failed` while the
-    /// outer envelope kept the original category, breaking the agent branching contract.
-    /// Asserting via ArgumentException keeps the contract explicit at call sites that intend
-    /// a real schema failure mapping.
-    /// </summary>
-    private static SchemaFailureContract MapSchemaFailureStrict(FrontComposerMcpFailureCategory category)
-        => category is FrontComposerMcpFailureCategory.SchemaMismatch
-            or FrontComposerMcpFailureCategory.UnknownSchemaBaseline
-            or FrontComposerMcpFailureCategory.UnsupportedSchemaAlgorithm
-            or FrontComposerMcpFailureCategory.UnsupportedSchema
-            or FrontComposerMcpFailureCategory.SchemaIntegrityMismatch
-            ? MapSchemaFailure(category)
-            : throw new ArgumentException(
-                $"Category {category} is not a schema-failure category.", nameof(category));
-
     // 8-6a review M4: align command/tool schema-failure payload with the projection mapper's
     // shape (include `message`, drop hardcoded retryable=false). Per-category retryable mirrors
     // the projection mapper's table — keep the surfaces consistent so agents see the same
     // remediation cues regardless of whether the call hit a projection read or a command/tool
     // dispatch path.
-    private static SchemaFailureContract MapSchemaFailure(FrontComposerMcpFailureCategory category)
-        => category switch {
-            FrontComposerMcpFailureCategory.SchemaMismatch => new(
+    // DW-1371: narrowing the parameter type to SchemaFailureCategory makes passing non-schema
+    // categories such as DownstreamFailed a compile-time error instead of throwing at runtime
+    // and collapsing through an outer catch.
+    private static SchemaFailureContract MapSchemaFailure(SchemaFailureCategory category)
+        => category switch
+        {
+            SchemaFailureCategory.SchemaMismatch => new(
                 "schema-mismatch",
                 "Schema is not compatible with the client manifest. Refresh schema metadata and retry.",
                 "HFC-SCHEMA-MISMATCH",
                 Retryable: false,
                 RefreshResources: false),
-            FrontComposerMcpFailureCategory.UnknownSchemaBaseline => new(
+            SchemaFailureCategory.UnknownSchemaBaseline => new(
                 "schema-unavailable",
                 "Schema baseline is unavailable. Refresh schema metadata or contact the host maintainer.",
                 "HFC-SCHEMA-UNKNOWN-BASELINE",
                 Retryable: false,
                 RefreshResources: false),
-            FrontComposerMcpFailureCategory.UnsupportedSchemaAlgorithm => new(
+            SchemaFailureCategory.UnsupportedSchemaAlgorithm => new(
                 "unsupported-schema-fingerprint",
                 "Schema fingerprint algorithm is not supported by this server.",
                 "HFC-SCHEMA-UNSUPPORTED-ALGORITHM",
                 Retryable: false,
                 RefreshResources: false),
             // C4 (Group D / chunk-2 re-review): SchemaNegotiation maps the UnknownClientVersion
-            // arm to UnsupportedSchema; without this case the strict mapper threw ArgumentException
-            // and the structured payload silently collapsed to DownstreamFailed via the outer catch.
-            // Distinct agent category from UnsupportedSchemaAlgorithm so agents can branch between
-            // "your schema version is unknown" and "your fingerprint algorithm is unsupported".
-            FrontComposerMcpFailureCategory.UnsupportedSchema => new(
+            // arm to UnsupportedSchema; distinct agent category from UnsupportedSchemaAlgorithm
+            // so agents can branch between "your schema version is unknown" and "your fingerprint
+            // algorithm is unsupported".
+            SchemaFailureCategory.UnsupportedSchema => new(
                 "unsupported-schema-version",
                 "Schema version declared by the client is not supported by this server.",
                 "HFC-SCHEMA-UNSUPPORTED-VERSION",
                 Retryable: false,
                 RefreshResources: false),
-            FrontComposerMcpFailureCategory.SchemaIntegrityMismatch => new(
+            SchemaFailureCategory.SchemaIntegrityMismatch => new(
                 "schema-unavailable",
                 "Schema metadata failed an integrity check.",
                 "HFC-SCHEMA-INTEGRITY-MISMATCH",
                 Retryable: false,
                 RefreshResources: false),
-            _ => new(
-                "downstream_failed",
-                "MCP request is temporarily unavailable.",
-                "HFC-MCP-DOWNSTREAM-FAILED",
-                Retryable: true,
-                RefreshResources: false),
+            _ => throw new ArgumentOutOfRangeException(nameof(category), category, "Unsupported schema failure category."),
         };
 
     private sealed record SchemaFailureContract(

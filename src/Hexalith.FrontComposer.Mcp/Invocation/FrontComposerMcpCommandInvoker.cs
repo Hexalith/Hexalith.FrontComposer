@@ -64,12 +64,8 @@ public sealed class FrontComposerMcpCommandInvoker(
         try {
             McpToolResolutionResult resolution = await admissionService.ResolveAsync(toolName, cancellationToken).ConfigureAwait(false);
             if (!resolution.Accepted || resolution.Tool is null) {
-                if (resolution.Category is FrontComposerMcpFailureCategory.SchemaMismatch
-                    or FrontComposerMcpFailureCategory.UnknownSchemaBaseline
-                    or FrontComposerMcpFailureCategory.UnsupportedSchemaAlgorithm
-                    or FrontComposerMcpFailureCategory.UnsupportedSchema
-                    or FrontComposerMcpFailureCategory.SchemaIntegrityMismatch) {
-                    return SchemaNegotiationRuntimeGate.ToStructuredFailure(resolution.Category);
+                if (SchemaNegotiationRuntimeGate.TryToStructuredFailure(resolution.Category, out FrontComposerMcpResult? schemaFailure)) {
+                    return schemaFailure;
                 }
 
                 return FrontComposerMcpResult.Failure(
@@ -82,7 +78,11 @@ public sealed class FrontComposerMcpCommandInvoker(
             McpSchemaNegotiationResult? schema = resolution.SchemaNegotiation
                 ?? SchemaNegotiationRuntimeGate.EvaluateCommand(descriptor, agentContextAccessor, services);
             if (schema is not null && !schema.AllowsSideEffects) {
-                return SchemaNegotiationRuntimeGate.ToStructuredFailure(schema.FailureCategory);
+                return SchemaNegotiationRuntimeGate.TryToStructuredFailure(schema.FailureCategory, out FrontComposerMcpResult? schemaFailure)
+                    ? schemaFailure
+                    : schema.FailureCategory == FrontComposerMcpFailureCategory.None
+                        ? SchemaNegotiationRuntimeGate.ToStructuredFailure(SchemaFailureCategory.SchemaMismatch)
+                        : FrontComposerMcpResult.Failure(schema.FailureCategory);
             }
 
             ValidateArguments(descriptor, arguments);
@@ -171,13 +171,9 @@ public sealed class FrontComposerMcpCommandInvoker(
             return FrontComposerMcpResult.Failure(FrontComposerMcpFailureCategory.Timeout);
         }
         catch (FrontComposerMcpException ex) {
-            if (ex.Category is FrontComposerMcpFailureCategory.SchemaMismatch
-                or FrontComposerMcpFailureCategory.UnknownSchemaBaseline
-                or FrontComposerMcpFailureCategory.UnsupportedSchemaAlgorithm
-                or FrontComposerMcpFailureCategory.UnsupportedSchema
-                or FrontComposerMcpFailureCategory.SchemaIntegrityMismatch) {
+            if (SchemaNegotiationRuntimeGate.TryAsSchemaFailureCategory(ex.Category, out SchemaFailureCategory schemaCategory)) {
                 FrontComposerMcpLog.CommandInvocationSchemaFailed(logger, ex.Category);
-                return SchemaNegotiationRuntimeGate.ToStructuredFailure(ex.Category);
+                return SchemaNegotiationRuntimeGate.ToStructuredFailure(schemaCategory);
             }
 
             FrontComposerMcpLog.CommandInvocationKnownFailure(logger, ex.Category);

@@ -99,11 +99,7 @@ public sealed class FrontComposerMcpToolAdmissionService(
                 schema = SchemaNegotiationRuntimeGate.EvaluateCommand(exact.Descriptor, agentContextAccessor, services);
             }
             catch (FrontComposerMcpException ex)
-                when (ex.Category is FrontComposerMcpFailureCategory.SchemaMismatch
-                    or FrontComposerMcpFailureCategory.UnknownSchemaBaseline
-                    or FrontComposerMcpFailureCategory.UnsupportedSchemaAlgorithm
-                    or FrontComposerMcpFailureCategory.UnsupportedSchema
-                    or FrontComposerMcpFailureCategory.SchemaIntegrityMismatch) {
+                when (SchemaNegotiationRuntimeGate.TryAsSchemaFailureCategory(ex.Category, out _)) {
                 return McpToolResolutionResult.Reject(sanitizedRequested, ex.Category, catalog, exact);
             }
 
