@@ -569,7 +569,8 @@ archived: 2026-12-04
 origin: migrated from legacy ledger ("Deferred from: code review of 9-2-cli-inspection-and-migration-tools — third pass (2026-05-09)"), 2026-08-27
 location: src/Hexalith.FrontComposer.Cli/MigrationCommand.cs
 reason: **DEF-9-2-21 — `UnifiedDiff.DiffOps` 32-line lookahead degrades to delete-all/insert-all on widely-separated changes** [`src/Hexalith.FrontComposer.Cli/MigrationCommand.cs` (`UnifiedDiff.DiffOps`)] — Documented limitation; bounded by Story 9-2 scope (small migration diffs only). Sources: blind+edge. Reconciliation: Row: DW-0020; Accepted constraint 2026-05-12; Evidence: src/Hexalith.FrontComposer.Cli/README.md and docs/reference/cli.md; User-visible behavior: diff is informational and may be coarse for widely separated edits; Risk: likelihood low, impact low because migration edits are small and writes use Roslyn text changes; Follow-up story: none unless patch-applicable diffs become a product requirement.
-status: open
+status: done 2026-12-08
+resolution: Replaced the 32-line greedy lookahead in `UnifiedDiff.DiffOps` (`src/Hexalith.FrontComposer.Cli/UnifiedDiff.cs`) with linear-space Myers divide-and-conquer (`O((N+M)D)` time, `O(D)` scratch space) with common-prefix/suffix trimming, deterministic deletions-before-insertions group normalization, and a bounded edit-distance fallback cap (`DefaultMaxEditDistance = 4096`). Added 24 regression test cases in `tests/Hexalith.FrontComposer.Cli.Tests/UnifiedDiffTests.cs` covering widely-separated edits/blocks, empty/identical files, repeated lines, final newlines, extreme aspect ratios, randomized DP-verified minimality, and cap fallback round-trips; verified with targeted `UnifiedDiff*` suite (44/44 passed) and full Release `Hexalith.FrontComposer.Cli.Tests` suite (363/363 passed).
 
 ### DW-752: Archived
 
