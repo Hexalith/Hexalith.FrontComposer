@@ -32,6 +32,13 @@ landed seal so hosted CI and Quality evaluate the newly active policy. Local
 validation does not replace hosted CI and Quality gates, and G-3 release-owner
 migration sign-off remains owned by Story `16.3`.
 
+The matching policy reseal landed on `main` at
+`6384fb03f180eca20dca1dfc7aa7c856ec4258e9` (PR `#130`, commit
+`3554e9ddb7c97661356a07debcdb23570b0e92b9`). This documentation-only child is
+the later-base activation of that policy so hosted CI and Quality evaluate the
+newly active `eng/dependency-graph-policy.json` directly against its landed
+parent.
+
 ## 2026-11-28 EventStore 5.7.0 compatibility in umbrella workspaces
 
 FrontComposer's standalone checkout retains its sealed EventStore `5.6.0`
