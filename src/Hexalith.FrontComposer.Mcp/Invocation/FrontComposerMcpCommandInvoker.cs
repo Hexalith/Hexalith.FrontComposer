@@ -283,18 +283,7 @@ public sealed class FrontComposerMcpCommandInvoker(
     }
 
     private static void ValidateRawArgumentNames(JsonNode? rawParameters) {
-        if (rawParameters is not JsonObject parameters
-            || parameters["arguments"] is not JsonObject argumentObject) {
-            return;
-        }
-
-        // The SDK's typed dictionary keeps the last occurrence of an exact key. Forcing the
-        // original JsonObject to materialize its keys detects duplicates without copying values.
-        try {
-            _ = argumentObject.Count;
-        }
-        catch (ArgumentException) {
-            // JsonObject reports the rejected key in its exception message. Keep it private.
+        if (McpRawJsonDuplicatePropertyValidator.HasDuplicateProperties(rawParameters)) {
             throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.ValidationFailed);
         }
     }

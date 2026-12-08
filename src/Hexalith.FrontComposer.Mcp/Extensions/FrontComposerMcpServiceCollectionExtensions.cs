@@ -166,6 +166,7 @@ public static class FrontComposerMcpServiceCollectionExtensions {
             FrontComposerMcpLifecycleTracker tracker = request.Services.GetRequiredService<FrontComposerMcpLifecycleTracker>();
             FrontComposerMcpResult lifecycle = await tracker.ReadAsync(
                 BuildArguments(request.Params?.Arguments),
+                request.JsonRpcRequest.Params,
                 cancellationToken).ConfigureAwait(false);
             return FrontComposerMcpProtocolMapper.ToCallToolResult(lifecycle);
         }

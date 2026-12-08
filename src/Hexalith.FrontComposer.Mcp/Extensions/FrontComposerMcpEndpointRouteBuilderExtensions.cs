@@ -1,6 +1,9 @@
+using Hexalith.FrontComposer.Mcp.Invocation;
+
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -49,7 +52,30 @@ public static class FrontComposerMcpEndpointRouteBuilderExtensions {
         _ = endpoints.ServiceProvider.GetRequiredService<IOptions<McpServerOptions>>().Value.ResourceCollection;
         AuthorizationPolicy policy = ValidateHostComposition(endpoints.ServiceProvider);
 
-        return endpoints.MapMcp(route).RequireAuthorization(policy);
+        IEndpointConventionBuilder builder = endpoints.MapMcp(route).RequireAuthorization(policy);
+        builder.Finally(WrapDuplicateEnvelopePropertyGuard);
+        return builder;
+    }
+
+    private static void WrapDuplicateEnvelopePropertyGuard(EndpointBuilder endpointBuilder) {
+        if (endpointBuilder.RequestDelegate is not { } original) {
+            return;
+        }
+
+        HttpMethodMetadata? methodMetadata = endpointBuilder.Metadata.OfType<HttpMethodMetadata>().FirstOrDefault();
+        if (methodMetadata is not null
+            && !methodMetadata.HttpMethods.Any(static method => HttpMethods.IsPost(method))) {
+            return;
+        }
+
+        endpointBuilder.RequestDelegate = async context => {
+            if (HttpMethods.IsPost(context.Request.Method)
+                && !await McpRawJsonDuplicatePropertyValidator.TryAcceptHttpEnvelopeAsync(context).ConfigureAwait(false)) {
+                return;
+            }
+
+            await original(context).ConfigureAwait(false);
+        };
     }
 
     private static AuthorizationPolicy ValidateHostComposition(IServiceProvider services) {

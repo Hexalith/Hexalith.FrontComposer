@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using Hexalith.FrontComposer.Contracts.Communication;
 using Hexalith.FrontComposer.Contracts.Lifecycle;
@@ -45,22 +46,37 @@ public sealed partial class FrontComposerMcpLifecycleTracker(
             observer);
     }
 
-    public async Task<FrontComposerMcpResult> ReadAsync(
+    public Task<FrontComposerMcpResult> ReadAsync(
         IReadOnlyDictionary<string, JsonElement>? arguments,
-        CancellationToken cancellationToken = default) {
+        CancellationToken cancellationToken = default)
+        => ReadAsync(arguments, rawParameters: null, cancellationToken);
+
+    /// <summary>
+    /// Reads a lifecycle snapshot with the original protocol parameters available for duplicate-property validation.
+    /// </summary>
+    /// <param name="arguments">Deserialized tool arguments.</param>
+    /// <param name="rawParameters">Original JSON-RPC <c>params</c> node, when available.</param>
+    /// <param name="cancellationToken">Cancellation token for lifecycle reads.</param>
+    /// <returns>The MCP lifecycle result.</returns>
+    internal async Task<FrontComposerMcpResult> ReadAsync(
+        IReadOnlyDictionary<string, JsonElement>? arguments,
+        JsonNode? rawParameters,
+        CancellationToken cancellationToken) {
         long startedAt = Stopwatch.GetTimestamp();
-        FrontComposerMcpResult result = await ReadCoreAsync(arguments, cancellationToken).ConfigureAwait(false);
+        FrontComposerMcpResult result = await ReadCoreAsync(arguments, rawParameters, cancellationToken).ConfigureAwait(false);
         FrontComposerMcpLog.OperationCompleted(logger, "lifecycle", "InProgress", result, startedAt);
         return result;
     }
 
     private async Task<FrontComposerMcpResult> ReadCoreAsync(
         IReadOnlyDictionary<string, JsonElement>? arguments,
+        JsonNode? rawParameters,
         CancellationToken cancellationToken) {
         try {
             // E14R-AI-1 D2: resolve the reader before any handle lookup, so a missing or unusable context
             // produces the same hidden-unknown result whether or not the handle exists.
             if (!TryResolveReader(out FrontComposerMcpAgentContext? reader)
+                || McpRawJsonDuplicatePropertyValidator.HasDuplicateProperties(rawParameters)
                 || !TryReadHandle(arguments, out string? handle)) {
                 return HiddenUnknown();
             }
