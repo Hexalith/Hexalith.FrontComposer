@@ -194,6 +194,13 @@ public static class McpSchemaNegotiator {
     }
 
     private static SchemaCompatibilityDecision? CompareSnapshots(McpSchemaNegotiationInput input) {
+        // DW-827: fail closed upfront on any snapshot carrying an unsupported or missing
+        // provenance or fingerprint algorithm before delegating to SchemaMigrationDeltaAnalyzer.
+        if ((input.Baseline is not null && !HasSupportedSnapshotAlgorithms(input.Baseline))
+            || (input.Server is not null && !HasSupportedSnapshotAlgorithms(input.Server))) {
+            return SchemaCompatibilityDecision.UnsupportedAlgorithm;
+        }
+
         if (input.Baseline is null || input.Server is null) {
             return null;
         }
@@ -201,6 +208,13 @@ public static class McpSchemaNegotiator {
         SchemaMigrationDeltaResult delta = SchemaMigrationDeltaAnalyzer.Compare(input.Baseline, input.Server);
         return delta.Decision;
     }
+
+    private static bool HasSupportedSnapshotAlgorithms(SchemaBaselineSnapshot snapshot)
+        => IsSupportedSnapshotAlgorithm(snapshot.Provenance?.FingerprintAlgorithm)
+            && IsSupportedSnapshotAlgorithm(snapshot.Fingerprint?.AlgorithmId);
+
+    private static bool IsSupportedSnapshotAlgorithm(string? algorithmId)
+        => algorithmId is not null && SupportedAlgorithms.Contains(algorithmId.Trim());
 
     /// <summary>Gets the fixed protocol tags for the decision kind, also used to bound log fields.</summary>
     /// <param name="kind">The schema negotiation decision.</param>
