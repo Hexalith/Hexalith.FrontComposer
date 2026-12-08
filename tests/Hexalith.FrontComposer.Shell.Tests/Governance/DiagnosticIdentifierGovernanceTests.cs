@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
 
+using Hexalith.FrontComposer.Contracts.Diagnostics;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -12,6 +14,9 @@ namespace Hexalith.FrontComposer.Shell.Tests.Governance;
 /// <summary>Guards the production use of current diagnostic identifiers.</summary>
 public sealed partial class DiagnosticIdentifierGovernanceTests
 {
+    private const string CompatibilityAliasDeclarationPath =
+        "src/Hexalith.FrontComposer.Contracts/Diagnostics/FcDiagnosticIds.cs";
+
     private const string ObsoleteAlias = "HFC2106_ThemeHydrationEmpty";
 
     /// <summary>Checks production and sample sources for the retired diagnostic constant.</summary>
@@ -21,6 +26,7 @@ public sealed partial class DiagnosticIdentifierGovernanceTests
     {
         string root = CiGovernanceTests.RepositoryRoot();
         List<string> references = [];
+        int compatibilityAliasDeclarationCount = 0;
 
         foreach (string directory in new[] { "src", "samples" })
         {
@@ -36,58 +42,126 @@ public sealed partial class DiagnosticIdentifierGovernanceTests
                     continue;
                 }
 
+                bool isDeclarationFile = relativePath.Equals(CompatibilityAliasDeclarationPath, StringComparison.Ordinal);
                 SourceText source = SourceText.From(File.ReadAllText(path));
-                foreach (int position in FindObsoleteAliasReferences(source, isRazor))
+                List<int> disallowed = FindObsoleteAliasOccurrences(source, isRazor, isDeclarationFile, out int permittedDeclarations);
+                foreach (int position in disallowed)
                 {
                     int line = source.Lines.GetLineFromPosition(position).LineNumber + 1;
                     references.Add($"{relativePath}:{line}");
                 }
+
+                compatibilityAliasDeclarationCount += permittedDeclarations;
             }
         }
 
+        compatibilityAliasDeclarationCount.ShouldBe(
+            1,
+            $"Expected exactly one compatibility alias declaration of {ObsoleteAlias} in {CompatibilityAliasDeclarationPath}.");
         references.ShouldBeEmpty(
-            $"Use HFC2106_PreferenceHydrationFallback in production. References to {ObsoleteAlias}: {string.Join(", ", references)}");
+            $"Use {nameof(FcDiagnosticIds)}.{nameof(FcDiagnosticIds.HFC2106_PreferenceHydrationFallback)} in production. Disallowed occurrences of {ObsoleteAlias}: {string.Join(", ", references)}");
     }
 
-    /// <summary>Checks syntax recognition for qualified, unqualified, and component references.</summary>
+    /// <summary>Checks syntax recognition for qualified, unqualified, suppressed, redeclared, and component occurrences.</summary>
     /// <param name="text">The source specimen.</param>
     /// <param name="isRazor">Whether the specimen is a Razor component.</param>
-    /// <param name="expected">The expected number of obsolete references.</param>
+    /// <param name="allowCompatibilityAliasDeclaration">Whether the specimen represents the single permitted declaration file.</param>
+    /// <param name="expected">The expected number of disallowed occurrences.</param>
     [Theory]
-    [InlineData("class C { string Id => FcDiagnosticIds.HFC2106_ThemeHydrationEmpty; }", false, 1)]
-    [InlineData("using static Hexalith.FrontComposer.Contracts.Diagnostics.FcDiagnosticIds; class C { string Id => HFC2106_ThemeHydrationEmpty; }", false, 1)]
-    [InlineData("#if DEBUG\nclass C { string Id => FcDiagnosticIds.@HFC2106_ThemeHydrationEmpty; }\n#endif", false, 1)]
-    [InlineData("class C { string Id =>\n#if CUSTOM\nHFC2106_ThemeHydrationEmpty;\n#else\nnull;\n#endif\n}", false, 1)]
-    [InlineData("""class FcDiagnosticIds { const string HFC2106_ThemeHydrationEmpty = "HFC2106"; }""", false, 0)]
-    [InlineData("""class C { string Id => "HFC2106_ThemeHydrationEmpty"; } // FcDiagnosticIds.HFC2106_ThemeHydrationEmpty""", false, 0)]
-    [InlineData("""<span title="@FcDiagnosticIds.HFC2106_ThemeHydrationEmpty"></span>""", true, 1)]
-    [InlineData("@* @FcDiagnosticIds.HFC2106_ThemeHydrationEmpty *@", true, 0)]
-    public void Hfc2106SourceCheckRecognizesObsoleteAliasReferences(string text, bool isRazor, int expected)
-        => FindObsoleteAliasReferences(SourceText.From(text), isRazor).Count().ShouldBe(expected);
+    [InlineData("class C { string Id => FcDiagnosticIds.HFC2106_ThemeHydrationEmpty; }", false, false, 1)]
+    [InlineData("using static Hexalith.FrontComposer.Contracts.Diagnostics.FcDiagnosticIds; class C { string Id => HFC2106_ThemeHydrationEmpty; }", false, false, 1)]
+    [InlineData("#pragma warning disable CS0618\nclass C { string Id => FcDiagnosticIds.HFC2106_ThemeHydrationEmpty; }\n#pragma warning restore CS0618", false, false, 1)]
+    [InlineData("""[System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CS0618")] class C { string Id => FcDiagnosticIds.HFC2106_ThemeHydrationEmpty; }""", false, false, 1)]
+    [InlineData("#if DEBUG\nclass C { string Id => FcDiagnosticIds.@HFC2106_ThemeHydrationEmpty; }\n#endif", false, false, 1)]
+    [InlineData("class C { string Id =>\n#if CUSTOM\nHFC2106_ThemeHydrationEmpty;\n#else\nnull;\n#endif\n}", false, false, 1)]
+    [InlineData("class C { void M() { Log(a\n#if CUSTOM\n, FcDiagnosticIds.HFC2106_ThemeHydrationEmpty\n#endif\n); } }", false, false, 1)]
+    [InlineData("class C { string Id => FcDiagnosticIds.HFC2106_\\u0054hemeHydrationEmpty; }", false, false, 1)]
+    [InlineData("""class Other { const string HFC2106_ThemeHydrationEmpty = "HFC2106"; }""", false, false, 1)]
+    [InlineData("""class FcDiagnosticIds { public const string HFC2106_ThemeHydrationEmpty = HFC2106_PreferenceHydrationFallback; }""", false, true, 0)]
+    [InlineData("""class FcDiagnosticIds { public const string HFC2106_ThemeHydrationEmpty = HFC2106_PreferenceHydrationFallback; public const string Other = HFC2106_ThemeHydrationEmpty; }""", false, true, 1)]
+    [InlineData("""class C { string Id => "HFC2106_ThemeHydrationEmpty"; } // FcDiagnosticIds.HFC2106_ThemeHydrationEmpty""", false, false, 0)]
+    [InlineData("#if CUSTOM\n// FcDiagnosticIds.HFC2106_ThemeHydrationEmpty\nstring s = \"HFC2106_ThemeHydrationEmpty\";\n#endif", false, false, 0)]
+    [InlineData("""<span title="@FcDiagnosticIds.HFC2106_ThemeHydrationEmpty"></span>""", true, false, 1)]
+    [InlineData("@code {\n#pragma warning disable CS0618\nstring Id => FcDiagnosticIds.HFC2106_ThemeHydrationEmpty;\n#pragma warning restore CS0618\n}", true, false, 1)]
+    [InlineData("@* @FcDiagnosticIds.HFC2106_ThemeHydrationEmpty *@", true, false, 0)]
+    public void Hfc2106SourceCheckRecognizesObsoleteAliasReferences(
+        string text,
+        bool isRazor,
+        bool allowCompatibilityAliasDeclaration,
+        int expected)
+        => FindObsoleteAliasOccurrences(
+            SourceText.From(text),
+            isRazor,
+            allowCompatibilityAliasDeclaration,
+            out _).Count.ShouldBe(expected);
 
-    private static IEnumerable<int> FindObsoleteAliasReferences(SourceText source, bool isRazor)
+    private static List<int> FindObsoleteAliasOccurrences(
+        SourceText source,
+        bool isRazor,
+        bool allowCompatibilityAliasDeclaration,
+        out int permittedDeclarationCount)
     {
+        permittedDeclarationCount = 0;
+        List<int> disallowed = [];
+
         if (isRazor)
         {
             // Reserve the legacy field name in component source, including inline bindings.
-            return RazorCommentOrAlias().Matches(source.ToString())
-                .Where(static match => match.Groups["alias"].Success)
-                .Select(static match => match.Index);
+            foreach (Match match in RazorCommentOrAlias().Matches(source.ToString()))
+            {
+                if (match.Groups["alias"].Success)
+                {
+                    disallowed.Add(match.Index);
+                }
+            }
+
+            return disallowed;
         }
 
         SyntaxNode root = CSharpSyntaxTree.ParseText(source).GetRoot();
-        IEnumerable<int> activeReferences = FindIdentifierReferences(root);
-        IEnumerable<int> inactiveReferences = root.DescendantTrivia()
-            .Where(static trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia))
-            .SelectMany(static trivia => FindIdentifierReferences(SyntaxFactory.ParseCompilationUnit(trivia.ToString()))
-                .Select(position => trivia.SpanStart + position));
-        return activeReferences.Concat(inactiveReferences);
+        foreach (SyntaxToken token in root.DescendantTokens())
+        {
+            if (!token.IsKind(SyntaxKind.IdentifierToken) || token.ValueText != ObsoleteAlias)
+            {
+                continue;
+            }
+
+            if (allowCompatibilityAliasDeclaration && IsPermittedAliasDeclaration(token))
+            {
+                permittedDeclarationCount++;
+                continue;
+            }
+
+            disallowed.Add(token.SpanStart);
+        }
+
+        foreach (SyntaxTrivia trivia in root.DescendantTrivia())
+        {
+            if (!trivia.IsKind(SyntaxKind.DisabledTextTrivia))
+            {
+                continue;
+            }
+
+            foreach (SyntaxToken token in SyntaxFactory.ParseTokens(trivia.ToString()))
+            {
+                if (token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == ObsoleteAlias)
+                {
+                    disallowed.Add(trivia.SpanStart + token.SpanStart);
+                }
+            }
+        }
+
+        return disallowed;
     }
 
-    private static IEnumerable<int> FindIdentifierReferences(SyntaxNode root)
-        => root.DescendantNodes().OfType<IdentifierNameSyntax>()
-            .Where(static name => name.Identifier.ValueText == ObsoleteAlias)
-            .Select(static name => name.SpanStart);
+    private static bool IsPermittedAliasDeclaration(SyntaxToken token)
+        => token.Parent is VariableDeclaratorSyntax declarator
+            && declarator.Identifier == token
+            && declarator.Parent is VariableDeclarationSyntax declaration
+            && declaration.Parent is FieldDeclarationSyntax field
+            && field.Modifiers.Any(SyntaxKind.ConstKeyword)
+            && field.Parent is ClassDeclarationSyntax typeDeclaration
+            && typeDeclaration.Identifier.ValueText == nameof(FcDiagnosticIds);
 
     [GeneratedRegex(@"@\*[\s\S]*?\*@|(?<alias>\b" + ObsoleteAlias + @"\b)", RegexOptions.CultureInvariant)]
     private static partial Regex RazorCommentOrAlias();

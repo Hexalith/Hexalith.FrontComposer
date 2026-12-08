@@ -7280,7 +7280,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 11-19-localization-and-identifier-alignment.md (2026-08-07)"), 2026-08-27
 location: HFC2106_ThemeHydrationEmpty
 reason: No governance against new production call sites reintroducing obsolete `HFC2106_ThemeHydrationEmpty` (warnings-only obsolete alias) — hardening beyond AC4/AC5; compatibility tests only assert the alias still exists.
-status: open
+status: done 2026-12-08
+resolution: Hardened `DiagnosticIdentifierGovernanceTests` (building on commit `78b0248d`) so `ProductionSourcesUsePreferredHfc2106Identifier` scans all `src/` and `samples/` `.cs`/`.razor` files at the Roslyn identifier-token and disabled-text token level, permitting only the single `const` compatibility alias declaration in `src/Hexalith.FrontComposer.Contracts/Diagnostics/FcDiagnosticIds.cs` and failing closed on any production call site (including `#pragma warning disable CS0618`, `[SuppressMessage]`, `#if` fragments, Unicode/verbatim identifiers, Razor bindings, internal alias references in `FcDiagnosticIds.cs`, or shadow redeclarations); added negative-control theory cases in `Hfc2106SourceCheckRecognizesObsoleteAliasReferences` and verified with `DiagnosticIdentifierGovernanceTests` (17/17), `AnalyzerPolicyGovernanceTests` excl. `GovernanceBuild` (62/62), and `FcDiagnosticIdsCompatibilityTests` (3/3).
 
 ### DW-1754: `HasSuppressMessage` inspects only the property symbol, so type-level and assembly-level `[SuppressMessage]` for HFC1002 — including the `GlobalSuppressions.cs` form the IDE's "Suppress in Suppression File" action generates — is silently ignored.
 
