@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
+using System.Globalization;
 
+using Hexalith.FrontComposer.Shell.Routing;
 using Hexalith.FrontComposer.Shell.State.CapabilityDiscovery;
 
 using Microsoft.AspNetCore.Components;
@@ -42,6 +44,33 @@ public partial class FcHomeCard {
     /// <see cref="CapabilityVisitedAction"/> and navigating.
     /// </summary>
     [Parameter, EditorRequired] public EventCallback<HomeCardModel> OnActivated { get; set; }
+
+    private static Dictionary<string, string> BuildProjectionSelectorSuffixes(IReadOnlyList<HomeProjectionRow> rows)
+    {
+        Dictionary<string, string> suffixes = new(StringComparer.Ordinal);
+        var groups = rows.Select(static row => row.ProjectionFqn)
+            .Where(static fqn => !string.IsNullOrEmpty(fqn))
+            .Distinct(StringComparer.Ordinal)
+            .GroupBy(ProjectionRouteBuilder.ProjectionLabel, StringComparer.Ordinal);
+        foreach (IGrouping<string, string> group in groups)
+        {
+            if (group.Count() < 2)
+            {
+                continue;
+            }
+
+            // Use the entire card to keep selectors stable as counts hydrate. Full-name order
+            // also keeps each suffix stable across permutations without exposing namespaces.
+            // A dot cannot occur in a legacy simple label, so this format is disjoint.
+            int ordinal = 0;
+            foreach (string fqn in group.Order(StringComparer.Ordinal))
+            {
+                suffixes.Add(fqn, string.Create(CultureInfo.InvariantCulture, $"{group.Key}.{++ordinal}"));
+            }
+        }
+
+        return suffixes;
+    }
 
     private bool ShouldRenderProjectionRow(HomeProjectionRow row)
         => HydrationState == CapabilityDiscoveryHydrationState.Seeded || row.Count is not null;

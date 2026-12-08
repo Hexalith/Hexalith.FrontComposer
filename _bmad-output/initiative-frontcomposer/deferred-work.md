@@ -2326,8 +2326,9 @@ archived: 2026-11-29
 origin: migrated from legacy ledger ("Deferred from: code review of 3-5-home-directory-badge-counts-and-new-capability-discovery.md (2026-04-22)"), 2026-08-27
 location: 3-5-home-directory-badge-counts-and-new-capability-discovery.md
 reason: **Duplicate `data-testid` / DOM ids when two projection FQNs share a last segment** — current sample + test manifests don't collide; harden id scheme with hash-suffix when first adopter reports a clash. Reconciliation: Row: DW-0290; Accepted constraint 2026-05-13; Disposition: accepted-with-risk; Risk: likelihood low, impact low; Release risk: no current sample/test manifest collides; Downstream impact: DOM/test-id only; Owner: Shell UX owner; Review by: 2026-06-30; Reopen trigger: adopter reports duplicate last-segment projection names; Validation: manifest review.; Evidence: section: code review of 3-5-home-directory-badge-counts-and-new-capability-discovery.md (2026-04-22).
-status: open
+status: done 2026-12-08
 decision: 2026-11-26 Skipped. The reported collision is confined to test selectors in the current markup. There is no recorded adopter collision meeting the reopening condition.
+resolution: Two registered Timer projection types reproduced duplicate row and badge selectors in the Home directory. The card now adds deterministic, full-name-ordered ordinals only to shared labels when forming test selectors, stays stable through reordering and progressive hydration, and preserves visible labels and all non-colliding selectors. After the quick-review fixes, all 34 focused Shell.Tests Release cases passed. See [build plan](plan-dw-1021-disambiguate-home-projection-selectors.md).
 
 ### DW-1022: Archived
 

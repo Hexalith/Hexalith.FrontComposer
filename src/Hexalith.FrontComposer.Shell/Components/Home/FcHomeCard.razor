@@ -26,6 +26,9 @@
             Card.DisplayCount)
         : Card.Manifest.Name;
     bool anyVisibleProjection = Card.ProjectionRows.Any(row => ShouldRenderProjectionRow(row));
+    Dictionary<string, string> projectionSelectorSuffixes = anyVisibleProjection && Card.ProjectionRows.Count > 1
+        ? BuildProjectionSelectorSuffixes(Card.ProjectionRows)
+        : [];
 }
 
 <li class="fc-home-card" data-testid="@($"fc-home-card-{Card.Manifest.BoundedContext}")">
@@ -71,23 +74,24 @@
 
                     string projCapabilityId = CapabilityIds.ForProjection(Card.Manifest.BoundedContext, row.ProjectionFqn);
                     string projectionLabel = ProjectionRouteBuilder.ProjectionLabel(row.ProjectionFqn);
+                    string selectorSuffix = projectionSelectorSuffixes.GetValueOrDefault(row.ProjectionFqn, projectionLabel);
                     int rowCount = row.Count ?? 0;
                     bool projShowsNew = !SeenCapabilities.Contains(projCapabilityId) && rowCount > 0;
 
                     <li class="fc-home-card-projection"
-                        data-testid="@($"fc-home-card-projection-{Card.Manifest.BoundedContext}-{projectionLabel}")">
+                        data-testid="@($"fc-home-card-projection-{Card.Manifest.BoundedContext}-{selectorSuffix}")">
                         <span>@projectionLabel</span>
                         @if (rowCount > 0)
                         {
                             <FluentBadge Appearance="@BadgeAppearance.Filled"
                                          Color="@BadgeColor.Brand"
-                                         data-testid="@($"fc-home-card-projection-badge-{Card.Manifest.BoundedContext}-{projectionLabel}")">@rowCount</FluentBadge>
+                                         data-testid="@($"fc-home-card-projection-badge-{Card.Manifest.BoundedContext}-{selectorSuffix}")">@rowCount</FluentBadge>
                         }
                         @if (projShowsNew)
                         {
                             <FluentBadge Appearance="@BadgeAppearance.Tint"
                                          Color="@BadgeColor.Informative"
-                                         data-testid="@($"fc-home-card-projection-new-{Card.Manifest.BoundedContext}-{projectionLabel}")">
+                                         data-testid="@($"fc-home-card-projection-new-{Card.Manifest.BoundedContext}-{selectorSuffix}")">
                                 @Localizer["NewCapabilityBadgeText"].Value
                             </FluentBadge>
                         }

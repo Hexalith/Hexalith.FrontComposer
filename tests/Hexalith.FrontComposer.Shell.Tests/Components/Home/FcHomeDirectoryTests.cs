@@ -7,6 +7,7 @@ using Fluxor;
 
 using Hexalith.FrontComposer.Contracts.Lifecycle;
 using Hexalith.FrontComposer.Contracts.Registration;
+using Hexalith.FrontComposer.Shell.Badges;
 using Hexalith.FrontComposer.Shell.Components.Home;
 using Hexalith.FrontComposer.Shell.State.CapabilityDiscovery;
 using Hexalith.FrontComposer.Shell.Tests;
@@ -333,6 +334,87 @@ public sealed class FcHomeDirectoryTests : LayoutComponentTestBase {
             cut.Find("[data-testid='fc-home-card-badge-Alpha']").TextContent.ShouldBe("9");
             cut.FindAll("[data-testid='fc-home-card-projection-Alpha-String']").Count.ShouldBe(1);
             cut.Find("[data-testid='fc-home-card-projection-badge-Alpha-String']").TextContent.ShouldBe("8");
+        });
+    }
+
+    [Fact]
+    public void HomeCard_SharedProjectionLabels_DisambiguatesSelectorsWithoutRenamingRows()
+    {
+        Type threadingTimer = typeof(System.Threading.Timer);
+        Type timersTimer = typeof(System.Timers.Timer);
+        var manifest = new DomainManifest("Orders", "Orders", [threadingTimer.FullName!, timersTimer.FullName!, typeof(string).FullName!], []);
+        _registry.GetManifests().Returns([manifest]);
+        IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
+        string seenTimer = CapabilityIds.ForProjection("Orders", threadingTimer.FullName!);
+        dispatcher.Dispatch(new SeenCapabilitiesHydratedAction(ImmutableHashSet.Create(StringComparer.Ordinal, seenTimer)));
+        dispatcher.Dispatch(new BadgeCountsSeededAction(ImmutableDictionary<Type, int>.Empty
+            .Add(threadingTimer, 3).Add(timersTimer, 5).Add(typeof(string), 1)));
+
+        IRenderedComponent<FcHomeDirectory> cut = Render<FcHomeDirectory>();
+        cut.FindAll(".fc-home-card-projection > span").Select(static label => label.TextContent)
+            .ShouldBe(["Timer", "Timer", "String"]);
+        string?[] selectors = cut.FindAll(".fc-home-card-projections [data-testid]")
+            .Select(static element => element.GetAttribute("data-testid")).ToArray();
+        selectors.Length.ShouldBe(8);
+        selectors.Distinct(StringComparer.Ordinal).Count().ShouldBe(8);
+        AssertRow("Timer.1", "Timer", "3", showsNewBadge: false);
+        AssertRow("Timer.2", "Timer", "5", showsNewBadge: true);
+        AssertRow("String", "String", "1", showsNewBadge: true);
+
+        _registry.GetManifests().Returns([manifest with
+        {
+            Projections = [timersTimer.FullName!, typeof(string).FullName!, threadingTimer.FullName!],
+        }]);
+        cut.Render();
+        cut.FindAll(".fc-home-card-projection > span").Select(static label => label.TextContent)
+            .ShouldBe(["Timer", "String", "Timer"]);
+        cut.FindAll(".fc-home-card-projection").Select(static row => row.GetAttribute("data-testid"))
+            .ShouldBe(["fc-home-card-projection-Orders-Timer.2", "fc-home-card-projection-Orders-String", "fc-home-card-projection-Orders-Timer.1"]);
+        AssertRow("Timer.1", "Timer", "3", showsNewBadge: false);
+        AssertRow("Timer.2", "Timer", "5", showsNewBadge: true);
+        AssertRow("String", "String", "1", showsNewBadge: true);
+
+        void AssertRow(string idSuffix, string label, string count, bool showsNewBadge)
+        {
+            var row = cut.FindAll($"[data-testid='fc-home-card-projection-Orders-{idSuffix}']").ShouldHaveSingleItem();
+            row.QuerySelector("span").ShouldNotBeNull().TextContent.ShouldBe(label);
+            row.QuerySelector($"[data-testid='fc-home-card-projection-badge-Orders-{idSuffix}']")
+                .ShouldNotBeNull().TextContent.ShouldBe(count);
+            var newBadge = row.QuerySelector($"[data-testid='fc-home-card-projection-new-Orders-{idSuffix}']");
+            if (showsNewBadge)
+            {
+                newBadge.ShouldNotBeNull().TextContent.Trim().ShouldBe("New");
+            }
+            else
+            {
+                newBadge.ShouldBeNull();
+            }
+        }
+    }
+
+    [Fact]
+    public void HomeCard_SharedProjectionLabels_KeepsSelectorWhenSecondRowFinishesSeeding()
+    {
+        Type threadingTimer = typeof(System.Threading.Timer);
+        Type timersTimer = typeof(System.Timers.Timer);
+        _registry.GetManifests().Returns([
+            new DomainManifest("Orders", "Orders", [timersTimer.FullName!, threadingTimer.FullName!], []),
+        ]);
+        SeedHydration(CapabilityDiscoveryHydrationState.Seeding);
+        IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
+        dispatcher.Dispatch(new BadgeCountChangedAction(timersTimer, 5));
+        IRenderedComponent<FcHomeDirectory> cut = Render<FcHomeDirectory>();
+        string? existingSelector = cut.Find(".fc-home-card-projection").GetAttribute("data-testid");
+        cut.FindAll(".fc-home-card-projection").ShouldHaveSingleItem();
+
+        dispatcher.Dispatch(new BadgeCountsSeededAction(ImmutableDictionary<Type, int>.Empty
+            .Add(threadingTimer, 3).Add(timersTimer, 5)));
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll(".fc-home-card-projection").Count.ShouldBe(2);
+            var existingRow = cut.FindAll($"[data-testid='{existingSelector}']").ShouldHaveSingleItem();
+            existingRow.QuerySelector("[data-testid='fc-home-card-projection-badge-Orders-Timer.2']")
+                .ShouldNotBeNull().TextContent.ShouldBe("5");
         });
     }
 
