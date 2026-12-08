@@ -45,6 +45,8 @@ public sealed class FrontComposerMcpProjectionReader(
             services.GetRequiredService<IFrontComposerMcpResourceVisibilityGate>();
 
         try {
+            cancellationToken.ThrowIfCancellationRequested();
+
             // P-1: sample the descriptor epoch BEFORE the descriptor lookup and verify it has not
             // advanced after the lookup; otherwise the snapshot would stamp a fresh epoch onto a
             // stale descriptor, defeating the revalidation contract. P-4: keep registry access
@@ -90,7 +92,8 @@ public sealed class FrontComposerMcpProjectionReader(
                 resultTask = method.MakeGenericMethod(projectionType).Invoke(queryService, [request, cancellationToken]);
             }
             catch (TargetInvocationException ex) when (ex.InnerException is not null) {
-                throw ex.InnerException;
+                ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+                throw;
             }
 
             object queryResult = await AwaitDynamic(resultTask).ConfigureAwait(false);
@@ -103,27 +106,15 @@ public sealed class FrontComposerMcpProjectionReader(
                 snapshot,
                 queryResult,
                 cancellationToken).ConfigureAwait(false);
-            McpProjectionRenderResult render = (renderer ?? DefaultRenderer).Render(
-                renderRequest,
-                options.Value,
-                cancellationToken);
-
-            return render.IsSuccess && render.Document is not null
-                ? FrontComposerMcpResult.Success(
-                    render.Document.Text,
-                    new JsonObject
-                    {
-                        ["contentType"] = string.IsNullOrWhiteSpace(render.ContentType)
-                            ? "text/markdown"
-                            : render.ContentType,
-                    })
-                : FrontComposerMcpProjectionFailureMapper.ToResult(
-                    render.IsSuccess
-                        ? FrontComposerMcpFailureCategory.DownstreamFailed
-                        : render.Category);
+            return RenderProjection(renderRequest, cancellationToken);
         }
         catch (OperationCanceledException) {
-            // DN-5: collapse to a single Canceled handler. Linked-CTS timeouts surface here too;
+            // DN-5 / DW-1337: single exception-to-Canceled boundary for all pre-render stages
+            // (visibility gates, query dispatch/await, row materialization, suggestion lookup)
+            // and custom renderers that throw OperationCanceledException instead of returning
+            // McpProjectionRenderResult.Failure(Canceled). DefaultFrontComposerMcpProjectionRenderer
+            // maps cancellation to Failure(Canceled) internally for direct callers and converges on
+            // the same mapper inside RenderProjection. Linked-CTS timeouts surface here too;
             // explicit timeouts must throw TimeoutException to differentiate.
             return FrontComposerMcpProjectionFailureMapper.ToResult(FrontComposerMcpFailureCategory.Canceled);
         }
@@ -200,12 +191,49 @@ public sealed class FrontComposerMcpProjectionReader(
     private McpDescriptorEpochs CurrentEpochs(IFrontComposerMcpDescriptorEpochProvider? provider)
         => provider?.GetEpochs() ?? registry.GetEpochs();
 
+    private FrontComposerMcpResult RenderProjection(
+        McpProjectionRenderRequest renderRequest,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        McpProjectionRenderResult render = (renderer ?? DefaultRenderer).Render(
+            renderRequest,
+            options.Value,
+            cancellationToken);
+
+        if (!render.IsSuccess)
+        {
+            return FrontComposerMcpProjectionFailureMapper.ToResult(render.Category);
+        }
+
+        if (render.Document is null)
+        {
+            return FrontComposerMcpProjectionFailureMapper.ToResult(FrontComposerMcpFailureCategory.DownstreamFailed);
+        }
+
+        // Reject documents produced after cancellation was signaled (for example, by a custom
+        // renderer that ignores CancellationToken).
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return FrontComposerMcpResult.Success(
+            render.Document.Text,
+            new JsonObject
+            {
+                ["contentType"] = string.IsNullOrWhiteSpace(render.ContentType)
+                    ? "text/markdown"
+                    : render.ContentType,
+            });
+    }
+
     private async ValueTask<FrontComposerMcpFailureCategory?> ValidateSnapshotAsync(
         FrontComposerMcpProjectionReadSnapshot snapshot,
         FrontComposerMcpAgentContext context,
         IFrontComposerMcpDescriptorEpochProvider? epochProvider,
         IFrontComposerMcpResourceVisibilityGate visibilityGate,
         CancellationToken cancellationToken) {
+        cancellationToken.ThrowIfCancellationRequested();
+
         McpDescriptorEpochs current = CurrentEpochs(epochProvider);
         if (current.DescriptorEpoch != snapshot.DescriptorEpoch
             || current.CatalogEpoch != snapshot.CatalogEpoch) {
@@ -213,9 +241,13 @@ public sealed class FrontComposerMcpProjectionReader(
         }
 
         McpResourceDescriptor descriptor = snapshot.Descriptor.ToDescriptor();
-        return await IsResourceVisibleAsync(visibilityGate, descriptor, context, cancellationToken).ConfigureAwait(false)
-            ? null
-            : FrontComposerMcpFailureCategory.UnknownResource;
+        bool isVisible = await IsResourceVisibleAsync(visibilityGate, descriptor, context, cancellationToken).ConfigureAwait(false);
+        if (!isVisible) {
+            return FrontComposerMcpFailureCategory.UnknownResource;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return null;
         // C-2-new (chunk 2 re-review): the schema gate is no longer re-evaluated here. The
         // initial admission-time `EvaluateResource` call in `ReadAsync` is sufficient — the
         // descriptor is immutable for the lifetime of the host (DN-3) and the cached
