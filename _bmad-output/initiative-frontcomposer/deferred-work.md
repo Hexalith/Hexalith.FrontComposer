@@ -7706,7 +7706,8 @@ origin: migrated from legacy ledger ("Deferred from: Story 11.24 owner decision 
 location: ci.yml
 source_spec: `_bmad-output/implementation-artifacts/spec-bump-latest-hexalith-nuget-packages.md`
 reason: summary: Add a test that live ci.yml / release.yml / release-evidence.yml SHA-256 blobs match the new evaluator_authorizations caller rows. evidence: CiGovernanceTests only compares pin SHAs to the gitlink; an unauthorized or mistyped caller blob still leaves those tests and dependency_graph validate green.
-status: open
+status: done 2026-12-08
+resolution: Added `CiGovernanceTests.EvaluatorAuthorizations_LiveWorkflowBlobs_MatchAuthorizedCallerRows` in `tests/Hexalith.FrontComposer.Shell.Tests/Governance/CiGovernanceTests.cs` and `WorkflowSourceClosureTests.test_live_repository_workflows_match_evaluator_authorizations` in `tests/eng/test_workflow_source_closure.py` verifying that canonical LF Git-blob SHA-256 digests of live `.github/workflows/ci.yml`, `.github/workflows/release.yml`, and `.github/workflows/release-evidence.yml` each match exactly one authorized `evaluator_authorizations` caller row (`ci`, `release`, `post_release`) and its pinned reusable / `BUILDS_EXECUTION_SHA` coordinates, plus LF/CRLF invariance and fail-closed negative controls for tampered, mistyped, or mis-staged blobs; resealed CA1707 `identifierInventory` in `_bmad-output/contracts/analyzer-policy-exception-ledger-v1.json` (`testPublicDeclarationIdentifiers`: 3766 -> 3767, `testInventorySha256`: `361fa2de6f0126a718d38c9fa5d7715f2802919b6518b22470d18fb62a334deb`). Verified in Release: `dotnet build` Shell.Tests (0 warnings, 0 errors); `EvaluatorAuthorizations_LiveWorkflowBlobs_MatchAuthorizedCallerRows` (1/1 passed); `AnalyzerPolicyGovernanceTests` excluding `GovernanceBuild` (62/62 passed); `python3 -m unittest tests/eng/test_workflow_source_closure.py tests/eng/test_dependency_handoff.py` (36/36 passed).
 
 ### DW-1810: Archived
 

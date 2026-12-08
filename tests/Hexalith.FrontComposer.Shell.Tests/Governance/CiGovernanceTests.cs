@@ -1129,6 +1129,131 @@ public sealed class CiGovernanceTests {
         architecture.ShouldNotContain("\"build_argv\"");
     }
 
+    /// <summary>
+    /// Verifies that the canonical Git-blob SHA-256 of each live governed caller workflow
+    /// (<c>ci.yml</c>, <c>release.yml</c>, and <c>release-evidence.yml</c>) matches exactly one
+    /// authorized <c>evaluator_authorizations</c> caller row in <c>eng/dependency-graph-policy.json</c>
+    /// along with its pinned reusable / Builds execution coordinates, and fails closed on tampered
+    /// or mis-staged blobs (DW-1809).
+    /// </summary>
+    [Fact]
+    public void EvaluatorAuthorizations_LiveWorkflowBlobs_MatchAuthorizedCallerRows()
+    {
+        const string rootRepository = "github.com/hexalith/hexalith.frontcomposer";
+        const string buildsRepository = "github.com/hexalith/hexalith.builds";
+
+        string root = RepositoryRoot();
+        using JsonDocument policyDocument = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(root, "eng/dependency-graph-policy.json")));
+        JsonElement authorizations = policyDocument.RootElement.GetProperty("evaluator_authorizations");
+
+        // 1. CI stage: .github/workflows/ci.yml -> Hexalith.Builds domain-ci.yml@<sha>
+        byte[] ciRawBytes = File.ReadAllBytes(Path.Combine(root, ".github/workflows/ci.yml"));
+        string ciBlobSha = CanonicalGitBlobSha256(ciRawBytes);
+        JsonElement ciRow = FindMatchingEvaluatorAuthorizations(
+                authorizations,
+                "ci",
+                rootRepository,
+                ".github/workflows/ci.yml",
+                ciBlobSha)
+            .ShouldHaveSingleItem(
+                $"live .github/workflows/ci.yml canonical blob SHA-256 ({ciBlobSha}) must match exactly one evaluator_authorizations.ci caller row.");
+        ciRow.GetProperty("stage").GetString().ShouldBe("ci");
+
+        string ciText = Encoding.UTF8.GetString(ciRawBytes);
+        Match ciReusablePin = Regex.Match(
+            ciText,
+            @"uses:\s*Hexalith/Hexalith\.Builds/\.github/workflows/domain-ci\.yml@(?<sha>[0-9a-f]{40})\b",
+            RegexOptions.CultureInvariant);
+        ciReusablePin.Success.ShouldBeTrue("ci.yml must pin Hexalith.Builds domain-ci.yml to a 40-hex commit.");
+        JsonElement ciReusable = ciRow.GetProperty("reusable");
+        ciReusable.GetProperty("repository").GetString().ShouldBe(buildsRepository);
+        ciReusable.GetProperty("workflow_path").GetString().ShouldBe(".github/workflows/domain-ci.yml");
+        ciReusable.GetProperty("commit").GetString().ShouldBe(ciReusablePin.Groups["sha"].Value);
+
+        // 2. Release stage: .github/workflows/release.yml -> local release-publish.yml + BUILDS_EXECUTION_SHA
+        byte[] releaseRawBytes = File.ReadAllBytes(Path.Combine(root, ".github/workflows/release.yml"));
+        string releaseBlobSha = CanonicalGitBlobSha256(releaseRawBytes);
+        JsonElement releaseRow = FindMatchingEvaluatorAuthorizations(
+                authorizations,
+                "release",
+                rootRepository,
+                ".github/workflows/release.yml",
+                releaseBlobSha)
+            .ShouldHaveSingleItem(
+                $"live .github/workflows/release.yml canonical blob SHA-256 ({releaseBlobSha}) must match exactly one evaluator_authorizations.release caller row.");
+        releaseRow.GetProperty("stage").GetString().ShouldBe("release");
+
+        string releasePublishBlobSha = CanonicalGitBlobSha256(
+            File.ReadAllBytes(Path.Combine(root, ".github/workflows/release-publish.yml")));
+        JsonElement releaseReusable = releaseRow.GetProperty("reusable");
+        releaseReusable.GetProperty("repository").GetString().ShouldBe(rootRepository);
+        releaseReusable.GetProperty("workflow_path").GetString().ShouldBe(".github/workflows/release-publish.yml");
+        releaseReusable.GetProperty("blob_sha256").GetString().ShouldBe(releasePublishBlobSha);
+
+        string releaseText = Encoding.UTF8.GetString(releaseRawBytes);
+        string releaseBuildsSha = Regex.Matches(
+                releaseText,
+                @"(?m)^  BUILDS_EXECUTION_SHA:\s*(?<sha>[0-9a-f]{40})\s*$",
+                RegexOptions.CultureInvariant)
+            .Cast<Match>()
+            .Select(static match => match.Groups["sha"].Value)
+            .Distinct(StringComparer.Ordinal)
+            .ShouldHaveSingleItem("release.yml must declare a single 40-hex BUILDS_EXECUTION_SHA.");
+        releaseRow.GetProperty("actions").EnumerateArray().Any(action =>
+                string.Equals(action.GetProperty("repository").GetString(), buildsRepository, StringComparison.Ordinal)
+                && string.Equals(action.GetProperty("path").GetString(), "Github/prepare-domain-release/action.yml", StringComparison.Ordinal)
+                && string.Equals(action.GetProperty("commit").GetString(), releaseBuildsSha, StringComparison.Ordinal))
+            .ShouldBeTrue(
+                $"evaluator_authorizations.release row for live release.yml must authorize Github/prepare-domain-release/action.yml at BUILDS_EXECUTION_SHA ({releaseBuildsSha}).");
+
+        // 3. Post-release stage: .github/workflows/release-evidence.yml -> Hexalith.Builds domain-release.yml@<sha>
+        byte[] evidenceRawBytes = File.ReadAllBytes(Path.Combine(root, ".github/workflows/release-evidence.yml"));
+        string evidenceBlobSha = CanonicalGitBlobSha256(evidenceRawBytes);
+        JsonElement evidenceRow = FindMatchingEvaluatorAuthorizations(
+                authorizations,
+                "post_release",
+                rootRepository,
+                ".github/workflows/release-evidence.yml",
+                evidenceBlobSha)
+            .ShouldHaveSingleItem(
+                $"live .github/workflows/release-evidence.yml canonical blob SHA-256 ({evidenceBlobSha}) must match exactly one evaluator_authorizations.post_release caller row.");
+        evidenceRow.GetProperty("stage").GetString().ShouldBe("post_release");
+
+        string evidenceText = Encoding.UTF8.GetString(evidenceRawBytes);
+        string evidenceBuildsSha = Regex.Matches(
+                evidenceText,
+                @"(?ms)repository:\s*Hexalith/Hexalith\.Builds\r?\n\s+ref:\s*(?<sha>[0-9a-f]{40})\r?\n\s+path:\s*\.hexalith/builds-execution\b",
+                RegexOptions.CultureInvariant)
+            .Cast<Match>()
+            .Select(static match => match.Groups["sha"].Value)
+            .Distinct(StringComparer.Ordinal)
+            .ShouldHaveSingleItem("release-evidence.yml must pin a single 40-hex Builds checkout ref.");
+        JsonElement evidenceReusable = evidenceRow.GetProperty("reusable");
+        evidenceReusable.GetProperty("repository").GetString().ShouldBe(buildsRepository);
+        evidenceReusable.GetProperty("workflow_path").GetString().ShouldBe(".github/workflows/domain-release.yml");
+        evidenceReusable.GetProperty("commit").GetString().ShouldBe(evidenceBuildsSha);
+
+        // Line-ending invariance: LF and CRLF checkouts of identical workflow text must hash identically.
+        byte[] ciLfBytes = NormalizeCrlfToLf(ciRawBytes);
+        byte[] ciCrlfBytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(ciLfBytes).Replace("\n", "\r\n", StringComparison.Ordinal));
+        CanonicalGitBlobSha256(ciLfBytes).ShouldBe(ciBlobSha);
+        CanonicalGitBlobSha256(ciCrlfBytes).ShouldBe(ciBlobSha);
+
+        // Negative controls: tampered workflow bytes, mistyped blob digests, or wrong stage/path must match zero rows.
+        byte[] tamperedCiBytes = [.. ciLfBytes, .. Encoding.UTF8.GetBytes("\n# unauthorized-tamper\n")];
+        string tamperedCiSha = CanonicalGitBlobSha256(tamperedCiBytes);
+        tamperedCiSha.ShouldNotBe(ciBlobSha);
+        FindMatchingEvaluatorAuthorizations(authorizations, "ci", rootRepository, ".github/workflows/ci.yml", tamperedCiSha)
+            .ShouldBeEmpty("a tampered ci.yml blob must not match any authorized evaluator_authorizations.ci row.");
+        FindMatchingEvaluatorAuthorizations(authorizations, "release", rootRepository, ".github/workflows/ci.yml", ciBlobSha)
+            .ShouldBeEmpty("a valid ci.yml blob must not match under the release stage.");
+        FindMatchingEvaluatorAuthorizations(authorizations, "ci", rootRepository, ".github/workflows/release.yml", ciBlobSha)
+            .ShouldBeEmpty("a valid ci.yml blob must not match under a mismatched caller workflow_path.");
+        FindMatchingEvaluatorAuthorizations(authorizations, "post_release", rootRepository, ".github/workflows/release-evidence.yml", new string('0', 64))
+            .ShouldBeEmpty("a mistyped caller SHA-256 must not match any evaluator_authorizations row.");
+    }
+
     [Fact]
     public void DependencyGovernance_CollectAndEnforceStepsPrintGraphErrorOnFailure() {
         string root = RepositoryRoot();
@@ -4411,6 +4536,49 @@ public sealed class CiGovernanceTests {
 
     private static string Sha256Text(string text) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
+
+    private static string CanonicalGitBlobSha256(byte[] rawBytes) =>
+        Convert.ToHexStringLower(SHA256.HashData(NormalizeCrlfToLf(rawBytes)));
+
+    private static byte[] NormalizeCrlfToLf(byte[] rawBytes)
+    {
+        using MemoryStream normalized = new(rawBytes.Length);
+        for (int index = 0; index < rawBytes.Length; index++)
+        {
+            if (rawBytes[index] == (byte)'\r'
+                && index + 1 < rawBytes.Length
+                && rawBytes[index + 1] == (byte)'\n')
+            {
+                continue;
+            }
+
+            normalized.WriteByte(rawBytes[index]);
+        }
+
+        return normalized.ToArray();
+    }
+
+    private static List<JsonElement> FindMatchingEvaluatorAuthorizations(
+        JsonElement authorizations,
+        string stage,
+        string repository,
+        string workflowPath,
+        string blobSha256)
+    {
+        List<JsonElement> matches = [];
+        foreach (JsonElement row in authorizations.GetProperty(stage).EnumerateArray())
+        {
+            JsonElement caller = row.GetProperty("caller");
+            if (string.Equals(caller.GetProperty("repository").GetString(), repository, StringComparison.Ordinal)
+                && string.Equals(caller.GetProperty("workflow_path").GetString(), workflowPath, StringComparison.Ordinal)
+                && string.Equals(caller.GetProperty("blob_sha256").GetString(), blobSha256, StringComparison.Ordinal))
+            {
+                matches.Add(row);
+            }
+        }
+
+        return matches;
+    }
 
     private static string ExtractPythonHeredoc(string stepBlock) {
         Match match = Regex.Match(

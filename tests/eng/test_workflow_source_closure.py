@@ -7,6 +7,7 @@ import copy
 import hashlib
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -525,6 +526,111 @@ class WorkflowSourceClosureTests(unittest.TestCase):
         del policy["resource_limits"]["max_workflow_source_total_bytes"]
         with self.assertRaisesRegex(wsc.WorkflowClosureError, "missing workflow-closure limits"):
             wsc.closure_limits_from_policy(policy)
+
+    def test_live_repository_workflows_match_evaluator_authorizations(self) -> None:
+        """DW-1809: live ci/release/release-evidence blobs must match active evaluator_authorizations."""
+        root_repository = "github.com/hexalith/hexalith.frontcomposer"
+        builds_repository = "github.com/hexalith/hexalith.builds"
+        policy = json.loads((ROOT / "eng/dependency-graph-policy.json").read_text(encoding="utf-8"))
+        authorizations = policy["evaluator_authorizations"]
+
+        for stage in ("ci", "release", "post_release"):
+            for index, row in enumerate(authorizations[stage]):
+                wsc._validate_authorization(
+                    row,
+                    stage,
+                    f"policy.evaluator_authorizations.{stage}[{index}]",
+                )
+
+        def canonical_lf_sha(relative_path: str) -> tuple[bytes, str]:
+            raw_lf = (ROOT / relative_path).read_bytes().replace(b"\r\n", b"\n")
+            digest = hashlib.sha256(raw_lf).hexdigest()
+            # When the file is unmodified relative to HEAD, prove LF normalization matches exact Git blob bytes.
+            if not _git(["status", "--porcelain", "--", relative_path], ROOT).strip():
+                git_blob = _git(["cat-file", "blob", f"HEAD:{relative_path}"], ROOT)
+                self.assertEqual(
+                    digest,
+                    hashlib.sha256(git_blob).hexdigest(),
+                    f"{relative_path}: LF-normalized working-tree SHA-256 diverged from HEAD Git blob",
+                )
+            return raw_lf, digest
+
+        def matching_rows(stage: str, workflow_path: str, blob_sha256: str) -> list[dict]:
+            return [
+                row
+                for row in authorizations[stage]
+                if row["caller"]["repository"] == root_repository
+                and row["caller"]["workflow_path"] == workflow_path
+                and row["caller"]["blob_sha256"] == blob_sha256
+            ]
+
+        staged_workflows = (
+            ("ci", ".github/workflows/ci.yml"),
+            ("release", ".github/workflows/release.yml"),
+            ("post_release", ".github/workflows/release-evidence.yml"),
+        )
+        matched: dict[str, tuple[bytes, str, dict]] = {}
+        for stage, workflow_path in staged_workflows:
+            raw_lf, blob_sha = canonical_lf_sha(workflow_path)
+            rows = matching_rows(stage, workflow_path, blob_sha)
+            self.assertEqual(
+                len(rows),
+                1,
+                f"expected exactly 1 evaluator_authorizations.{stage} row for {workflow_path} ({blob_sha}), found {len(rows)}",
+            )
+            matched[stage] = (raw_lf, blob_sha, rows[0])
+
+        # Cross-check reusable / Builds execution coordinates for each stage.
+        ci_text = matched["ci"][0].decode("utf-8")
+        ci_pin = re.search(
+            r"uses:\s*Hexalith/Hexalith\.Builds/\.github/workflows/domain-ci\.yml@([0-9a-f]{40})\b",
+            ci_text,
+        )
+        self.assertIsNotNone(ci_pin)
+        assert ci_pin is not None
+        self.assertEqual(matched["ci"][2]["reusable"]["repository"], builds_repository)
+        self.assertEqual(matched["ci"][2]["reusable"]["workflow_path"], ".github/workflows/domain-ci.yml")
+        self.assertEqual(matched["ci"][2]["reusable"]["commit"], ci_pin.group(1))
+
+        release_text = matched["release"][0].decode("utf-8")
+        _, release_publish_sha = canonical_lf_sha(".github/workflows/release-publish.yml")
+        self.assertEqual(matched["release"][2]["reusable"]["repository"], root_repository)
+        self.assertEqual(matched["release"][2]["reusable"]["workflow_path"], ".github/workflows/release-publish.yml")
+        self.assertEqual(matched["release"][2]["reusable"]["blob_sha256"], release_publish_sha)
+        release_builds_shas = sorted(
+            set(re.findall(r"(?m)^  BUILDS_EXECUTION_SHA:\s*([0-9a-f]{40})\s*$", release_text))
+        )
+        self.assertEqual(len(release_builds_shas), 1)
+        self.assertTrue(
+            any(
+                action["repository"] == builds_repository
+                and action["path"] == "Github/prepare-domain-release/action.yml"
+                and action["commit"] == release_builds_shas[0]
+                for action in matched["release"][2]["actions"]
+            )
+        )
+
+        evidence_text = matched["post_release"][0].decode("utf-8")
+        evidence_builds_shas = sorted(
+            set(
+                re.findall(
+                    r"(?ms)repository:\s*Hexalith/Hexalith\.Builds\n\s+ref:\s*([0-9a-f]{40})\n\s+path:\s*\.hexalith/builds-execution\b",
+                    evidence_text,
+                )
+            )
+        )
+        self.assertEqual(len(evidence_builds_shas), 1)
+        self.assertEqual(matched["post_release"][2]["reusable"]["repository"], builds_repository)
+        self.assertEqual(matched["post_release"][2]["reusable"]["workflow_path"], ".github/workflows/domain-release.yml")
+        self.assertEqual(matched["post_release"][2]["reusable"]["commit"], evidence_builds_shas[0])
+
+        # Negative controls: tampered blob or wrong stage/path must fail closed with 0 matches.
+        tampered_ci_sha = hashlib.sha256(matched["ci"][0] + b"\n# tampered\n").hexdigest()
+        self.assertNotEqual(tampered_ci_sha, matched["ci"][1])
+        self.assertEqual(matching_rows("ci", ".github/workflows/ci.yml", tampered_ci_sha), [])
+        self.assertEqual(matching_rows("release", ".github/workflows/ci.yml", matched["ci"][1]), [])
+        self.assertEqual(matching_rows("ci", ".github/workflows/release.yml", matched["ci"][1]), [])
+        self.assertEqual(matching_rows("post_release", ".github/workflows/release-evidence.yml", "0" * 64), [])
 
 
 if __name__ == "__main__":
