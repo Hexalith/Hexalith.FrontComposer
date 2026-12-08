@@ -55,6 +55,45 @@ uses the current ledger and its individual evidence to determine the next step.
 | Release packaging and checkout provenance | `DW-0143`, `DW-0341–DW-0344` | Evaluate against the current governed Release, approved catalog and root-only dependency checkout, not the old trigger names or submodule states. Changes to release authority belong with the owning workflow or dependency policy. | These are reproducibility and publication risks rather than changes to MCP reply semantics. Verify intended dependency revisions, stable package graph, and authorized publication behavior with the current release evidence chain. |
 | MCP discovery, adapters and host composition | `DW-0576`, `DW-0581`, `DW-0584–DW-0587` | Distinguish assembly discovery, service registration and SDK representation from normalized tool admission/suggestions. Check the retained host and public SDK contracts before changing matching or options. | Adopters can see missing or colliding commands, changed discovery output, or altered omitted fields. Verify deterministic collision handling, visibility-scoped suggestions and the relevant SDK round-trip before closing behavior rows. |
 
+## MCP rows formerly routed to Story 11.7
+
+These twelve rows were routed to EventStore and release governance even though
+their affected behavior belongs to the MCP compatibility surface. This routing
+correction reflects the [live ledger](../../../deferred-work.md) checked on
+December 8, 2026. It does not change the historical route or the December 3
+snapshot below. Eleven rows are already done and need no successor. Refer to
+their current ledger rows and the [current archive](../../../deferred-work-archive.md)
+or [September archive](../../../../implementation-artifacts/deferred-work-archive-2026-09.md)
+for closure evidence.
+
+| Original ID | Current DW ID | Recorded disposition or next review |
+| --- | --- | --- |
+| `DW-0067` | `DW-798` | Done. The resolver test asserts that a host without a baseline provider has no snapshot. |
+| `DW-0068` | `DW-799` | Done. MCP rendering tests verify all four Markdown bounds match the configured options. |
+| `DW-0070` | `DW-801` | Open. Route the remaining compatibility decision to the FrontComposer MCP side of the G4 retirement review described below. |
+| `DW-0075` | `DW-806` | Done. The matrix pins server-algorithm rejection before missing client version, with no side effects. |
+| `DW-0077` | `DW-808` | Done. Resolver tests pin identifier length and reject the documented invalid characters and separators. |
+| `DW-0078` | `DW-809` | Done. The matrix covers unsupported client algorithms separately from server algorithms. |
+| `DW-0079` | `DW-810` | Done. The additive case pins the exact message key and permission for side effects. |
+| `DW-0080` | `DW-811` | Done. A nested manifest fingerprint mismatch is detected independently of the skill corpus. |
+| `DW-0081` | `DW-812` | Done. Invocation fixtures choose fingerprints explicitly for exact and host-baseline additive paths. |
+| `DW-0103` | `DW-834` | Done. The skill parser requires a lowercase-letter prefix and caps the ID length. |
+| `DW-0105` | `DW-836` | Done. The skill corpus parser documents trimming before ordinal validation and duplicate detection. |
+| `DW-0587` | `DW-1318` | Done since the December 3 snapshot. MCP registration rejects colliding normalized tool names. |
+
+At the [coupled G4 retirement review](../../../../../README.md#legacy-compatibility-surfaces),
+the maintaining owner of the retained FrontComposer HTTP MCP host should
+disposition `DW-801` alongside the related runtime deprecation item `DW-1370`.
+The [precedence matrix](../../../../../tests/Hexalith.FrontComposer.Mcp.Tests/Schema/SchemaNegotiationPrecedenceMatrixTests.cs)
+no longer uses a `CS0618` suppression and exercises additive compatibility with
+snapshots. Its fixture still passes the ignored legacy boolean to the
+[compatibility input constructor](../../../../../src/Hexalith.FrontComposer.Mcp/Schema/SchemaNegotiation.cs).
+Removal is not a SourceTools fingerprint change or an EventStore reliability
+task. Resolve this row with evidence of a compatible, owner-approved change
+and focused matrix coverage, or with proof that the coupled retirement removed
+the compatibility surface. Assigning the gate does not satisfy it or close the
+row.
+
 ## Inventory on December 3, 2026
 
 The original 142 IDs come from the Story 12.2 Release Owner Summary at

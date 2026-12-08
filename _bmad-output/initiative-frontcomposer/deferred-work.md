@@ -5109,7 +5109,8 @@ archived: 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 12-2-mcp-ledger-closure-and-contract-snapshot-decisions (2026-05-15)"), 2026-08-27
 location: n/a
 reason: **W4 — Scope mismatch: 11+ MCP-domain rows routed to Story 11.7 (EventStore reliability / CI governance):** DW-0067, 0068, 0070, 0075, 0077-0081, 0103, 0105, 0587 are MCP work (schema, render-contract adapter, tool admission, skill corpus, precedence matrix); Story 11.7's scope is EventStore + telemetry + CI governance. Owner: Story 12.2.1 follow-up (re-route to a named MCP successor or Story 11.4 for schema-fingerprint-adjacent work).
-status: open
+status: done 2026-12-08
+resolution: Matched the twelve MCP rows routed to Story 11.7 with current dispositions and directed the remaining compatibility decision to the existing G4 MCP review in the [split-row handoff](tickets/epic-adopters-launch-an-operations-ready-domain-shell/legacy-evidence/story-12-2-split-row-handoff.md).
 decision: 2026-08-28 Implement approved behavior — Implement the narrowest compatible behavior described by DW-1439 across affected contracts and consumers, then add focused regression evidence.
 decision: 2026-08-28 Implement approved behavior — Implement the narrowest compatible behavior described by DW-1439 across affected contracts and consumers, then add focused regression evidence.
 
