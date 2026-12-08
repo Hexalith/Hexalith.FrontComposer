@@ -61,7 +61,7 @@ The active accent foreground role is **`--colorBrandForeground1`**. The seed con
 - `--colorNeutralForeground1`, `--colorNeutralForeground2`, `--colorNeutralForeground3`.
 - `--colorStatusSuccessForeground1`, `--colorStatusWarningForeground1`, `--colorStatusDangerForeground1`.
 
-**Unsupported:** `--colorStatusInfoForeground1` does not resolve in 5.0.1. Consequently, the existing `--fc-color-info` alias is unresolvable. It has no runtime consumers but is pinned by `SlotMappingRegressionTests`; **DW-1986** owns its disposition. Do not copy that alias as supported guidance or treat this correction as an alias fix.
+**Unsupported:** `--colorStatusInfoForeground1` does not resolve in 5.0.1 or 5.1.0. FrontComposer retired the unused `--fc-color-info` alias in **DW-1986** without introducing a replacement color role. The other Shell color bindings and the historical Fluent acceptance decision are unchanged.
 
 Legacy v4/FAST tokens, including `--type-ramp-*`, `--neutral-*`, `--accent-*`, `--neutral-fill-*` and `--palette-*`, remain outside the supported Fluent 2 contract. Use the verified Fluent 2 roles and existing FrontComposer customization seams.
 

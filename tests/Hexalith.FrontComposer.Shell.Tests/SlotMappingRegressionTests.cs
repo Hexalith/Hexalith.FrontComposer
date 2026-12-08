@@ -15,7 +15,6 @@ public sealed class SlotMappingRegressionTests {
             "--fc-color-success = var(--colorStatusSuccessForeground1)",
             "--fc-color-warning = var(--colorStatusWarningForeground1)",
             "--fc-color-danger = var(--colorStatusDangerForeground1)",
-            "--fc-color-info = var(--colorStatusInfoForeground1)",
             string.Empty,
             "Lifecycle Mapping",
             "Idle = Neutral",
@@ -36,7 +35,8 @@ public sealed class SlotMappingRegressionTests {
         css.ShouldContain("--fc-color-success: var(--colorStatusSuccessForeground1);");
         css.ShouldContain("--fc-color-warning: var(--colorStatusWarningForeground1);");
         css.ShouldContain("--fc-color-danger: var(--colorStatusDangerForeground1);");
-        css.ShouldContain("--fc-color-info: var(--colorStatusInfoForeground1);");
+        css.ShouldNotContain("--fc-color-info");
+        css.ShouldNotContain("--colorStatusInfoForeground1");
     }
 
     private static string LocateBaseline() {

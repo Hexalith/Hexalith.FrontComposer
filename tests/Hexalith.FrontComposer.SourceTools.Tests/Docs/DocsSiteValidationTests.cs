@@ -537,8 +537,7 @@ public sealed partial class DocsSiteValidationTests {
             page.ShouldContain(name);
         }
         page.ShouldContain("**Unsupported:** `--colorStatusInfoForeground1` does not resolve");
-        page.ShouldContain("`--fc-color-info` alias is unresolvable");
-        page.ShouldContain("DW-1986");
+        page.ShouldContain("retired the unused `--fc-color-info` alias in **DW-1986** without introducing a replacement color role");
         page.ShouldContain("Legacy v4/FAST tokens");
         page.ShouldNotContain("5.0.0-rc.2");
         page.ShouldNotContain("DefaultValues");

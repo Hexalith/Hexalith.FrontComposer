@@ -9197,7 +9197,8 @@ closure: Quality/Test fixes or records an explicit disposition of all 12 WebKit 
 
 ### DW-1986: Disposition the unresolvable Fluent info color alias
 
-status: open
+status: done 2026-12-08
+resolution: Retired the unused unsupported Shell alias without replacing it or changing the other Fluent bindings. Verified both selected and historical Fluent token catalogs, 54 Shell cases, and 14 documentation cases. See the [disposition and verification](plan-dw-1986-retire-unused-fluent-info-color.md).
 origin: Story 13.9 Product Owner + Architect decision, 2026-10-21, residual (b)
 source_spec: `_bmad-output/implementation-artifacts/spec-13-9-decide-the-exact-fluent-ui-v5-posture.md#product-decision-receipt`
 owner: FrontComposer Shell maintainer
