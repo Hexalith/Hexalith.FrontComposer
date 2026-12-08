@@ -188,8 +188,8 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
             // closed at startup when the adopter opted into FailClosedOnMajorMismatch.
             _rejectionLog?.Record(new CustomizationContractRejection(
                 Level: CustomizationLevel.Level3,
-                ProjectionTypeName: descriptor.ProjectionType.FullName ?? string.Empty,
-                ComponentTypeName: descriptor.ComponentType.FullName ?? string.Empty,
+                ProjectionTypeName: FormatTypeName(descriptor.ProjectionType),
+                ComponentTypeName: FormatTypeName(descriptor.ComponentType),
                 Role: descriptor.Role?.ToString() ?? "<any>",
                 FieldName: descriptor.FieldName,
                 Comparison: comparison,
@@ -205,7 +205,7 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
             FrontComposerDiagnosticLog.ProjectionSlotContractVersionDrift(
                 _logger,
                 FcDiagnosticIds.HFC1041_ProjectionSlotContractVersionMismatch,
-                descriptor.ProjectionType.FullName,
+                FormatTypeName(descriptor.ProjectionType),
                 descriptor.FieldName,
                 comparison.Expected.Major,
                 comparison.Expected.Minor,
@@ -392,7 +392,7 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
         }
 
         if (contextProperty.PropertyType != expectedContextType) {
-            reason = $"Context property type is {contextProperty.PropertyType.FullName}.";
+            reason = $"Context property type is {FormatTypeName(contextProperty.PropertyType)}.";
             return false;
         }
 
@@ -411,6 +411,22 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
 
         reason = null;
         return true;
+    }
+
+    private static string FormatTypeName(Type type)
+    {
+        if (!string.IsNullOrEmpty(type.FullName))
+        {
+            return type.FullName;
+        }
+
+        if (!string.IsNullOrEmpty(type.Name))
+        {
+            return type.Name;
+        }
+
+        string? fallback = type.ToString();
+        return string.IsNullOrEmpty(fallback) ? "<unknown>" : fallback;
     }
 
     private readonly record struct RegistryKey(Type ProjectionType, ProjectionRole? Role, string FieldName)
