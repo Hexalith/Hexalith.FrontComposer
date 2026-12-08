@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using System.Globalization;
 
+using Hexalith.FrontComposer.Contracts.Rendering;
+
 using Microsoft.CodeAnalysis;
 
 namespace Hexalith.FrontComposer.SourceTools.Parsing;
@@ -17,15 +19,6 @@ public static class ProjectionTemplateMarkerParser {
     public const string ProjectionTemplateContextTypeName = "Hexalith.FrontComposer.Contracts.Rendering.ProjectionTemplateContext`1";
     public const string ComponentInterfaceName = "Microsoft.AspNetCore.Components.IComponent";
     public const string ParameterAttributeName = "Microsoft.AspNetCore.Components.ParameterAttribute";
-
-    /// <summary>The current Level 2 contract version, mirrored at compile time so the
-    /// generator can validate marker <c>ExpectedContractVersion</c> values without depending
-    /// on the runtime constant resolution that may live in the consuming compilation.</summary>
-    public const int CurrentContractMajor = 1;
-    public const int CurrentContractMinor = 0;
-    public const int CurrentContractBuild = 0;
-    public const int CurrentContractPacked =
-        (CurrentContractMajor * 1_000_000) + (CurrentContractMinor * 1_000) + CurrentContractBuild;
 
     private static readonly EquatableArray<DiagnosticInfo> EmptyDiagnostics = new(ImmutableArray<DiagnosticInfo>.Empty);
     private static readonly ProjectionTemplateMarkerResult EmptyResult = new(null, EmptyDiagnostics);
@@ -321,19 +314,60 @@ public static class ProjectionTemplateMarkerParser {
         return false;
     }
 
+    /// <summary>
+    /// Determines whether a marker's packed contract version is selectable against
+    /// <see cref="ProjectionTemplateContractVersion.Current"/>.
+    /// </summary>
+    /// <param name="expectedContractVersion">The packed contract version declared on the marker.</param>
+    /// <returns>
+    /// <see langword="true"/> when <paramref name="expectedContractVersion"/> is a non-negative packed
+    /// version that <see cref="CustomizationContractVersion.Compare(int, int)"/> permits for selection;
+    /// otherwise <see langword="false"/>.
+    /// </returns>
+    internal static bool CanSelectContractVersion(int expectedContractVersion)
+        => expectedContractVersion >= 0
+            && CustomizationContractVersion.Compare(
+                expectedContractVersion,
+                ProjectionTemplateContractVersion.Current).CanSelect;
+
     private static void ValidateContractVersion(
         INamedTypeSymbol templateSymbol,
         INamedTypeSymbol projectionSymbol,
         int expectedContractVersion,
         List<DiagnosticInfo> diagnostics,
         string filePath,
-        Microsoft.CodeAnalysis.Text.LinePosition linePos) {
-        ContractVersionComparison comparison = CompareContractVersion(expectedContractVersion, CurrentContractPacked);
-        if (!comparison.ShouldReportDiagnostic) {
+        Microsoft.CodeAnalysis.Text.LinePosition linePos)
+    {
+        if (expectedContractVersion < 0)
+        {
+            diagnostics.Add(new DiagnosticInfo(
+                "HFC1035",
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    "What: [ProjectionTemplate] '{0}' for projection '{1}' declares an incompatible contract version.\nExpected: contract major {2} (installed: {2}.{3}.{4}).\nGot: invalid negative packed version (raw value {5}).\nFix: Rebuild the template against ProjectionTemplateContractVersion.Current and update the [ProjectionTemplate] argument.\nFallback: Runtime selection skips this template until the major versions match.\nDocsLink: https://hexalith.github.io/FrontComposer/diagnostics/HFC1035",
+                    templateSymbol.Name,
+                    projectionSymbol.ToDisplayString(),
+                    ProjectionTemplateContractVersion.Major,
+                    ProjectionTemplateContractVersion.Minor,
+                    ProjectionTemplateContractVersion.Build,
+                    expectedContractVersion),
+                "Warning",
+                filePath,
+                linePos.Line,
+                linePos.Character));
             return;
         }
 
-        if (comparison.Decision == ContractVersionDecision.MajorMismatch) {
+        CustomizationContractVersionComparison comparison = CustomizationContractVersion.Compare(
+            expectedContractVersion,
+            ProjectionTemplateContractVersion.Current);
+        if (!comparison.ShouldReportDiagnostic)
+        {
+            return;
+        }
+
+        if (!comparison.CanSelect || comparison.Decision == CustomizationContractVersionDecision.MajorMismatch)
+        {
             diagnostics.Add(new DiagnosticInfo(
                 "HFC1035",
                 string.Format(
@@ -341,9 +375,9 @@ public static class ProjectionTemplateMarkerParser {
                     "What: [ProjectionTemplate] '{0}' for projection '{1}' declares an incompatible contract version.\nExpected: contract major {2} (installed: {2}.{3}.{4}).\nGot: marker requested major {5} (raw value {6}).\nFix: Rebuild the template against ProjectionTemplateContractVersion.Current and update the [ProjectionTemplate] argument.\nFallback: Runtime selection skips this template until the major versions match.\nDocsLink: https://hexalith.github.io/FrontComposer/diagnostics/HFC1035",
                     templateSymbol.Name,
                     projectionSymbol.ToDisplayString(),
-                    CurrentContractMajor,
-                    CurrentContractMinor,
-                    CurrentContractBuild,
+                    comparison.Actual.Major,
+                    comparison.Actual.Minor,
+                    comparison.Actual.Build,
                     comparison.Expected.Major,
                     expectedContractVersion),
                 "Warning",
@@ -360,9 +394,9 @@ public static class ProjectionTemplateMarkerParser {
                 "What: [ProjectionTemplate] '{0}' for projection '{1}' uses an out-of-date contract minor version.\nExpected: {2}.{3}.{4} (current).\nGot: {5}.{6}.{7} (raw value {8}).\nFix: Update the marker to ProjectionTemplateContractVersion.Current at the next safe touch.\nDocsLink: https://hexalith.github.io/FrontComposer/diagnostics/HFC1036",
                 templateSymbol.Name,
                 projectionSymbol.ToDisplayString(),
-                CurrentContractMajor,
-                CurrentContractMinor,
-                CurrentContractBuild,
+                comparison.Actual.Major,
+                comparison.Actual.Minor,
+                comparison.Actual.Build,
                 comparison.Expected.Major,
                 comparison.Expected.Minor,
                 comparison.Expected.Build,
@@ -386,28 +420,6 @@ public static class ProjectionTemplateMarkerParser {
     private static string ToSourceTypeName(INamedTypeSymbol symbol)
         => symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
 
-    private static ContractVersionComparison CompareContractVersion(int expectedPacked, int actualPacked) {
-        ContractVersion expected = Unpack(expectedPacked);
-        ContractVersion actual = Unpack(actualPacked);
-
-        if (expected.Major != actual.Major) {
-            return new ContractVersionComparison(expected, ContractVersionDecision.MajorMismatch, true);
-        }
-
-        if (expected.Minor != actual.Minor) {
-            return new ContractVersionComparison(expected, ContractVersionDecision.MinorDrift, true);
-        }
-
-        if (expected.Build != actual.Build) {
-            return new ContractVersionComparison(expected, ContractVersionDecision.BuildDrift, false);
-        }
-
-        return new ContractVersionComparison(expected, ContractVersionDecision.Exact, false);
-    }
-
-    private static ContractVersion Unpack(int packed)
-        => new(packed / 1_000_000, packed / 1_000 % 1_000, packed % 1_000);
-
     private static bool TryResolveEnumMemberName(
         IAssemblySymbol assembly,
         string metadataName,
@@ -428,43 +440,5 @@ public static class ProjectionTemplateMarkerParser {
 
         memberName = string.Empty;
         return false;
-    }
-
-    private readonly struct ContractVersion {
-        public ContractVersion(int major, int minor, int build) {
-            Major = major;
-            Minor = minor;
-            Build = build;
-        }
-
-        public int Major { get; }
-
-        public int Minor { get; }
-
-        public int Build { get; }
-    }
-
-    private readonly struct ContractVersionComparison {
-        public ContractVersionComparison(
-            ContractVersion expected,
-            ContractVersionDecision decision,
-            bool shouldReportDiagnostic) {
-            Expected = expected;
-            Decision = decision;
-            ShouldReportDiagnostic = shouldReportDiagnostic;
-        }
-
-        public ContractVersion Expected { get; }
-
-        public ContractVersionDecision Decision { get; }
-
-        public bool ShouldReportDiagnostic { get; }
-    }
-
-    private enum ContractVersionDecision {
-        Exact,
-        MajorMismatch,
-        MinorDrift,
-        BuildDrift,
     }
 }

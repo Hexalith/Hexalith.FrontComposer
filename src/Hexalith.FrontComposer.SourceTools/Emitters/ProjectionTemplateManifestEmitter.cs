@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
 
+using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.SourceTools.Parsing;
 
 namespace Hexalith.FrontComposer.SourceTools.Emitters;
@@ -114,7 +115,7 @@ public static class ProjectionTemplateManifestEmitter {
         _ = sb.AppendLine("{");
         _ = sb.AppendLine("    /// <summary>The Level 2 contract version this manifest was emitted against.</summary>");
         _ = sb.AppendLine("    public const int ContractVersion = "
-            + ProjectionTemplateMarkerParser.CurrentContractPacked.ToString(CultureInfo.InvariantCulture)
+            + ProjectionTemplateContractVersion.Current.ToString(CultureInfo.InvariantCulture)
             + ";");
         _ = sb.AppendLine();
         _ = sb.AppendLine("    /// <summary>The deduplicated, deterministically-ordered template descriptors discovered in this compilation.</summary>");

@@ -261,8 +261,7 @@ public sealed class FrontComposerGenerator : IIncrementalGenerator {
                     continue;
                 }
 
-                int markerMajor = result.Marker.ExpectedContractVersion / 1_000_000;
-                if (markerMajor != ProjectionTemplateMarkerParser.CurrentContractMajor) {
+                if (!ProjectionTemplateMarkerParser.CanSelectContractVersion(result.Marker.ExpectedContractVersion)) {
                     continue;
                 }
 
