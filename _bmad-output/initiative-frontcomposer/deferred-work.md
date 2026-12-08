@@ -5086,7 +5086,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-2-mcp-ledger-closure-and-contract-snapshot-decisions (2026-05-15)"), 2026-08-27
 location: tests/Hexalith.FrontComposer.Mcp.Tests/Schema/SchemaNegotiationSnapshotInputTests.cs:76-93
 reason: **W1 — 28 `resolved` rows use identical generic evidence boilerplate; row-specific concerns not addressed:** All resolved rows share the same Evidence/Negative-cases paragraph. Edge Case Hunter verified concrete mismatches: DW-0071 (test in `tests/Hexalith.FrontComposer.Mcp.Tests/Schema/SchemaNegotiationSnapshotInputTests.cs:76-93` still uses the breaking-path config the row flagged); DW-0082 (five enumerated parser coverage gaps); DW-0087 (no runtime payload emission cross-check for `McpLifecycleResult`); DW-0090 (Story 11.5 itself recorded as "AC5 revalidation pending"); DW-0100 (constructor visibility/API surface). Violates AC2/AC16/AC24/D18. Deferred because per-row rework across 28 rows is out of scope for a code review; needs a Story 12.2.1 follow-up. Owner: Story 12.2.1 (MCP ledger evidence per-row hardening, to be created).
-status: open
+status: done 2026-12-08
+resolution: Reconciled the 28 historical resolved MCP rows against row-specific source and tests, with explicit partial evidence and open behavior gaps. The [evidence index](story-12-2-resolved-mcp-evidence.md) preserves the original dispositions.
 
 ### DW-1437: 35 `accepted-constraint` rows are bulk-filled with identical risk/regression-guard metadata: Concrete mismatch confirmed: DW-0590 (System.Text.Json last-wins duplicate-key behavior) is not covered by any of the four named regression-guard test classes — `grep duplicate.*[Pp]ropert` returns zero hits across the cited test files. Violates AC17. Owner: Story 12.2.1 follow-up.
 
