@@ -6,6 +6,8 @@ using AngleSharp.Dom;
 using Bunit;
 
 using Counter.Domain;
+using Counter.Web;
+using Counter.Web.Components.Pages;
 using Counter.Web.Components.Replacements;
 using Counter.Web.Components.Slots;
 
@@ -15,9 +17,11 @@ using Hexalith.FrontComposer.Contracts.DevMode;
 using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Services;
 using Hexalith.FrontComposer.Shell.Services.DevMode;
+using Hexalith.FrontComposer.Shell.State.Density;
 using Hexalith.FrontComposer.Shell.Tests.Generated;
 
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
 using NSubstitute;
@@ -64,6 +68,11 @@ public sealed partial class FcProjectionViewOverrideHostTests
         {
             DevModeOverlayController controller = new();
             Services.AddSingleton<IDevModeOverlayController>(controller);
+            IWebHostEnvironment environment = Substitute.For<IWebHostEnvironment>();
+            environment.EnvironmentName.Returns("development");
+            _ = Services.AddSingleton(environment);
+            _ = Services.AddScoped<CounterCommandProjectionCatchUpChannel>();
+            _ = Services.AddSingleton<IFeature<FrontComposerDensityState>, FrontComposerDensityFeature>();
             _ = Services.AddViewOverride<CounterProjection, CounterFullViewReplacement>();
             _ = Services.AddSlotOverride<CounterProjection, int, CounterCountSlot>(row => row.Count);
 
@@ -73,9 +82,12 @@ public sealed partial class FcProjectionViewOverrideHostTests
                     new CounterProjection { Id = "counter-first", Count = 1 },
                     new CounterProjection { Id = "counter-second", Count = 2 }])
                 { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
-            IRenderedComponent<CounterProjectionView> cut = Render<CounterProjectionView>();
+            IRenderedComponent<CounterPage> cut = Render<CounterPage>();
 
             cut.Find("#counter-full-view-heading").ShouldNotBeNull();
+            IElement group = cut.Find("[aria-label=\"Count for counter-first\"] .counter-count-slot");
+            group.GetAttribute("data-fc-counter-slot-mode").ShouldBe("Server");
+            group.GetAttribute("data-fc-counter-slot-read-only").ShouldBe("true");
             cut.FindAll(".fc-devmode-annotation").ShouldBeEmpty();
             controller.Toggle();
             cut.WaitForAssertion(() => cut.FindAll(".fc-devmode-annotation")

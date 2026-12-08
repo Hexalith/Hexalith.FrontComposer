@@ -163,6 +163,8 @@ Finish all `AddSlotOverride` calls on the service collection before building the
 
 The Counter sample demonstrates this path in the running app. Open the **Projection** tab at desktop width, then choose **Compact** under **Settings**. If Compact is already selected as the shell default, choose **Comfortable** first, then choose **Compact** to set an explicit preference. The sample’s projection uses the effective density for an explicit choice, so a narrow viewport can still force Comfortable. Verify that the count uses generated rendering in Compact, then choose Comfortable to restore the custom label and value.
 
+Run the Counter sample as a Debug build in Development to see the host context handled by the same slot. In Comfortable density, inspect the count group in the browser’s Elements panel. Its `data-fc-counter-slot-mode="Server"` and `data-fc-counter-slot-read-only="true"` attributes come from `Context.RenderContext.Mode` and `Context.IsReadOnly`. The sample sets `IsDevMode` on the projection context only for this Debug Development path, independently of the shell’s developer-overlay toggle. The attributes do not affect the count label or its accessible name, and the sample does not expose an edit affordance.
+
 Read `Context.Field` for the field’s current label and `Context.Parent` for related values in the same row. Use `Context.RenderContext.Mode` only when rendering depends on the active Blazor host mode. Honor `Context.IsReadOnly` before offering any edit affordance, and reserve `Context.IsDevMode` for developer diagnostics. Read these values on each render and keep tenant and user identifiers out of the markup.
 
 ## Level 4: full projection-body replacement

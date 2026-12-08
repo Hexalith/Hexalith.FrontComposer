@@ -930,6 +930,9 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
     {
         UseFakeTime(s_fixedNow);
         using CultureScope culture = new(CultureInfo.InvariantCulture);
+        var environment = Substitute.For<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>();
+        environment.EnvironmentName.Returns("Production");
+        _ = Services.AddSingleton(environment);
         _ = Services.AddScoped<CounterCommandProjectionCatchUpChannel>();
         _ = Services.AddSlotOverride<CounterProjection, int, CounterCountSlot>(row => row.Count);
         _ = Services.AddViewOverride<CounterProjection, Counter.Web.Components.Replacements.CounterFullViewReplacement>();
@@ -943,6 +946,8 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         IRenderedComponent<CounterPage> cut = Render<CounterPage>();
         const string count = "[aria-label='Count for counter-1']";
         cut.Find($"{count} .counter-count-slot__value").TextContent.ShouldBe("1,234");
+        cut.Find($"{count} .counter-count-slot").HasAttribute("data-fc-counter-slot-mode").ShouldBeFalse();
+        cut.Find($"{count} .counter-count-slot").HasAttribute("data-fc-counter-slot-read-only").ShouldBeFalse();
 
         await cut.InvokeAsync(() => density.RestoreState(new FrontComposerDensityState(DensityLevel.Compact, DensityLevel.Compact)));
         await cut.WaitForAssertionAsync(() =>
@@ -956,7 +961,13 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         });
 
         await cut.InvokeAsync(() => density.RestoreState(new FrontComposerDensityState(DensityLevel.Compact, DensityLevel.Comfortable)));
-        await cut.WaitForAssertionAsync(() => cut.Find($"{count} .counter-count-slot__value").TextContent.ShouldBe("1,234"));
+        await cut.WaitForAssertionAsync(() =>
+        {
+            cut.Find($"{count} .counter-count-slot__value").TextContent.ShouldBe("1,234");
+            AngleSharp.Dom.IElement group = cut.Find($"{count} .counter-count-slot");
+            group.HasAttribute("data-fc-counter-slot-mode").ShouldBeFalse();
+            group.HasAttribute("data-fc-counter-slot-read-only").ShouldBeFalse();
+        });
     }
 
     /// <summary>Verifies that refreshing a Counter row and changing the scope's render policy reach its slot.</summary>
@@ -981,7 +992,13 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         CounterCountSlot slot = cut.FindComponent<CounterCountSlot>().Instance;
         FieldSlotContext<CounterProjection, int> initial = slot.Context;
 
-        RenderContext updated = original with { Mode = FcRenderMode.Auto, IsReadOnly = true };
+        RenderContext diagnosticPreview = original with { IsDevMode = true };
+        await cut.InvokeAsync(() => cut.Render(parameters => parameters
+            .Add(cascade => cascade.Value, diagnosticPreview)
+            .AddChildContent<CounterProjectionView>()));
+        await cut.WaitForAssertionAsync(() => AssertSlot(diagnosticPreview, first, "1,234"));
+
+        RenderContext updated = diagnosticPreview with { Mode = FcRenderMode.Auto, IsReadOnly = true };
         await cut.InvokeAsync(() => cut.Render(parameters => parameters
             .Add(cascade => cascade.Value, updated)
             .AddChildContent<CounterProjectionView>()));
@@ -1002,6 +1019,12 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         initial.Parent.ShouldBeSameAs(first);
         initial.Value.ShouldBe(1234);
 
+        RenderContext diagnosticsOff = updated with { IsDevMode = false };
+        await cut.InvokeAsync(() => cut.Render(parameters => parameters
+            .Add(cascade => cascade.Value, diagnosticsOff)
+            .AddChildContent<CounterProjectionView>()));
+        await cut.WaitForAssertionAsync(() => AssertSlot(diagnosticsOff, refreshed, "9,876"));
+
         void DispatchRow(string correlationId, CounterProjection row)
             => dispatcher.Dispatch(new CounterProjectionLoadedAction(correlationId, [row])
             {
@@ -1014,9 +1037,15 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
             FieldSlotContext<CounterProjection, int> context = cut.FindComponents<CounterCountSlot>().ShouldHaveSingleItem().Instance.Context;
             context.RenderContext.ShouldBeSameAs(expected);
             context.IsReadOnly.ShouldBe(expected.IsReadOnly);
+            context.IsDevMode.ShouldBe(expected.IsDevMode);
             context.Parent.ShouldBeSameAs(parent);
             context.Value.ShouldBe(parent.Count);
             cut.FindAll(".counter-count-slot__value").ShouldHaveSingleItem().TextContent.ShouldBe(count);
+            AngleSharp.Dom.IElement group = cut.FindAll(".counter-count-slot").ShouldHaveSingleItem();
+            group.GetAttribute("data-fc-counter-slot-mode").ShouldBe(expected.IsDevMode ? expected.Mode.ToString() : null);
+            group.GetAttribute("data-fc-counter-slot-read-only").ShouldBe(expected.IsDevMode ? (expected.IsReadOnly ? "true" : "false") : null);
+            group.OuterHtml.ShouldNotContain(expected.TenantId);
+            group.OuterHtml.ShouldNotContain(expected.UserId);
         }
     }
 

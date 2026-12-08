@@ -3955,7 +3955,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
 location: samples/Counter/Counter.Web/Components/Slots/CounterCountSlot.razor
 reason: GC-D1 — `CounterCountSlot` ignores `RenderContext`, `IsReadOnly`, `IsDevMode`, `DensityLevel`, `RenderDefault` [`samples/Counter/Counter.Web/Components/Slots/CounterCountSlot.razor`] — sample teaching breadth could be increased; revisit when Story 9-5 cookbook examples are added. Reconciliation: Row: DW-0533; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC5-AC13, AC26-AC29, AC33-AC34; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: samples/Counter/Counter.Web/Components/Slots/CounterCountSlot.razor.
-status: open
+status: done 2026-12-08
+resolution: Demonstrated Counter slot render-mode and read-only flags through opt-in Debug Development metadata without changing the accessible count, generated fallback, or identity handling.
 
 ### DW-1265: Archived
 

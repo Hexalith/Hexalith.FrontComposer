@@ -129,7 +129,15 @@
         // resolved density so viewport overrides still apply to the projection.
         FrontComposerDensityState density = DensityState.Value;
         DensityLevel projectionDensity = density.UserPreference.HasValue ? density.EffectiveDensity : DensityLevel.Comfortable;
-        return new RenderContext(scope.TenantId, scope.UserId, FcRenderMode.Server, projectionDensity, IsReadOnly: true);
+        bool isDevMode = false;
+#if DEBUG
+        // This flag describes the sample's render policy, not the shell overlay's open state.
+        isDevMode = Services.GetService<IWebHostEnvironment>()?.IsDevelopment() == true;
+#endif
+        return new RenderContext(scope.TenantId, scope.UserId, FcRenderMode.Server, projectionDensity, IsReadOnly: true)
+        {
+            IsDevMode = isDevMode,
+        };
     }
 
     private void CaptureCoMountedScrollTop()

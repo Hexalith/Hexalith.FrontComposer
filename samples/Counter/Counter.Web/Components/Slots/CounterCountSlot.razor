@@ -7,7 +7,12 @@
 }
 else
 {
-    <span class="counter-count-slot" role="group" aria-labelledby="@($"{LabelId} {ValueId}")" title="@(Description ?? string.Empty)">
+    <span class="counter-count-slot"
+          role="group"
+          aria-labelledby="@($"{LabelId} {ValueId}")"
+          title="@(Description ?? string.Empty)"
+          data-fc-counter-slot-mode="@(Context.IsDevMode ? Context.RenderContext.Mode.ToString() : null)"
+          data-fc-counter-slot-read-only="@(Context.IsDevMode ? (Context.IsReadOnly ? "true" : "false") : null)">
         <FluentBadge Id="@ValueId"
                      Class="counter-count-slot__value"
                      Appearance="BadgeAppearance.Tint"
