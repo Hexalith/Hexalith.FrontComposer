@@ -387,6 +387,91 @@ public sealed class BadgeCountServiceTests {
     }
 
     [Fact]
+    public async Task Dispose_DuringCountNotification_CompletesAfterEveryObserverReceivesCount()
+    {
+        using ServiceProvider provider = EmptyProvider();
+        using BadgeCountService sut = new(new StubCatalog(typeof(ProjectionAlpha)),
+            new StubReader(static (_, _) => new ValueTask<int>(1)), provider,
+            EnabledLoggerSubstitute.Create<BadgeCountService>(), new FakeTimeProvider());
+        TimeSpan timeout = TimeSpan.FromSeconds(10);
+        CancellationToken token = Ct;
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        ConcurrentQueue<string> notifications = new();
+        using IDisposable first = sut.CountChanged.Subscribe(_ =>
+        {
+            entered.TrySetResult();
+            release.Wait(token);
+        });
+        using IDisposable second = sut.CountChanged.Subscribe(
+            onNext: _ => notifications.Enqueue("count"),
+            onCompleted: () => notifications.Enqueue("completed"));
+
+        Task initialize = Task.Run(() => sut.InitializeAsync(token), token);
+        Task? dispose = null;
+        try
+        {
+            await entered.Task.WaitAsync(timeout, token);
+            dispose = Task.Run(sut.Dispose, token);
+            await dispose.WaitAsync(timeout, token);
+            notifications.ShouldBeEmpty();
+        }
+        finally
+        {
+            release.Set();
+            await Task.WhenAll(initialize, dispose ?? Task.CompletedTask).WaitAsync(timeout, token);
+        }
+
+        notifications.ShouldBe(["count", "completed"]);
+    }
+
+    [Fact]
+    public async Task Dispose_FromCountObserver_CompletesAfterNotificationAndOutsideStateLocks()
+    {
+        using ServiceProvider provider = EmptyProvider();
+        using BadgeCountService sut = new(new StubCatalog(typeof(ProjectionAlpha)),
+            new StubReader(static (_, _) => new ValueTask<int>(1)), provider,
+            EnabledLoggerSubstitute.Create<BadgeCountService>(), new FakeTimeProvider());
+        List<string> notifications = [];
+        using ManualResetEventSlim readCompleted = new();
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+        CancellationToken token = Ct;
+        Task<int>? read = null;
+        bool readWhileCompleting = false;
+        using IDisposable first = sut.CountChanged.Subscribe(_ =>
+        {
+            notifications.Add("dispose requested");
+            sut.Dispose();
+            notifications.Add("dispose returned");
+        });
+        using IDisposable second = sut.CountChanged.Subscribe(
+            onNext: _ => notifications.Add("count"),
+            onCompleted: () =>
+            {
+                read = Task.Run(() =>
+                {
+                    try
+                    {
+                        return sut.Counts[typeof(ProjectionAlpha)];
+                    }
+                    finally
+                    {
+                        readCompleted.Set();
+                    }
+                }, token);
+                readWhileCompleting = readCompleted.Wait(timeout, token);
+                notifications.Add("completed");
+            });
+
+        await sut.InitializeAsync(token);
+
+        int snapshotCount = await read.ShouldNotBeNull().WaitAsync(timeout, token);
+        snapshotCount.ShouldBe(1);
+        readWhileCompleting.ShouldBeTrue("the completion callback must not hold state locks needed by another reader");
+        notifications.ShouldBe(["dispose requested", "dispose returned", "count", "completed"]);
+    }
+
+    [Fact]
     public async Task TotalActionableItemsSaturatesWhenOnlyTwoProjectionCountsOverflow() {
         StubCatalog catalog = new(typeof(ProjectionAlpha), typeof(ProjectionBeta));
         StubReader reader = new((type, _) => new ValueTask<int>(type == typeof(ProjectionAlpha) ? int.MaxValue : 1));

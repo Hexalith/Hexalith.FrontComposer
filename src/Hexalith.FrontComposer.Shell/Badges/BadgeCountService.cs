@@ -70,10 +70,13 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
     private readonly ConcurrentDictionary<Type, IDisposable> _reconciliationRegistrations = new();
 
     private readonly object _initializeGate = new();
+    private readonly Lock _notificationGate = new();
+    private readonly object _scopeGate = new();
 
     private ImmutableDictionary<Type, int> _counts = ImmutableDictionary<Type, int>.Empty;
     private TenantContextSnapshot? _scopeSnapshot;
-    private readonly object _scopeGate = new();
+    private int _notificationDepth;
+    private bool _completionPending;
     private int _disposedFlag;
     private Task? _initializeTask;
     private TenantContextSnapshot? _initializeScope;
@@ -197,7 +200,21 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
     /// </remarks>
     /// <param name="cancellationToken">A token to observe for cancellation.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    public Task InitializeAsync(CancellationToken cancellationToken = default) {
+    public Task InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return GetOrStartInitialization(cancellationToken);
+        }
+        finally
+        {
+            // A synchronous reader can have published under our outer initialization lock.
+            TryCompleteAfterNotification();
+        }
+    }
+
+    private Task GetOrStartInitialization(CancellationToken cancellationToken)
+    {
         if (IsDisposed) {
             return Task.CompletedTask;
         }
@@ -294,8 +311,50 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
 
         _reconciliationRegistrations.Clear();
 
-        _subject.OnCompleted();
-        _subject.Dispose();
+        lock (_notificationGate)
+        {
+            if (_notificationDepth != 0)
+            {
+                // A subscriber can call Dispose inside OnNext. Let the last admitted
+                // notification finish without making teardown wait for a callback.
+                _completionPending = true;
+                return;
+            }
+        }
+
+        CompleteNotifications();
+    }
+
+    private void CompleteNotifications()
+    {
+        try
+        {
+            _subject.OnCompleted();
+        }
+        finally
+        {
+            _subject.Dispose();
+        }
+    }
+
+    private void TryCompleteAfterNotification()
+    {
+        if (!IsDisposed || Monitor.IsEntered(_initializeGate))
+        {
+            return;
+        }
+
+        lock (_notificationGate)
+        {
+            if (_notificationDepth != 0 || !_completionPending)
+            {
+                return;
+            }
+
+            _completionPending = false;
+        }
+
+        CompleteNotifications();
     }
 
     private async Task FetchOneAsync(Type projectionType, TenantContextSnapshot scope, long scopeGeneration, CancellationToken cancellationToken) {
@@ -305,7 +364,7 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
                 return;
             }
 
-            _ = UpdateCount(projectionType, count, scope, scopeGeneration);
+            _ = UpdateCountAndDrainCompletion(projectionType, count, scope, scopeGeneration);
         }
         catch (OperationCanceledException) {
             // Expected on dispose or 5-second umbrella timeout; no log.
@@ -319,7 +378,20 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
         }
     }
 
-    private bool UpdateCount(Type projectionType, int newCount, TenantContextSnapshot scope, long scopeGeneration) {
+    private bool UpdateCountAndDrainCompletion(Type projectionType, int newCount, TenantContextSnapshot scope, long scopeGeneration)
+    {
+        try
+        {
+            return UpdateCount(projectionType, newCount, scope, scopeGeneration);
+        }
+        finally
+        {
+            TryCompleteAfterNotification();
+        }
+    }
+
+    private bool UpdateCount(Type projectionType, int newCount, TenantContextSnapshot scope, long scopeGeneration)
+    {
         lock (_initializeGate) {
             lock (_scopeGate) {
                 if (scopeGeneration != _scopeGeneration || !IsCurrent(scope)) {
@@ -336,37 +408,52 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
                     return false;
                 }
 
-                ImmutableDictionary<Type, int> current;
-                ImmutableDictionary<Type, int> next;
-                while (true) {
-                    current = _counts;
-                    // Story 5-2 AC7 — suppress duplicate emissions when the value did not change.
-                    // 304 Not Modified responses (and 429 preserve-prior-count flows) MUST NOT emit
-                    // a CountChanged notification or trigger a badge animation.
-                    if (current.TryGetValue(projectionType, out int previous) && previous == newCount) {
-                        return false;
-                    }
-
-                    next = current.SetItem(projectionType, newCount);
-                    if (Interlocked.CompareExchange(ref _counts, next, current) == current) {
-                        break;
-                    }
-                }
-
-                if (IsDisposed) {
+                ImmutableDictionary<Type, int> current = _counts;
+                // Story 5-2 AC7 — suppress duplicate emissions when the value did not change.
+                // 304 Not Modified responses (and 429 preserve-prior-count flows) MUST NOT emit
+                // a CountChanged notification or trigger a badge animation.
+                if (current.TryGetValue(projectionType, out int previous) && previous == newCount)
+                {
                     return false;
                 }
 
-                try {
-                    _subject.OnNext(new BadgeCountChangedArgs(projectionType, newCount));
-                }
-                catch (ObjectDisposedException) {
-                    // Race with DisposeAsync — safe to drop the emission.
-                }
-
-                return true;
+                return PublishCountChanged(projectionType, newCount, current.SetItem(projectionType, newCount));
             }
         }
+    }
+
+    private bool PublishCountChanged(Type projectionType, int newCount, ImmutableDictionary<Type, int> next)
+    {
+        lock (_notificationGate)
+        {
+            if (IsDisposed)
+            {
+                return false;
+            }
+
+            _ = Interlocked.Exchange(ref _counts, next);
+            _notificationDepth++;
+        }
+
+        // The scope gate already orders count writes and emissions. Never hold the
+        // notification gate over observer callbacks or take scope locks from it.
+        try
+        {
+            _subject.OnNext(new BadgeCountChangedArgs(projectionType, newCount));
+        }
+        catch (ObjectDisposedException)
+        {
+            // Preserve tolerance for an observer whose own resources were disposed.
+        }
+        finally
+        {
+            lock (_notificationGate)
+            {
+                _notificationDepth--;
+            }
+        }
+
+        return true;
     }
 
     private void RegisterReconciliationLane(Type projectionType, TenantContextSnapshot scope) {
@@ -403,7 +490,7 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
             return ProjectionFallbackLaneRefreshOutcome.Skipped;
         }
 
-        return UpdateCount(projectionType, count, scope, scopeGeneration)
+        return UpdateCountAndDrainCompletion(projectionType, count, scope, scopeGeneration)
             ? ProjectionFallbackLaneRefreshOutcome.Changed
             : ProjectionFallbackLaneRefreshOutcome.NotModified;
     }
@@ -442,7 +529,7 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
                 return;
             }
 
-            _ = UpdateCount(resolved, count, scope, scopeGeneration);
+            _ = UpdateCountAndDrainCompletion(resolved, count, scope, scopeGeneration);
         }
         catch (OperationCanceledException) {
             // Expected on dispose; no log.

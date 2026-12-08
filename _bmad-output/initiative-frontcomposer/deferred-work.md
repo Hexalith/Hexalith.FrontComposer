@@ -2288,8 +2288,9 @@ decision: 2026-11-26 Skipped. Badge teardown is synchronous and has no async res
 origin: migrated from legacy ledger ("Deferred from: code review of 3-5-home-directory-badge-counts-and-new-capability-discovery.md (2026-04-22)"), 2026-08-27
 location: BadgeCountService.cs:182-184
 reason: **`_subject.OnCompleted` race with in-flight `OnNext` in `Dispose`** — `BadgeCountService.cs:182-184`. Narrow window; `OnNext` call-site catches `ObjectDisposedException`. Reconciliation: Row: DW-0285; Accepted constraint 2026-05-13; Disposition: accepted-with-risk; Risk: likelihood low, impact low; Release risk: narrow OnCompleted/OnNext race is already caught at call site; Downstream impact: badge observer completion; Owner: Shell runtime owner; Review by: 2026-06-30; Reopen trigger: observer race reproduces in UI; Validation: static disposal review.; Evidence: section: code review of 3-5-home-directory-badge-counts-and-new-capability-discovery.md (2026-04-22).
-status: open
+status: done 2026-12-08
 decision: 2026-11-26 Skipped. The accepted narrow disposal race has no recorded UI reproduction. The notification path already handles disposal.
+resolution: Badge CountChanged completion no longer overtakes an admitted count. Concurrent and reentrant Dispose retire resources without waiting for a subscriber, and the final publisher delivers completion outside the state locks. Deterministic regressions reproduced both the dropped count and the review-time completion lock issue. Shell.Tests Release built with 0 warnings/errors and all 39 badge namespace tests passed. See [build plan](plan-dw-1016-serialize-badge-observer-completion.md).
 
 ### DW-1017: Archived
 
