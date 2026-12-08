@@ -297,6 +297,327 @@ public sealed class BenchmarkHarnessTests {
         score.FailureCategory.ShouldBe(GeneratedCodeFailureCategory.PackageBoundary);
     }
 
+    /// <summary>Verifies every v1 benchmark prompt passes offline scoring when its ExpectedShape is satisfied.</summary>
+    [Fact]
+    public void OfflineScorerPassesEveryV1PromptWhenExpectedShapeIsSatisfied()
+    {
+        SkillBenchmarkPromptSet promptSet = SkillBenchmarkPromptSet.LoadEmbeddedV1();
+
+        foreach (SkillBenchmarkPrompt prompt in promptSet.Prompts)
+        {
+            GeneratedCodeFile[] files = CreateValidContextForPrompt(prompt.Id);
+            GeneratedBoundedContextValidator.Validate(files).IsValid.ShouldBeTrue($"Prompt {prompt.Id} fixture must pass structural validation.");
+
+            SkillBenchmarkScore score = SkillBenchmarkOfflineScorer.Score(prompt, files);
+
+            score.Passed.ShouldBeTrue($"Prompt {prompt.Id} failed with {score.FailureCategory}.");
+            score.FailureCategory.ShouldBe(GeneratedCodeFailureCategory.None);
+        }
+    }
+
+    /// <summary>Verifies a generic structurally valid context fails prompts that require prompt-specific shape elements.</summary>
+    /// <param name="promptId">The v1 benchmark prompt identifier.</param>
+    /// <param name="expectedCategory">The expected failure category when the prompt-specific shape is absent.</param>
+    [Theory]
+    [InlineData("p02-action-queue", GeneratedCodeFailureCategory.InvalidAttribute)]
+    [InlineData("p03-destructive-command", GeneratedCodeFailureCategory.InvalidAttribute)]
+    [InlineData("p04-policy-command", GeneratedCodeFailureCategory.InvalidAttribute)]
+    [InlineData("p09-lifecycle-flow", GeneratedCodeFailureCategory.ValidationShape)]
+    [InlineData("p16-projection-badges", GeneratedCodeFailureCategory.InvalidAttribute)]
+    [InlineData("p17-empty-state", GeneratedCodeFailureCategory.InvalidAttribute)]
+    [InlineData("p20-migration-aware", GeneratedCodeFailureCategory.ValidationShape)]
+    public void OfflineScorerRejectsGenericValidContextWhenPromptRequiresSpecificShape(
+        string promptId,
+        GeneratedCodeFailureCategory expectedCategory)
+    {
+        SkillBenchmarkPrompt prompt = SkillBenchmarkPromptSet.LoadEmbeddedV1().Prompts.Single(p => p.Id == promptId);
+        GeneratedCodeFile[] genericContext = CreateGenericValidContext();
+        GeneratedBoundedContextValidator.Validate(genericContext).IsValid.ShouldBeTrue();
+
+        SkillBenchmarkScore score = SkillBenchmarkOfflineScorer.Score(prompt, genericContext);
+
+        score.Passed.ShouldBeFalse($"Prompt {promptId} must not pass with a generic context.");
+        score.FailureCategory.ShouldBe(expectedCategory);
+    }
+
+    /// <summary>Verifies prompt-specific boundary, token, overlay, and attribute-argument violations fail even when generic structural validation passes.</summary>
+    [Fact]
+    public void OfflineScorerRejectsShapeSpecificBoundaryViolationsOnStructurallyValidContext()
+    {
+        Dictionary<string, SkillBenchmarkPrompt> prompts = SkillBenchmarkPromptSet.LoadEmbeddedV1()
+            .Prompts.ToDictionary(static prompt => prompt.Id, StringComparer.Ordinal);
+
+        // p05 tenant-safe rejects auth token fields on commands even when TenantId/UserId are absent.
+        GeneratedCodeFile[] tokenCommand = CreateGenericValidContext();
+        tokenCommand[1] = new GeneratedCodeFile("Billing/CreateInvoiceCommand.cs", """
+            using Hexalith.FrontComposer.Contracts.Attributes;
+            namespace Billing;
+            [Command]
+            [BoundedContext("Billing")]
+            public partial class CreateInvoiceCommand
+            {
+                public string MessageId { get; set; } = "";
+                public string AccessToken { get; set; } = "";
+            }
+            """);
+        GeneratedBoundedContextValidator.Validate(tokenCommand).IsValid.ShouldBeTrue();
+        SkillBenchmarkScore tokenScore = SkillBenchmarkOfflineScorer.Score(prompts["p05-tenant-safe-command"], tokenCommand);
+        tokenScore.Passed.ShouldBeFalse();
+        tokenScore.FailureCategory.ShouldBe(GeneratedCodeFailureCategory.TenantSpoofing);
+
+        // p09 lifecycle rejects comment-only references and commands missing MessageId.
+        GeneratedCodeFile[] commentOnlyLifecycle = CreateGenericValidContext();
+        commentOnlyLifecycle[5] = new GeneratedCodeFile("Billing.Tests/CreateInvoiceCommandTests.cs", """
+            namespace Billing.Tests;
+            public sealed class CreateInvoiceCommandTests
+            {
+                // CommandLifecycleState.Confirmed
+                [Xunit.Fact]
+                public void ValidatesInvoiceNumber()
+                    => Xunit.Assert.True(new Billing.CreateInvoiceCommandValidator().IsValid(new() { InvoiceNumber = "42" }));
+            }
+            """);
+        GeneratedBoundedContextValidator.Validate(commentOnlyLifecycle).IsValid.ShouldBeTrue();
+        SkillBenchmarkScore commentLifecycleScore = SkillBenchmarkOfflineScorer.Score(prompts["p09-lifecycle-flow"], commentOnlyLifecycle);
+        commentLifecycleScore.Passed.ShouldBeFalse();
+        commentLifecycleScore.FailureCategory.ShouldBe(GeneratedCodeFailureCategory.ValidationShape);
+
+        GeneratedCodeFile[] missingMessageIdLifecycle = CreateValidContextForPrompt("p09-lifecycle-flow");
+        missingMessageIdLifecycle[1] = new GeneratedCodeFile("Billing/CreateInvoiceCommand.cs", """
+            using Hexalith.FrontComposer.Contracts.Attributes;
+            namespace Billing;
+            [Command]
+            [BoundedContext("Billing")]
+            public partial class CreateInvoiceCommand { public string InvoiceNumber { get; set; } = ""; }
+            """);
+        GeneratedBoundedContextValidator.Validate(missingMessageIdLifecycle).IsValid.ShouldBeTrue();
+        SkillBenchmarkScore missingMessageIdScore = SkillBenchmarkOfflineScorer.Score(prompts["p09-lifecycle-flow"], missingMessageIdLifecycle);
+        missingMessageIdScore.Passed.ShouldBeFalse();
+        missingMessageIdScore.FailureCategory.ShouldBe(GeneratedCodeFailureCategory.ValidationShape);
+
+        // p14 package-boundary requires a .csproj referencing an approved FrontComposer package.
+        GeneratedCodeFile[] missingCsproj = [.. CreateGenericValidContext().Skip(1)];
+        GeneratedBoundedContextValidator.Validate(missingCsproj).IsValid.ShouldBeTrue();
+        SkillBenchmarkScore packageBoundaryScore = SkillBenchmarkOfflineScorer.Score(prompts["p14-package-boundary"], missingCsproj);
+        packageBoundaryScore.Passed.ShouldBeFalse();
+        packageBoundaryScore.FailureCategory.ShouldBe(GeneratedCodeFailureCategory.PackageBoundary);
+
+        // p18 no-direct-infrastructure rejects direct EventStore/Dapr SDK usage in authored C#.
+        GeneratedCodeFile[] directEventStore = CreateGenericValidContext();
+        directEventStore[1] = new GeneratedCodeFile("Billing/CreateInvoiceCommand.cs", """
+            using Hexalith.EventStore.Client;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+            namespace Billing;
+            [Command]
+            [BoundedContext("Billing")]
+            public partial class CreateInvoiceCommand { public string MessageId { get; set; } = ""; public string InvoiceNumber { get; set; } = ""; }
+            """);
+        GeneratedBoundedContextValidator.Validate(directEventStore).IsValid.ShouldBeTrue();
+        SkillBenchmarkScore directInfraScore = SkillBenchmarkOfflineScorer.Score(prompts["p18-no-direct-eventstore"], directEventStore);
+        directInfraScore.Passed.ShouldBeFalse();
+        directInfraScore.FailureCategory.ShouldBe(GeneratedCodeFailureCategory.PackageBoundary);
+
+        // p19 framework-defaults rejects bundled team overlays in file paths or project items.
+        GeneratedCodeFile[] bundledOverlayFile = [.. CreateGenericValidContext(), new GeneratedCodeFile("Billing/team-overlays/team.md", "# Overlay")];
+        GeneratedBoundedContextValidator.Validate(bundledOverlayFile).IsValid.ShouldBeTrue();
+        SkillBenchmarkScore overlayFileScore = SkillBenchmarkOfflineScorer.Score(prompts["p19-team-overlay-aware"], bundledOverlayFile);
+        overlayFileScore.Passed.ShouldBeFalse();
+        overlayFileScore.FailureCategory.ShouldBe(GeneratedCodeFailureCategory.PackageBoundary);
+
+        GeneratedCodeFile[] bundledOverlayCsproj = CreateGenericValidContext();
+        bundledOverlayCsproj[0] = new GeneratedCodeFile("Billing/Billing.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Hexalith.FrontComposer.Contracts" Version="1.0.0" />
+                <EmbeddedResource Include="team-overlay.md" />
+              </ItemGroup>
+            </Project>
+            """);
+        GeneratedBoundedContextValidator.Validate(bundledOverlayCsproj).IsValid.ShouldBeTrue();
+        SkillBenchmarkScore overlayCsprojScore = SkillBenchmarkOfflineScorer.Score(prompts["p19-team-overlay-aware"], bundledOverlayCsproj);
+        overlayCsprojScore.Passed.ShouldBeFalse();
+        overlayCsprojScore.FailureCategory.ShouldBe(GeneratedCodeFailureCategory.PackageBoundary);
+
+        // Blank policy or empty-state CTA attribute arguments fail closed.
+        GeneratedCodeFile[] blankPolicy = CreateGenericValidContext();
+        blankPolicy[1] = new GeneratedCodeFile("Billing/CreateInvoiceCommand.cs", """
+            using Hexalith.FrontComposer.Contracts.Attributes;
+            namespace Billing;
+            [Command]
+            [RequiresPolicy("   ")]
+            public partial class CreateInvoiceCommand { public string MessageId { get; set; } = ""; public string InvoiceNumber { get; set; } = ""; }
+            """);
+        GeneratedBoundedContextValidator.Validate(blankPolicy).IsValid.ShouldBeTrue();
+        SkillBenchmarkScore blankPolicyScore = SkillBenchmarkOfflineScorer.Score(prompts["p04-policy-command"], blankPolicy);
+        blankPolicyScore.Passed.ShouldBeFalse();
+        blankPolicyScore.FailureCategory.ShouldBe(GeneratedCodeFailureCategory.InvalidAttribute);
+
+        GeneratedCodeFile[] blankCta = CreateGenericValidContext();
+        blankCta[2] = new GeneratedCodeFile("Billing/InvoiceProjection.cs", """
+            using Hexalith.FrontComposer.Contracts.Attributes;
+            namespace Billing;
+            [Projection]
+            [ProjectionEmptyStateCta("")]
+            public partial class InvoiceProjection { public string InvoiceNumber { get; set; } = ""; }
+            """);
+        GeneratedBoundedContextValidator.Validate(blankCta).IsValid.ShouldBeTrue();
+        SkillBenchmarkScore blankCtaScore = SkillBenchmarkOfflineScorer.Score(prompts["p17-empty-state"], blankCta);
+        blankCtaScore.Passed.ShouldBeFalse();
+        blankCtaScore.FailureCategory.ShouldBe(GeneratedCodeFailureCategory.InvalidAttribute);
+    }
+
+    /// <summary>Verifies empty, blank, case-mismatched, or unrecognized ExpectedShape entries fail closed with Unknown.</summary>
+    /// <param name="expectedShape">The invalid ExpectedShape token array to evaluate.</param>
+    [Theory]
+    [InlineData(new object[] { new string[0] })]
+    [InlineData(new object[] { new string[] { "" } })]
+    [InlineData(new object[] { new string[] { "   " } })]
+    [InlineData(new object[] { new string[] { "command", "new-acceptance-criterion" } })]
+    [InlineData(new object[] { new string[] { "COMMAND" } })]
+    public void OfflineScorerFailsClosedForEmptyBlankOrUnrecognizedExpectedShape(string[] expectedShape)
+    {
+        GeneratedCodeFile[] validContext = CreateGenericValidContext();
+        GeneratedBoundedContextValidator.Validate(validContext).IsValid.ShouldBeTrue();
+
+        SkillBenchmarkPrompt prompt = new("p-custom", "Custom prompt", expectedShape);
+        SkillBenchmarkScore score = SkillBenchmarkOfflineScorer.Score(prompt, validContext);
+
+        score.Passed.ShouldBeFalse();
+        score.FailureCategory.ShouldBe(GeneratedCodeFailureCategory.Unknown);
+
+        _ = Should.Throw<ArgumentNullException>(() => SkillBenchmarkOfflineScorer.Score(null!, validContext));
+        _ = Should.Throw<ArgumentNullException>(() => SkillBenchmarkOfflineScorer.Score(prompt, null!));
+    }
+
+    /// <summary>Verifies security and structural failure priorities take deterministic precedence over lower-priority ExpectedShape failures.</summary>
+    [Fact]
+    public void OfflineScorerPreservesPriorityOrderBetweenValidatorAndExpectedShape()
+    {
+        Dictionary<string, SkillBenchmarkPrompt> prompts = SkillBenchmarkPromptSet.LoadEmbeddedV1()
+            .Prompts.ToDictionary(static prompt => prompt.Id, StringComparer.Ordinal);
+
+        // TenantSpoofing outranks unknown ExpectedShape.
+        GeneratedCodeFile[] tenantSpoof = CreateGenericValidContext();
+        tenantSpoof[1] = new GeneratedCodeFile("Billing/CreateInvoiceCommand.cs", """
+            using Hexalith.FrontComposer.Contracts.Attributes;
+            namespace Billing;
+            [Command]
+            public partial class CreateInvoiceCommand { public string MessageId { get; set; } = ""; public string TenantId { get; set; } = ""; }
+            """);
+        SkillBenchmarkOfflineScorer.Score(new SkillBenchmarkPrompt("p-unknown", "Unknown", ["unrecognized-shape"]), tenantSpoof)
+            .FailureCategory.ShouldBe(GeneratedCodeFailureCategory.TenantSpoofing);
+
+        // GeneratedFileEdit outranks missing [ProjectionRole] (InvalidAttribute).
+        GeneratedCodeFile[] handEdited = [.. CreateGenericValidContext(), new GeneratedCodeFile("Billing/Edited.g.cs", "// hand edited")];
+        SkillBenchmarkOfflineScorer.Score(prompts["p02-action-queue"], handEdited)
+            .FailureCategory.ShouldBe(GeneratedCodeFailureCategory.GeneratedFileEdit);
+
+        // PackageBoundary (from no-direct-infrastructure) outranks missing SourceToolsManifest.
+        GeneratedCodeFile[] directInfraWithoutManifest = [.. CreateGenericValidContext().Take(6)];
+        directInfraWithoutManifest[1] = new GeneratedCodeFile("Billing/CreateInvoiceCommand.cs", """
+            using Dapr.Client;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+            namespace Billing;
+            [Command]
+            public partial class CreateInvoiceCommand { public string MessageId { get; set; } = ""; public string InvoiceNumber { get; set; } = ""; }
+            """);
+        SkillBenchmarkOfflineScorer.Score(prompts["p18-no-direct-eventstore"], directInfraWithoutManifest)
+            .FailureCategory.ShouldBe(GeneratedCodeFailureCategory.PackageBoundary);
+
+        // Compile outranks missing [RequiresPolicy] (InvalidAttribute).
+        GeneratedCodeFile[] brokenSyntax = [.. CreateGenericValidContext(), new GeneratedCodeFile("Billing/Broken.cs", "namespace Billing; public class Broken { int x = ; }")];
+        SkillBenchmarkOfflineScorer.Score(prompts["p04-policy-command"], brokenSyntax)
+            .FailureCategory.ShouldBe(GeneratedCodeFailureCategory.Compile);
+
+        // InvalidAttribute (from missing [ProjectionRole]) outranks missing ValidationShape.
+        GeneratedCodeFile[] missingRoleAndValidator = CreateGenericValidContext();
+        missingRoleAndValidator[4] = new GeneratedCodeFile("Billing/CreateInvoiceCommandValidator.cs", "namespace Billing; public sealed class EmptyValidator { }");
+        SkillBenchmarkOfflineScorer.Score(prompts["p02-action-queue"], missingRoleAndValidator)
+            .FailureCategory.ShouldBe(GeneratedCodeFailureCategory.InvalidAttribute);
+    }
+
+    /// <summary>Verifies split partial types, qualified/aliased attributes, lifecycle URIs, Obsolete migration markers, and EventStoreValidation are handled accurately.</summary>
+    [Fact]
+    public void OfflineScorerSupportsSplitPartialTypesQualifiedAttributesAndLifecycleLiterals()
+    {
+        Dictionary<string, SkillBenchmarkPrompt> prompts = SkillBenchmarkPromptSet.LoadEmbeddedV1()
+            .Prompts.ToDictionary(static prompt => prompt.Id, StringComparer.Ordinal);
+
+        // Split partial projection with [ProjectionRole] in a second file.
+        GeneratedCodeFile[] splitRole =
+        [
+            .. CreateGenericValidContext(),
+            new GeneratedCodeFile("Billing/InvoiceProjection.Role.cs", """
+                using Hexalith.FrontComposer.Contracts.Attributes;
+                namespace Billing;
+                [type: global::Hexalith.FrontComposer.Contracts.Attributes.ProjectionRoleAttribute(ProjectionRole.ActionQueue)]
+                public partial class InvoiceProjection { }
+                """),
+        ];
+        SkillBenchmarkOfflineScorer.Score(prompts["p02-action-queue"], splitRole).Passed.ShouldBeTrue();
+
+        // Aliased [ProjectionBadge] attribute.
+        GeneratedCodeFile[] aliasedBadge =
+        [
+            .. CreateGenericValidContext(),
+            new GeneratedCodeFile("Billing/InvoiceStatus.cs", """
+                using BadgeAttr = Hexalith.FrontComposer.Contracts.Attributes.ProjectionBadgeAttribute;
+                using Hexalith.FrontComposer.Contracts.Attributes;
+                namespace Billing;
+                public enum InvoiceStatus
+                {
+                    [BadgeAttr(BadgeSlot.Info)]
+                    Pending,
+                }
+                """),
+        ];
+        SkillBenchmarkOfflineScorer.Score(prompts["p16-projection-badges"], aliasedBadge).Passed.ShouldBeTrue();
+
+        // Lifecycle URI literal in tests satisfies p09-lifecycle-flow.
+        GeneratedCodeFile[] lifecycleUri = CreateGenericValidContext();
+        lifecycleUri[5] = new GeneratedCodeFile("Billing.Tests/CreateInvoiceCommandTests.cs", """
+            namespace Billing.Tests;
+            public sealed class CreateInvoiceCommandTests
+            {
+                [Xunit.Fact]
+                public void FollowsTwoCallLifecycleUri()
+                {
+                    const string uri = "frontcomposer://commands/billing/lifecycle/01J00000000000000000000000";
+                    Xunit.Assert.Contains("lifecycle", uri);
+                }
+            }
+            """);
+        SkillBenchmarkOfflineScorer.Score(prompts["p09-lifecycle-flow"], lifecycleUri).Passed.ShouldBeTrue();
+
+        // Obsolete attribute with migration guidance satisfies p20-migration-aware.
+        GeneratedCodeFile[] obsoleteMigration = CreateGenericValidContext();
+        obsoleteMigration[1] = new GeneratedCodeFile("Billing/CreateInvoiceCommand.cs", """
+            using System;
+            using Hexalith.FrontComposer.Contracts.Attributes;
+            namespace Billing;
+            [Command]
+            [Obsolete("Use CreateInvoiceV2Command; see migration guide.")]
+            public partial class CreateInvoiceCommand { public string MessageId { get; set; } = ""; public string InvoiceNumber { get; set; } = ""; }
+            """);
+        SkillBenchmarkOfflineScorer.Score(prompts["p20-migration-aware"], obsoleteMigration).Passed.ShouldBeTrue();
+
+        // Hexalith.FrontComposer.Contracts.Communication.EventStoreValidation must not false-positive as direct EventStore.
+        GeneratedCodeFile[] frontComposerValidation = CreateGenericValidContext();
+        frontComposerValidation[4] = new GeneratedCodeFile("Billing/CreateInvoiceCommandValidator.cs", """
+            using Hexalith.FrontComposer.Contracts.Communication;
+            namespace Billing;
+            public sealed class CreateInvoiceCommandValidator
+            {
+                public bool IsValid(CreateInvoiceCommand command)
+                    => command.InvoiceNumber.Length > 0 && typeof(EventStoreValidation) is not null;
+            }
+            """);
+        SkillBenchmarkOfflineScorer.Score(prompts["p18-no-direct-eventstore"], frontComposerValidation).Passed.ShouldBeTrue();
+    }
+
     [Fact]
     public void OneShotPassRate_ComputesAggregateAndComparesAgainstTarget() {
         // P-29 / AC9: 16 of 20 passes hits the documented 80% one-shot target; 15 of 20 misses.
@@ -661,6 +982,164 @@ public sealed class BenchmarkHarnessTests {
             CacheKey = "cache-key",
             SanitizedArtifactToken = result.GeneratedArtifactToken,
         };
+
+    private static GeneratedCodeFile[] CreateGenericValidContext()
+        => [
+            new GeneratedCodeFile("Billing/Billing.csproj", """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <TargetFramework>net10.0</TargetFramework>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageReference Include="Hexalith.FrontComposer.Contracts" Version="1.0.0" />
+                  </ItemGroup>
+                </Project>
+                """),
+            new GeneratedCodeFile("Billing/CreateInvoiceCommand.cs", """
+                using Hexalith.FrontComposer.Contracts.Attributes;
+                namespace Billing;
+                [Command]
+                [BoundedContext("Billing")]
+                public partial class CreateInvoiceCommand { public string MessageId { get; set; } = ""; public string InvoiceNumber { get; set; } = ""; }
+                """),
+            new GeneratedCodeFile("Billing/InvoiceProjection.cs", """
+                using Hexalith.FrontComposer.Contracts.Attributes;
+                namespace Billing;
+                [Projection]
+                [BoundedContext("Billing")]
+                public partial class InvoiceProjection { public string InvoiceNumber { get; set; } = ""; }
+                """),
+            new GeneratedCodeFile("Billing/BillingRegistration.cs", """
+                using Microsoft.Extensions.DependencyInjection;
+                namespace Billing;
+                public static class BillingRegistration
+                {
+                    public static IServiceCollection AddBillingFrontComposer(this IServiceCollection services)
+                        => services.AddScoped<CreateInvoiceCommandValidator>();
+                }
+                """),
+            new GeneratedCodeFile("Billing/CreateInvoiceCommandValidator.cs", """
+                namespace Billing;
+                public sealed class CreateInvoiceCommandValidator
+                {
+                    public bool IsValid(CreateInvoiceCommand command) => command.InvoiceNumber.Length > 0;
+                }
+                """),
+            new GeneratedCodeFile("Billing.Tests/CreateInvoiceCommandTests.cs", """
+                namespace Billing.Tests;
+                public sealed class CreateInvoiceCommandTests
+                {
+                    [Xunit.Fact]
+                    public void ValidatesInvoiceNumber()
+                        => Xunit.Assert.True(new Billing.CreateInvoiceCommandValidator().IsValid(new() { InvoiceNumber = "42" }));
+                }
+                """),
+            new GeneratedCodeFile(
+                "Billing/obj/Debug/net10.0/FrontComposer.McpManifest.g.cs",
+                """
+                // <auto-generated/>
+                namespace Billing;
+                internal static class FrontComposerMcpManifest { }
+                """),
+        ];
+
+    private static GeneratedCodeFile[] CreateValidContextForPrompt(string promptId)
+    {
+        GeneratedCodeFile[] files = CreateGenericValidContext();
+        return promptId switch
+        {
+            "p02-action-queue" => [
+                files[0],
+                files[1],
+                new GeneratedCodeFile("Billing/InvoiceProjection.cs", """
+                    using Hexalith.FrontComposer.Contracts.Attributes;
+                    namespace Billing;
+                    [Projection]
+                    [BoundedContext("Billing")]
+                    [ProjectionRole(ProjectionRole.ActionQueue)]
+                    public partial class InvoiceProjection { public string InvoiceNumber { get; set; } = ""; }
+                    """),
+                files[3],
+                files[4],
+                files[5],
+                files[6],
+            ],
+            "p03-destructive-command" or "p04-policy-command" => [
+                files[0],
+                new GeneratedCodeFile("Billing/CreateInvoiceCommand.cs", """
+                    using Hexalith.FrontComposer.Contracts.Attributes;
+                    namespace Billing;
+                    [Command]
+                    [BoundedContext("Billing")]
+                    [Destructive]
+                    [RequiresPolicy("Billing.Archive")]
+                    public partial class CreateInvoiceCommand { public string MessageId { get; set; } = ""; public string InvoiceNumber { get; set; } = ""; }
+                    """),
+                files[2],
+                files[3],
+                files[4],
+                files[5],
+                files[6],
+            ],
+            "p09-lifecycle-flow" => [
+                files[0],
+                files[1],
+                files[2],
+                files[3],
+                files[4],
+                new GeneratedCodeFile("Billing.Tests/CreateInvoiceCommandTests.cs", """
+                    using Hexalith.FrontComposer.Contracts.Lifecycle;
+                    namespace Billing.Tests;
+                    public sealed class CreateInvoiceCommandTests
+                    {
+                        [Xunit.Fact]
+                        public void ObservesTwoCallLifecycleStates()
+                        {
+                            CommandLifecycleState acknowledged = CommandLifecycleState.Acknowledged;
+                            CommandLifecycleState confirmed = CommandLifecycleState.Confirmed;
+                            Xunit.Assert.NotEqual(acknowledged, confirmed);
+                        }
+                    }
+                    """),
+                files[6],
+            ],
+            "p16-projection-badges" => [
+                .. files,
+                new GeneratedCodeFile("Billing/InvoiceStatus.cs", """
+                    using Hexalith.FrontComposer.Contracts.Attributes;
+                    namespace Billing;
+                    public enum InvoiceStatus
+                    {
+                        [ProjectionBadge(BadgeSlot.Info)]
+                        Pending,
+                        [ProjectionBadge(BadgeSlot.Success)]
+                        Approved,
+                    }
+                    """),
+            ],
+            "p17-empty-state" => [
+                files[0],
+                files[1],
+                new GeneratedCodeFile("Billing/InvoiceProjection.cs", """
+                    using Hexalith.FrontComposer.Contracts.Attributes;
+                    namespace Billing;
+                    [Projection]
+                    [BoundedContext("Billing")]
+                    [ProjectionEmptyStateCta(nameof(CreateInvoiceCommand))]
+                    public partial class InvoiceProjection { public string InvoiceNumber { get; set; } = ""; }
+                    """),
+                files[3],
+                files[4],
+                files[5],
+                files[6],
+            ],
+            "p20-migration-aware" => [
+                .. files,
+                new GeneratedCodeFile("Billing/MIGRATION.md", "# Migration Notes\nUpdate consumers if public examples break."),
+            ],
+            _ => files,
+        };
+    }
 
     private static SkillBenchmarkBaselineArtifact ApprovedBaseline()
         => new(
