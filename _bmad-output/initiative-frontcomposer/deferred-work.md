@@ -10,6 +10,8 @@ current items and explains how to verify their closure.
 
 Historical evidence referring to `Story11_5ResolutionTests` or `Story12_4_RedPhaseDefTests` now uses the test classes `Story115ResolutionTests` or `Story124RedPhaseDefTests`, respectively.
 
+The [historical outcome vocabulary](deferred-work-historical-outcomes.md) explains how the old reconciliation summary counted accepted rows.
+
 Closed records may have compact headings. Full closure records are in the [archive](deferred-work-archive.md) and the original [September archive](../implementation-artifacts/deferred-work-archive-2026-09.md). The [source notes](deferred-work-source-notes.md) retain non-entry prose in original order.
 
 ### DW-667: Archived
@@ -5194,7 +5196,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 12-3-eventstore-pending-command-provider-release-gate (2026-05-15)"), 2026-08-27
 location: n/a
 reason: **W8 — `accepted-with-risk` vocabulary collision (62 rows) not surfaced in the reconciliation summary:** Strict-vocabulary count `accepted-with-risk=62` folds into the `accepted-constraint=147` bucket without a documented mapping in the bucket table; AC10's mutually-exclusive outcome requirement is blurred by the vocabulary collision. Pre-existing ledger vocabulary issue inherited by Story 12.3. Owner: disposition-vocabulary cleanup follow-up (separate story).
-status: open
+status: done 2026-12-08
+resolution: Added a verified acceptance vocabulary crosswalk and a replay of 666 pinned rows. Preserved the original 147/379 table and distinguished it from the marker-derived 150/376 totals. See the [crosswalk](deferred-work-historical-outcomes.md).
 decision: 2026-08-28 Implement approved behavior — Implement the narrowest compatible behavior described by DW-1452 across affected contracts and consumers, then add focused regression evidence.
 decision: 2026-08-28 Implement approved behavior — Implement the narrowest compatible behavior described by DW-1452 across affected contracts and consumers, then add focused regression evidence.
 
