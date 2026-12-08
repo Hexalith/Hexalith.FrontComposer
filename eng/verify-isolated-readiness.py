@@ -734,7 +734,8 @@ def administrator_membership(base, token, subject, deadline):
         remaining = deadline - time.monotonic()
         require(remaining > 0, "Membership verification exceeded its bounded paging budget.")
         code, body, headers = request(base + "/api/global-administrators?" + urllib.parse.urlencode({"pageSize": 100, "cursor": cursor}),
-                                      token=token, include_headers=True, timeout=min(5, remaining))
+                                      token=token, include_headers=True, timeout=min(5, remaining),
+                                      extra_headers={"X-Hexalith-Scope": "platform:global-administrators"})
         if code == 403: return False, None
         require(code == 200 and isinstance(body, dict) and isinstance(body.get("items"), list) and type(body.get("hasMore")) is bool,
                 "Membership lookup failed its native HTTP/page contract.")
@@ -799,6 +800,8 @@ def ensure_administrator_membership(directory, env, endpoints):
     maintenance = json.loads(Path(directory).parent.joinpath("maintenance-result.json").read_text())
     require(maintenance.get("owner") == config["owner"] and maintenance.get("backupVerifiedNoDomainOrControlData") is True
             and maintenance.get("verifiedBackupKeyCount") == 1, "Bootstrap refuses an unverified or historical store.")
+    # Under EventStore 6.0.0 AD-27, "system" remains the retained internal storage
+    # partition (TenantCanonicalizer.ReservedStorageTenant) mapped from platform:global-administrators.
     keys = json.loads(redis(config, "--json", "KEYS", "*system:global-administrators:global-administrators*"))
     require(keys == [], "Native administrator aggregate history exists; bootstrap redispatch refused.")
     base = correlate_sidecar(resource("eventstore", env), resource("eventstore-dapr-cli", env), native=True)
@@ -810,11 +813,12 @@ def ensure_administrator_membership(directory, env, endpoints):
     record_path.write_text(json.dumps(record, indent=2))
     # This is the documented one-time delegated-human command. The target is the
     # actual token sub; credentials/principal/domain authorization remain intact.
-    command = {"messageId": record["messageId"], "correlationId": record["correlationId"], "tenant": "system",
+    command = {"messageId": record["messageId"], "correlationId": record["correlationId"], "tenant": "platform:global-administrators",
                "domain": "global-administrators", "aggregateId": "global-administrators", "commandType": "BootstrapGlobalAdmin", "payload": {"UserId": subject}}
     response = None
     try:
-        code, response = request(endpoints["eventstore"] + "/api/v1/commands", command, token=token, timeout=5)
+        code, response = request(endpoints["eventstore"] + "/api/v1/commands", command, token=token, timeout=5,
+                                 extra_headers={"X-Hexalith-Scope": "platform:global-administrators"})
         record.update({"dispatchHttpStatus": code, "phase": "dispatch-returned"})
         record_path.write_text(json.dumps(record, indent=2))
         require(code == 202 and isinstance(response, dict) and response.get("correlationId") == record["correlationId"],
@@ -856,16 +860,18 @@ def diagnose_admin_path(directory, env, endpoints):
     # cannot qualify its bearer forwarding or turn failed envelopes into data.
     require_navigation_composition(env)
     token = authenticate_administrator(directory, env)
-    query = {"tenant": "system", "domain": "tenants", "aggregateId": "index",
+    query = {"tenant": "platform:tenants", "domain": "tenants", "aggregateId": "index",
              "queryType": "list-tenants", "payload": {"cursor": None, "pageSize": 100}}
-    code, result = request(endpoints["eventstore"] + "/api/v1/queries", query, token=token)
+    code, result = request(endpoints["eventstore"] + "/api/v1/queries", query, token=token,
+                           extra_headers={"X-Hexalith-Scope": "platform:tenants"})
     query_result = {"httpStatus": code, "success": result.get("success") if isinstance(result, dict) else None}
     if isinstance(result, dict):
         error = result.get("errorMessage")
         query_result["failureCategory"] = error if error in (None, "Forbidden", "Tenant not found") else "Other upstream failure"
     admin = resource("eventstore-admin", env)
     admin_code, admin_result = request(endpoint(admin, "https") + "/api/v1/admin/tenants", token=token)
-    membership_code, _ = request(endpoints["tenants-api"] + "/api/global-administrators?pageSize=100", token=token)
+    membership_code, _ = request(endpoints["tenants-api"] + "/api/global-administrators?pageSize=100", token=token,
+                                 extra_headers={"X-Hexalith-Scope": "platform:global-administrators"})
     report = {"eventStoreQuery": query_result, "adminHttpStatus": admin_code,
               "adminResultShape": "array" if isinstance(admin_result, list) else "object" if isinstance(admin_result, dict) else "unexpected",
               "membershipHttpStatus": membership_code}
@@ -885,7 +891,8 @@ def verify_api_boundaries(directory, env, endpoints):
     for name in ("tenants-ui", "frontcomposer-ui"):
         sidecar = correlate_sidecar(resource(name, env), resource(name + "-dapr-cli", env), name, native=True)
         invoke_api = sidecar + "/v1.0/invoke/tenants-api/method"
-        code, result = request(invoke_api + "/api/tenants", token=token)
+        code, result = request(invoke_api + "/api/tenants", token=token,
+                               extra_headers={"X-Hexalith-Scope": "platform:tenants"})
         record({"caller": name, "check": "approved-read", "status": code, "expectedStatus": 200})
         require(code == 200 and isinstance(result, dict) and isinstance(result.get("items"), list)
                 and type(result.get("hasMore")) is bool,
@@ -895,11 +902,13 @@ def verify_api_boundaries(directory, env, endpoints):
                 ("invalid-bearer", "/api/tenants", "GET", "invalid.disposable.bearer", 401),
                 ("disallowed-verb", "/api/tenants", "POST", token, 403),
                 ("disallowed-path", "/health", "GET", token, 403)):
-            code, _ = request(invoke_api + path, token=bearer, method=method)
+            headers = {"X-Hexalith-Scope": "platform:tenants"} if path == "/api/tenants" else None
+            code, _ = request(invoke_api + path, token=bearer, method=method, extra_headers=headers)
             record({"caller": name, "check": label, "status": code, "expectedStatus": expected})
             require(code == expected, "API caller/route/verb/bearer rejection failed (" + name + "/" + label + ", HTTP " + str(code) + "; expected " + str(expected) + ").")
     outsider = correlate_sidecar(resource("sample", env), resource("sample-dapr-cli", env), "sample", native=True)
-    code, _ = request(outsider + "/v1.0/invoke/tenants-api/method/api/tenants", token=token)
+    code, _ = request(outsider + "/v1.0/invoke/tenants-api/method/api/tenants", token=token,
+                      extra_headers={"X-Hexalith-Scope": "platform:tenants"})
     record({"caller": "sample", "check": "unapproved-caller", "status": code, "expectedStatus": 403})
     require(code == 403, "An unapproved API caller was admitted.")
     api_sidecar = correlate_sidecar(resource("tenants-api", env), resource("tenants-api-dapr-cli", env), "tenants-api", native=True)

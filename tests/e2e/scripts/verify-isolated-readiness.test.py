@@ -370,7 +370,12 @@ class ReadinessSafetyTests(unittest.TestCase):
             readiness.ensure_administrator_membership(directory, {}, endpoints)
             dispatches = [call for call in requests.call_args_list if call.args[0].endswith("/api/v1/commands")]
             self.assertEqual(len(dispatches), 1)
+            self.assertEqual(dispatches[0].args[1]["tenant"], "platform:global-administrators")
+            self.assertEqual(dispatches[0].args[1]["domain"], "global-administrators")
+            self.assertEqual(dispatches[0].args[1]["aggregateId"], "global-administrators")
+            self.assertEqual(dispatches[0].args[1]["commandType"], "BootstrapGlobalAdmin")
             self.assertEqual(dispatches[0].args[1]["payload"], {"UserId": subject})
+            self.assertEqual(dispatches[0].kwargs.get("extra_headers"), {"X-Hexalith-Scope": "platform:global-administrators"})
             record = json.loads((Path(root) / "bootstrap-result.json").read_text())
             status_calls = [call for call in requests.call_args_list if "/api/v1/commands/status/" in call.args[0]]
             self.assertEqual(len(status_calls), 1)
@@ -663,6 +668,79 @@ class ReadinessSafetyTests(unittest.TestCase):
                            (200, {"status": "Healthy", "results": {}})]:
             with self.subTest(code=code, body=body), self.assertRaises(RuntimeError):
                 readiness.validate_application_health("tenants-api", "/ready", code, body)
+
+    def test_membership_lookup_sends_global_administrators_platform_scope(self):
+        with patch.object(readiness, "request", side_effect=[
+                (200, {"items": [], "hasMore": True, "cursor": "page-2"}, self.projection_headers("s:1")),
+                (200, {"items": [{"userId": "subject"}], "hasMore": False}, self.projection_headers("s:1"))]) as req:
+            found, version = readiness.administrator_membership("https://localhost:12346", "test-token", "subject", time.monotonic() + 5)
+        self.assertEqual((found, version), (True, "s:1"))
+        self.assertEqual(req.call_count, 2)
+        for call in req.call_args_list:
+            self.assertEqual(call.kwargs.get("extra_headers"), {"X-Hexalith-Scope": "platform:global-administrators"})
+
+    def test_diagnose_admin_path_uses_ad27_platform_scopes(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(readiness, "require_navigation_composition"), \
+                patch.object(readiness, "authenticate_administrator", return_value="private-test-token"), \
+                patch.object(readiness, "resource", return_value={"urls": [{"url": "https://localhost:12347"}]}), \
+                patch.object(readiness, "request", side_effect=[
+                    (200, {"success": True}),
+                    (200, []),
+                    (200, {"items": [], "hasMore": False})]) as req:
+            readiness.diagnose_admin_path(Path(root) / "private", {}, {
+                "eventstore": "https://localhost:12345", "tenants-api": "https://localhost:12346"})
+            report = json.loads((Path(root) / "admin-path.json").read_text())
+        self.assertEqual(report["eventStoreQuery"], {"httpStatus": 200, "success": True, "failureCategory": None})
+        self.assertEqual(report["adminHttpStatus"], 200)
+        self.assertEqual(report["membershipHttpStatus"], 200)
+        query_call, admin_call, membership_call = req.call_args_list
+        self.assertEqual(query_call.args[0], "https://localhost:12345/api/v1/queries")
+        self.assertEqual(query_call.args[1]["tenant"], "platform:tenants")
+        self.assertEqual(query_call.args[1]["domain"], "tenants")
+        self.assertEqual(query_call.args[1]["aggregateId"], "index")
+        self.assertEqual(query_call.args[1]["queryType"], "list-tenants")
+        self.assertEqual(query_call.kwargs.get("extra_headers"), {"X-Hexalith-Scope": "platform:tenants"})
+        self.assertEqual(admin_call.args[0], "https://localhost:12347/api/v1/admin/tenants")
+        self.assertEqual(membership_call.args[0], "https://localhost:12346/api/global-administrators?pageSize=100")
+        self.assertEqual(membership_call.kwargs.get("extra_headers"), {"X-Hexalith-Scope": "platform:global-administrators"})
+
+    def test_api_boundaries_send_tenants_platform_scope(self):
+        responses = [
+            (200, {"items": [], "hasMore": False}), (401, {}), (401, {}), (403, {}), (403, {}),
+            (200, {"items": [], "hasMore": False}), (401, {}), (401, {}), (403, {}), (403, {}),
+            (403, {}), (403, {}), (403, {}),
+        ]
+        with tempfile.TemporaryDirectory() as root, patch.object(readiness, "require_navigation_composition"), \
+                patch.object(readiness, "authenticate_administrator", return_value="private-test-token"), \
+                patch.object(readiness, "resource", return_value={}), \
+                patch.object(readiness, "correlate_sidecar", return_value="http://localhost:12345"), \
+                patch.object(readiness, "request", side_effect=responses) as req:
+            readiness.verify_api_boundaries(Path(root) / "private", {}, {})
+        tenant_calls = [call for call in req.call_args_list if call.args[0].endswith("/api/tenants")]
+        self.assertEqual(len(tenant_calls), 9)
+        for call in tenant_calls:
+            self.assertEqual(call.kwargs.get("extra_headers"), {"X-Hexalith-Scope": "platform:tenants"})
+        health_calls = [call for call in req.call_args_list if call.args[0].endswith("/health")]
+        self.assertEqual(len(health_calls), 2)
+        for call in health_calls:
+            self.assertIsNone(call.kwargs.get("extra_headers"))
+
+    def test_keycloak_realm_admin_user_satisfies_eventstore_6_ad27_claims(self):
+        realm = json.loads((readiness.ROOT / "src/Hexalith.FrontComposer.AppHost/KeycloakRealms/hexalith-realm.json").read_text())
+        for user in realm["users"]:
+            attributes = user.get("attributes", {})
+            self.assertNotIn("system", attributes.get("tenants", []))
+            self.assertNotIn("system", attributes.get("current-tenant", []))
+        admin = next(user for user in realm["users"] if user["username"] == "admin-user")
+        attributes = admin["attributes"]
+        self.assertEqual(attributes["tenants"], ["tenant-a", "tenant-b"])
+        self.assertEqual(attributes["current-tenant"], ["tenant-a"])
+        self.assertEqual(attributes["global_admin"], ["true"])
+        permissions = attributes["permissions"]
+        self.assertEqual(len(permissions), len(set(permissions)))
+        for required in ("command:submit", "command:replay", "command:query",
+                         "global-administrators:bootstrap", "global-administrators:read", "tenants:read"):
+            self.assertEqual(permissions.count(required), 1)
 
     def test_api_boundary_failure_keeps_navigation_unreached(self):
         with tempfile.TemporaryDirectory() as root, patch.object(readiness, "require_navigation_composition"), \

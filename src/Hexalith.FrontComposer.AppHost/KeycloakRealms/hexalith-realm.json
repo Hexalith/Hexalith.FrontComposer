@@ -355,11 +355,11 @@
         }
       ],
       "attributes": {
-        "tenants": ["system", "tenant-a", "tenant-b"],
+        "tenants": ["tenant-a", "tenant-b"],
         "domains": ["global-administrators", "tenants", "orders", "inventory", "counter"],
-        "permissions": ["command:submit", "command:replay", "command:query"],
+        "permissions": ["command:submit", "command:replay", "command:query", "global-administrators:bootstrap", "global-administrators:read", "tenants:read"],
         "global_admin": ["true"],
-        "current-tenant": ["system"]
+        "current-tenant": ["tenant-a"]
       }
     },
     {

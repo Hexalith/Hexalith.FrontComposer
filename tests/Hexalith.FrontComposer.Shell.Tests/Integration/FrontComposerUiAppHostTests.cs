@@ -157,6 +157,48 @@ public sealed class FrontComposerUiAppHostTests {
     }
 
     [Fact]
+    public void RealmAdminUserClaimsConformToEventStoreAd27PlatformScopeContract() {
+        string realmPath = Path.Combine(FindRepoRoot(), "src", "Hexalith.FrontComposer.AppHost", "KeycloakRealms", "hexalith-realm.json");
+        using JsonDocument realm = JsonDocument.Parse(File.ReadAllText(realmPath));
+        JsonElement[] users = realm.RootElement.GetProperty("users").EnumerateArray().ToArray();
+
+        foreach (JsonElement user in users) {
+            JsonElement userAttributes = user.GetProperty("attributes");
+            userAttributes.GetProperty("tenants").EnumerateArray()
+                .Select(static tenant => tenant.GetString())
+                .ShouldNotContain("system");
+            if (userAttributes.TryGetProperty("current-tenant", out JsonElement currentTenant)) {
+                currentTenant.EnumerateArray()
+                    .Select(static tenant => tenant.GetString())
+                    .ShouldNotContain("system");
+            }
+        }
+
+        JsonElement admin = users.Single(static user => user.GetProperty("username").GetString() == "admin-user");
+        JsonElement attributes = admin.GetProperty("attributes");
+        attributes.GetProperty("tenants").EnumerateArray()
+            .Select(static tenant => tenant.GetString())
+            .ShouldBe(["tenant-a", "tenant-b"]);
+        attributes.GetProperty("current-tenant").EnumerateArray()
+            .Select(static tenant => tenant.GetString())
+            .ShouldBe(["tenant-a"]);
+        attributes.GetProperty("global_admin").EnumerateArray()
+            .Select(static flag => flag.GetString())
+            .ShouldBe(["true"]);
+
+        string[] permissions = attributes.GetProperty("permissions").EnumerateArray()
+            .Select(static permission => permission.GetString()!)
+            .ToArray();
+        permissions.Distinct(StringComparer.Ordinal).Count().ShouldBe(permissions.Length);
+        permissions.ShouldContain("command:submit");
+        permissions.ShouldContain("command:replay");
+        permissions.ShouldContain("command:query");
+        permissions.ShouldContain("global-administrators:bootstrap");
+        permissions.ShouldContain("global-administrators:read");
+        permissions.ShouldContain("tenants:read");
+    }
+
+    [Fact]
     public void LocalWorkloadRealmPreservesUserRealmAndGeneratesPrivateMatchingCredentials()
     {
         string sourceDirectory = Path.Combine(FindRepoRoot(), "src", "Hexalith.FrontComposer.AppHost", "KeycloakRealms");
