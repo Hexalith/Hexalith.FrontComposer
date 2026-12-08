@@ -7,6 +7,7 @@ const finalClassificationHeading = 'Final Release Classification';
 // Recognize unquoted dates as a different type, but do not enable YAML merge keys.
 const packSchema = CORE_SCHEMA.extend({ implicit: [types.timestamp] });
 const classifications = ['ready', 'blocked', 'ready-with-accepted-constraints'];
+const sanitizationStatuses = ['passed', 'pending', 'failed'];
 const roles = {
     'STAKEHOLDER-PRODUCT': 'Product',
     'STAKEHOLDER-QUALITY': 'Quality/Test',
@@ -143,7 +144,7 @@ function validateProseFinalClassification(tokens, expected) {
     }
 }
 
-/** Validates the YAML shape and the final classification declaration of an evidence pack. */
+/** Validates the YAML summary and its consistency with the final classification declaration. */
 export function validateEvidencePack(markdown) {
     const tokens = marked.lexer(markdown);
     const yaml = extractClassification(tokens);
@@ -157,13 +158,18 @@ export function validateEvidencePack(markdown) {
         throw new Error(`${reason}${where}`);
     }
 
-    const textKeys = ['evidence_pack_version', 'owner_story', 'classification_reason', 'sanitization_status'];
+    const textKeys = ['evidence_pack_version', 'owner_story', 'classification_reason'];
     const listKeys = ['residual_gates', 'blockers', 'accepted_constraints', 'post_v1_roadmap_refs', 'sign_off_refs'];
-    mapping(pack, 'classification', [...textKeys, ...listKeys, 'final_classification', 'release_candidate', 'stakeholder_sign_offs']);
+    mapping(pack, 'classification', [
+        ...textKeys, ...listKeys, 'final_classification', 'release_candidate', 'stakeholder_sign_offs', 'sanitization_status',
+    ]);
     for (const key of textKeys) text(pack[key], key);
     for (const key of listKeys) textList(pack[key], key);
     if (!classifications.includes(pack.final_classification)) {
         throw new Error(`final_classification must be one of ${classifications.join(', ')}`);
+    }
+    if (!sanitizationStatuses.includes(pack.sanitization_status)) {
+        throw new Error(`sanitization_status must be one of ${sanitizationStatuses.join(', ')}`);
     }
 
     const candidateKeys = ['branch_or_tag', 'commit', 'freshness_rule'];
@@ -210,6 +216,9 @@ export function validateEvidencePack(markdown) {
     }
     if (pack.final_classification === 'ready' && pack.residual_gates.length) {
         throw new Error('ready classification must not have residual gates');
+    }
+    if (pack.final_classification !== 'blocked' && pack.sanitization_status !== 'passed') {
+        throw new Error('non-blocked classification requires sanitization_status to be passed');
     }
     validateProseFinalClassification(tokens, pack.final_classification);
 }

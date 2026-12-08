@@ -71,7 +71,7 @@ stakeholder_sign_offs:
     date: null
     scope: "Story 12.5 release readiness"
     evidence_ref: null
-sanitization_status: "repository-markdown-only; no screenshots, transcripts, cookies, payloads, secrets, tenant/user values, local absolute paths, full DOM dumps, or unbounded logs added"
+sanitization_status: "passed"
 ```
 
 ## Pre-Edit Evidence Inventory

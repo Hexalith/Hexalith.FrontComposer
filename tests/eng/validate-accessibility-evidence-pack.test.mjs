@@ -29,7 +29,7 @@ stakeholder_sign_offs:
   STAKEHOLDER-QUALITY: { role: Quality/Test, status: pending, date: null, scope: test, evidence_ref: null }
   STAKEHOLDER-RELEASE-OWNER: { role: Release Owner, status: pending, date: null, scope: test, evidence_ref: null }
   STAKEHOLDER-ACCESSIBILITY: { role: Accessibility/Stakeholder, status: pending, date: null, scope: test, evidence_ref: null }
-sanitization_status: "Reviewed"
+sanitization_status: "pending"
 `;
 
 function machineReadableMarkdown(body = yaml, marker = '```') {
@@ -54,6 +54,33 @@ test('accepts both documented non-blocked shapes after substituting a bound fixt
     for (const [index, [, body]] of examples.entries()) {
         assert.doesNotThrow(() => validateEvidencePack(markdown(body.replace('0'.repeat(40), commit), '```', statuses[index])));
     }
+});
+
+test('requires passed sanitization for either non-blocked classification', () => {
+    const readme = readFileSync(new URL('../../docs/accessibility-verification/README.md', import.meta.url), 'utf8');
+    const examples = readme.matchAll(/^```yaml\r?\n([\s\S]*?)^```$/gmu);
+    const statuses = ['ready', 'ready-with-accepted-constraints'];
+    for (const [index, [, body]] of [...examples].entries()) {
+        const candidate = body.replace('0'.repeat(40), commit);
+        for (const sanitization of ['pending', 'failed']) {
+            const incomplete = candidate.replace(/^sanitization_status: [^\r\n]+/mu, `sanitization_status: "${sanitization}"`);
+            assert.throws(() => validateEvidencePack(markdown(incomplete, '```', statuses[index])),
+                /non-blocked classification requires sanitization_status to be passed/u);
+        }
+    }
+});
+
+test('requires an exact sanitization status even in a blocked pack', () => {
+    const status = 'sanitization_status: "pending"';
+    for (const allowed of ['"passed"', '"pending"', '"failed"']) {
+        assert.doesNotThrow(() => validateEvidencePack(markdown(yaml.replace(status, `sanitization_status: ${allowed}`))));
+    }
+    for (const invalid of ['"pending review"', '"Passed"', '" passed "', '""', 'null', 'true', '[passed]']) {
+        assert.throws(() => validateEvidencePack(markdown(yaml.replace(status, `sanitization_status: ${invalid}`))),
+            /sanitization_status must be one of/u);
+    }
+    assert.throws(() => validateEvidencePack(markdown(yaml.replace(`${status}\n`, ''))),
+        /sanitization_status is required/u);
 });
 
 test('does not mistake a heading nested in another code fence for the real section', () => {

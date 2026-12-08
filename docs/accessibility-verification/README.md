@@ -73,7 +73,7 @@ Run the local YAML schema check from the repository root before reviewing a new 
 node eng/validate-accessibility-evidence-pack.mjs docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md
 ```
 
-The command checks the single fenced YAML block under `## Machine-Readable Classification` and exits nonzero for invalid YAML, duplicate or non-string keys, fields that do not match the classification schema, or mismatches between the YAML classification, blockers, and sign-offs.
+The command checks the single fenced YAML block under `## Machine-Readable Classification` and exits nonzero for invalid YAML, duplicate or non-string keys, fields that do not match the classification schema, or mismatches between the YAML classification, blockers, sign-offs, and sanitization status.
 
 In `## Final Release Classification`, include exactly one standalone paragraph in the form ``Final classification: `blocked` ``. Use the actual status from `final_classification`. The command compares that declaration to the YAML. It does not interpret other prose or tables, confirm that evidence references are valid, or authorize a release.
 
@@ -100,6 +100,16 @@ If the structured records, the table, `sign_off_refs`, `residual_gates`, `blocke
 ### Per-row `post-v1 roadmap` rule
 
 Per-row `post-v1 roadmap` status is provisional. AC23 is satisfied at pack level whenever the overall `final_classification` is `blocked`. When a future pack proposes `ready` or `ready-with-accepted-constraints`, each ROADMAP-* row must obtain Product, Accessibility/Stakeholder, and Release Owner approval references before being claimed as roadmap rather than `blocked`. Approval references are recorded in the Post-v1 Roadmap Register.
+
+### Machine-readable sanitization status
+
+Use one exact value in `sanitization_status`:
+
+- `passed` when the Evidence Manifest records satisfactory sanitization for every retained artifact or evidence path.
+- `pending` when sanitization review or its proof is incomplete.
+- `failed` when sanitization review found a problem that is still unresolved.
+
+Both `ready` and `ready-with-accepted-constraints` require `passed`. A `blocked` pack may have any of the three statuses, because another gate can block a pack whose retained evidence passed redaction review. Record the details in the Evidence Manifest. The validator checks the summary but does not inspect attachments or establish that a review actually happened.
 
 ### Final classification
 
@@ -160,7 +170,7 @@ stakeholder_sign_offs:
     date: "2026-05-20"
     scope: "Release readiness for this candidate"
     evidence_ref: "example-evidence/ready/accessibility.md"
-sanitization_status: "Passed redaction review for the attachments in the Evidence Manifest."
+sanitization_status: "passed"
 ```
 
 #### Ready with accepted constraints
@@ -218,7 +228,7 @@ stakeholder_sign_offs:
     date: "2026-05-21"
     scope: "Release readiness for this candidate with EXAMPLE-C01"
     evidence_ref: "example-evidence/with-constraints/accessibility.md"
-sanitization_status: "Passed redaction review for the attachments in the Evidence Manifest."
+sanitization_status: "passed"
 ```
 
 ## Automated Evidence

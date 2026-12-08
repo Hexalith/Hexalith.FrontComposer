@@ -5568,7 +5568,8 @@ archived: 2026-12-04
 origin: migrated from legacy ledger ("Deferred from: code review of 12-5-accessibility-and-stakeholder-acceptance-evidence-pack (2026-05-19)"), 2026-08-27
 location: docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:43
 reason: **CR-12-5-Def10 — `sanitization_status` free-form value validator absent:** Edge Case Hunter EC-38 — README requires `blocked` when "missing sanitization proof" but no automated check enforces the YAML `sanitization_status:` value matches a canonical pattern (e.g., must start with "Passed"). An operator could write "pending review" and pass the YAML check. Pick up when sanitization automation is added. Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:43`.
-status: open
+status: done 2026-12-08
+resolution: Enforced exact sanitization statuses in evidence YAML and required passed before either non-blocked classification. Updated templates and verified the historical pack against its existing review evidence.
 
 ### DW-1512: Prose final classification vs YAML automated equivalence check missing: Edge Case Hunter EC-33 — T6 subtask "no prose contradicts machine-readable classification" is a manual checkbox, not enforced. A future edit can drift prose from YAML undetected. Pick up alongside Def12 (YAML schema validation). Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:16,151`.
 
