@@ -23,7 +23,7 @@ public sealed record SchemaBaselineProvenance {
         // Inline null/empty validation rather than `ArgumentException.ThrowIfNullOrEmpty` so the
         // record stays compatible with the netstandard2.0 target framework.
         ThrowIfNullOrEmpty(contractSchemaVersion, nameof(contractSchemaVersion));
-        ThrowIfNullOrEmpty(fingerprintAlgorithm, nameof(fingerprintAlgorithm));
+        string normalizedFingerprintAlgorithm = NormalizeFingerprintAlgorithm(fingerprintAlgorithm, nameof(fingerprintAlgorithm));
         ThrowIfNullOrEmpty(packageOwner, nameof(packageOwner));
         ThrowIfNullOrEmpty(fixtureId, nameof(fixtureId));
         ThrowIfNullOrEmpty(canonicalizerVersion, nameof(canonicalizerVersion));
@@ -43,7 +43,7 @@ public sealed record SchemaBaselineProvenance {
 
         ContractFamily = contractFamily;
         ContractSchemaVersion = contractSchemaVersion;
-        FingerprintAlgorithm = fingerprintAlgorithm;
+        FingerprintAlgorithm = normalizedFingerprintAlgorithm;
         PackageOwner = packageOwner;
         FixtureId = fixtureId;
         RequiresMigrationGuide = requiresMigrationGuide;
@@ -66,6 +66,32 @@ public sealed record SchemaBaselineProvenance {
     public string CanonicalizerVersion { get; init; }
 
     public string TestVectorId { get; init; }
+
+    private static string NormalizeFingerprintAlgorithm(string value, string paramName)
+    {
+        if (value is null)
+        {
+            throw new ArgumentNullException(paramName);
+        }
+
+        string trimmed = value.Trim();
+        if (trimmed.Length == 0)
+        {
+            throw new ArgumentException("Fingerprint algorithm cannot be empty or whitespace.", paramName);
+        }
+
+        for (int i = 0; i < trimmed.Length; i++)
+        {
+            if (char.IsWhiteSpace(trimmed[i]))
+            {
+                throw new ArgumentException(
+                    "Fingerprint algorithm must not contain internal whitespace.",
+                    paramName);
+            }
+        }
+
+        return trimmed;
+    }
 
     private static void ThrowIfNullOrEmpty(string value, string paramName) {
         if (string.IsNullOrEmpty(value)) {

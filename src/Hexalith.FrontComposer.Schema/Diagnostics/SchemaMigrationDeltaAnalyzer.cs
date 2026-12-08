@@ -216,8 +216,10 @@ public static class SchemaMigrationDeltaAnalyzer {
             throw new ArgumentOutOfRangeException(nameof(maxDeltaCount), maxDeltaCount, "maxDeltaCount must be positive.");
         }
 
-        if (!_supportedAlgorithms.Contains(baseline.Provenance.FingerprintAlgorithm ?? string.Empty)
-            || !_supportedAlgorithms.Contains(current.Provenance.FingerprintAlgorithm ?? string.Empty)) {
+        string baselineAlgorithm = NormalizeAlgorithm(baseline.Provenance.FingerprintAlgorithm);
+        string currentAlgorithm = NormalizeAlgorithm(current.Provenance.FingerprintAlgorithm);
+        if (!_supportedAlgorithms.Contains(baselineAlgorithm)
+            || !_supportedAlgorithms.Contains(currentAlgorithm)) {
             return Result(SchemaCompatibilityDecision.UnsupportedAlgorithm, [
                 Delta(SchemaDeltaKind.CanonicalizerUnsupported, SchemaCompatibilityDecision.UnsupportedAlgorithm, "$.fingerprintAlgorithm", "schema.delta.unsupported-algorithm"),
             ], false);
@@ -596,6 +598,9 @@ public static class SchemaMigrationDeltaAnalyzer {
         return path.Substring(0, cut) + "...";
 #endif
     }
+
+    private static string NormalizeAlgorithm(string? algorithm)
+        => algorithm is null ? string.Empty : algorithm.Trim();
 
     private static bool IsCombiningMark(string path, int scalarStart)
         => CharUnicodeInfo.GetUnicodeCategory(path, scalarStart) is UnicodeCategory.NonSpacingMark

@@ -505,6 +505,88 @@ public sealed class SchemaMigrationDeltaAnalyzerTests {
             .ParamName.ShouldBe("skillCorpusKeys");
     }
 
+    /// <summary>
+    /// Checks that whitespace-padded supported algorithms on baseline or current snapshots do not
+    /// trigger false <see cref="SchemaCompatibilityDecision.UnsupportedAlgorithm"/> decisions even
+    /// when provenance bypasses constructor normalization.
+    /// </summary>
+    /// <param name="paddedAlgorithm">The whitespace-padded supported algorithm identifier.</param>
+    [Theory]
+    [InlineData("  " + SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1 + "  ")]
+    [InlineData("\t" + SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1 + "\r\n")]
+    [InlineData(" " + SchemaFingerprintAlgorithm.Sha256SourceToolsBlobV1 + "\n")]
+    public void CompareAcceptsWhitespacePaddedSupportedAlgorithmOnBaselineOrCurrent(string paddedAlgorithm)
+    {
+        SchemaFieldContract numberField = new("Number", "String", "string", true, false);
+        SchemaBaselineSnapshot baseline = Snapshot([numberField]);
+        SchemaBaselineSnapshot additiveCurrent = Snapshot([
+            numberField,
+            new SchemaFieldContract("OptionalNote", "String", "string", false, true),
+        ]);
+
+        SchemaBaselineSnapshot paddedBaseline = baseline with
+        {
+            Provenance = baseline.Provenance with { FingerprintAlgorithm = paddedAlgorithm },
+        };
+        SchemaBaselineSnapshot paddedCurrentExact = baseline with
+        {
+            Provenance = baseline.Provenance with { FingerprintAlgorithm = paddedAlgorithm },
+        };
+        SchemaBaselineSnapshot paddedCurrentAdditive = additiveCurrent with
+        {
+            Provenance = additiveCurrent.Provenance with { FingerprintAlgorithm = paddedAlgorithm },
+        };
+
+        SchemaMigrationDeltaAnalyzer.Compare(paddedBaseline, baseline)
+            .Decision.ShouldBe(SchemaCompatibilityDecision.Exact);
+        SchemaMigrationDeltaAnalyzer.Compare(baseline, paddedCurrentExact)
+            .Decision.ShouldBe(SchemaCompatibilityDecision.Exact);
+        SchemaMigrationDeltaAnalyzer.Compare(paddedBaseline, paddedCurrentAdditive)
+            .Decision.ShouldBe(SchemaCompatibilityDecision.AdditiveCompatible);
+    }
+
+    /// <summary>
+    /// Checks that null, empty, whitespace-only, internal-whitespace, and unsupported algorithm
+    /// identifiers still produce <see cref="SchemaCompatibilityDecision.UnsupportedAlgorithm"/>
+    /// even when padded or injected via record <c>with</c>-mutation.
+    /// </summary>
+    /// <param name="invalidAlgorithm">The invalid or unsupported algorithm identifier.</param>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("\t\r\n")]
+    [InlineData("sha256 canonical")]
+    [InlineData("  sha256 canonical  ")]
+    [InlineData("frontcomposer.schema.sha256. canonical-json.v1")]
+    [InlineData("frontcomposer.schema.sha256.canonical-json.v1 extra")]
+    [InlineData("  frontcomposer.schema.unsupported.v99  ")]
+    [InlineData("FRONTCOMPOSER.SCHEMA.SHA256.CANONICAL-JSON.V1")]
+    public void CompareRejectsBlankInternalWhitespaceAndUnsupportedAlgorithms(string? invalidAlgorithm)
+    {
+        SchemaBaselineSnapshot baseline = Snapshot([]);
+        SchemaBaselineSnapshot mutated = baseline with
+        {
+            Provenance = baseline.Provenance with { FingerprintAlgorithm = invalidAlgorithm! },
+        };
+
+        SchemaMigrationDeltaResult baselineResult = SchemaMigrationDeltaAnalyzer.Compare(mutated, baseline);
+        baselineResult.Decision.ShouldBe(SchemaCompatibilityDecision.UnsupportedAlgorithm);
+        baselineResult.DiagnosticId.ShouldBe("HFC-SCHEMA-UNSUPPORTED-ALGORITHM");
+        baselineResult.DocsLink.ShouldBe("https://docs.hexalith.dev/frontcomposer/schema-migration#unsupported-algorithm");
+        SchemaDelta baselineDelta = baselineResult.Deltas.ShouldHaveSingleItem();
+        baselineDelta.Kind.ShouldBe(SchemaDeltaKind.CanonicalizerUnsupported);
+        baselineDelta.Path.ShouldBe("$.fingerprintAlgorithm");
+
+        SchemaMigrationDeltaResult currentResult = SchemaMigrationDeltaAnalyzer.Compare(baseline, mutated);
+        currentResult.Decision.ShouldBe(SchemaCompatibilityDecision.UnsupportedAlgorithm);
+        currentResult.DiagnosticId.ShouldBe("HFC-SCHEMA-UNSUPPORTED-ALGORITHM");
+        currentResult.DocsLink.ShouldBe("https://docs.hexalith.dev/frontcomposer/schema-migration#unsupported-algorithm");
+        SchemaDelta currentDelta = currentResult.Deltas.ShouldHaveSingleItem();
+        currentDelta.Kind.ShouldBe(SchemaDeltaKind.CanonicalizerUnsupported);
+        currentDelta.Path.ShouldBe("$.fingerprintAlgorithm");
+    }
+
     private static SchemaBaselineSnapshot Snapshot(
         IReadOnlyList<SchemaFieldContract> fields,
         IReadOnlyDictionary<string, string>? metadata = null,
