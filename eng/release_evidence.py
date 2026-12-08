@@ -16,6 +16,7 @@ import re
 import secrets
 import subprocess
 import sys
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 from typing import Any, NamedTuple
@@ -51,7 +52,8 @@ from typing import Any, NamedTuple
 # 4.4.9: enforce single provenance mode and committed CI caller verification in prepare-manifest.
 # 4.4.10: cross-check manifest test_count against test_payload and checks test_count.
 # 4.5.0: support publish-resume for partial_publish_state=recovered with explicit re-affirmed owner approval (DW-1477).
-__version__ = "4.5.0"
+# 4.5.1: sanitize context_class values before formatting blocking messages and diagnostics (DW-1545).
+__version__ = "4.5.1"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -65,6 +67,15 @@ assert __version__ and re.fullmatch(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$", _
 )
 
 _CANDIDATE_BLOCKER_TEMPLATE = "candidate evidence from {context_class} cannot authorize publishing"
+_TRUSTED_CONTEXT_CLASS = "trusted-main-or-release"
+_UNKNOWN_CONTEXT_CLASS = "unknown"
+_KNOWN_CONTEXT_CLASSES = frozenset({
+    _TRUSTED_CONTEXT_CLASS,
+    "local-candidate",
+    "pr-same-repo",
+    "fork-pr",
+    "rerun-review",
+})
 _DRY_RUN_CARVE_OUT_STATES = {
     "ready": "dry-run-carve-out:ready",
     "fallback-approved": "dry-run-carve-out:fallback-approved",
@@ -72,6 +83,13 @@ _DRY_RUN_CARVE_OUT_STATES = {
 
 PACKAGE_COLLAPSE_MARKER = "<!-- frontcomposer:package-count-collapse -->"
 MAX_FIELD = 600
+MAX_CONTEXT_CLASS_LEN = 64
+_ANSI_ESCAPE_RE = re.compile(
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])"
+)
+_CONTROL_LINE_BREAK_RE = re.compile(r"[\r\n\t\x0b\x0c\u0085\u2028\u2029]")
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_CONTEXT_CLASS_UNSAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _FALLBACK_APPROVAL_WINDOW = dt.timedelta(days=365)
 _FALLBACK_APPROVAL_FUTURE_TOLERANCE = dt.timedelta(minutes=5)
 _FALLBACK_APPROVAL_SKEW_NOTE = (
@@ -368,18 +386,63 @@ USER_FACING_EVIDENCE_FILES = {
 EVIDENCE_AGGREGATE_BYTES = 8 * 1024 * 1024
 
 
-def sanitize(value: Any, max_len: int = MAX_FIELD) -> str:
-    text = "" if value is None else str(value)
-    text = text.replace("\r", " ").replace("\n", " ")
+def _redact_sensitive_text(text: str) -> str:
     text = re.sub(r"(?i)bearer\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]", text)
     text = re.sub(r"\b(?:sk-|gh[opsur]_|github_pat_|xox[baprs]-)[-A-Za-z0-9_]{12,}\b", "[REDACTED_TOKEN]", text)
     text = re.sub(r"\b[A-Za-z]:[\\/][^ ]+", "[LOCAL_PATH]", text)
     text = re.sub(r"(?<![\w/])/(?:home|Users|tmp|var)/[^ ]+", "[LOCAL_PATH]", text)
     text = re.sub(r"(?i)\b(tenant|tenantid|user|userid|commandpayload)\s*[:=]\s*[^,; ]+", r"\1=[REDACTED]", text)
+    return text
+
+
+def _strip_control_and_ansi(text: str, *, replace_breaks_with: str = " ") -> str:
+    text = _ANSI_ESCAPE_RE.sub("", text)
+    text = _CONTROL_LINE_BREAK_RE.sub(replace_breaks_with, text)
+    text = _CONTROL_CHAR_RE.sub("", text)
+    return "".join(
+        ch for ch in text
+        if unicodedata.category(ch) not in {"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"}
+    )
+
+
+def sanitize(value: Any, max_len: int = MAX_FIELD) -> str:
+    text = "" if value is None else str(value)
+    text = _strip_control_and_ansi(text, replace_breaks_with=" ")
+    text = _redact_sensitive_text(text)
     text = html.escape(text, quote=False).replace("|", "\\|")
     if text.startswith("::"):
         text = "\\" + text
     return text[:max_len] + ("..." if len(text) > max_len else "")
+
+
+def sanitize_context_class(value: Any, *, max_len: int = MAX_CONTEXT_CLASS_LEN) -> str:
+    """Defensively sanitize a release context_class token for messages and artifacts.
+
+    DW-1545 (CR-12-4-Def86 / EC-42): preserves known valid context classes and clean
+    slug tokens verbatim, strips ANSI escape sequences and C0/C1/Unicode control or
+    line-separator characters, redacts sensitive tokens, restricts output to safe
+    ASCII slug characters, bounds length, prevents dirty strings from spoofing
+    `trusted-main-or-release`, and falls back to `unknown` when empty or invalid.
+    """
+    if not isinstance(value, str) or max_len < 1:
+        return _UNKNOWN_CONTEXT_CLASS
+    if value in _KNOWN_CONTEXT_CLASSES and len(value) <= max_len:
+        return value
+    cleaned = _strip_control_and_ansi(value, replace_breaks_with=" ")
+    cleaned = _redact_sensitive_text(cleaned)
+    cleaned = _CONTEXT_CLASS_UNSAFE_RE.sub("-", cleaned).strip("._-")
+    if len(cleaned) > max_len:
+        cleaned = cleaned[:max_len].rstrip("._-")
+    if not cleaned or cleaned == _TRUSTED_CONTEXT_CLASS:
+        return _UNKNOWN_CONTEXT_CLASS
+    return cleaned
+
+
+def format_candidate_blocker(context_class: Any) -> str:
+    """Format the candidate-evidence blocking message with a sanitized context class."""
+    return _CANDIDATE_BLOCKER_TEMPLATE.format(
+        context_class=sanitize_context_class(context_class),
+    )
 
 
 def describe_evidence_status(status: Any) -> str:
@@ -2814,9 +2877,10 @@ def classify_release_payload(
 
     # Keep the candidate blocker separate until the other gates finish, and retain
     # its original position in reports that do not qualify for the carve-out.
+    safe_context_class = sanitize_context_class(context_class)
     candidate_blocker = (
-        _CANDIDATE_BLOCKER_TEMPLATE.format(context_class=context_class)
-        if context_class != "trusted-main-or-release" else None
+        format_candidate_blocker(context_class)
+        if context_class != _TRUSTED_CONTEXT_CLASS else None
     )
     candidate_blocker_index = len(blocking)
     if not approval_approved or not approver_valid:
@@ -3165,7 +3229,7 @@ def classify_release_payload(
         # see what would have blocked publish in a trusted context.
         "carve_out_advisory": [sanitize(reason) for reason in carve_out_advisory],
         "classification": classification,
-        "context_class": context_class,
+        "context_class": safe_context_class,
         "decision_contract": "frontcomposer.release-readiness.v1",
         "grouped_reasons": {
             "blocking": [sanitize(reason) for reason in blocking],
@@ -4413,14 +4477,23 @@ def classify_fixtures(args: argparse.Namespace) -> int:
         expected_context = case.get("expected_context_class")
         expected_publish = case.get("expected_publish_authorized")
         expected_next_owner_action_contains = case.get("expected_next_owner_action_contains")
+        case_label = sanitize(case.get("name", ""))
         if expected_classification and decision["classification"] != expected_classification:
-            mismatches.append(f"{case.get('name')}: classification {decision['classification']} != {expected_classification}")
+            mismatches.append(
+                f"{case_label}: classification {sanitize(decision['classification'])} != {sanitize(expected_classification)}"
+            )
         if expected_context and decision["context_class"] != expected_context:
-            mismatches.append(f"{case.get('name')}: context {decision['context_class']} != {expected_context}")
+            mismatches.append(
+                f"{case_label}: context {sanitize_context_class(decision['context_class'])} != {sanitize(expected_context)}"
+            )
         if expected_publish is not None and decision["publish_authorized"] != expected_publish:
-            mismatches.append(f"{case.get('name')}: publish_authorized {decision['publish_authorized']} != {expected_publish}")
+            mismatches.append(
+                f"{case_label}: publish_authorized {decision['publish_authorized']} != {sanitize(expected_publish)}"
+            )
         if expected_next_owner_action_contains and expected_next_owner_action_contains not in decision["next_owner_action"]:
-            mismatches.append(f"{case.get('name')}: next_owner_action missing {expected_next_owner_action_contains}")
+            mismatches.append(
+                f"{case_label}: next_owner_action missing {sanitize(expected_next_owner_action_contains)}"
+            )
         results.append(result)
     output = {
         "diagnostics": mismatches,

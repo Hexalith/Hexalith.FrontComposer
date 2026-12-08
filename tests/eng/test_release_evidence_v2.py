@@ -4051,5 +4051,191 @@ class PartialPublishRecoveryResumeTests(unittest.TestCase):
             self.assertIs(by_name["partial-publish-state-recovered"]["publish_authorized"], False)
 
 
+class ContextClassSanitizationTests(unittest.TestCase):
+    """Regression coverage for DW-1545 (context_class sanitization in blocking messages)."""
+
+    @staticmethod
+    def _assert_no_control_or_escape_chars(text: str) -> None:
+        forbidden = [
+            ch for ch in text
+            if ord(ch) < 32
+            or 127 <= ord(ch) <= 159
+            or ch in {"\u2028", "\u2029", "\u202e"}
+        ]
+        if forbidden:
+            raise AssertionError(f"unexpected control/escape chars {forbidden!r} in {text!r}")
+
+    def test_sanitize_context_class_preserves_known_and_clean_slugs(self) -> None:
+        for value in (
+            "trusted-main-or-release",
+            "local-candidate",
+            "pr-same-repo",
+            "fork-pr",
+            "rerun-review",
+            "dry-run",
+            "release_candidate.v1",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(value, HELPER.sanitize_context_class(value))
+
+        for value in ("local-candidate", "pr-same-repo", "fork-pr", "rerun-review", "dry-run"):
+            with self.subTest(blocker=value):
+                self.assertEqual(
+                    f"candidate evidence from {value} cannot authorize publishing",
+                    HELPER.format_candidate_blocker(value),
+                )
+
+    def test_sanitize_context_class_neutralizes_control_ansi_unicode_injection_and_length(self) -> None:
+        cases = (
+            ("fork-pr\n::error::pwned", "fork-pr-error-pwned"),
+            ("local-candidate\r\ninjected", "local-candidate-injected"),
+            ("rerun\treview\x0b\x0c", "rerun-review"),
+            ("fork\x00pr\x07\x08\x7f", "forkpr"),
+            ("\x1b[31mfork-pr\x1b[0m", "fork-pr"),
+            ("\x1b]0;spoofed title\x07rerun-review", "rerun-review"),
+            ("fork-pr\u2028line2\u2029line3", "fork-pr-line2-line3"),
+            ("fork-pr\u0085nel\u009bcsi", "fork-pr-nelcsi"),
+            ("fork-pr\u202ereversed", "fork-prreversed"),
+            ("<script>alert(1)</script>", "script-alert-1-script"),
+            ("foo|bar;baz", "foo-bar-baz"),
+            ("Bearer\nsupersecretvalue123", "Bearer-REDACTED"),
+            ("ghp_1234567890abcdef", "REDACTED_TOKEN"),
+            ("trusted-main-or-release\n", "unknown"),
+            ("\x1b[31mtrusted-main-or-release\x1b[0m", "unknown"),
+            ("trusted-main\x00-or-release", "unknown"),
+            ("", "unknown"),
+            ("   \r\n\t\x00\x1b[31m\x1b[0m\u2028\u2029", "unknown"),
+            ("---...___", "unknown"),
+            (None, "unknown"),
+            (42, "unknown"),
+            (["fork-pr"], "unknown"),
+        )
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                sanitized = HELPER.sanitize_context_class(raw)
+                self.assertEqual(expected, sanitized)
+                self._assert_no_control_or_escape_chars(sanitized)
+                blocker = HELPER.format_candidate_blocker(raw)
+                self.assertEqual(
+                    f"candidate evidence from {expected} cannot authorize publishing",
+                    blocker,
+                )
+                self._assert_no_control_or_escape_chars(blocker)
+
+        oversized = "a" * 500
+        bounded = HELPER.sanitize_context_class(oversized)
+        self.assertEqual("a" * HELPER.MAX_CONTEXT_CLASS_LEN, bounded)
+        self.assertLessEqual(len(bounded), HELPER.MAX_CONTEXT_CLASS_LEN)
+
+        boundary_sep = ("x" * (HELPER.MAX_CONTEXT_CLASS_LEN - 1)) + "-" + ("y" * 20)
+        bounded_sep = HELPER.sanitize_context_class(boundary_sep)
+        self.assertEqual("x" * (HELPER.MAX_CONTEXT_CLASS_LEN - 1), bounded_sep)
+        self.assertFalse(bounded_sep.endswith("-"))
+
+    def test_classify_release_payload_sanitizes_untrusted_context_class_end_to_end(self) -> None:
+        fixtures = REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json"
+        base = json.loads(fixtures.read_text(encoding="utf-8"))["base_evidence"]
+
+        adversarial_contexts = (
+            ("fork-pr\r\n::error::forged", "fork-pr-error-forged"),
+            ("\x1b[31mcustom\x1b[0m\u2028ctx\u2029\x00", "custom-ctx"),
+            ("   \t\r\n\x00", "unknown"),
+            ("trusted-main-or-release\r\n", "unknown"),
+            ("z" * 200, "z" * HELPER.MAX_CONTEXT_CLASS_LEN),
+        )
+        for raw_context_class, expected_safe in adversarial_contexts:
+            with self.subTest(raw_context_class=raw_context_class):
+                fake_ctx = HELPER._ReleaseContext(raw_context_class, False, ())
+                with unittest.mock.patch.object(HELPER, "classify_context", return_value=fake_ctx):
+                    decision = HELPER.classify_release_payload(
+                        copy.deepcopy(base),
+                        REPOSITORY_ROOT,
+                        verify_drift=False,
+                    )
+                self.assertEqual("blocked", decision["classification"])
+                self.assertIs(decision["publish_authorized"], False)
+                self.assertIs(decision["candidate_evidence_used"], True)
+                self.assertEqual(expected_safe, decision["context_class"])
+                expected_blocker = f"candidate evidence from {expected_safe} cannot authorize publishing"
+                self.assertIn(expected_blocker, decision["grouped_reasons"]["blocking"])
+                for reason in decision["grouped_reasons"]["blocking"]:
+                    self._assert_no_control_or_escape_chars(reason)
+                self._assert_no_control_or_escape_chars(decision["context_class"])
+
+    def test_external_json_evidence_and_fixtures_sanitize_control_and_escape_chars(self) -> None:
+        fixtures_src = REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json"
+        fixtures_data = json.loads(fixtures_src.read_text(encoding="utf-8"))
+        base = fixtures_data["base_evidence"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            evidence_path = tmp_path / "untrusted-evidence.json"
+            readiness_out = tmp_path / "readiness.json"
+            malicious_evidence = HELPER.deep_merge(
+                base,
+                {
+                    "context": {"dry_run": False, "from_fork": True},
+                    "checks": {
+                        "diagnostics": [
+                            "diag\r\n::error::forged\x1b[31mred\x1b[0m\x00\u2028sep\u2029\u0085",
+                        ],
+                    },
+                },
+            )
+            _write_json(evidence_path, malicious_evidence)
+
+            run = _run(
+                "python3",
+                str(REPOSITORY_ROOT / "eng/release_evidence.py"),
+                "classify-release",
+                "--root", str(REPOSITORY_ROOT),
+                "--evidence", str(evidence_path),
+                "--output", str(readiness_out),
+                "--require-publishable",
+                cwd=REPOSITORY_ROOT,
+            )
+            self.assertEqual(1, run.returncode, run.stdout + run.stderr)
+            decision = json.loads(readiness_out.read_text(encoding="utf-8"))
+            self.assertEqual("fork-pr", decision["context_class"])
+            self.assertIn(
+                "candidate evidence from fork-pr cannot authorize publishing",
+                decision["grouped_reasons"]["blocking"],
+            )
+            for reason in decision["grouped_reasons"]["blocking"]:
+                self._assert_no_control_or_escape_chars(reason)
+            self._assert_no_control_or_escape_chars(run.stderr.rstrip("\r\n"))
+
+            fixture_path = tmp_path / "untrusted-fixtures.json"
+            fixture_out = tmp_path / "fixtures-out.json"
+            _write_json(
+                fixture_path,
+                {
+                    "base_evidence": base,
+                    "cases": [
+                        {
+                            "name": "bad-case\r\n\x1b[31mred\x1b[0m\u2028",
+                            "override": {"context": {"from_fork": True}},
+                            "expected_context_class": "trusted-main-or-release\r\n\x1b[31m::error::fake\x1b[0m\u2029\x00",
+                        },
+                    ],
+                },
+            )
+            fixture_run = _run(
+                "python3",
+                str(REPOSITORY_ROOT / "eng/release_evidence.py"),
+                "classify-fixtures",
+                "--root", str(REPOSITORY_ROOT),
+                "--fixtures", str(fixture_path),
+                "--output", str(fixture_out),
+                cwd=REPOSITORY_ROOT,
+            )
+            self.assertEqual(1, fixture_run.returncode, fixture_run.stdout + fixture_run.stderr)
+            fixture_report = json.loads(fixture_out.read_text(encoding="utf-8"))
+            self.assertEqual("invalid", fixture_report["status"])
+            self.assertTrue(fixture_report["diagnostics"])
+            for diag in fixture_report["diagnostics"]:
+                self._assert_no_control_or_escape_chars(diag)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -5762,7 +5762,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-19, round 9)"), 2026-08-27
 location: eng/release_evidence.py:1454
 reason: **CR-12-4-Def86 — Context-class string in blocking message is unsanitized:** Edge Case Hunter EC-42 — context class is a controlled enum today. Pick up if user-influenced. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:1454`.
-status: open
+status: done 2026-12-08
+resolution: Added defense-in-depth `sanitize_context_class` and `format_candidate_blocker` helpers in `eng/release_evidence.py` (bumped to `4.5.1`) and hardened `sanitize` to strip ANSI CSI/OSC escapes, C0/C1/DEL controls, and Unicode line/paragraph/format control characters, bound context-class length (`MAX_CONTEXT_CLASS_LEN = 64`), prevent dirty strings from spoofing `trusted-main-or-release`, fall back to `unknown` when empty/invalid, and sanitize `context_class` across `classify_release_payload` and `classify_fixtures`; verified with `ContextClassSanitizationTests` in `tests/eng/test_release_evidence_v2.py` and release governance tests.
 
 ### DW-1546: Archived
 
