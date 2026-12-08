@@ -7233,7 +7233,8 @@ origin: migrated from legacy ledger ("Deferred from: remove-author-signing-requi
 location: .github/workflows/release-evidence.yml
 source_spec: `_bmad-output/implementation-artifacts/spec-remove-author-signing-requirement.md`
 reason: summary: Confine every path read from downloaded checksums evidence before opening it during reconciliation. evidence: `.github/workflows/release-evidence.yml` converts checksum rows directly to `pathlib.Path`; absolute or parent-traversing values can escape the checkout. The path-handling behavior predates the signing removal, although current package rows now also traverse that loop.
-status: open
+status: done 2026-12-08
+resolution: Live manifest verification now confines canonical checksum evidence paths before reconciliation can read them.
 
 ### DW-1742: Archived
 

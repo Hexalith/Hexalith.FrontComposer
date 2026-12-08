@@ -456,6 +456,23 @@ class ReleaseEvidenceV2Tests(unittest.TestCase):
             )
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
+    def test_live_verify_rejects_checksum_outside_release_asset_roots(self) -> None:
+        _, sealed = self._prepare()
+        checksums = self.root / "release-evidence/checksums.json"
+        verify = ("python3", str(REPOSITORY_ROOT / "eng/release_evidence.py"), "verify-manifest", "--manifest", str(sealed))
+        live = (*verify, "--root", str(self.root), "--graph-root", str(self.root))
+        _write_json(checksums, {"files": [{"path": "release-evidence/sbom.json", "sha256": "a" * 64}]})
+        result = _run(*live, cwd=REPOSITORY_ROOT)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+        _write_json(checksums, {"files": [{"path": "docs/not-a-release-asset.json", "sha256": "a" * 64}]})
+        result = _run(*live, cwd=REPOSITORY_ROOT)
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn("checksum row 1 must use a normalized release asset path", result.stdout)
+
+        offline = _run(*verify, "--no-root", cwd=REPOSITORY_ROOT)
+        self.assertEqual(0, offline.returncode, offline.stdout + offline.stderr)
+
     def _assert_stale_helper_bytes_only_pass_offline(self, pre_manifest: pathlib.Path) -> None:
         payload = json.loads(pre_manifest.read_text(encoding="utf-8"))
         helper_path = REPOSITORY_ROOT / "eng/release_evidence.py"
@@ -3240,6 +3257,66 @@ class BuildsExecutionInventoryExclusionTests(unittest.TestCase):
 
 
 class BoundedEvidencePathsTests(unittest.TestCase):
+    def test_checksum_guard_preserves_supported_paths_and_rejects_noncanonical_spelling(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary).resolve()
+            sidecar = root / "release-evidence/checksums.json"
+            self.assertEqual([], HELPER._release_checksum_path_diagnostics(root, legacy_signed=True))
+            allowed = [
+                "nupkgs/Fixture.Package.1.0.0.nupkg",
+                "nupkgs/Fixture.Package.1.0.0.snupkg",
+                "release-evidence/sbom.json",
+                "release-evidence/test-results.json",
+                "release-evidence/package-inventory.json",
+                "release-evidence/dependency-release-source.json",
+                "release-evidence/consumer-validation.json",
+                "release-evidence/benchmark-summary.json",
+                "release-evidence/attestation-unavailable.md",
+                "release-evidence/sbom/Fixture.Project/net11.0/bom.json",
+            ]
+            _write_json(sidecar, {"files": [{"path": path, "sha256": "a" * 64} for path in allowed]})
+            self.assertEqual([], HELPER._release_checksum_path_diagnostics(root, legacy_signed=False))
+            _write_json(sidecar, {"files": [{"path": "nupkgs-signed/Fixture.nupkg", "sha256": "a" * 64}]})
+            self.assertEqual([], HELPER._release_checksum_path_diagnostics(root, legacy_signed=True))
+            self.assertEqual(
+                ["checksum row 1 must use a normalized release asset path"],
+                HELPER._release_checksum_path_diagnostics(root, legacy_signed=False),
+            )
+            for path in ("", 23, "nupkgs//Fixture.nupkg", "release-evidence/./sbom.json", "release-evidence/not-an-asset.bin"):
+                with self.subTest(path=path):
+                    _write_json(sidecar, {"files": [{"path": path, "sha256": "a" * 64}]})
+                    self.assertEqual(
+                        ["checksum row 1 must use a normalized release asset path"],
+                        HELPER._release_checksum_path_diagnostics(root, legacy_signed=False),
+                    )
+
+    def test_checksum_guard_rejects_redirects_at_each_path_component(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary).resolve()
+            sidecar = root / "release-evidence/checksums.json"
+            relative = "release-evidence/sbom/Fixture/bom.json"
+            _write_json(sidecar, {"files": [{"path": relative, "sha256": "a" * 64}]})
+            _write_json(root / relative, {})
+            for target in (sidecar, sidecar.parent, root / "release-evidence/sbom/Fixture", root / relative):
+                with (
+                    self.subTest(target=target),
+                    unittest.mock.patch.object(HELPER, "_is_reparse_point", side_effect=lambda path: path == target),
+                ):
+                    diagnostics = HELPER._release_checksum_path_diagnostics(root, legacy_signed=False)
+                    self.assertEqual(1, len(diagnostics))
+                    self.assertIn("link", diagnostics[0])
+
+    def test_checksum_guard_reports_invalid_json_without_echoing_input(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary).resolve()
+            sidecar = root / "release-evidence/checksums.json"
+            sidecar.parent.mkdir()
+            sidecar.write_text('{"files": [], "files": ["not evidence"]}', encoding="utf-8")
+            self.assertEqual(
+                ["release checksum evidence could not be read as bounded UTF-8 JSON with confined paths"],
+                HELPER._release_checksum_path_diagnostics(root, legacy_signed=False),
+            )
+
     @staticmethod
     def _release_check_inputs(root: pathlib.Path, selected_path: str) -> tuple[argparse.Namespace, dict]:
         evidence = root / "release-evidence"

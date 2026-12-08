@@ -54,7 +54,8 @@ from typing import Any, NamedTuple
 # 4.5.0: support publish-resume for partial_publish_state=recovered with explicit re-affirmed owner approval (DW-1477).
 # 4.5.1: sanitize context_class values before formatting blocking messages and diagnostics (DW-1545).
 # 4.5.2: include engineering projects in the unexpected packability scan (DW-1500).
-__version__ = "4.5.2"
+# 4.5.3: confine downloaded checksum paths before publication reconciliation (DW-1741).
+__version__ = "4.5.3"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -3436,6 +3437,64 @@ def _report_manifest_verification(output: str | None, diagnostics: list[str]) ->
     return 1 if diagnostics else 0
 
 
+def _is_release_checksum_asset(value: str, *, legacy_signed: bool) -> bool:
+    if not _valid_path(value):
+        return False
+    parts = value.split("/")
+    if len(parts) < 2 or any(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", part) is None for part in parts):
+        return False
+    if parts[0] == "nupkgs" or (legacy_signed and parts[0] == "nupkgs-signed"):
+        return len(parts) == 2 and parts[-1].endswith((".nupkg", ".snupkg"))
+    if parts[0] != _RELEASE_EVIDENCE_DIRECTORY:
+        return False
+    if len(parts) == 2:
+        return parts[-1].endswith((".json", ".txt", ".md"))
+    return parts[1] == "sbom" and parts[-1].endswith(".json")
+
+
+def _is_confined_checksum_path(root: pathlib.Path, relative: pathlib.PurePosixPath) -> bool:
+    target = root
+    for component in relative.parts:
+        parent = target
+        target /= component
+        try:
+            target.lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            # Reconciliation reports missing assets; only guard what could be read.
+            break
+        if target.is_symlink() or _is_reparse_point(target) or not _has_exact_child(parent, component):
+            return False
+    return (root / relative).resolve().is_relative_to(root)
+
+
+def _release_checksum_path_diagnostics(root: pathlib.Path, *, legacy_signed: bool) -> list[str]:
+    """Guard the canonical checksum sidecar and its path rows before reconciliation reads them."""
+    relative = pathlib.PurePosixPath(_RELEASE_EVIDENCE_DIRECTORY, "checksums.json")
+    try:
+        root = root.resolve(strict=True)
+        if not _is_confined_checksum_path(root, relative):
+            return ["release checksum evidence must use the exact, non-linked release-evidence/checksums.json path"]
+        path = root / relative
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            # Local and historical manifests did not all include this sidecar.
+            return []
+        _, payload = _read_bounded_strict_json(path, "release checksum evidence", max_bytes=_EVIDENCE_MAX_BYTES)
+        rows = payload.get("files") if isinstance(payload, dict) else None
+        if not isinstance(rows, list):
+            return ["release checksum evidence must contain a files array"]
+        for index, row in enumerate(rows, start=1):
+            value = row.get("path") if isinstance(row, dict) else None
+            if not isinstance(value, str) or not _is_release_checksum_asset(value, legacy_signed=legacy_signed):
+                return [f"checksum row {index} must use a normalized release asset path"]
+            if not _is_confined_checksum_path(root, pathlib.PurePosixPath(value)):
+                return [f"checksum row {index} must stay within the release asset roots without aliases or links"]
+    except (OSError, RuntimeError, ValueError):
+        return ["release checksum evidence could not be read as bounded UTF-8 JSON with confined paths"]
+    return []
+
+
 def verify_manifest(args: argparse.Namespace) -> int:
     root = None
     if args.root is not None:
@@ -3478,6 +3537,14 @@ def verify_manifest(args: argparse.Namespace) -> int:
     graph_root = pathlib.Path(args.graph_root) if args.graph_root else pathlib.Path(".")
     if root is not None and not graph_root.is_dir():
         diagnostics.append("--graph-root must be an existing directory")
+    if root is not None:
+        # Release Evidence runs this live check before opening any checksum row target.
+        checksum_diagnostics = _release_checksum_path_diagnostics(
+            root, legacy_signed=manifest.get("manifest_schema") == MANIFEST_SCHEMA,
+        )
+        if checksum_diagnostics:
+            diagnostics.extend(checksum_diagnostics)
+            return _report_manifest_verification(args.output, diagnostics)
     diagnostics.extend(manifest_diagnostics(manifest, root, graph_root=graph_root))
     return _report_manifest_verification(args.output, diagnostics)
 
