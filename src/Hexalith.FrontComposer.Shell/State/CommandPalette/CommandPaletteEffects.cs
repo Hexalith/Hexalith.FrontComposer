@@ -396,7 +396,13 @@ public sealed class CommandPaletteEffects : IDisposable {
         try {
             manifests = (scoringRegistry?.GetManifests() ?? []).ToList();
         }
-        catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
+        catch (Exception ex) when (!ExceptionGuard.IsFatal(ex))
+        {
+            if (queryToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             FrontComposerWarningLog.PaletteRegistryEnumerationFailed(
                 _logger,
                 FcDiagnosticIds.HFC2110_PaletteScoringFault,
@@ -421,6 +427,11 @@ public sealed class CommandPaletteEffects : IDisposable {
                 }
 
                 foreach (string projection in manifest.Projections) {
+                    if (queryToken.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
                     if (string.IsNullOrEmpty(projection)) {
                         continue;
                     }
@@ -437,13 +448,25 @@ public sealed class CommandPaletteEffects : IDisposable {
                 }
 
                 foreach (string command in manifest.Commands) {
+                    if (queryToken.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
                     string label = ShortName(command);
                     int score = PaletteScorer.Score(canonical, label);
                     if (score <= 0) {
                         continue;
                     }
 
-                    if (scoringRegistry is not null && !scoringRegistry.HasFullPageRoute(command)) {
+                    bool hasFullPageRoute = scoringRegistry?.HasFullPageRoute(command) ?? true;
+                    if (queryToken.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    if (!hasFullPageRoute)
+                    {
                         continue;
                     }
 
@@ -464,8 +487,18 @@ public sealed class CommandPaletteEffects : IDisposable {
             }
         }
 
+        if (queryToken.IsCancellationRequested)
+        {
+            return;
+        }
+
         FrontComposerCommandPaletteState recentState = _paletteState.Value;
         foreach (string url in recentState.RecentRouteUrls) {
+            if (queryToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             string label = recentState.GetRecentRouteLabel(url);
             int score = PaletteScorer.Score(canonical, label);
             if (score > 0) {
@@ -478,6 +511,12 @@ public sealed class CommandPaletteEffects : IDisposable {
                     Score: score,
                     IsInCurrentContext: false), null));
             }
+        }
+
+        // OrderBy starts sorting before its first item, so check before ranking a superseded query.
+        if (queryToken.IsCancellationRequested)
+        {
+            return;
         }
 
         // Authorize in stable score order so commands below the visible result limit need no policy check.

@@ -2105,8 +2105,9 @@ archived: 2026-11-29
 origin: migrated from legacy ledger ("Deferred from: code review of 3-4-fccommandpalette-and-keyboard-shortcuts — Pass 6 / Chunk 2 (2026-04-25 bmad-code-review)"), 2026-08-27
 location: CommandPaletteEffects.cs:HandlePaletteQueryChanged
 reason: **`HandlePaletteQueryChanged` debounce wastes CPU on cancelled queries** [`CommandPaletteEffects.cs:HandlePaletteQueryChanged`] — Stale-query reducer guard defends correctness; wasted cycles are perf only. Acceptable per D9. Reconciliation: Row: DW-0258; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: CommandPaletteEffects.cs:HandlePaletteQueryChanged.
-status: open
+status: done 2026-12-08
 decision: 2026-11-25 Skipped. The current pipeline cancels its debounce and checks cancellation before scoring manifests, evaluating authorization, and publishing results. No matching performance regression is recorded.
+resolution: Superseded fuzzy searches now stop within candidate scoring and before ranking. A cancelled registry failure no longer dispatches stale empty results. Deterministic regressions reproduced extra same-manifest route work and a failed lookup publishing for earlier identical query text. Shell.Tests Release build passed with 0 warnings/errors and all 105 CommandPalette namespace tests passed. See [build plan](plan-dw-989-stop-superseded-palette-scoring.md).
 
 ### DW-990: Archived
 

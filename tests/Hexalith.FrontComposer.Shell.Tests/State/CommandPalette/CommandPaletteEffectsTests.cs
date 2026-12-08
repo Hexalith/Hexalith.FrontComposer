@@ -98,6 +98,80 @@ public class CommandPaletteEffectsTests {
     }
 
     [Fact]
+    public async Task HandlePaletteQueryChanged_SupersededDuringRouteLookup_StopsScoringCurrentManifestAsync()
+    {
+        const string firstCommand = "Counter.FindFirstCommand";
+        const string laterCommand = "Counter.FindLaterCommand";
+        IFrontComposerRegistry registry = CreateRegistry([
+            new DomainManifest("Counter", "Counter", [], [firstCommand, laterCommand]),
+        ]);
+        var routes = (IFrontComposerFullPageRouteRegistry)registry;
+        using CommandPaletteEffects sut = BuildEffects(out FakeTimeProvider time, out IDispatcher dispatcher, out IServiceProvider services,
+            registry: registry);
+        using var serviceProvider = (ServiceProvider)services;
+        Task? replacement = null;
+        routes.HasFullPageRoute(firstCommand).Returns(_ =>
+        {
+            replacement = sut.HandlePaletteQueryChanged(new PaletteQueryChangedAction("new", "Later"), dispatcher);
+            return true;
+        });
+
+        Task superseded = sut.HandlePaletteQueryChanged(new PaletteQueryChangedAction("old", "Find"), dispatcher);
+        time.Advance(TimeSpan.FromMilliseconds(150));
+        await superseded;
+        time.Advance(TimeSpan.FromMilliseconds(150));
+        await replacement.ShouldNotBeNull();
+
+        routes.Received(1).HasFullPageRoute(firstCommand);
+        // Only the replacement query reaches the later command.
+        routes.Received(1).HasFullPageRoute(laterCommand);
+        dispatcher.Received(1).Dispatch(Arg.Any<PaletteResultsComputedAction>());
+        dispatcher.Received(1).Dispatch(ArgEx.Is<PaletteResultsComputedAction>(action =>
+            action.Query == "Later"
+            && action.Results.Length == 1
+            && action.Results[0].CommandTypeName == laterCommand));
+    }
+
+    [Fact]
+    public async Task HandlePaletteQueryChanged_SupersededRegistryFailure_DoesNotPublishToRepeatedQueryAsync()
+    {
+        const string query = "Find";
+        const string command = "Counter.FindCommand";
+        DomainManifest manifest = new("Counter", "Counter", [], [command]);
+        IFrontComposerRegistry registry = CreateRegistry([manifest]);
+        using CommandPaletteEffects sut = BuildEffects(out FakeTimeProvider time, out IDispatcher dispatcher, out IServiceProvider services,
+            registry: registry);
+        using var serviceProvider = (ServiceProvider)services;
+        Task? intermediate = null;
+        Task? replacement = null;
+        int enumerationCalls = 0;
+        registry.GetManifests().Returns(_ =>
+        {
+            if (++enumerationCalls == 1)
+            {
+                intermediate = sut.HandlePaletteQueryChanged(new PaletteQueryChangedAction("middle", "Other"), dispatcher);
+                replacement = sut.HandlePaletteQueryChanged(new PaletteQueryChangedAction("new", query), dispatcher);
+                throw new InvalidOperationException("The superseded manifest lookup failed.");
+            }
+
+            return [manifest];
+        });
+
+        Task superseded = sut.HandlePaletteQueryChanged(new PaletteQueryChangedAction("old", query), dispatcher);
+        time.Advance(TimeSpan.FromMilliseconds(150));
+        await superseded;
+        time.Advance(TimeSpan.FromMilliseconds(150));
+        await Task.WhenAll(intermediate.ShouldNotBeNull(), replacement.ShouldNotBeNull());
+
+        registry.Received(2).GetManifests();
+        dispatcher.Received(1).Dispatch(Arg.Any<PaletteResultsComputedAction>());
+        dispatcher.Received(1).Dispatch(ArgEx.Is<PaletteResultsComputedAction>(action =>
+            action.Query == query
+            && action.Results.Length == 1
+            && action.Results[0].CommandTypeName == command));
+    }
+
+    [Fact]
     public async Task HandlePaletteClosed_CancelsInFlightQuery() {
         CommandPaletteEffects sut = BuildEffects(out FakeTimeProvider time, out IDispatcher dispatcher, out _);
 
