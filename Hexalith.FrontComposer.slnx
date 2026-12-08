@@ -64,6 +64,9 @@
       <Build Solution="Release|*" Project="false" />
     </Project>
   </Folder>
+  <Folder Name="/eng/">
+    <Project Path="eng/test-naming-suppressor/TestNamingSuppressor.csproj" />
+  </Folder>
   <Folder Name="/references/" />
   <Folder Name="/references/Hexalith.AI.Tools/">
     <File Path="references/Hexalith.AI.Tools/.gitignore" />

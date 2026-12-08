@@ -280,7 +280,7 @@ public sealed class ToolAdmissionTests {
         string json = result.StructuredContent!.ToJsonString();
         // Fail-closed parity (AC3): the requested name is never echoed into the envelope, so neither
         // the readable remainder nor the control character (raw or escaped) may appear. The requested
-        // name is still sanitized internally on the resolution — covered by Story11_5ResolutionTests.
+        // name is still sanitized internally on the resolution — covered by Story115ResolutionTests.
         json.ShouldNotContain("BadName");
         json.ShouldNotContain("");
         json.ShouldNotContain("\\u0001");

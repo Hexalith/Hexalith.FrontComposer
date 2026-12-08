@@ -8,6 +8,8 @@ For rows split during the retired Story 12.2 release certification, the
 [split-row handoff](story-12-2-split-row-handoff.md) maps historical IDs to
 current items and explains how to verify their closure.
 
+Historical evidence referring to `Story11_5ResolutionTests` or `Story12_4_RedPhaseDefTests` now uses the test classes `Story115ResolutionTests` or `Story124RedPhaseDefTests`, respectively.
+
 Closed records may have compact headings. Full closure records are in the [archive](deferred-work-archive.md) and the original [September archive](../implementation-artifacts/deferred-work-archive-2026-09.md). The [source notes](deferred-work-source-notes.md) retain non-entry prose in original order.
 
 ### DW-667: Archived
@@ -7427,7 +7429,8 @@ origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recom
 location: tests/**.cs
 source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
 reason: summary: The `[tests/**.cs]` CA1707 scope silences the rule for every identifier in every test file, which is broader than the three-part-test-method-naming rationale recorded for it. evidence: Spec-mandated, so not a deviation — but narrower options such as `dotnet_code_quality.CA1707.api_surface` were never evaluated or recorded as rejected, and the scope covers fields, parameters, types and any public surface in test-support libraries.
-status: open
+status: done 2026-12-08
+resolution: Replaced the full test-tree CA1707 exemption with a test-only suppressor scoped to method identifiers implementing the xUnit v3 fact contract. Preserved the Contracts exception and verified positive and negative compiler specimens and the identifier seal. See the [plan and verification](plan-dw-1766-narrow-test-naming-suppression.md).
 decision: 2026-08-27 Implement requested change — Implement the behavior requested by DW-1766, update affected contracts and consumers, and add focused regression evidence.
 
 ### DW-1767: HFC1002 checkId matching recognizes only the `HFC1002` and `HFC1002:` forms, and property-level suppression is honored for HFC1002 alone among the HFC diagnostics.

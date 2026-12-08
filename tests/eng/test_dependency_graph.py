@@ -3348,7 +3348,7 @@ class PolicyShapeTests(unittest.TestCase):
         selector = "HexalithFrontComposerImmutable10CatalogView"
         ET.SubElement(properties, selector).text = "false"
         condition = " or ".join("$(MSBuildProjectName.Equals('" + name + "'))"
-                                for name in sorted(dg._FRONTCOMPOSER_IMMUTABLE_PROJECTS))
+                                for name in sorted(dg._FRONTCOMPOSER_LEGACY_IMMUTABLE_PROJECTS))
         ET.SubElement(properties, selector, {"Condition": condition}).text = "true"
         ET.SubElement(properties, "HexalithImmutableVersion").text = "11.0.0"
         ET.SubElement(properties, "HexalithImmutableVersion", {"Condition": "'$(" + selector + ")' == 'true'"}).text = (
@@ -3466,7 +3466,7 @@ class PolicyShapeTests(unittest.TestCase):
         admitted_paths = tracked - archived
         inventory = {pathlib.PurePosixPath(path).stem for path in admitted_paths}
         self.assertEqual(len(admitted_paths), len(inventory), "Project names must identify a single tracked consumer")
-        self.assertEqual(inventory, dg._FRONTCOMPOSER_IMMUTABLE_PROJECTS)
+        self.assertEqual(inventory, dg._FRONTCOMPOSER_ACTIVE_ROOT_PROJECTS)
         catalog = ET.fromstring((ROOT / "references/Hexalith.Builds/Props/Directory.Packages.props").read_bytes())
         selectors = list(catalog.iter("HexalithFrontComposerImmutable10CatalogView"))
         if not selectors:
@@ -3482,15 +3482,16 @@ class PolicyShapeTests(unittest.TestCase):
             return
         self.assertEqual(2, len(selectors))
         names = re.findall(r"\$\(MSBuildProjectName\.Equals\('([A-Za-z0-9._-]+)'\)\)", selectors[1].get("Condition", ""))
-        self.assertEqual(len(inventory), len(names))
-        self.assertEqual(inventory, set(names))
+        legacy_inventory = dg._FRONTCOMPOSER_LEGACY_IMMUTABLE_PROJECTS
+        self.assertEqual(len(legacy_inventory), len(names))
+        self.assertEqual(legacy_inventory, set(names))
         owner_matrix = ast.parse((ROOT / "references/Hexalith.Builds/Tools/test-frontcomposer-immutable-view.py").read_text())
         assignments = [node for node in owner_matrix.body if isinstance(node, ast.Assign)
                        and any(isinstance(target, ast.Name) and target.id == "PROJECTS" for target in node.targets)]
         self.assertEqual(1, len(assignments))
         matrix_names = ast.literal_eval(assignments[0].value)
-        self.assertEqual(len(inventory), len(matrix_names))
-        self.assertEqual(inventory, set(matrix_names))
+        self.assertEqual(len(legacy_inventory), len(matrix_names))
+        self.assertEqual(legacy_inventory, set(matrix_names))
 
     def test_package_matching_detects_wildcard_masking_in_strict_profiles(self) -> None:
         for attribute, identity in (("Remove", "System.*"), ("Update", "*.Immutable"), ("Include", "Other.*;system.collections.*")):
@@ -3536,14 +3537,18 @@ class PolicyShapeTests(unittest.TestCase):
         self._assert_frontcomposer_profile_failure(self._catalog_xml_bytes(root), "cannot prove package authority with executable targets, tasks or outputs")
 
     def test_immutable_consumer_view_rejects_broadened_missing_or_dynamic_scope(self) -> None:
-        for mutation in ("broadened", "missing-project", "duplicate-project", "dynamic", "starts-with", "missing-selector", "duplicate-selector", "reassigned", "alias", "true-default"):
+        for mutation in (
+            "broadened", "sdk11-only-project", "missing-project", "duplicate-project", "dynamic", "starts-with",
+            "missing-selector", "duplicate-selector", "reassigned", "alias", "true-default",
+        ):
             with self.subTest(mutation=mutation):
                 root = ET.fromstring(self._immutable_consumer_catalog())
                 properties = root.find("PropertyGroup")
                 default, enabled = list(root.iter("HexalithFrontComposerImmutable10CatalogView"))
                 condition = enabled.get("Condition")
-                if mutation == "broadened":
-                    enabled.set("Condition", condition + " or $(MSBuildProjectName.Equals('Hexalith.Builds.Tooling'))")
+                if mutation in {"broadened", "sdk11-only-project"}:
+                    name = "Hexalith.Builds.Tooling" if mutation == "broadened" else "TestNamingSuppressor"
+                    enabled.set("Condition", condition + f" or $(MSBuildProjectName.Equals('{name}'))")
                 elif mutation == "missing-project":
                     enabled.set("Condition", " or ".join(condition.split(" or ")[1:]))
                 elif mutation == "duplicate-project":

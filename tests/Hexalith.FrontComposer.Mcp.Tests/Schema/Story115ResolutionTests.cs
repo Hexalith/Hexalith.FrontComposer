@@ -26,7 +26,7 @@ namespace Hexalith.FrontComposer.Mcp.Tests.Schema;
 /// </para>
 /// </summary>
 [Collection(McpCultureTestGroup.Name)]
-public sealed class Story11_5ResolutionTests {
+public sealed class Story115ResolutionTests {
     private const string SentinelTenant = "SENTINEL-TENANT-9d4f7a";
     private const string SentinelUser = "SENTINEL-USER-c2e1b8";
     private const string SentinelToken = "SENTINEL-TOKEN-f08a3e";

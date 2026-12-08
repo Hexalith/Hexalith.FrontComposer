@@ -34,7 +34,7 @@ namespace Hexalith.FrontComposer.Shell.Tests.Governance;
 // default blocking test lane (Category!=Quarantined etc.), not the Gate 2b governance
 // filter — which is fine now that none carry the Quarantined trait.
 // ----------------------------------------------------------------------------
-public sealed class Story12_4_RedPhaseDefTests {
+public sealed class Story124RedPhaseDefTests {
     [Fact]
     public void Story12_4_Def14_AttestationMovedToGovernedPrePublicationContract() {
         // Def14 REVERSED by REL-3 (2026-07-18, AC18): under G1 the supplemental

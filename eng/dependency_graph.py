@@ -2327,7 +2327,8 @@ def assert_authoritative_package_presence(root: ET.Element, package_id: str, con
     return el
 
 
-_FRONTCOMPOSER_IMMUTABLE_PROJECTS = frozenset({
+# Keep the retired net10 selector cohort independent of new SDK 11 projects.
+_FRONTCOMPOSER_LEGACY_IMMUTABLE_PROJECTS = frozenset({
     "AnalyzerIdentifierInventory",
     "Counter.Domain",
     "Counter.Specimens",
@@ -2355,6 +2356,9 @@ _FRONTCOMPOSER_IMMUTABLE_PROJECTS = frozenset({
     "Hexalith.FrontComposer.UI.Tests",
     "IdeParityCounter",
 })
+
+# The SDK 11 catalog does not use a per-project Immutable selector.
+_FRONTCOMPOSER_ACTIVE_ROOT_PROJECTS = _FRONTCOMPOSER_LEGACY_IMMUTABLE_PROJECTS | {"TestNamingSuppressor"}
 
 
 def _assert_unified_sdk11_immutable_version(
@@ -2456,7 +2460,7 @@ def assert_frontcomposer_immutable_version(
     pattern = re.compile(r"\$\(MSBuildProjectName\.Equals\('(?P<project>[A-Za-z0-9._-]+)'\)\)")
     parsed = [pattern.fullmatch(value) for value in clauses]
     projects = [match.group("project") for match in parsed if match is not None]
-    if len(projects) != len(clauses) or len(projects) != len(set(projects)) or set(projects) != _FRONTCOMPOSER_IMMUTABLE_PROJECTS:
+    if len(projects) != len(clauses) or len(projects) != len(set(projects)) or set(projects) != _FRONTCOMPOSER_LEGACY_IMMUTABLE_PROJECTS:
         reject("requires the exact admitted literal project-name Equals scope")
     default, selected = declarations(version_property)
     if default.attrib or _NUGET_VERSION.fullmatch(default.text or "") is None:

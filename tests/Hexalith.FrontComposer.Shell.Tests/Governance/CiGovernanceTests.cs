@@ -4546,7 +4546,7 @@ public sealed class CiGovernanceTests {
 
     // ----------------------------------------------------------------------------
     // Story 12.4 red-phase ATDD scaffolds for genuinely-deferred Def items live in
-    // the sibling `Story12_4_RedPhaseDefTests` class below. They were moved out of
+    // the sibling `Story124RedPhaseDefTests` class below. They were moved out of
     // `CiGovernanceTests` because this class carries `[Trait("Category", "Governance")]`
     // at class level, which makes Gate 2b (`--filter "Category=Governance"`) match
     // every test in the class regardless of the per-method Quarantined trait. The

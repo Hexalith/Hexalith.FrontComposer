@@ -97,8 +97,8 @@
   },
   "identifierInventory": {
     "algorithm": "SHA-256 over sorted repo-relative path, declaration kind, and underscore-containing identifier for CA1707-relevant public/protected declarations; source line numbers are excluded",
-    "testPublicDeclarationIdentifiers": 3805,
-    "testInventorySha256": "42a6e7cd2e1b3a56188ad5a14eca1ed7d85c8d46eb90922903f77a0b1f0bf0d7",
+    "testPublicDeclarationIdentifiers": 3803,
+    "testInventorySha256": "856fa7554fb78ca3cdc6f9c7ffe34271d64113f49819a74cb770ccbf5828bb98",
     "contractsPublicDeclarationIdentifiers": 90,
     "contractsInventorySha256": "f34cb1763f2e1c5439c154972a5c428150a4e0325413e56d59be152b9699beb2"
   },
@@ -236,15 +236,15 @@
     },
     {
       "key": "naming-ca1707-test-convention",
-      "sourceKind": "EditorConfig",
+      "sourceKind": "diagnostic-suppressor",
       "exactScope": {
         "warningControls": [
-          "editorconfig-ca1707-tests"
+          "test-method-ca1707-suppressor"
         ]
       },
-      "mechanism": "dotnet_diagnostic.CA1707.severity = none",
-      "decision": "remain",
-      "rationale": "FrontComposer tests require the three-part Subject_Scenario_Expectation naming convention.",
+      "mechanism": "FCTEST001 suppresses CA1707 only on xUnit test method identifiers",
+      "decision": "narrow",
+      "rationale": "FrontComposer xUnit tests use underscore-separated method names. Test types, parameters, members and non-xUnit methods still get the normal SDK rule.",
       "owner": "Test Architecture Owner",
       "decisionDate": "2026-07-17",
       "reviewDate": "2027-07-17",
@@ -818,16 +818,14 @@
       "dispositionKey": "source-documentation-compiler-policy"
     },
     {
-      "key": "editorconfig-ca1707-tests",
-      "sourceKind": "editorconfig",
-      "path": ".editorconfig",
-      "section": "[tests/**.cs]",
-      "property": "dotnet_diagnostic.CA1707.severity",
-      "value": "none",
+      "key": "test-method-ca1707-suppressor",
+      "sourceKind": "diagnostic-suppressor",
+      "path": "tests/Directory.Build.props",
+      "project": "eng/test-naming-suppressor/TestNamingSuppressor.csproj",
       "diagnosticIds": [
         "CA1707"
       ],
-      "mechanism": "EditorConfig severity",
+      "mechanism": "Roslyn FCTEST001 suppressor referenced as a test-only analyzer",
       "dispositionKey": "naming-ca1707-test-convention"
     },
     {

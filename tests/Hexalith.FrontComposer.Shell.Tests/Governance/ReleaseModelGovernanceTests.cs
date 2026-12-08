@@ -16,7 +16,7 @@ namespace Hexalith.FrontComposer.Shell.Tests.Governance;
 //
 // Reaches into CiGovernanceTests for the shared internal helpers
 // (RepositoryRoot / RunPython / StripYamlComments / ProcessResult), same as
-// Story12_4_RedPhaseDefTests.
+// Story124RedPhaseDefTests.
 // ----------------------------------------------------------------------------
 [Trait("Category", "Governance")]
 public sealed class ReleaseModelGovernanceTests {

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -20,6 +21,10 @@ namespace Hexalith.FrontComposer.Shell.Tests.Governance;
 public sealed partial class AnalyzerPolicyGovernanceTests
 {
     private const string LedgerPath = "_bmad-output/contracts/analyzer-policy-exception-ledger-v1.json";
+    private const string TestSuppressionProps = "tests/Directory.Build.props";
+    private const string TestSuppressionProject = "eng/test-naming-suppressor/TestNamingSuppressor.csproj";
+    private const string TestSuppressionInclude = "$(MSBuildThisFileDirectory)../" + TestSuppressionProject;
+    private const string TestSuppressionId = "CA1707";
     private const string ContractsProject = "src/Hexalith.FrontComposer.Contracts/Hexalith.FrontComposer.Contracts.csproj";
     private const string SchemaProject = "src/Hexalith.FrontComposer.Schema/Hexalith.FrontComposer.Schema.csproj";
     private const string SourceToolsProject = "src/Hexalith.FrontComposer.SourceTools/Hexalith.FrontComposer.SourceTools.csproj";
@@ -1365,6 +1370,17 @@ public sealed partial class AnalyzerPolicyGovernanceTests
                     errors.Add($"diagnosticIds/property mismatch for {key}");
                 }
             }
+            else if (sourceKind == "diagnostic-suppressor")
+            {
+                RequireValue(control, "project", errors);
+                if (path != TestSuppressionProps
+                    || StringValue(control, "project") != TestSuppressionProject
+                    || !trackedFiles.Contains(TestSuppressionProject)
+                    || !diagnosticIds.SequenceEqual([TestSuppressionId], StringComparer.Ordinal))
+                {
+                    errors.Add($"invalid test diagnostic suppressor scope for {key}");
+                }
+            }
             else if (sourceKind is "pragma" or "suppression-attribute" or "emitter-pragma")
             {
                 foreach (string field in new[] { "paths", "entryCount", "diagnosticIds" })
@@ -1422,8 +1438,7 @@ public sealed partial class AnalyzerPolicyGovernanceTests
             }
 
             // Catch every shape of bulk/category disable in any EditorConfig section. Path-scoped
-            // category disables are still category-wide suppressions and are forbidden; only the two
-            // exact CA1707 diagnostic severities are approved Naming exceptions.
+            // category disables are still category-wide suppressions and are forbidden.
             if (sourceKind == "editorconfig"
                 && (property.StartsWith("dotnet_analyzer_diagnostic.category-", StringComparison.Ordinal)
                     || property == "dotnet_analyzer_diagnostic.severity")
@@ -1460,7 +1475,6 @@ public sealed partial class AnalyzerPolicyGovernanceTests
 
         string[] approvedCa1707Sections =
         [
-            "[tests/**.cs]",
             "[src/Hexalith.FrontComposer.Contracts/Diagnostics/FcDiagnosticIds.cs]",
         ];
         string[] ca1707Sections = controls
@@ -1477,7 +1491,7 @@ public sealed partial class AnalyzerPolicyGovernanceTests
         if (!ca1707Sections.SequenceEqual(approvedCa1707Sections.Order(StringComparer.Ordinal), StringComparer.Ordinal))
         {
             errors.Add(
-                "CA1707 EditorConfig scopes must be exactly the two approved sections; found: "
+                "CA1707 EditorConfig must contain only the exact Contracts exemption; found: "
                 + string.Join(", ", ca1707Sections));
         }
 
@@ -1642,7 +1656,6 @@ public sealed partial class AnalyzerPolicyGovernanceTests
                 or ("dotnet_diagnostic.CA2007.severity", "warning")
                 or ("dotnet_diagnostic.CA1014.severity", "none")
                 or ("dotnet_diagnostic.CS1591.severity", "none"),
-            "tests/**.cs" => property == "dotnet_diagnostic.CA1707.severity" && value == "none",
             "src/Hexalith.FrontComposer.Contracts/Attributes/**.cs"
                 or "src/Hexalith.FrontComposer.Contracts/Rendering/**.cs"
                 or "src/Hexalith.FrontComposer.Contracts/Mcp/**.cs"
@@ -2372,6 +2385,17 @@ public sealed partial class AnalyzerPolicyGovernanceTests
         foreach (string relativePath in inputs.TrackedPaths.Where(IsMsBuildFile))
         {
             XDocument document = inputs.ReadXml(relativePath);
+            foreach (XElement reference in document.Descendants("ProjectReference"))
+            {
+                string include = (string?)reference.Attribute("Include") ?? string.Empty;
+                if (Normalize(include).EndsWith("/TestNamingSuppressor.csproj", StringComparison.OrdinalIgnoreCase))
+                {
+                    controls.Add(IsApprovedTestNamingSuppressor(relativePath, reference)
+                        ? CanonicalDiagnosticSuppressor(relativePath, TestSuppressionProject, [TestSuppressionId])
+                        : $"invalid-test-suppressor-reference|{relativePath}|{include}");
+                }
+            }
+
             foreach (XElement property in document.Descendants().Where(static element => IsWarningProperty(element.Name.LocalName)))
             {
                 string propertyName = property.Name.LocalName;
@@ -2440,6 +2464,12 @@ public sealed partial class AnalyzerPolicyGovernanceTests
                 StringValue(control, "value"));
         }
 
+        if (sourceKind == "diagnostic-suppressor")
+        {
+            return CanonicalDiagnosticSuppressor(
+                StringValue(control, "path"), StringValue(control, "project"), StringArray(control, "diagnosticIds"));
+        }
+
         string[] paths = StringArray(control, "paths");
         string[] diagnosticIds = StringArray(control, "diagnosticIds");
         return CanonicalSourceSummary(
@@ -2451,6 +2481,17 @@ public sealed partial class AnalyzerPolicyGovernanceTests
 
     private static string CanonicalMsBuild(string path, string property, IEnumerable<string> values)
         => $"msbuild|{Normalize(path)}|{property}|{string.Join(',', values.Where(static value => !string.IsNullOrWhiteSpace(value)).Order(StringComparer.OrdinalIgnoreCase))}";
+
+    private static bool IsApprovedTestNamingSuppressor(string path, XElement reference)
+        => path == TestSuppressionProps
+            && (string?)reference.Attribute("Include") == TestSuppressionInclude
+            && (string?)reference.Attribute("OutputItemType") == "Analyzer"
+            && (string?)reference.Attribute("ReferenceOutputAssembly") == "false"
+            && reference.Attribute("Condition") is null
+            && reference.Ancestors("ItemGroup").All(static group => group.Attribute("Condition") is null);
+
+    private static string CanonicalDiagnosticSuppressor(string path, string project, IEnumerable<string> ids)
+        => $"diagnostic-suppressor|{path}|{project}|{string.Join(',', ids)}";
 
     private static string CanonicalEditorConfig(string section, string property, string value)
         => $"editorconfig|{section}|{property}|{value}";
@@ -2555,24 +2596,22 @@ public sealed partial class AnalyzerPolicyGovernanceTests
     {
         List<string> errors = [];
         string editorConfig = inputs.ReadText(".editorconfig");
-        string testSection = EditorConfigSection(editorConfig, "[tests/**.cs]");
         string contractsSection = EditorConfigSection(
             editorConfig,
             "[src/Hexalith.FrontComposer.Contracts/Diagnostics/FcDiagnosticIds.cs]");
-        if (!testSection.Contains("dotnet_diagnostic.CA1707.severity = none", StringComparison.Ordinal)
-            || !contractsSection.Contains("dotnet_diagnostic.CA1707.severity = none", StringComparison.Ordinal))
+        if (!contractsSection.Contains("dotnet_diagnostic.CA1707.severity = none", StringComparison.Ordinal))
         {
-            errors.Add("the two exact CA1707 scopes are missing");
+            errors.Add("the exact Contracts CA1707 scope is missing");
         }
 
         MatchCollection ca1707SeverityEntries = Regex.Matches(
             editorConfig,
             @"^dotnet_diagnostic\.CA1707\.severity\s*=",
             RegexOptions.Multiline | RegexOptions.CultureInvariant);
-        if (ca1707SeverityEntries.Count != 2)
+        if (ca1707SeverityEntries.Count != 1)
         {
             errors.Add(
-                "CA1707 EditorConfig severity entries must be exactly two approved scopes; found "
+                "CA1707 EditorConfig severity entries must be exactly one approved scope; found "
                 + ca1707SeverityEntries.Count.ToString(CultureInfo.InvariantCulture));
         }
 
@@ -2655,7 +2694,9 @@ public sealed partial class AnalyzerPolicyGovernanceTests
             {
                 string outputType = reference.Attribute("OutputItemType")?.Value ?? string.Empty;
                 string include = reference.Attribute("Include")?.Value ?? string.Empty;
-                if (outputType == "Analyzer" && !include.Contains("Hexalith.FrontComposer.SourceTools", StringComparison.Ordinal))
+                if (outputType == "Analyzer"
+                    && !include.Contains("Hexalith.FrontComposer.SourceTools", StringComparison.Ordinal)
+                    && !IsApprovedTestNamingSuppressor(relativePath, reference))
                 {
                     errors.Add($"unapproved analyzer project reference {include} in {relativePath}");
                 }
@@ -2858,20 +2899,75 @@ public sealed partial class AnalyzerPolicyGovernanceTests
                 </Project>
                 """,
                 TestContext.Current.CancellationToken).ConfigureAwait(true);
+            // Resolve the current build artifact without building or restoring the live analyzer
+            // project. Every compiler run below consumes the same scratch-local analyzer bytes.
+            string configuration = typeof(AnalyzerPolicyGovernanceTests).Assembly
+                .GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "Release";
+            (int resolveExitCode, string analyzerTargetPath, string resolveError) = await RunDotnetWithSeparateOutputAsync(
+                root,
+                ["msbuild", TestSuppressionProject, "-getProperty:TargetPath", $"-p:Configuration={configuration}"],
+                DotnetTimeout,
+                TestContext.Current.CancellationToken).ConfigureAwait(true);
+            resolveExitCode.ShouldBe(0, resolveError);
+            string analyzerAssembly = Path.Combine(temporaryRoot, "TestNamingSuppressor.dll");
+            File.Copy(analyzerTargetPath.Trim(), analyzerAssembly);
+
+            // Use the already restored repository xUnit assemblies. Construct XML instead of
+            // interpolating paths containing spaces or XML-special characters.
+            XElement project = new("Project", new XAttribute("Sdk", "Microsoft.NET.Sdk"),
+                new XElement("PropertyGroup",
+                    new XElement("TargetFramework", "net11.0"),
+                    new XElement("IsPackable", "false")),
+                new XElement("ItemGroup",
+                    new XElement("Reference", new XAttribute("Include", "xunit.v3.core"),
+                        new XElement("HintPath", typeof(FactAttribute).Assembly.Location)),
+                    new XElement("Reference", new XAttribute("Include", "xunit.v3.common"),
+                        new XElement("HintPath", typeof(Xunit.Sdk.ITestCase).Assembly.Location)),
+                    new XElement("Analyzer", new XAttribute("Include", analyzerAssembly))));
             await File.WriteAllTextAsync(
                 Path.Combine(temporaryRoot, "Synthetic.csproj"),
-                """
-                <Project Sdk="Microsoft.NET.Sdk">
-                  <PropertyGroup>
-                    <TargetFramework>net11.0</TargetFramework>
-                    <IsPackable>false</IsPackable>
-                  </PropertyGroup>
-                </Project>
-                """,
+                project.ToString(),
                 TestContext.Current.CancellationToken).ConfigureAwait(true);
             await File.WriteAllTextAsync(
                 Path.Combine(testDirectory, "NamingPolicyTests.cs"),
-                "namespace Synthetic.Tests; public sealed class NamingPolicyTests { public static void Subject_Scenario_Expectation() { } }",
+                """
+                using Xunit;
+                namespace Synthetic.Tests;
+                public sealed class NamingPolicyTests
+                {
+                    [Fact]
+                    public static void Subject_Scenario_Expectation() { }
+                    [Theory]
+                    [InlineData(0)]
+                    public static void Subject_Theory_Expectation(int value) => _ = value;
+                    [CustomFact]
+                    public static void Subject_InterfaceFact_Expectation() { }
+                }
+                """,
+                TestContext.Current.CancellationToken).ConfigureAwait(true);
+            await File.WriteAllTextAsync(
+                Path.Combine(testDirectory, "CustomFactAttribute.cs"),
+                """
+                using System;
+                using Xunit.v3;
+                namespace Synthetic.Tests;
+                [AttributeUsage(AttributeTargets.Method)]
+                [XunitTestCaseDiscoverer(typeof(FactDiscoverer))]
+                public sealed class CustomFactAttribute : Attribute, IFactAttribute
+                {
+                    bool IFactAttribute.DisableParallelization => false;
+                    string? IFactAttribute.DisplayName => null;
+                    bool IFactAttribute.Explicit => false;
+                    string? IFactAttribute.Skip => null;
+                    Type[]? IFactAttribute.SkipExceptions => null;
+                    Type? IFactAttribute.SkipType => null;
+                    string? IFactAttribute.SkipUnless => null;
+                    string? IFactAttribute.SkipWhen => null;
+                    string? IFactAttribute.SourceFilePath => null;
+                    int? IFactAttribute.SourceLineNumber => null;
+                    int IFactAttribute.Timeout => 0;
+                }
+                """,
                 TestContext.Current.CancellationToken).ConfigureAwait(true);
             await File.WriteAllTextAsync(
                 Path.Combine(contractsDirectory, "FcDiagnosticIds.cs"),
@@ -2885,9 +2981,46 @@ public sealed partial class AnalyzerPolicyGovernanceTests
                 "-c",
                 "Release",
                 "-m:1",
-                "/nr:false",
-                "-p:NuGetAudit=false").ConfigureAwait(true);
+                "/nr:false").ConfigureAwait(true);
             positiveExitCode.ShouldBe(0, positiveOutput);
+
+            string otherIdentifierPath = Path.Combine(testDirectory, "OtherIdentifier.cs");
+            await File.WriteAllTextAsync(
+                otherIdentifierPath,
+                """
+                using Xunit;
+                namespace Synthetic.Tests;
+                public sealed class Bad_Type
+                {
+                    public const int Bad_Field = 0;
+                    public static void Bad_Helper() { }
+                    [Fact]
+                    public static void Allowed_Test_Name(int bad_parameter) => _ = bad_parameter;
+                }
+                """,
+                TestContext.Current.CancellationToken).ConfigureAwait(true);
+            (int otherExitCode, string otherOutput) = await RunDotnetResultAsync(
+                temporaryRoot,
+                "build",
+                "Synthetic.csproj",
+                "-c",
+                "Release",
+                "--no-restore",
+                "--no-incremental",
+                "-m:1",
+                "/nr:false").ConfigureAwait(true);
+            otherExitCode.ShouldNotBe(0);
+            foreach (string identifier in new[] { "Bad_Type", "Bad_Field", "Bad_Helper", "bad_parameter" })
+            {
+                otherOutput.Split('\n').ShouldContain(line =>
+                    line.Contains("error CA1707", StringComparison.Ordinal)
+                    && line.Contains(identifier, StringComparison.Ordinal));
+            }
+
+            otherOutput.Split('\n').ShouldNotContain(line => line.Contains("error CA1707", StringComparison.Ordinal)
+                && line.Contains("Allowed_Test_Name", StringComparison.Ordinal)
+                && !line.Contains("bad_parameter", StringComparison.Ordinal));
+            File.Delete(otherIdentifierPath);
 
             string ca1711Path = Path.Combine(testDirectory, "CollectionName.cs");
             await File.WriteAllTextAsync(
@@ -3025,6 +3158,7 @@ public sealed partial class AnalyzerPolicyGovernanceTests
             "msbuild" when IsScalarMsBuildWarningProperty(property) => ["path", "property", "propertyValue"],
             "msbuild" when IsListMsBuildWarningProperty(property) => ["path", "property", "diagnosticIds"],
             "editorconfig" => ["path", "section", "property", "value", "diagnosticIds"],
+            "diagnostic-suppressor" => ["path", "project", "diagnosticIds"],
             "pragma" or "suppression-attribute" or "emitter-pragma" => ["paths", "entryCount", "diagnosticIds"],
             _ => [],
         };
