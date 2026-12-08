@@ -372,6 +372,10 @@ class ReadinessSafetyTests(unittest.TestCase):
             self.assertEqual(len(dispatches), 1)
             self.assertEqual(dispatches[0].args[1]["payload"], {"UserId": subject})
             record = json.loads((Path(root) / "bootstrap-result.json").read_text())
+            status_calls = [call for call in requests.call_args_list if "/api/v1/commands/status/" in call.args[0]]
+            self.assertEqual(len(status_calls), 1)
+            self.assertEqual(status_calls[0].args[0], endpoints["eventstore"] + "/api/v1/commands/status/" + record["messageId"])
+            self.assertEqual(status_calls[0].kwargs.get("extra_headers"), {"X-Hexalith-Scope": "platform:global-administrators"})
             self.assertEqual(record["terminalStatus"], "Completed")
             self.assertTrue(record["membershipVerified"])
             self.assertEqual(record["projectionVersion"], "s:1")
@@ -418,6 +422,11 @@ class ReadinessSafetyTests(unittest.TestCase):
                 record = json.loads((Path(root) / "bootstrap-result.json").read_text())
                 self.assertEqual(record["messageId"], "01M00000000000000000000001")
                 self.assertEqual(record["correlationId"], correlation)
+                status_calls = [call for call in requests.call_args_list if "/api/v1/commands/status/" in call.args[0]]
+                self.assertEqual(len(status_calls), 2)
+                for status_call in status_calls:
+                    self.assertEqual(status_call.args[0], endpoints["eventstore"] + "/api/v1/commands/status/" + record["messageId"])
+                    self.assertEqual(status_call.kwargs.get("extra_headers"), {"X-Hexalith-Scope": "platform:global-administrators"})
                 self.assertEqual(record["phase"], "membership-verification" if phase.startswith("membership") else "status-verification")
                 self.assertEqual(len(logs), 5)
                 for path in Path(root).glob("bootstrap-*"):
@@ -566,6 +575,36 @@ class ReadinessSafetyTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "bounded contract"): readiness.request("http://localhost:12345")
         self.assertEqual(body.requested_size, 1024 * 1024 + 1)
         self.assertTrue(body.closed)
+
+    def test_request_forwards_extra_headers_and_preserves_bearer_authorization(self):
+        captured = {}
+        class Response:
+            status = 200
+            headers = Message()
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, size=-1): return b'{"status":"Completed"}'
+        def open_request(req, timeout=None):
+            captured["headers"] = dict(req.header_items())
+            return Response()
+        with patch.object(readiness.urllib.request, "build_opener") as opener:
+            opener.return_value.open.side_effect = open_request
+            code, payload = readiness.request(
+                "http://localhost:12345/api/v1/commands/status/01M00000000000000000000001",
+                data={"ok": True},
+                token="test-token",
+                extra_headers={
+                    "X-Hexalith-Scope": "platform:global-administrators",
+                    "authorization": "Bearer spoofed-lower",
+                    "Authorization": "Bearer spoofed-title",
+                    "content-type": "text/plain",
+                    "Content-Type": "text/html",
+                },
+            )
+        self.assertEqual((code, payload), (200, {"status": "Completed"}))
+        self.assertEqual(captured["headers"].get("X-hexalith-scope"), "platform:global-administrators")
+        self.assertEqual(captured["headers"].get("Authorization"), "Bearer test-token")
+        self.assertEqual(captured["headers"].get("Content-type"), "application/json")
 
     def test_input_identity_refuses_ignored_automatic_configuration(self):
         for relative in ("src/Shell/Shell.csproj.user", "Directory.Build.rsp", "src/Shell/MSBuild.rsp",

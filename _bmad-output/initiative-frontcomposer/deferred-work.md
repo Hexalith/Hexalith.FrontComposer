@@ -9424,3 +9424,7 @@ status: done 2026-12-04
 origin: normalized from the existing unnumbered legacy ledger entry
 source_spec: `_bmad-output/implementation-artifacts/spec-15-5-reconcile-the-published-compatibility-baseline.md`
 archived: 2026-12-04
+
+- source_plan: `_bmad-output/initiative-frontcomposer/plan-qualify-eventstore-6-0-0.md`
+  summary: Migrate isolated readiness bootstrap/admin payloads and Keycloak admin-user realm claims off reserved "system" tenant for EventStore 6.0.0 AD-27 compliance.
+  evidence: Verified in `references/Hexalith.EventStore/src/Hexalith.EventStore.Contracts/Identity/TenantCanonicalizer.cs:9,24,65-67`, `eng/verify-isolated-readiness.py:809-810,857`, and `src/Hexalith.FrontComposer.AppHost/KeycloakRealms/hexalith-realm.json:357-363`: EventStore 6.0.0 rejects `"tenant": "system"` (`403`) and fails closed on `"system"` tenant grants or missing `global-administrators:bootstrap`/`global-administrators:read`/`tenants:read` permissions during live Aspire/Dapr isolated readiness runs.

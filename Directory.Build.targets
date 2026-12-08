@@ -65,7 +65,7 @@
       GenerateSuppressionFile="false" />
   </Target>
 
-  <!-- FrontComposer's own checkout selects the published EventStore 5.8.0 cohort.
+  <!-- FrontComposer's own checkout selects the published EventStore 6.0.0 cohort.
        Resolve catalogs from this file's repository, not from a nested module's
        Directory.Packages.props: Commons' Hexalith2 is this repo's Builds default.
        In an umbrella, compare forwarded versions with the sibling catalog. -->
@@ -73,7 +73,7 @@
           BeforeTargets="CollectPackageReferences;PrepareForBuild"
           Condition="'$(FrontComposerRoot)' == 'true'">
     <PropertyGroup>
-      <_FrontComposerRequiredEventStore>5.8.0</_FrontComposerRequiredEventStore>
+      <_FrontComposerRequiredEventStore>6.0.0</_FrontComposerRequiredEventStore>
       <_FrontComposerRepoCatalog>$(MSBuildThisFileDirectory)references/Hexalith.Builds/Props/Directory.Packages.props</_FrontComposerRepoCatalog>
       <_FrontComposerExternalCatalog Condition="!Exists('$(_FrontComposerRepoCatalog)') And Exists('$(MSBuildThisFileDirectory)../Hexalith.Builds/Props/Directory.Packages.props')">$(MSBuildThisFileDirectory)../Hexalith.Builds/Props/Directory.Packages.props</_FrontComposerExternalCatalog>
       <_FrontComposerExternalCatalog Condition="!Exists('$(_FrontComposerRepoCatalog)') And '$(_FrontComposerExternalCatalog)' == '' And Exists('$(MSBuildThisFileDirectory)../../Hexalith.Builds/Props/Directory.Packages.props')">$(MSBuildThisFileDirectory)../../Hexalith.Builds/Props/Directory.Packages.props</_FrontComposerExternalCatalog>
@@ -85,7 +85,7 @@
     <PropertyGroup Condition="'$(_FrontComposerExternalCatalog)' != ''">
       <_FrontComposerRequiredEventStore>$(_FrontComposerSiblingEventStore)</_FrontComposerRequiredEventStore>
     </PropertyGroup>
-    <Error Condition="'$(_FrontComposerRequiredEventStore)' != '5.4.0' And '$(_FrontComposerRequiredEventStore)' != '5.5.1' And '$(_FrontComposerRequiredEventStore)' != '5.5.2' And '$(_FrontComposerRequiredEventStore)' != '5.6.0' And '$(_FrontComposerRequiredEventStore)' != '5.7.0' And '$(_FrontComposerRequiredEventStore)' != '5.7.1' And '$(_FrontComposerRequiredEventStore)' != '5.8.0'"
+    <Error Condition="'$(_FrontComposerRequiredEventStore)' != '5.4.0' And '$(_FrontComposerRequiredEventStore)' != '5.5.1' And '$(_FrontComposerRequiredEventStore)' != '5.5.2' And '$(_FrontComposerRequiredEventStore)' != '5.6.0' And '$(_FrontComposerRequiredEventStore)' != '5.7.0' And '$(_FrontComposerRequiredEventStore)' != '5.7.1' And '$(_FrontComposerRequiredEventStore)' != '5.8.0' And '$(_FrontComposerRequiredEventStore)' != '6.0.0'"
            Text="FrontComposer has no qualification for the selected catalog's EventStore version '$(_FrontComposerRequiredEventStore)'." />
     <Error Condition="'$(HexalithEventStoreVersion)' != '$(_FrontComposerRequiredEventStore)'"
            Text="FrontComposer requires EventStore $(_FrontComposerRequiredEventStore). Selected version: '$(HexalithEventStoreVersion)'." />

@@ -33,6 +33,23 @@ public sealed class EventStorePendingCommandStatusQueryTests {
         handler.Requests.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("tenant-a\r\nX-Injected: evil")]
+    [InlineData("tenant-a\nX-Injected: evil")]
+    [InlineData("tenant-a\rX-Injected: evil")]
+    public async Task QueryAsync_TaintedTenantIdWithControlChars_FailsClosedBeforeHttp(string taintedTenantId) {
+        RecordingHandler handler = new(_ => JsonResponse("Completed", 4));
+        TestTenantContextAccessor scope = new() { TenantId = taintedTenantId, UserId = "user-a" };
+        EventStorePendingCommandStatusQuery sut = CreateSut(handler, scope: scope);
+        PendingCommandEntry pending = Pending() with { RegistrationScope = (taintedTenantId, "user-a") };
+
+        _ = await Should.ThrowAsync<FormatException>(
+            async () => await sut.QueryAsync(pending, TestContext.Current.CancellationToken).ConfigureAwait(true))
+            .ConfigureAwait(true);
+
+        handler.Requests.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task QueryAsync_ScopeSwitchDuringTokenWait_DoesNotSendOldMessageWithNewToken() {
         RecordingHandler handler = new(_ => JsonResponse("Completed", 4));
@@ -95,10 +112,15 @@ public sealed class EventStorePendingCommandStatusQueryTests {
             observation.ObservedAt.ShouldBe(new DateTimeOffset(2026, 6, 4, 0, 0, 0, TimeSpan.Zero));
         }
 
-        handler.Requests.Single().Method.ShouldBe(HttpMethod.Get);
-        handler.Requests.Single().RequestUri!.PathAndQuery.ShouldBe($"/api/v1/commands/status/{MessageId}");
-        handler.Requests.Single().Headers.Authorization!.Scheme.ShouldBe("Bearer");
-        handler.Requests.Single().Headers.Authorization!.Parameter.ShouldBe("token");
+        HttpRequestMessage sent = handler.Requests.Single();
+        sent.Method.ShouldBe(HttpMethod.Get);
+        sent.RequestUri!.PathAndQuery.ShouldBe($"/api/v1/commands/status/{MessageId}");
+        sent.Headers.Authorization!.Scheme.ShouldBe("Bearer");
+        sent.Headers.Authorization!.Parameter.ShouldBe("token");
+        sent.Headers.TryGetValues("X-Hexalith-Tenant", out IEnumerable<string>? tenantValues).ShouldBeTrue();
+        tenantValues.ShouldNotBeNull();
+        tenantValues!.ShouldBe(["tenant-a"]);
+        sent.Headers.Contains("X-Hexalith-Scope").ShouldBeFalse();
     }
 
     [Fact]

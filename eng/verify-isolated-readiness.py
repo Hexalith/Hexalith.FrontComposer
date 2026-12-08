@@ -246,14 +246,16 @@ class RejectRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def request(url, data=None, token=None, form=False, *, method=None, include_headers=False, timeout=20):
+def request(url, data=None, token=None, form=False, *, method=None, include_headers=False, timeout=20, extra_headers=None):
     parsed = urllib.parse.urlparse(url)
     require(parsed.hostname in {"localhost", "127.0.0.1", "::1"} and parsed.scheme in {"http", "https"},
             "Non-loopback verification request refused.")
-    headers = {}
+    headers = dict(extra_headers) if extra_headers else {}
     if token:
+        headers = {key: value for key, value in headers.items() if key.lower() != "authorization"}
         headers["Authorization"] = "Bearer " + token
     if data is not None:
+        headers = {key: value for key, value in headers.items() if key.lower() != "content-type"}
         headers["Content-Type"] = "application/x-www-form-urlencoded" if form else "application/json"
         data = (urllib.parse.urlencode(data) if form else json.dumps(data)).encode()
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
@@ -761,8 +763,10 @@ def capture_bootstrap_failure(directory, env, endpoints, token, subject, record,
     if response is not None:
         write_diagnostics(artifacts / "bootstrap-dispatch-response.json", json.dumps(response, indent=2).encode(), redactions)
     try:
-        code, status = request(endpoints["eventstore"] + "/api/v1/commands/status/" + record["correlationId"], token=token, timeout=5)
-        write_diagnostics(artifacts / "bootstrap-status-after-failure.json", json.dumps({"requestedCorrelationId": record["correlationId"],
+        code, status = request(endpoints["eventstore"] + "/api/v1/commands/status/" + record["messageId"], token=token,
+                               timeout=5, extra_headers={"X-Hexalith-Scope": "platform:global-administrators"})
+        write_diagnostics(artifacts / "bootstrap-status-after-failure.json", json.dumps({"requestedMessageId": record["messageId"],
+                          "requestedCorrelationId": record["correlationId"],
                           "httpStatus": code, "body": status}, indent=2).encode(), redactions)
     except VerificationCancelled: raise
     except Exception as failure:
@@ -821,7 +825,8 @@ def ensure_administrator_membership(directory, env, endpoints):
         while True:
             remaining = deadline - time.monotonic()
             require(remaining > 0, "Bootstrap status remains unresolved; retained IDs prohibit replacement.")
-            code, status = request(endpoints["eventstore"] + "/api/v1/commands/status/" + record["correlationId"], token=token, timeout=min(5, remaining))
+            code, status = request(endpoints["eventstore"] + "/api/v1/commands/status/" + record["messageId"], token=token,
+                                   timeout=min(5, remaining), extra_headers={"X-Hexalith-Scope": "platform:global-administrators"})
             state = status.get("status") if isinstance(status, dict) else None
             record.update({"statusHttpStatus": code, "terminalStatus": state, "phase": "status-verification"})
             record_path.write_text(json.dumps(record, indent=2))
