@@ -37,7 +37,7 @@ public static class FrontComposerMcpServiceCollectionExtensions {
         services.TryAddScoped<IFrontComposerMcpAgentContextAccessor, HttpFrontComposerMcpAgentContextAccessor>();
         services.TryAddScoped<FrontComposerMcpCommandInvoker>();
         services.TryAddScoped<FrontComposerMcpProjectionReader>();
-        services.TryAddScoped<ISchemaBaselineProvider, InMemorySchemaBaselineProvider>();
+        services.TryAddScoped<ISchemaBaselineProvider>(_ => new InMemorySchemaBaselineProvider());
         services.TryAddSingleton<IFrontComposerMcpProjectionRenderer, DefaultFrontComposerMcpProjectionRenderer>();
         services.TryAddSingleton<FrontComposerMcpApiKeyCredentialStore>();
         services.TryAddSingleton<FrontComposerMcpLifecycleStore>();
