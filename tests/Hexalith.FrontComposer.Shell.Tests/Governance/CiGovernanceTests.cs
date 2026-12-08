@@ -100,7 +100,7 @@ public sealed class CiGovernanceTests {
         string root = RepositoryRoot();
         string workflow = File.ReadAllText(Path.Combine(root, ".github/workflows/commitlint.yml"));
 
-        workflow.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(workflow).ShouldBeFalse();
 
         string onBlock = ExtractOnBlock(workflow);
         onBlock.ShouldContain("pull_request:");
@@ -160,7 +160,7 @@ public sealed class CiGovernanceTests {
         string buildJob = workflow[workflow.IndexOf("  build-and-test:", StringComparison.Ordinal)..];
         string buildJobHeader = buildJob[..buildJob.IndexOf("    steps:", StringComparison.Ordinal)];
 
-        buildJobHeader.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(buildJobHeader).ShouldBeFalse();
         workflow.ShouldContain("Gate 2b: Infrastructure governance and telemetry contracts");
         workflow.ShouldContain("Category=Governance");
         workflow.ShouldContain("--results-directory ./TestResults/governance --report-xunit-trx");
@@ -186,7 +186,7 @@ public sealed class CiGovernanceTests {
         int nextStep = workflow.IndexOf("      - name:", idx + gateName.Length, StringComparison.Ordinal);
         string stepBody = nextStep < 0 ? workflow[idx..] : workflow[idx..nextStep];
 
-        stepBody.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(stepBody).ShouldBeFalse();
 
         // Story 11.17d code review (2026-08-01 / 2026-08-02): the two catalog-compatibility
         // facts in this gate shell out to eng/dependency_graph.py, whose own semantic rules
@@ -204,14 +204,14 @@ public sealed class CiGovernanceTests {
         dependencyGraphStep.ShouldContain("python3 -m unittest tests/eng/test_dependency_handoff.py");
         dependencyGraphStep.ShouldContain("python3 -m unittest tests/eng/test_release_contract.py");
         dependencyGraphStep.ShouldContain("python3 -m unittest tests/eng/test_release_evidence_v2.py");
-        dependencyGraphStep.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(dependencyGraphStep).ShouldBeFalse();
 
         string preparation = ExtractNamedStep(stripped, "Prepare exact governance catalog objects");
         preparation.ShouldContain("python3 eng/dependency_graph.py --root . acquire-catalogs --event-base \"$event_base\" --candidate \"$CANDIDATE\"");
         preparation.ShouldContain("event_base=\"$PULL_REQUEST_BASE\"");
         preparation.ShouldContain("event_base=\"$PUSH_BEFORE\"");
         preparation.ShouldContain("set -euo pipefail");
-        preparation.ShouldNotContain("continue-on-error");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(preparation).ShouldBeFalse();
         preparation.ShouldNotContain("if:");
         stripped.IndexOf("Prepare exact governance catalog objects", StringComparison.Ordinal)
             .ShouldBeLessThan(stripped.IndexOf(gateName, StringComparison.Ordinal));
@@ -229,7 +229,7 @@ public sealed class CiGovernanceTests {
         int stepsStart = blockingJob.IndexOf("\n    steps:", StringComparison.Ordinal);
         stepsStart.ShouldBeGreaterThanOrEqualTo(0);
         string jobContract = blockingJob[..stepsStart];
-        jobContract.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(jobContract).ShouldBeFalse();
         jobContract.ShouldNotContain("if:");
         string blockingStep = ExtractNamedStep(blockingJob, "Gate 2b: Story artifact validator tests");
         Regex.Count(
@@ -237,7 +237,7 @@ public sealed class CiGovernanceTests {
                 @"^[ \t]*run:[ \t]*python3 -m unittest eng\.tests\.test_validate_story_artifacts[ \t]*\r?$",
                 RegexOptions.Multiline | RegexOptions.CultureInvariant)
             .ShouldBe(1, "the blocking validator command must remain exact and unwrapped.");
-        blockingStep.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(blockingStep).ShouldBeFalse();
         blockingStep.ShouldNotContain("if:");
         blockingStep.ShouldNotContain("|| true");
         blockingStep.ShouldNotContain("set +e");
@@ -281,7 +281,7 @@ public sealed class CiGovernanceTests {
         defaultLane.ShouldNotContain("--report-xunit-trx-filename");
         defaultLane.ShouldNotContain("--coverage-output ");
         defaultLane.ShouldNotContain("--ignore-exit-code");
-        defaultLane.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(defaultLane).ShouldBeFalse();
 
         string governanceLane = ExtractNamedStep(quality, "Gate 2b: Infrastructure governance and telemetry contracts");
         governanceLane.ShouldContain("--filter-trait \"Category=Governance\"");
@@ -290,7 +290,7 @@ public sealed class CiGovernanceTests {
         governanceLane.ShouldContain("--results-directory ./TestResults/governance --report-xunit-trx");
         governanceLane.ShouldNotContain("--report-xunit-trx-filename");
         governanceLane.ShouldNotContain("--filter-not-trait \"Category=Quarantined\"");
-        governanceLane.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(governanceLane).ShouldBeFalse();
 
         string analyzerBuildLane = ExtractNamedStep(quality, "Gate 2b: Analyzer governance build proofs");
         Regex.Count(
@@ -302,7 +302,7 @@ public sealed class CiGovernanceTests {
         analyzerBuildLane.ShouldContain("--filter-trait \"Category=GovernanceBuild\"");
         analyzerBuildLane.ShouldContain("--results-directory ./TestResults/governance-build --report-xunit-trx");
         analyzerBuildLane.ShouldNotContain("--ignore-exit-code");
-        analyzerBuildLane.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(analyzerBuildLane).ShouldBeFalse();
         analyzerBuildLane.ShouldNotContain("\n        if:");
 
         string analyzerBuildEvidence = ExtractNamedStep(
@@ -320,7 +320,7 @@ public sealed class CiGovernanceTests {
             "--expected-test Hexalith.FrontComposer.Shell.Tests.Governance.AnalyzerPolicyGovernanceTests.AnalyzerPolicy_ActivatedReleaseBuild_MatchesForcedRecommendedCandidate");
         analyzerBuildEvidence.ShouldContain(
             "--expected-test Hexalith.FrontComposer.Shell.Tests.Governance.AnalyzerPolicyGovernanceTests.AnalyzerPolicy_Story1122RecordedProjects_RemainRecommendedClean");
-        analyzerBuildEvidence.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(analyzerBuildEvidence).ShouldBeFalse();
         analyzerBuildEvidence.ShouldNotContain("\n        if:");
 
         // Pin the executable MTP argument pairs in the orchestrator's dotnet-test
@@ -333,7 +333,7 @@ public sealed class CiGovernanceTests {
         orchestrator.ShouldNotContain("\"--logger\",");
 
         string performanceLane = ExtractNamedStep(quality, "Gate 3c: Performance bench (Performance lane)");
-        performanceLane.ShouldContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.HasTruthyContinueOnError(performanceLane).ShouldBeTrue();
         performanceLane.ShouldContain("--filter-trait \"Category=Performance\"");
         performanceLane.ShouldContain("--ignore-exit-code 8");
         performanceLane.ShouldContain("--results-directory ./TestResults/performance --report-xunit-trx");
@@ -353,7 +353,7 @@ public sealed class CiGovernanceTests {
         string ci = File.ReadAllText(Path.Combine(root, ".github/workflows/quality.yml"));
 
         string quarantineLane = ExtractNamedStep(ci, "Gate 3d: Quarantined tests (warning-only)");
-        quarantineLane.ShouldContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.HasTruthyContinueOnError(quarantineLane).ShouldBeTrue();
         quarantineLane.ShouldContain("--filter-trait \"Category=Quarantined\"");
         quarantineLane.ShouldContain("--ignore-exit-code 8");
         quarantineLane.ShouldContain("--results-directory ./TestResults/quarantine --report-xunit-trx");
@@ -374,10 +374,10 @@ public sealed class CiGovernanceTests {
 
         string defaultLane = ExtractNamedStep(quality, "Gate 3a: Unit + bUnit (default lane)");
         defaultLane.ShouldContain("--filter-not-trait \"Category=NightlyProperty\"");
-        defaultLane.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(defaultLane).ShouldBeFalse();
 
         string nightlyPropertyLane = ExtractNamedStep(quality, "Gate 3e: Nightly property tests (NightlyProperty lane)");
-        nightlyPropertyLane.ShouldContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.HasTruthyContinueOnError(nightlyPropertyLane).ShouldBeTrue();
         nightlyPropertyLane.ShouldContain("DiffEngine_Disabled: true");
         nightlyPropertyLane.ShouldContain("--configuration Release --no-build");
         nightlyPropertyLane.ShouldContain("--filter-trait \"Category=NightlyProperty\"");
@@ -409,7 +409,7 @@ public sealed class CiGovernanceTests {
         governanceLane.ShouldContain("--filter-trait \"Category=Governance\"");
         governanceLane.ShouldContain("--filter-not-trait \"Category=GovernanceBuild\"");
         governanceLane.ShouldContain("--results-directory ./TestResults/governance --report-xunit-trx");
-        governanceLane.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(governanceLane).ShouldBeFalse();
         governanceLane.ShouldNotContain("\n        if:");
 
         string governanceEvidence = ExtractNamedStep(buildJob, "Gate 2b: Verify Governance MTP evidence");
@@ -417,12 +417,12 @@ public sealed class CiGovernanceTests {
         governanceEvidence.ShouldContain("--results-dir ./TestResults/governance");
         governanceEvidence.ShouldContain("--minimum-trx-files 1");
         governanceEvidence.ShouldContain("--require-tests");
-        governanceEvidence.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(governanceEvidence).ShouldBeFalse();
         governanceEvidence.ShouldNotContain("\n        if:");
 
         string analyzerBuildLane = ExtractNamedStep(buildJob, "Gate 2b: Analyzer governance build proofs");
         analyzerBuildLane.ShouldContain("--filter-trait \"Category=GovernanceBuild\"");
-        analyzerBuildLane.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(analyzerBuildLane).ShouldBeFalse();
         analyzerBuildLane.ShouldNotContain("\n        if:");
 
         string defaultLane = ExtractNamedStep(buildJob, "Gate 3a: Unit + bUnit (default lane)");
@@ -432,7 +432,7 @@ public sealed class CiGovernanceTests {
         defaultLane.ShouldContain("--results-directory ./TestResults/default");
         defaultLane.ShouldContain("--no-artifact-post-processing");
         defaultLane.ShouldNotContain("--ignore-exit-code");
-        defaultLane.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(defaultLane).ShouldBeFalse();
         defaultLane.ShouldNotContain("\n        if:");
 
         string defaultEvidence = ExtractNamedStep(buildJob, "Gate 3a: Verify default MTP evidence");
@@ -442,7 +442,7 @@ public sealed class CiGovernanceTests {
         defaultEvidence.ShouldContain("--require-distinct-modules");
         defaultEvidence.ShouldContain("--coverage-dir ./TestResults/default");
         defaultEvidence.ShouldContain("--expected-coverage-files 7");
-        defaultEvidence.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(defaultEvidence).ShouldBeFalse();
         defaultEvidence.ShouldNotContain("\n        if:");
 
         buildJob.IndexOf("Gate 2b: Infrastructure governance and telemetry contracts", StringComparison.Ordinal)
@@ -462,7 +462,7 @@ public sealed class CiGovernanceTests {
         string pactLane = ExtractNamedStep(quality, "Gate 2c: Contract pacts");
         pactLane.ShouldContain("--filter-trait \"Category=Contract\"");
         pactLane.ShouldContain("--report-xunit-trx-filename test-results-contract.trx");
-        pactLane.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(pactLane).ShouldBeFalse();
 
         // EventStore-owned provider verification over real loopback TCP. Proof is the step's exit
         // code plus the uploaded CI report; nothing is written to a committed evidence folder.
@@ -477,19 +477,19 @@ public sealed class CiGovernanceTests {
         providerLane.ShouldContain("--report-output \"$GITHUB_WORKSPACE/artifacts/contracts/provider-verification.json\"");
         providerLane.ShouldContain("test -s \"$GITHUB_WORKSPACE/artifacts/contracts/provider-verification.json\"");
         providerLane.ShouldNotContain("evidence/");
-        providerLane.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(providerLane).ShouldBeFalse();
         providerLane.ShouldNotContain("\n        if:");
 
         string artifactLane = ExtractNamedStep(quality, "Gate 2c: Validate contract artifacts");
         artifactLane.ShouldContain("shell: pwsh");
         // The switch makes the validator redaction-scan the provider report before it is uploaded.
         artifactLane.TrimEnd().ShouldEndWith("run: ./eng/validate-contract-artifacts.ps1 -RequireProviderVerification");
-        artifactLane.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(artifactLane).ShouldBeFalse();
 
         string stalePactGuard = ExtractNamedStep(quality, "Gate 2c: Fail on stale pact diff");
         stalePactGuard.ShouldContain("git diff --exit-code -- tests/Hexalith.FrontComposer.Shell.Tests/Pact");
         stalePactGuard.ShouldContain("exit 1");
-        stalePactGuard.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(stalePactGuard).ShouldBeFalse();
 
         int[] order = [
             quality.IndexOf(pactLane, StringComparison.Ordinal),
@@ -533,7 +533,7 @@ public sealed class CiGovernanceTests {
         job.ShouldContain("submodules: false");
         job.ShouldContain("git -c submodule.recurse=false submodule update --init references/Hexalith.Builds");
         job.ShouldNotContain("--recursive");
-        job.ShouldNotContain("continue-on-error:");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(job).ShouldBeFalse();
         ExtractNamedStep(job, "Install pinned Playwright workspace").ShouldContain("npm ci");
         // Some specs launch another engine explicitly, so each job still installs every pinned browser.
         ExtractNamedStep(job, "Install all pinned Playwright browsers").ShouldContain("npx playwright install --with-deps chromium firefox webkit");
@@ -581,7 +581,7 @@ public sealed class CiGovernanceTests {
         conditionStart.ShouldBeGreaterThanOrEqualTo(0);
         string unconditionalJob = job.Remove(job.IndexOf(upload, StringComparison.Ordinal) + conditionStart, uploadCondition.Length);
         Regex.IsMatch(unconditionalJob, @"^[ \t]*if[ \t]*:", RegexOptions.Multiline).ShouldBeFalse();
-        job.ShouldNotContain("continue-on-error:");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(job).ShouldBeFalse();
         job.ShouldContain("git -c submodule.recurse=false submodule update --init references/Hexalith.Builds");
         job.ShouldNotContain("--recursive");
         string build = ExtractNamedStep(job, "Build Debug Shell tests");
@@ -652,7 +652,7 @@ public sealed class CiGovernanceTests {
             ? a11yJobBodyStart + nextJob.Index
             : quality.Length;
         string a11yJob = quality[a11yJobStart..a11yJobEnd];
-        a11yJob.ShouldNotContain("continue-on-error:");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(a11yJob).ShouldBeFalse();
 
         // Follow-up review (2026-09-02): a job-level `if:` skips every step below while each
         // step-scoped assertion still passes, so the job header itself must stay unconditional.
@@ -670,13 +670,13 @@ public sealed class CiGovernanceTests {
 
         string a11yStep = ExtractNamedStep(a11yJob, "Run accessibility, keyboard, media, zoom, and visual specimen gate");
         a11yStep.ShouldContain("npm run test:a11y");
-        a11yStep.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(a11yStep).ShouldBeFalse();
 
         string legacyInstallStep = ExtractNamedStep(a11yJob, "Install legacy Story 2.2 Playwright dependencies");
         legacyInstallStep.ShouldContain("id: legacy_deps");
         legacyInstallStep.ShouldContain("working-directory: tests/Hexalith.FrontComposer.Shell.Tests/EndToEnd");
         legacyInstallStep.ShouldContain("run: npm ci");
-        legacyInstallStep.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(legacyInstallStep).ShouldBeFalse();
 
         string legacyResultContractStep = ExtractNamedStep(a11yJob, "Run legacy Story 2.2 result-contract tests");
         legacyResultContractStep.ShouldContain("id: legacy_contract");
@@ -688,7 +688,7 @@ public sealed class CiGovernanceTests {
         legacyChromiumStep.ShouldContain("working-directory: tests/Hexalith.FrontComposer.Shell.Tests/EndToEnd");
         legacyChromiumStep.ShouldContain("run: npx playwright install --with-deps chromium");
         foreach (string blockingLegacyStep in new[] { legacyResultContractStep, legacyChromiumStep }) {
-            blockingLegacyStep.ShouldNotContain("continue-on-error: true");
+            WorkflowContinueOnErrorMatcher.MayContinueOnError(blockingLegacyStep).ShouldBeFalse();
             Regex.IsMatch(
                     blockingLegacyStep,
                     @"^[ \t]*if[ \t]*:",
@@ -705,7 +705,7 @@ public sealed class CiGovernanceTests {
         legacyBrowserStep.ShouldContain("steps.legacy_contract.outcome == 'success'");
         legacyBrowserStep.ShouldContain("steps.legacy_chromium.outcome == 'success'");
         legacyBrowserStep.ShouldContain("steps.counter_build.outcome == 'success'");
-        legacyBrowserStep.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(legacyBrowserStep).ShouldBeFalse();
         string counterBuildStep = ExtractNamedStep(a11yJob, "Build Counter specimen host");
         counterBuildStep.ShouldContain("id: counter_build");
         a11yJob.IndexOf(legacyInstallStep, StringComparison.Ordinal)
@@ -730,7 +730,7 @@ public sealed class CiGovernanceTests {
         settingsPersistenceStep.ShouldContain(
             "- name: Run settings-persistence storage-key regression (browserless)");
         settingsPersistenceStep.ShouldContain("working-directory: tests/e2e");
-        settingsPersistenceStep.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(settingsPersistenceStep).ShouldBeFalse();
         Regex.IsMatch(
                 settingsPersistenceStep,
                 @"^[ \t]*if[ \t]*:",
@@ -782,7 +782,7 @@ public sealed class CiGovernanceTests {
             "Validate visual baseline governance",
             "Validate accessibility artifacts",
         }) {
-            ExtractNamedStep(a11yJob, stepName).ShouldNotContain("continue-on-error: true");
+            WorkflowContinueOnErrorMatcher.MayContinueOnError(ExtractNamedStep(a11yJob, stepName)).ShouldBeFalse();
         }
     }
 
@@ -980,7 +980,7 @@ public sealed class CiGovernanceTests {
         governanceEvidence.ShouldContain("--results-dir ./TestResults/governance");
         governanceEvidence.ShouldContain("--minimum-trx-files 1");
         governanceEvidence.ShouldContain("--require-tests");
-        governanceEvidence.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(governanceEvidence).ShouldBeFalse();
 
         string analyzerBuildEvidence = ExtractNamedStep(
             quality,
@@ -993,7 +993,7 @@ public sealed class CiGovernanceTests {
             "--expected-test Hexalith.FrontComposer.Shell.Tests.Governance.AnalyzerPolicyGovernanceTests.AnalyzerPolicy_ActivatedReleaseBuild_MatchesForcedRecommendedCandidate");
         analyzerBuildEvidence.ShouldContain(
             "--expected-test Hexalith.FrontComposer.Shell.Tests.Governance.AnalyzerPolicyGovernanceTests.AnalyzerPolicy_Story1122RecordedProjects_RemainRecommendedClean");
-        analyzerBuildEvidence.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(analyzerBuildEvidence).ShouldBeFalse();
 
         string defaultEvidence = ExtractNamedStep(quality, "Gate 3a: Verify default MTP evidence");
         defaultEvidence.ShouldContain("--results-dir ./TestResults/default");
@@ -1002,7 +1002,7 @@ public sealed class CiGovernanceTests {
         defaultEvidence.ShouldContain("--require-distinct-modules");
         defaultEvidence.ShouldContain("--coverage-dir ./TestResults/default");
         defaultEvidence.ShouldContain("--expected-coverage-files 7");
-        defaultEvidence.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(defaultEvidence).ShouldBeFalse();
 
         string trxUpload = ExtractNamedStep(quality, "Upload test results");
         trxUpload.ShouldContain("if: always()");
@@ -1029,13 +1029,13 @@ public sealed class CiGovernanceTests {
 
         string docsGate = ExtractNamedStep(quality, "Gate 2d: Docs Validation");
         docsGate.ShouldContain("./eng/validate-docs.ps1");
-        docsGate.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(docsGate).ShouldBeFalse();
         docsGate.ShouldNotContain("-SkipDocFx");
         docsGate.ShouldNotContain("if:");
 
         string tools = ExtractNamedStep(quality, "Restore local .NET tools");
         tools.ShouldContain("run: dotnet tool restore");
-        tools.ShouldNotContain("continue-on-error:");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(tools).ShouldBeFalse();
         tools.ShouldNotContain("if:");
         quality.IndexOf("- name: Restore local .NET tools", StringComparison.Ordinal)
             .ShouldBeLessThan(quality.IndexOf("- name: 'Gate 2b: Infrastructure governance and telemetry contracts'", StringComparison.Ordinal));
@@ -1978,17 +1978,17 @@ public sealed class CiGovernanceTests {
         workflow.ShouldNotContain("--provider-results");
 
         string budgetStep = ExtractNamedStep(workflow, "Check monthly LLM budget before provider spend");
-        budgetStep.ShouldContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.HasTruthyContinueOnError(budgetStep).ShouldBeTrue();
         budgetStep.ShouldContain("--budget .github/benchmark-budget.json");
 
         string runBenchmarkStep = ExtractNamedStep(workflow, "Run 20-prompt LLM benchmark gate");
-        runBenchmarkStep.ShouldContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.HasTruthyContinueOnError(runBenchmarkStep).ShouldBeTrue();
         runBenchmarkStep.ShouldContain("eng/llm_benchmark.py run-benchmark");
         runBenchmarkStep.ShouldNotContain("--provider-results");
 
         string requireSummaryStep = ExtractNamedStep(workflow, "Require benchmark run-summary artifact");
         requireSummaryStep.ShouldContain("test -f artifacts/benchmark/run-summary.json");
-        requireSummaryStep.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(requireSummaryStep).ShouldBeFalse();
 
         string budget = Path.Combine(Path.GetTempPath(), $"fc-budget-{Guid.NewGuid():N}.json");
         string output = Path.Combine(Path.GetTempPath(), $"fc-benchmark-run-{Guid.NewGuid():N}.json");
@@ -2088,7 +2088,7 @@ public sealed class CiGovernanceTests {
         gate1.ShouldContain(restoreCommand);
         gate1.ShouldContain(buildCommand);
         gate1.ShouldNotContain("if:");
-        gate1.ShouldNotContain("continue-on-error");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(gate1).ShouldBeFalse();
 
         workflow.IndexOf("Gate 1: Contracts Build (netstandard2.0)", StringComparison.Ordinal)
             .ShouldBeLessThan(workflow.IndexOf("Gate 2: Solution Build", StringComparison.Ordinal));
@@ -2199,7 +2199,7 @@ public sealed class CiGovernanceTests {
         resolveStep.ShouldContain("FC_PACKAGE_VALIDATION_BASELINE=");
         resolveStep.ShouldContain("GITHUB_ENV");
         resolveStep.ShouldNotContain("if:");
-        resolveStep.ShouldNotContain("continue-on-error");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(resolveStep).ShouldBeFalse();
 
         int resolveIndex = buildJob.IndexOf("Resolve package-validation baseline", StringComparison.Ordinal);
         resolveIndex.ShouldBeGreaterThanOrEqualTo(0);
@@ -2685,7 +2685,7 @@ public sealed class CiGovernanceTests {
         libraryGate.ShouldContain("-p:EnableFrontComposerPackageValidation=true");
         libraryGate.ShouldContain("-p:FrontComposerPackageValidationBaselineVersion=\"$FC_PACKAGE_VALIDATION_BASELINE\"");
         libraryGate.ShouldContain("-p:FrontComposerPackageValidationSkipBaseline=false");
-        libraryGate.ShouldNotContain("continue-on-error");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(libraryGate).ShouldBeFalse();
 
         // ApiCompat's CP0003 assembly-identity rule rejects the solution build's default 1.0.0.0
         // assembly version against the published baseline. The candidate follows the current
@@ -3408,7 +3408,7 @@ public sealed class CiGovernanceTests {
         workflow.ShouldNotContain("workflow_dispatch:");
         workflow.ShouldNotContain("RELEASE_DRY_RUN");
         workflow.ShouldNotContain("|| true");
-        workflow.ShouldNotContain("continue-on-error: true");
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(workflow).ShouldBeFalse();
 
         // Fail-closed forensic artifact upload + root-only submodule init (also enforced
         // by Workflows_UseRootLevelSubmodulesOnly).

@@ -7119,7 +7119,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-
 location: CiGovernanceTests
 source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
 reason: summary: Gate 2b / CI advisory pins match only the literal `continue-on-error: true` spelling. evidence: `CiGovernanceTests` repo-wide pattern; alternate YAML booleans (`True`, `yes`, `on`, compacted form) would keep the new step-scoped fact green. Pre-existing pin style. Reopen trigger: pins normalize YAML boolean forms, or the workflow schema forbids non-canonical spellings.
-status: open
+status: done 2026-12-08
+resolution: Added `WorkflowContinueOnErrorMatcher` (`tests/Hexalith.FrontComposer.Shell.Tests/Governance/WorkflowContinueOnErrorMatcher.cs`) with fail-closed `MayContinueOnError` and normalized `HasTruthyContinueOnError` helpers handling alternate YAML booleans (`true`/`True`/`TRUE`/`yes`/`Yes`/`YES`/`y`/`Y`/`on`/`On`/`ON`), compacted and spaced separators, quoted keys/values, inline comments, list-item prefixes, multiline/block scalars, and GitHub Actions expressions while ignoring YAML comments and script bodies; replaced all 45 literal `continue-on-error` assertions in `CiGovernanceTests.cs` with the normalized matcher; added 49 unit tests in `WorkflowContinueOnErrorMatcherTests.cs` (49/49 passed; `CiGovernanceTests` 119/121 passed with only the 2 pre-existing unrelated failures `AppHostReleaseEventStoreAspireVersionMatchesBuildsCatalog` and `E2EGovernanceAndStoryTenFourBoundariesRemainExplicit`; Release build 0 warnings/0 errors).
 
 ### DW-1731: Archived
 
