@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Claims;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -1946,6 +1948,496 @@ public sealed class CommandLifecycleTests {
         }
     }
 
+    [Fact]
+    public async Task ReadAsyncHiddenAndUnknownOutcomesShareExactShapeAndByteLengthParity()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        MutablePolicyGate policyGate = new() { Allow = true };
+        MutableTenantToolGate tenantGate = new() { Visible = true };
+        Func<FrontComposerMcpAgentContext> currentContext = () => OwnerContext;
+        Hexalith.FrontComposer.Contracts.Schema.SchemaFingerprint? clientFingerprint = null;
+        IFrontComposerMcpAgentContextAccessor accessor = Substitute.For<IFrontComposerMcpAgentContextAccessor>();
+        _ = accessor.GetContext().Returns(_ => currentContext());
+        _ = accessor.ClientFingerprintHint.Returns(_ => clientFingerprint);
+
+        FrontComposerMcpCommandInvoker invoker = Build(
+            out LifecycleAwareCommandService service,
+            out ServiceProvider provider,
+            policyGate: policyGate,
+            tenantGate: tenantGate,
+            ulidFactory: new CounterUlidFactory(),
+            configureOptions: options =>
+            {
+                options.MaxRetainedTerminalLifecycleEntries = 1;
+                options.MaxActiveLifecycleEntries = 4;
+            },
+            accessor: accessor);
+        using (provider)
+        {
+            service.CompleteSynchronously = true;
+            FrontComposerMcpResult evictedAck = await invoker.InvokeAsync(
+                "Billing.PayInvoiceCommand.Execute",
+                Args("""{"Amount":942971}"""),
+                cancellationToken);
+            evictedAck.IsError.ShouldBeFalse();
+            string evictedCorrelationId = evictedAck.StructuredContent!["correlationId"]!.GetValue<string>();
+            string evictedMessageId = evictedAck.StructuredContent!["messageId"]!.GetValue<string>();
+
+            // A second terminal command evicts the first terminal entry (MaxRetainedTerminalLifecycleEntries = 1).
+            FrontComposerMcpResult retainedAck = await invoker.InvokeAsync(
+                "Billing.PayInvoiceCommand.Execute",
+                Args("""{"Amount":942971}"""),
+                cancellationToken);
+            retainedAck.IsError.ShouldBeFalse();
+            string activeCorrelationId = retainedAck.StructuredContent!["correlationId"]!.GetValue<string>();
+            string activeMessageId = retainedAck.StructuredContent!["messageId"]!.GetValue<string>();
+
+            FrontComposerMcpLifecycleTracker tracker = provider.GetRequiredService<FrontComposerMcpLifecycleTracker>();
+            FrontComposerMcpResult baseline = await tracker.ReadAsync(
+                Args($$"""{"correlationId":"{{NeverIssuedHandle}}"}"""),
+                cancellationToken);
+            string baselineJson = baseline.StructuredContent!.ToJsonString();
+            int baselineStructuredBytes = Encoding.UTF8.GetByteCount(baselineJson);
+            string baselineEnvelope = Serialize(baseline);
+            byte[] baselineProtocolBytes = JsonSerializer.SerializeToUtf8Bytes(
+                FrontComposerMcpProtocolMapper.ToCallToolResult(baseline));
+            string[] expectedHiddenKeys = ["category", "docsCode", "suggestion", "visibleTools"];
+
+            baseline.IsError.ShouldBeTrue();
+            baseline.Category.ShouldBe(FrontComposerMcpFailureCategory.UnknownTool);
+            baseline.Text.ShouldBe("Request failed.");
+            SortedKeys(baseline.StructuredContent!).ShouldBe(expectedHiddenKeys);
+            baselineStructuredBytes.ShouldBeGreaterThan(0);
+            baselineStructuredBytes.ShouldBeLessThanOrEqualTo(128);
+
+            List<(string Scenario, FrontComposerMcpResult Result)> outcomes =
+            [
+                ("unknown-message-id", await tracker.ReadAsync(Args($$"""{"messageId":"{{NeverIssuedHandle}}"}"""), cancellationToken)),
+                ("evicted-correlation-id", await tracker.ReadAsync(Args($$"""{"correlationId":"{{evictedCorrelationId}}"}"""), cancellationToken)),
+                ("evicted-message-id", await tracker.ReadAsync(Args($$"""{"messageId":"{{evictedMessageId}}"}"""), cancellationToken)),
+                ("malformed-empty", await tracker.ReadAsync(Args("""{"correlationId":""}"""), cancellationToken)),
+                ("malformed-lowercase", await tracker.ReadAsync(Args($$"""{"correlationId":"{{activeCorrelationId.ToLowerInvariant()}}"}"""), cancellationToken)),
+                ("malformed-unicode-confusable", await tracker.ReadAsync(Args($$"""{"correlationId":"０{{activeCorrelationId}}"}"""), cancellationToken)),
+                ("malformed-path-traversal", await tracker.ReadAsync(Args($$"""{"correlationId":"../{{activeCorrelationId}}"}"""), cancellationToken)),
+                ("malformed-oversized", await tracker.ReadAsync(Args($$"""{"correlationId":"{{new string('A', 1024)}}"}"""), cancellationToken)),
+                ("malformed-both-keys", await tracker.ReadAsync(Args($$"""{"correlationId":"{{activeCorrelationId}}","messageId":"{{activeMessageId}}"}"""), cancellationToken)),
+                ("malformed-missing-key", await tracker.ReadAsync(Args("""{}"""), cancellationToken)),
+                ("malformed-non-string", await tracker.ReadAsync(Args("""{"correlationId":123}"""), cancellationToken)),
+            ];
+
+            // Cross-tenant and cross-user reads against an existing retained handle.
+            foreach ((string label, FrontComposerMcpAgentContext foreign) in new (string, FrontComposerMcpAgentContext)[]
+            {
+                ("cross-tenant-same-user", AgentContext("tenant-b", "agent-a")),
+                ("cross-tenant-other-user", AgentContext("tenant-b", "agent-b")),
+                ("cross-tenant-case-variant", AgentContext("TENANT-A", "agent-a")),
+                ("cross-user-same-tenant", AgentContext("tenant-a", "agent-b")),
+                ("unauthenticated-reader", new FrontComposerMcpAgentContext("tenant-a", "agent-a", new ClaimsPrincipal(new ClaimsIdentity()))),
+                ("blank-tenant-reader", AgentContext(" ", "agent-a")),
+            })
+            {
+                currentContext = () => foreign;
+                outcomes.Add((label + "-correlation", await tracker.ReadAsync(Args($$"""{"correlationId":"{{activeCorrelationId}}"}"""), cancellationToken)));
+                outcomes.Add((label + "-message", await tracker.ReadAsync(Args($$"""{"messageId":"{{activeMessageId}}"}"""), cancellationToken)));
+            }
+
+            currentContext = () => throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.AuthFailed);
+            outcomes.Add(("auth-failed-reader", await tracker.ReadAsync(Args($$"""{"correlationId":"{{activeCorrelationId}}"}"""), cancellationToken)));
+            currentContext = () => OwnerContext;
+
+            // Policy loss on existing owned handle.
+            policyGate.Allow = false;
+            outcomes.Add(("policy-hidden", await tracker.ReadAsync(Args($$"""{"correlationId":"{{activeCorrelationId}}"}"""), cancellationToken)));
+            policyGate.Allow = true;
+
+            // Tenant gate returning false and throwing secret error text on existing owned handle.
+            tenantGate.Visible = false;
+            outcomes.Add(("tenant-hidden", await tracker.ReadAsync(Args($$"""{"correlationId":"{{activeCorrelationId}}"}"""), cancellationToken)));
+            tenantGate.Visible = true;
+            tenantGate.ThrowSecretError = true;
+            outcomes.Add(("tenant-gate-throwing", await tracker.ReadAsync(Args($$"""{"correlationId":"{{activeCorrelationId}}"}"""), cancellationToken)));
+            tenantGate.ThrowSecretError = false;
+
+            // Schema refusal on existing owned handle.
+            clientFingerprint = new Hexalith.FrontComposer.Contracts.Schema.SchemaFingerprint("unsupported-algo", "deadbeef");
+            outcomes.Add(("schema-refused", await tracker.ReadAsync(Args($$"""{"correlationId":"{{activeCorrelationId}}"}"""), cancellationToken)));
+            clientFingerprint = null;
+
+            string[] forbiddenSecrets =
+            [
+                evictedCorrelationId,
+                evictedMessageId,
+                activeCorrelationId,
+                activeMessageId,
+                NeverIssuedHandle,
+                "tenant-a",
+                "tenant-b",
+                "agent-a",
+                "agent-b",
+                "LifecyclePolicy",
+                "942971",
+                "tenant-gate-secret-error",
+                "unsupported-algo",
+            ];
+
+            foreach ((string scenario, FrontComposerMcpResult result) in outcomes)
+            {
+                result.IsError.ShouldBeTrue(scenario);
+                result.Category.ShouldBe(FrontComposerMcpFailureCategory.UnknownTool, scenario);
+                result.Text.ShouldBe("Request failed.", scenario);
+                JsonObject content = result.StructuredContent.ShouldNotBeNull(scenario);
+                SortedKeys(content).ShouldBe(expectedHiddenKeys, customMessage: scenario);
+                string json = content.ToJsonString();
+                json.ShouldBe(baselineJson, scenario);
+                Encoding.UTF8.GetByteCount(json).ShouldBe(baselineStructuredBytes, scenario);
+                Serialize(result).ShouldBe(baselineEnvelope, scenario);
+                byte[] protocolBytes = JsonSerializer.SerializeToUtf8Bytes(
+                    FrontComposerMcpProtocolMapper.ToCallToolResult(result));
+                protocolBytes.Length.ShouldBe(baselineProtocolBytes.Length, scenario);
+                protocolBytes.ShouldBe(baselineProtocolBytes, scenario);
+
+                string wireText = Encoding.UTF8.GetString(protocolBytes);
+                foreach (string secret in forbiddenSecrets)
+                {
+                    wireText.ShouldNotContain(secret, Case.Insensitive, $"{scenario} leaked {secret}");
+                }
+            }
+
+            // Non-vacuity: the owner still reads the retained handle after restoring visibility.
+            FrontComposerMcpResult ownerResult = await tracker.ReadAsync(
+                Args($$"""{"correlationId":"{{activeCorrelationId}}"}"""),
+                cancellationToken);
+            ownerResult.IsError.ShouldBeFalse();
+            ownerResult.StructuredContent!["correlationId"]!.GetValue<string>().ShouldBe(activeCorrelationId);
+        }
+    }
+
+    [Fact]
+    public async Task ReadAsyncSizeClassBoundsHoldAcrossHiddenInProgressAndTerminalOutcomes()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        const int historyCap = 4;
+        const int minRetryAfterMs = 100;
+        const int maxRetryAfterMs = 500;
+        const int maxLongPollMs = 1_000;
+        const int maxInProgressMs = 50;
+        string oversizedTitle = "Invoice\u0001\t   " + new string('X', 2_048);
+
+        void ConfigureLifecycleOptions(FrontComposerMcpOptions options)
+        {
+            options.MaxLifecycleTransitionHistory = historyCap;
+            options.MinLifecycleRetryAfterMs = minRetryAfterMs;
+            options.MaxLifecycleRetryAfterMs = maxRetryAfterMs;
+            options.DefaultLifecycleRetryAfterMs = 250;
+            options.MaxLifecycleLongPollMs = maxLongPollMs;
+            options.MaxLifecycleInProgressMs = maxInProgressMs;
+            options.MaxActiveLifecycleEntries = 2;
+            options.MaxRetainedTerminalLifecycleEntries = 4;
+        }
+
+        string[] expectedHiddenKeys = ["category", "docsCode", "suggestion", "visibleTools"];
+        string[] expectedInProgressKeys =
+        [
+            "correlationId",
+            "historyTruncated",
+            "messageId",
+            "retry",
+            "state",
+            "terminal",
+            "transitions",
+        ];
+        string[] expectedTerminalKeys =
+        [
+            "correlationId",
+            "historyTruncated",
+            "messageId",
+            "outcome",
+            "retry",
+            "state",
+            "terminal",
+            "transitions",
+        ];
+
+        // 1. Hidden/unknown baseline + in-progress (minimal and history-saturated under heavy churn).
+        int hiddenStructuredBytes;
+        int hiddenProtocolBytes;
+        int inProgressMinimalBytes;
+        int inProgressSaturatedFirstBytes;
+        int inProgressSaturatedAfterMoreChurnBytes;
+        {
+            FakeTimeProvider time = new(DateTimeOffset.Parse("2026-05-03T00:00:00Z", CultureInfo.InvariantCulture));
+            FrontComposerMcpCommandInvoker invoker = Build(
+                out LifecycleAwareCommandService service,
+                out ServiceProvider provider,
+                configureOptions: ConfigureLifecycleOptions,
+                timeProvider: time);
+            using (provider)
+            {
+                service.CompleteSynchronously = false;
+                service.RetryAfter = TimeSpan.FromHours(1); // Must clamp to maxRetryAfterMs (500).
+                (await invoker.InvokeAsync("Billing.PayInvoiceCommand.Execute", Args("""{"Amount":942971}"""), cancellationToken))
+                    .IsError.ShouldBeFalse();
+                FrontComposerMcpLifecycleTracker tracker = provider.GetRequiredService<FrontComposerMcpLifecycleTracker>();
+
+                FrontComposerMcpResult hidden = await tracker.ReadAsync(
+                    Args($$"""{"correlationId":"{{NeverIssuedHandle}}"}"""),
+                    cancellationToken);
+                hidden.IsError.ShouldBeTrue();
+                hidden.Category.ShouldBe(FrontComposerMcpFailureCategory.UnknownTool);
+                SortedKeys(hidden.StructuredContent!).ShouldBe(expectedHiddenKeys);
+                hiddenStructuredBytes = Utf8ByteCount(hidden.StructuredContent!);
+                hiddenProtocolBytes = ProtocolUtf8ByteCount(hidden);
+                hiddenStructuredBytes.ShouldBeLessThanOrEqualTo(128);
+                hiddenProtocolBytes.ShouldBeLessThanOrEqualTo(256);
+
+                FrontComposerMcpResult inProgressMinimal = await tracker.ReadAsync(
+                    Args($$"""{"correlationId":"{{CorrelationId}}"}"""),
+                    cancellationToken);
+                AssertSnapshotEnvelope(
+                    inProgressMinimal,
+                    expectedInProgressKeys,
+                    expectedTerminal: false,
+                    expectedRetryAfterMs: maxRetryAfterMs,
+                    expectedMaxLongPollMs: maxLongPollMs,
+                    historyCap: historyCap);
+                inProgressMinimal.StructuredContent!["transitions"]!.AsArray().Count.ShouldBe(2);
+                inProgressMinimal.StructuredContent!["historyTruncated"]!.GetValue<bool>().ShouldBeFalse();
+                inProgressMinimalBytes = Utf8ByteCount(inProgressMinimal.StructuredContent!);
+
+                // Churn 40 non-terminal transitions to saturate history and verify byte size stays bounded.
+                for (int i = 0; i < 40; i++)
+                {
+                    RecordObserved(
+                        provider,
+                        i % 2 == 0 ? CommandLifecycleState.Degraded : CommandLifecycleState.Syncing,
+                        MessageId);
+                }
+
+                FrontComposerMcpResult saturatedFirst = await tracker.ReadAsync(
+                    Args($$"""{"correlationId":"{{CorrelationId}}"}"""),
+                    cancellationToken);
+                AssertSnapshotEnvelope(
+                    saturatedFirst,
+                    expectedInProgressKeys,
+                    expectedTerminal: false,
+                    expectedRetryAfterMs: maxRetryAfterMs,
+                    expectedMaxLongPollMs: maxLongPollMs,
+                    historyCap: historyCap);
+                saturatedFirst.StructuredContent!["transitions"]!.AsArray().Count.ShouldBe(historyCap);
+                saturatedFirst.StructuredContent!["historyTruncated"]!.GetValue<bool>().ShouldBeTrue();
+                inProgressSaturatedFirstBytes = Utf8ByteCount(saturatedFirst.StructuredContent!);
+
+                // Churn 40 more transitions: serialized byte size must remain bounded at the history cap.
+                for (int i = 0; i < 40; i++)
+                {
+                    RecordObserved(
+                        provider,
+                        i % 2 == 0 ? CommandLifecycleState.Syncing : CommandLifecycleState.Degraded,
+                        MessageId);
+                }
+
+                FrontComposerMcpResult saturatedLater = await tracker.ReadAsync(
+                    Args($$"""{"correlationId":"{{CorrelationId}}"}"""),
+                    cancellationToken);
+                AssertSnapshotEnvelope(
+                    saturatedLater,
+                    expectedInProgressKeys,
+                    expectedTerminal: false,
+                    expectedRetryAfterMs: maxRetryAfterMs,
+                    expectedMaxLongPollMs: maxLongPollMs,
+                    historyCap: historyCap);
+                saturatedLater.StructuredContent!["transitions"]!.AsArray().Count.ShouldBe(historyCap);
+                saturatedLater.StructuredContent!["historyTruncated"]!.GetValue<bool>().ShouldBeTrue();
+                inProgressSaturatedAfterMoreChurnBytes = Utf8ByteCount(saturatedLater.StructuredContent!);
+
+                inProgressSaturatedFirstBytes.ShouldBeLessThanOrEqualTo(1_024);
+                inProgressSaturatedAfterMoreChurnBytes.ShouldBeLessThanOrEqualTo(1_024);
+                Math.Abs(inProgressSaturatedAfterMoreChurnBytes - inProgressSaturatedFirstBytes).ShouldBeLessThanOrEqualTo(32);
+                ProtocolUtf8ByteCount(saturatedLater).ShouldBeLessThanOrEqualTo(1_280);
+            }
+        }
+
+        // 2. Every terminal lifecycle outcome class (including oversized descriptor title and synthetic terminals).
+        async Task<(string Name, FrontComposerMcpResult Result)> CaptureTerminalAsync(
+            string name,
+            Action<ServiceProvider, FakeTimeProvider> driveTerminal,
+            string? commandTitle = null)
+        {
+            FakeTimeProvider time = new(DateTimeOffset.Parse("2026-05-03T00:00:00Z", CultureInfo.InvariantCulture));
+            FrontComposerMcpCommandInvoker invoker = Build(
+                out LifecycleAwareCommandService service,
+                out ServiceProvider provider,
+                configureOptions: ConfigureLifecycleOptions,
+                timeProvider: time,
+                commandTitle: commandTitle);
+            using (provider)
+            {
+                service.CompleteSynchronously = false;
+                service.RetryAfter = TimeSpan.FromHours(1);
+                (await invoker.InvokeAsync("Billing.PayInvoiceCommand.Execute", Args("""{"Amount":942971}"""), cancellationToken)
+                    .ConfigureAwait(false))
+                    .IsError.ShouldBeFalse();
+                driveTerminal(provider, time);
+                FrontComposerMcpLifecycleTracker tracker = provider.GetRequiredService<FrontComposerMcpLifecycleTracker>();
+                FrontComposerMcpResult result = await tracker.ReadAsync(
+                    Args($$"""{"correlationId":"{{CorrelationId}}"}"""),
+                    cancellationToken).ConfigureAwait(false);
+                return (name, result);
+            }
+        }
+
+        List<(string Name, FrontComposerMcpResult Result)> terminals =
+        [
+            await CaptureTerminalAsync("confirmed", (p, _) => RecordObserved(p, CommandLifecycleState.Confirmed, MessageId)),
+            await CaptureTerminalAsync("idempotent-confirmed-default", (p, _) => RecordObserved(p, CommandLifecycleState.Confirmed, MessageId, idempotencyResolved: true)),
+            await CaptureTerminalAsync(
+                "idempotent-confirmed-oversized-title",
+                (p, _) => RecordObserved(p, CommandLifecycleState.IdempotentConfirmed, MessageId, idempotencyResolved: true),
+                commandTitle: oversizedTitle),
+            await CaptureTerminalAsync("rejected", (p, _) => RecordObserved(p, CommandLifecycleState.Rejected, MessageId)),
+            await CaptureTerminalAsync("timed-out", (_, t) => t.Advance(TimeSpan.FromMilliseconds(maxInProgressMs + 10))),
+            await CaptureTerminalAsync("observed-needs-review", (p, _) => RecordObserved(p, CommandLifecycleState.NeedsReview, MessageId)),
+            await CaptureTerminalAsync("warning", (p, _) => RecordObserved(p, CommandLifecycleState.Warning, MessageId)),
+            await CaptureTerminalAsync("degraded-exhausted", (p, _) => RecordObserved(p, CommandLifecycleState.DegradedExhausted, MessageId)),
+        ];
+
+        // Synthetic needs_review from active-capacity eviction.
+        {
+            FakeTimeProvider time = new(DateTimeOffset.Parse("2026-05-03T00:00:00Z", CultureInfo.InvariantCulture));
+            FrontComposerMcpCommandInvoker invoker = Build(
+                out LifecycleAwareCommandService service,
+                out ServiceProvider provider,
+                ulidFactory: new CounterUlidFactory(),
+                configureOptions: options =>
+                {
+                    ConfigureLifecycleOptions(options);
+                    options.MaxActiveLifecycleEntries = 1;
+                },
+                timeProvider: time);
+            using (provider)
+            {
+                service.CompleteSynchronously = false;
+                service.RetryAfter = TimeSpan.FromHours(1);
+                FrontComposerMcpResult firstAck = await invoker.InvokeAsync(
+                    "Billing.PayInvoiceCommand.Execute", Args("""{"Amount":942971}"""), cancellationToken);
+                firstAck.IsError.ShouldBeFalse();
+                string evictedActiveCorrelationId = firstAck.StructuredContent!["correlationId"]!.GetValue<string>();
+                (await invoker.InvokeAsync("Billing.PayInvoiceCommand.Execute", Args("""{"Amount":942971}"""), cancellationToken))
+                    .IsError.ShouldBeFalse();
+
+                FrontComposerMcpLifecycleTracker tracker = provider.GetRequiredService<FrontComposerMcpLifecycleTracker>();
+                FrontComposerMcpResult evictedNeedsReview = await tracker.ReadAsync(
+                    Args($$"""{"correlationId":"{{evictedActiveCorrelationId}}"}"""),
+                    cancellationToken);
+                terminals.Add(("evicted-needs-review", evictedNeedsReview));
+            }
+        }
+
+        List<int> terminalStructuredSizes = [];
+        string oversizedTitleTail = new('X', 120);
+        foreach ((string name, FrontComposerMcpResult result) in terminals)
+        {
+            AssertSnapshotEnvelope(
+                result,
+                expectedTerminalKeys,
+                expectedTerminal: true,
+                expectedRetryAfterMs: maxRetryAfterMs,
+                expectedMaxLongPollMs: maxLongPollMs,
+                historyCap: historyCap);
+
+            int structuredBytes = Utf8ByteCount(result.StructuredContent!);
+            int protocolBytes = ProtocolUtf8ByteCount(result);
+            terminalStructuredSizes.Add(structuredBytes);
+
+            // Size-class parity discipline:
+            // - Hidden/unknown is strictly smaller and fixed-size.
+            // - Terminal outcomes sit in a single compact size class bounded closely above the
+            //   equivalent in-progress snapshot (no raw payloads, long errors, or unbounded titles).
+            structuredBytes.ShouldBeGreaterThan(hiddenStructuredBytes, name);
+            structuredBytes.ShouldBeLessThanOrEqualTo(1_280, name);
+            (structuredBytes - inProgressMinimalBytes).ShouldBeLessThanOrEqualTo(640, name);
+            protocolBytes.ShouldBeGreaterThan(hiddenProtocolBytes, name);
+            protocolBytes.ShouldBeLessThanOrEqualTo(1_536, name);
+
+            string wire = Encoding.UTF8.GetString(
+                JsonSerializer.SerializeToUtf8Bytes(FrontComposerMcpProtocolMapper.ToCallToolResult(result)));
+            wire.ShouldNotContain("942971", customMessage: name);
+            wire.ShouldNotContain("tenant-a", Case.Insensitive, name);
+            wire.ShouldNotContain("agent-a", Case.Insensitive, name);
+            wire.ShouldNotContain(oversizedTitleTail, customMessage: name);
+            wire.ShouldNotContain("\u0001", customMessage: name);
+        }
+
+        // All terminal variants (confirmed, idempotent even with 2 KiB title, rejected, timed_out,
+        // needs_review, warning, degraded_exhausted) remain in one tight size band.
+        (terminalStructuredSizes.Max() - terminalStructuredSizes.Min()).ShouldBeLessThanOrEqualTo(384);
+    }
+
+    [Fact]
+    public async Task InvokeAsyncRejectedEnvelopeDoesNotInflateWithOversizedRawDomainError()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        FrontComposerMcpCommandInvoker invoker = Build(out LifecycleAwareCommandService service, out ServiceProvider provider);
+        using (provider)
+        {
+            service.RejectNext = true;
+            service.RejectionReason = "short";
+            FrontComposerMcpResult shortFailure = await invoker.InvokeAsync(
+                "Billing.PayInvoiceCommand.Execute",
+                Args("""{"Amount":42}"""),
+                cancellationToken);
+
+            service.RejectionReason = "secret-tenant-a-reason-" + new string('R', 4_096);
+            service.RejectionErrorCode = "RAW_INTERNAL_ERROR_" + new string('E', 512);
+            FrontComposerMcpResult hugeFailure = await invoker.InvokeAsync(
+                "Billing.PayInvoiceCommand.Execute",
+                Args("""{"Amount":42}"""),
+                cancellationToken);
+
+            shortFailure.IsError.ShouldBeTrue();
+            shortFailure.Category.ShouldBe(FrontComposerMcpFailureCategory.CommandRejected);
+            hugeFailure.IsError.ShouldBeTrue();
+            hugeFailure.Category.ShouldBe(FrontComposerMcpFailureCategory.CommandRejected);
+
+            string shortJson = shortFailure.StructuredContent!.ToJsonString();
+            string hugeJson = hugeFailure.StructuredContent!.ToJsonString();
+            hugeJson.ShouldBe(shortJson);
+            Utf8ByteCount(hugeFailure.StructuredContent!).ShouldBe(Utf8ByteCount(shortFailure.StructuredContent!));
+            Utf8ByteCount(hugeFailure.StructuredContent!).ShouldBeLessThanOrEqualTo(512);
+            ProtocolUtf8ByteCount(hugeFailure).ShouldBe(ProtocolUtf8ByteCount(shortFailure));
+            hugeJson.ShouldNotContain("secret-tenant-a-reason");
+            hugeJson.ShouldNotContain("RAW_INTERNAL_ERROR_");
+        }
+    }
+
+    private static void AssertSnapshotEnvelope(
+        FrontComposerMcpResult result,
+        string[] expectedTopLevelKeys,
+        bool expectedTerminal,
+        int expectedRetryAfterMs,
+        int expectedMaxLongPollMs,
+        int historyCap)
+    {
+        result.IsError.ShouldBeFalse();
+        result.Category.ShouldBe(FrontComposerMcpFailureCategory.None);
+        result.Text.ShouldBe("Lifecycle snapshot.");
+        JsonObject content = result.StructuredContent.ShouldNotBeNull();
+        SortedKeys(content).ShouldBe(expectedTopLevelKeys);
+        content["terminal"]!.GetValue<bool>().ShouldBe(expectedTerminal);
+        content["retry"]!["retryAfterMs"]!.GetValue<int>().ShouldBe(expectedRetryAfterMs);
+        content["retry"]!["maxLongPollMs"]!.GetValue<int>().ShouldBe(expectedMaxLongPollMs);
+        content["transitions"]!.AsArray().Count.ShouldBeLessThanOrEqualTo(historyCap);
+    }
+
+    private static string[] SortedKeys(JsonObject obj)
+        => [.. obj.Select(pair => pair.Key).OrderBy(key => key, StringComparer.Ordinal)];
+
+    private static int Utf8ByteCount(JsonObject obj)
+        => Encoding.UTF8.GetByteCount(obj.ToJsonString());
+
+    private static int ProtocolUtf8ByteCount(FrontComposerMcpResult result)
+        => JsonSerializer.SerializeToUtf8Bytes(FrontComposerMcpProtocolMapper.ToCallToolResult(result)).Length;
+
 
     private static FrontComposerMcpCommandInvoker Build(
         out LifecycleAwareCommandService commandService,
@@ -1957,7 +2449,8 @@ public sealed class CommandLifecycleTests {
         TimeProvider? timeProvider = null,
         IFrontComposerMcpAgentContextAccessor? accessor = null,
         ILogger<FrontComposerMcpCommandInvoker>? invocationLogger = null,
-        ILogger<FrontComposerMcpLifecycleTracker>? lifecycleLogger = null) {
+        ILogger<FrontComposerMcpLifecycleTracker>? lifecycleLogger = null,
+        string? commandTitle = null) {
         commandService = new LifecycleAwareCommandService();
         ServiceCollection services = new();
         _ = services.AddSingleton<ICommandService>(commandService);
@@ -1969,7 +2462,7 @@ public sealed class CommandLifecycleTests {
         }
 
         _ = services.Configure<FrontComposerMcpOptions>(o => {
-            o.Manifests.Add(Manifest(policyGate is null ? null : "LifecyclePolicy"));
+            o.Manifests.Add(Manifest(policyGate is null ? null : "LifecyclePolicy", commandTitle));
             configureOptions?.Invoke(o);
         });
         _ = services.AddSingleton<FrontComposerMcpDescriptorRegistry>();
@@ -1997,13 +2490,13 @@ public sealed class CommandLifecycleTests {
         return ActivatorUtilities.CreateInstance<FrontComposerMcpCommandInvoker>(provider);
     }
 
-    private static McpManifest Manifest(string? policyName)
+    private static McpManifest Manifest(string? policyName, string? commandTitle = null)
         => new("frontcomposer.mcp.v1", [
             new McpCommandDescriptor(
                 "Billing.PayInvoiceCommand.Execute",
                 typeof(PayInvoiceCommand).FullName!,
                 "Billing",
-                "Pay invoice",
+                commandTitle ?? "Pay invoice",
                 null,
                 policyName,
                 [new McpParameterDescriptor("Amount", "Int32", "number", true, false, "Amount", null, [], false)],
@@ -2070,6 +2563,7 @@ public sealed class CommandLifecycleTests {
         public bool ValidateRejectNext { get; set; }
         public bool CompleteSynchronously { get; set; } = true;
         public bool OmitCorrelationId { get; set; }
+        public TimeSpan? RetryAfter { get; set; } = TimeSpan.FromMilliseconds(250);
         public string LastCorrelationId { get; private set; } = "";
 
         public Task<CommandResult> DispatchAsync<TCommand>(TCommand command, CancellationToken cancellationToken = default)
@@ -2109,7 +2603,7 @@ public sealed class CommandLifecycleTests {
                 messageId,
                 "Accepted",
                 OmitCorrelationId ? null : correlationId,
-                RetryAfter: TimeSpan.FromMilliseconds(250)));
+                RetryAfter: RetryAfter));
         }
 
         private static string? ReadString<TCommand>(TCommand command, string propertyName)
@@ -2258,11 +2752,20 @@ public sealed class CommandLifecycleTests {
     private sealed class MutableTenantToolGate : IFrontComposerMcpTenantToolGate {
         public bool Visible { get; set; }
 
+        public bool ThrowSecretError { get; set; }
+
         public ValueTask<bool> IsVisibleAsync(
             McpCommandDescriptor descriptor,
             FrontComposerMcpAgentContext context,
             CancellationToken cancellationToken)
-            => ValueTask.FromResult(Visible);
+        {
+            if (ThrowSecretError)
+            {
+                throw new InvalidOperationException("tenant-gate-secret-error-" + new string('Z', 512));
+            }
+
+            return ValueTask.FromResult(Visible);
+        }
     }
 
     private sealed class DisposableAction(Action action) : IDisposable {
