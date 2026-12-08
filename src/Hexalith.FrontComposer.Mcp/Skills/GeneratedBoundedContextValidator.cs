@@ -45,6 +45,8 @@ public static partial class GeneratedBoundedContextValidator {
 
     private static readonly XNamespace LegacyMsBuildNamespace = "http://schemas.microsoft.com/developer/msbuild/2003";
 
+    private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.Latest);
+
     /// <summary>Validates generated bounded-context files and reports admission failures.</summary>
     public static GeneratedCodeValidationResult Validate(IEnumerable<GeneratedCodeFile> files)
         => Validate(files, static (pattern, content) => pattern.IsMatch(content));
@@ -59,7 +61,11 @@ public static partial class GeneratedBoundedContextValidator {
         GeneratedCodeFile[] input = [.. files];
         string[] projectDirectories = [.. input.Select(GetProjectDirectory).OfType<string>()
             .Distinct(StringComparer.Ordinal).OrderByDescending(static directory => directory.Length)];
-        CompilationUnitSyntax?[] sourceRoots = [.. input.Select(ParseAuthoredSource)];
+        SyntaxTree?[] syntaxTrees = [.. input.Select(ParseCSharpSource)];
+        CompilationUnitSyntax?[] sourceRoots = [.. input.Select((file, index) =>
+            syntaxTrees[index] is { } tree && !IsGeneratedCSharpPath(NormalizePath(file.Path))
+                ? tree.GetCompilationUnitRoot()
+                : null)];
         IEnumerable<CompilationUnitSyntax> authoredSources = sourceRoots.OfType<CompilationUnitSyntax>();
         TypeDeclarationSyntax[] declarations = [.. authoredSources
             .SelectMany(static source => source.DescendantNodes().OfType<TypeDeclarationSyntax>())];
@@ -77,7 +83,7 @@ public static partial class GeneratedBoundedContextValidator {
         {
             for (int i = 0; i < input.Length; i++)
             {
-                ValidateFile(input[i], sourceRoots[i], projectDirectories, fileLocalTypes, partialCommands, diagnostics);
+                ValidateFile(input[i], syntaxTrees[i], sourceRoots[i], projectDirectories, fileLocalTypes, partialCommands, diagnostics);
             }
 
             ValidateContext(input, authoredSources, diagnostics, isMatch);
@@ -143,7 +149,7 @@ public static partial class GeneratedBoundedContextValidator {
         bool hasSourceToolsManifest = input.Any(file =>
         {
             string normalizedPath = NormalizePath(file.Path);
-            return normalizedPath.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
+            return IsGeneratedCSharpPath(normalizedPath)
                 && IsUnderObjDirectory(normalizedPath)
                 && file.Content.Contains("manifest", StringComparison.OrdinalIgnoreCase);
         });
@@ -182,23 +188,21 @@ public static partial class GeneratedBoundedContextValidator {
                 "",
                 "Generated bounded context must include SourceTools manifest output."));
         }
-
-        if (input.Any(f => f.Content.Contains("COMPILE_ERROR", StringComparison.Ordinal))) {
-            diagnostics.Add(new GeneratedCodeDiagnostic(
-                GeneratedCodeFailureCategory.Compile,
-                "",
-                "Generated bounded context did not compile."));
-        }
     }
 
-    private static CompilationUnitSyntax? ParseAuthoredSource(GeneratedCodeFile file)
+    private static SyntaxTree? ParseCSharpSource(GeneratedCodeFile file)
     {
         string path = NormalizePath(file.Path);
-        return path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
-            && !path.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
-            ? CSharpSyntaxTree.ParseText(file.Content, path: path).GetCompilationUnitRoot()
+        return IsCSharpPath(path)
+            ? CSharpSyntaxTree.ParseText(file.Content, ParseOptions, path: path)
             : null;
     }
+
+    private static bool IsCSharpPath(string normalizedPath)
+        => normalizedPath.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsGeneratedCSharpPath(string normalizedPath)
+        => normalizedPath.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsClassType(TypeDeclarationSyntax type)
         => type is ClassDeclarationSyntax
@@ -337,6 +341,7 @@ public static partial class GeneratedBoundedContextValidator {
 
     private static void ValidateFile(
         GeneratedCodeFile file,
+        SyntaxTree? syntaxTree,
         CompilationUnitSyntax? source,
         string[] projectDirectories,
         HashSet<(SyntaxTree Source, string Namespace, string Name, int Arity)> fileLocalTypes,
@@ -345,12 +350,17 @@ public static partial class GeneratedBoundedContextValidator {
     {
         string normalizedPath = NormalizePath(file.Path);
 
-        if (normalizedPath.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase) && !IsUnderObjDirectory(normalizedPath))
+        if (IsGeneratedCSharpPath(normalizedPath) && !IsUnderObjDirectory(normalizedPath))
         {
             diagnostics.Add(new GeneratedCodeDiagnostic(
                 GeneratedCodeFailureCategory.GeneratedFileEdit,
                 file.Path,
                 "Generated files must not be hand-edited."));
+        }
+
+        if (syntaxTree is not null)
+        {
+            ValidateSyntax(file, syntaxTree, diagnostics);
         }
 
         if (source is not null && source.DescendantNodes().OfType<TypeDeclarationSyntax>().Any(type =>
@@ -370,6 +380,26 @@ public static partial class GeneratedBoundedContextValidator {
         {
             ValidateProjectShape(file, diagnostics);
         }
+    }
+
+    private static void ValidateSyntax(
+        GeneratedCodeFile file,
+        SyntaxTree syntaxTree,
+        List<GeneratedCodeDiagnostic> diagnostics)
+    {
+        Diagnostic? firstError = syntaxTree.GetDiagnostics()
+            .FirstOrDefault(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        if (firstError is null)
+        {
+            return;
+        }
+
+        int line = firstError.Location.GetLineSpan().StartLinePosition.Line + 1;
+        string message = firstError.GetMessage(CultureInfo.InvariantCulture);
+        diagnostics.Add(new GeneratedCodeDiagnostic(
+            GeneratedCodeFailureCategory.Compile,
+            file.Path,
+            string.Create(CultureInfo.InvariantCulture, $"C# syntax error {firstError.Id} (line {line}): {message}")));
     }
 
     private static string NormalizePath(string path) => path.Replace('\\', '/').TrimEnd();

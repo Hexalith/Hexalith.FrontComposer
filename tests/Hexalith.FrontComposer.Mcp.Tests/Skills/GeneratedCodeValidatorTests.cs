@@ -50,10 +50,8 @@ public sealed class GeneratedCodeValidatorTests {
 
     [Theory]
     [InlineData(1, "// [Command] class CreateInvoiceCommand {}", GeneratedCodeFailureCategory.InvalidAttribute)]
-    [InlineData(1, "[Command] class {}", GeneratedCodeFailureCategory.InvalidAttribute)]
     [InlineData(1, "[assembly: Command] public class CreateInvoiceCommand {}", GeneratedCodeFailureCategory.InvalidAttribute)]
     [InlineData(1, "[Command] public class CreateInvoiceCommand {}", GeneratedCodeFailureCategory.InvalidAttribute)]
-    [InlineData(1, "[Command] public partial class CreateInvoiceCommand { int i = ; }", GeneratedCodeFailureCategory.InvalidAttribute)]
     [InlineData(1, "[Command] public partial record struct CreateInvoiceCommand(string MessageId);", GeneratedCodeFailureCategory.InvalidAttribute)]
     [InlineData(2, "class Sample { const string Source = \"[Projection] class InvoiceProjection {}\"; }", GeneratedCodeFailureCategory.InvalidAttribute)]
     [InlineData(2, "[Other.Projection] public partial class InvoiceProjection {}", GeneratedCodeFailureCategory.InvalidAttribute)]
@@ -65,7 +63,6 @@ public sealed class GeneratedCodeValidatorTests {
     [InlineData(4, "class CreateInvoiceCommandValidator { /* Validation goes here. */ }", GeneratedCodeFailureCategory.ValidationShape)]
     [InlineData(4, "class CreateInvoiceCommandValidator { public CreateInvoiceCommandValidator() {} }", GeneratedCodeFailureCategory.ValidationShape)]
     [InlineData(5, "// [Fact] public void AcceptsValidCommand() {}", GeneratedCodeFailureCategory.TestScaffold)]
-    [InlineData(5, "class Tests { [Fact] public void BrokenTest() { int i = ; } }", GeneratedCodeFailureCategory.TestScaffold)]
     [InlineData(5, "class Tests { [return: Fact] public bool LooksLikeATest() => true; }", GeneratedCodeFailureCategory.TestScaffold)]
     [InlineData(5, "class Tests { [Fact] public void NeedsArgument(string id) => Xunit.Assert.NotEmpty(id); }", GeneratedCodeFailureCategory.TestScaffold)]
     [InlineData(5, "class Tests { [Other.Theory] public void WrongTheory(string id) => Xunit.Assert.NotEmpty(id); }", GeneratedCodeFailureCategory.TestScaffold)]
@@ -81,6 +78,137 @@ public sealed class GeneratedCodeValidatorTests {
 
         result.IsValid.ShouldBeFalse();
         result.Diagnostics.ShouldHaveSingleItem().Category.ShouldBe(category);
+    }
+
+    /// <summary>Verifies malformed C# markers report both compile and structural diagnostics.</summary>
+    [Theory]
+    [InlineData(1, "[Command] class {}", GeneratedCodeFailureCategory.InvalidAttribute)]
+    [InlineData(1, "[Command] public partial class CreateInvoiceCommand { int i = ; }", GeneratedCodeFailureCategory.InvalidAttribute)]
+    [InlineData(5, "class Tests { [Fact] public void BrokenTest() { int i = ; } }", GeneratedCodeFailureCategory.TestScaffold)]
+    public void ValidatorRejectsMalformedCSharpMarkersWithCompileAndStructuralDiagnostics(
+        int fileIndex,
+        string source,
+        GeneratedCodeFailureCategory category)
+    {
+        GeneratedCodeFile[] input = CreateValidContext();
+        input[fileIndex] = input[fileIndex] with { Content = source };
+
+        GeneratedCodeValidationResult result = GeneratedBoundedContextValidator.Validate(input);
+
+        result.IsValid.ShouldBeFalse();
+        result.Diagnostics.Select(static diagnostic => diagnostic.Category)
+            .ShouldBe([GeneratedCodeFailureCategory.Compile, category]);
+        result.Diagnostics[0].Path.ShouldBe(input[fileIndex].Path);
+    }
+
+    /// <summary>Verifies real C# syntax errors emit Compile diagnostics with Roslyn error IDs.</summary>
+    [Theory]
+    [InlineData("namespace Billing; public class Broken { public int Value = 1 }", "CS1002")]
+    [InlineData("namespace Billing; public class Broken {", "CS1513")]
+    [InlineData("namespace Billing; public class Broken { public int Value = ; }", "CS1525")]
+    [InlineData("#error generated code failed", "CS1029")]
+    [InlineData("#if DEBUG\nnamespace Billing; public class Broken { }", "CS1027")]
+    [InlineData("namespace Billing; public class Broken { string text = \"unterminated;\n}", "CS1010")]
+    public void ValidatorReportsCompileFailureForRealCSharpSyntaxErrors(string brokenSource, string expectedDiagnosticId)
+    {
+        const string brokenPath = "Billing/Broken.cs";
+        GeneratedCodeFile[] input = [.. CreateValidContext(), new GeneratedCodeFile(brokenPath, brokenSource)];
+
+        GeneratedCodeValidationResult result = GeneratedBoundedContextValidator.Validate(input);
+
+        result.IsValid.ShouldBeFalse();
+        GeneratedCodeDiagnostic compile = result.Diagnostics.ShouldHaveSingleItem();
+        compile.Category.ShouldBe(GeneratedCodeFailureCategory.Compile);
+        compile.Path.ShouldBe(brokenPath);
+        compile.Message.ShouldContain(expectedDiagnosticId);
+    }
+
+    /// <summary>Verifies broken generated .g.cs files report Compile while preserving obj/ boundary checks.</summary>
+    [Fact]
+    public void ValidatorReportsCompileFailureForBrokenGeneratedCSharpFiles()
+    {
+        GeneratedCodeFile[] objBrokenInput = CreateValidContext();
+        objBrokenInput[6] = objBrokenInput[6] with
+        {
+            Content = "namespace Billing; internal static class FrontComposerMcpManifest { int x = ; }",
+        };
+
+        GeneratedCodeValidationResult objBrokenResult = GeneratedBoundedContextValidator.Validate(objBrokenInput);
+
+        objBrokenResult.IsValid.ShouldBeFalse();
+        GeneratedCodeDiagnostic objCompile = objBrokenResult.Diagnostics.ShouldHaveSingleItem();
+        objCompile.Category.ShouldBe(GeneratedCodeFailureCategory.Compile);
+        objCompile.Path.ShouldBe(objBrokenInput[6].Path);
+        objCompile.Message.ShouldContain("CS1525");
+
+        const string handEditedPath = "Billing/HandEdited.g.cs";
+        GeneratedCodeFile[] handEditedInput = [.. CreateValidContext(), new GeneratedCodeFile(handEditedPath, "public class Broken {")];
+
+        GeneratedCodeValidationResult handEditedResult = GeneratedBoundedContextValidator.Validate(handEditedInput);
+
+        handEditedResult.IsValid.ShouldBeFalse();
+        handEditedResult.Diagnostics.Select(static diagnostic => diagnostic.Category)
+            .ShouldBe([GeneratedCodeFailureCategory.GeneratedFileEdit, GeneratedCodeFailureCategory.Compile]);
+        handEditedResult.Diagnostics.ShouldAllBe(diagnostic => diagnostic.Path == handEditedPath);
+    }
+
+    /// <summary>Verifies literal COMPILE_ERROR text in valid files does not trigger a false-positive Compile error.</summary>
+    [Fact]
+    public void ValidatorDoesNotFalsePositiveOnCompileErrorLiteralText()
+    {
+        GeneratedCodeFile[] input = CreateValidContext();
+        input[0] = new GeneratedCodeFile("Billing/Billing.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <Description>Documents COMPILE_ERROR handling without failing validation.</Description>
+              </PropertyGroup>
+              <ItemGroup>
+                <PackageReference Include="Hexalith.FrontComposer.Contracts" Version="1.0.0" />
+              </ItemGroup>
+            </Project>
+            """);
+        input[1] = new GeneratedCodeFile("Billing/CreateInvoiceCommand.cs", """
+            // COMPILE_ERROR in comment must not trigger Compile failure.
+            using Hexalith.FrontComposer.Contracts.Attributes;
+            namespace Billing;
+            [Command]
+            [BoundedContext("Billing")]
+            public partial class CreateInvoiceCommand
+            {
+                public const string SentinelLiteral = "COMPILE_ERROR";
+                public string COMPILE_ERROR { get; set; } = "";
+                public string MessageId { get; set; } = "";
+                public string InvoiceNumber { get; set; } = "";
+            }
+            """);
+        input[6] = new GeneratedCodeFile(
+            "Billing/obj/Debug/net10.0/FrontComposer.McpManifest.g.cs",
+            "// <auto-generated/> FrontComposer MCP manifest (COMPILE_ERROR)\nnamespace Billing;\ninternal static class FrontComposerMcpManifest { }");
+
+        GeneratedCodeValidationResult result = GeneratedBoundedContextValidator.Validate(input);
+
+        result.IsValid.ShouldBeTrue();
+        result.Diagnostics.ShouldBeEmpty();
+    }
+
+    /// <summary>Verifies each C# file with syntax errors produces its own Compile diagnostic.</summary>
+    [Fact]
+    public void ValidatorReportsCompileFailuresPerFailingCSharpFile()
+    {
+        GeneratedCodeFile[] input =
+        [
+            .. CreateValidContext(),
+            new GeneratedCodeFile("Billing/FirstBroken.cs", "namespace Billing; public class First { int a = ; }"),
+            new GeneratedCodeFile("Billing/SecondBroken.cs", "namespace Billing; public class Second {"),
+        ];
+
+        GeneratedCodeValidationResult result = GeneratedBoundedContextValidator.Validate(input);
+
+        result.IsValid.ShouldBeFalse();
+        GeneratedCodeDiagnostic[] compileDiagnostics = [.. result.Diagnostics.Where(static diagnostic => diagnostic.Category == GeneratedCodeFailureCategory.Compile)];
+        compileDiagnostics.Select(static diagnostic => diagnostic.Path)
+            .ShouldBe(["Billing/FirstBroken.cs", "Billing/SecondBroken.cs"]);
     }
 
     [Fact]
@@ -171,7 +299,7 @@ public sealed class GeneratedCodeValidatorTests {
             new GeneratedCodeFile("Sales/Reg.cs", "namespace Sales; public static class Reg { public static void AddSalesFrontComposer() {} }"),
             new GeneratedCodeFile("Sales/Validator.cs", "namespace Sales; public sealed class V {}"),
             new GeneratedCodeFile("Sales.Tests/Tests.cs", "namespace Sales.Tests; public sealed class T {}"),
-            new GeneratedCodeFile("Sales/obj/Debug/net10.0/FrontComposer.McpManifest.g.cs", "generated manifest"),
+            new GeneratedCodeFile("Sales/obj/Debug/net10.0/FrontComposer.McpManifest.g.cs", "// FrontComposer MCP manifest"),
         ]);
 
         result.Diagnostics.ShouldNotContain(d => d.Category == GeneratedCodeFailureCategory.TenantSpoofing);
@@ -232,7 +360,7 @@ public sealed class GeneratedCodeValidatorTests {
             new GeneratedCodeFile("Sales/Projection.cs", "using Hexalith.FrontComposer.Contracts.Attributes; [Projection] public partial class P {}"),
             new GeneratedCodeFile("Sales/Validator.cs", "// TODO: Add FrontComposer registration here."),
             new GeneratedCodeFile("Sales.Tests/Tests.cs", "namespace Sales.Tests; public sealed class T {}"),
-            new GeneratedCodeFile("Sales/obj/Debug/net10.0/FrontComposer.McpManifest.g.cs", "generated manifest"),
+            new GeneratedCodeFile("Sales/obj/Debug/net10.0/FrontComposer.McpManifest.g.cs", "// FrontComposer MCP manifest"),
         ]);
 
         result.Diagnostics.ShouldContain(d => d.Category == GeneratedCodeFailureCategory.MissingRegistration);
@@ -357,6 +485,12 @@ public sealed class GeneratedCodeValidatorTests {
                         => Xunit.Assert.True(new CreateInvoiceCommandValidator().IsValid(new() { InvoiceNumber = "42" }));
                 }
                 """),
-            new GeneratedCodeFile("Billing/obj/Debug/net10.0/FrontComposer.McpManifest.g.cs", "generated manifest"),
+            new GeneratedCodeFile(
+                "Billing/obj/Debug/net10.0/FrontComposer.McpManifest.g.cs",
+                """
+                // <auto-generated/>
+                namespace Billing;
+                internal static class FrontComposerMcpManifest { }
+                """),
         ];
 }
