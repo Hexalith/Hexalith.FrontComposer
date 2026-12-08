@@ -11,9 +11,11 @@ from collections.abc import Mapping, Sequence
 
 
 COMPATIBILITY_SUPPRESSIONS_SCHEMA_VERSION = "2.0"
-# The published package-validation baseline every live pack command applies.
-# `validate_release_policy` checks it against the checked-in `currentRelease` line and,
-# when the supplied version is a nonzero-minor patch, the specific patch candidate.
+# Single authoritative source of truth for the published package-validation baseline applied by
+# live release pack commands, `.github/workflows/quality.yml` (via `published-baseline`), and
+# governance tests. `validate_release_policy` enforces fail-closed parity with the checked-in
+# MSBuild baseline sites (`Directory.Build.targets` and `baseline_override` projects) as well as
+# compatibility with `currentRelease` and nonzero-minor patch candidates.
 PUBLISHED_BASELINE_VERSION = "6.3.0"
 LIFECYCLE_TOKEN = re.compile(
     r"^v(?P<major>0|[1-9][0-9]*)\.(?P<minor>0|[1-9][0-9]*)$"
@@ -813,3 +815,28 @@ def _is_framework_enum_comparison(
         and target in FRAMEWORK_ENUM_TARGETS
         and left_tfm == "net10.0" and right_tfm == "netstandard2.0"
     )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Expose read-only queries for release compatibility single-source constants."""
+    import argparse
+    import sys
+
+    parser = argparse.ArgumentParser(
+        description="Query FrontComposer release compatibility policy constants."
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers.add_parser(
+        "published-baseline",
+        help="Print the authoritative published package-validation baseline version.",
+    )
+    args = parser.parse_args(argv)
+    if args.command == "published-baseline":
+        _match_candidate_version(PUBLISHED_BASELINE_VERSION, "PUBLISHED_BASELINE_VERSION")
+        sys.stdout.write(f"{PUBLISHED_BASELINE_VERSION}\n")
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

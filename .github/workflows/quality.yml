@@ -80,10 +80,23 @@ jobs:
           key: nuget-${{ hashFiles('Directory.Packages.props', 'references/Hexalith.Builds/Props/Directory.Packages.props') }}
           restore-keys: nuget-
 
+      - name: Resolve package-validation baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline="$(python3 eng/release_compatibility.py published-baseline)"
+          if [ -z "$baseline" ]; then
+            echo "::error::Failed to resolve published package-validation baseline from eng/release_compatibility.py."
+            exit 1
+          fi
+          echo "FC_PACKAGE_VALIDATION_BASELINE=$baseline" >> "$GITHUB_ENV"
+
       # Gate 1: Contracts builds in isolation targeting netstandard2.0
       - name: 'Gate 1: Contracts Build (netstandard2.0)'
+        shell: bash
         run: |
-          dotnet restore Hexalith.FrontComposer.slnx -p:Configuration=Release -p:EnableFrontComposerPackageValidation=true -p:FrontComposerPackageValidationBaselineVersion=6.3.0 -p:FrontComposerPackageValidationSkipBaseline=false
+          set -euo pipefail
+          dotnet restore Hexalith.FrontComposer.slnx -p:Configuration=Release -p:EnableFrontComposerPackageValidation=true -p:FrontComposerPackageValidationBaselineVersion="$FC_PACKAGE_VALIDATION_BASELINE" -p:FrontComposerPackageValidationSkipBaseline=false
           dotnet build src/Hexalith.FrontComposer.Contracts/Hexalith.FrontComposer.Contracts.csproj -f netstandard2.0 --configuration Release --no-restore
 
       # Gate 2: Full solution builds
@@ -96,7 +109,8 @@ jobs:
       - name: 'Gate 2a: CLI Tool Package Smoke'
         shell: bash
         run: |
-          dotnet pack src/Hexalith.FrontComposer.Cli/Hexalith.FrontComposer.Cli.csproj --configuration Release --no-build --output ./nupkgs -p:PackageVersion=0.0.0-ci -p:EnableFrontComposerPackageValidation=true -p:FrontComposerPackageValidationBaselineVersion=6.3.0 -p:FrontComposerPackageValidationSkipBaseline=false
+          set -euo pipefail
+          dotnet pack src/Hexalith.FrontComposer.Cli/Hexalith.FrontComposer.Cli.csproj --configuration Release --no-build --output ./nupkgs -p:PackageVersion=0.0.0-ci -p:EnableFrontComposerPackageValidation=true -p:FrontComposerPackageValidationBaselineVersion="$FC_PACKAGE_VALIDATION_BASELINE" -p:FrontComposerPackageValidationSkipBaseline=false
 
           tool_home="$(mktemp -d)"
           fixture="$(mktemp -d)"
@@ -437,7 +451,7 @@ jobs:
             # sequential packs (and their ProjectReference graphs) intermingle in a single
             # bin/Release/<tfm>/, and ApiCompat could then diff a stale sibling assembly.
             name="$(basename "$project" .csproj)"
-            dotnet pack "$project" --configuration Release --output ./nupkgs-validation -p:Version=6.4.0-ci -p:PackageVersion=6.4.0-ci -p:EnableFrontComposerPackageValidation=true -p:FrontComposerPackageValidationBaselineVersion=6.3.0 -p:FrontComposerPackageValidationSkipBaseline=false -p:BaseOutputPath="$GITHUB_WORKSPACE/artifacts/library-package-validation/$name/bin/"
+            dotnet pack "$project" --configuration Release --output ./nupkgs-validation -p:Version=6.4.0-ci -p:PackageVersion=6.4.0-ci -p:EnableFrontComposerPackageValidation=true -p:FrontComposerPackageValidationBaselineVersion="$FC_PACKAGE_VALIDATION_BASELINE" -p:FrontComposerPackageValidationSkipBaseline=false -p:BaseOutputPath="$GITHUB_WORKSPACE/artifacts/library-package-validation/$name/bin/"
           done
 
       # Story 12.1: the adopter proof kit copies Shell markup, diagnostics, and types that the

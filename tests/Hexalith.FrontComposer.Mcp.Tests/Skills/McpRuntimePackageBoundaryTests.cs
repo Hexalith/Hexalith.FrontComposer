@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 using Hexalith.FrontComposer.Mcp.Skills;
@@ -15,9 +16,6 @@ namespace Hexalith.FrontComposer.Mcp.Tests.Skills;
 public sealed class McpRuntimePackageBoundaryTests {
     private const string CandidateVersion = "6.4.0-review.compat";
     private const string CandidateBinaryVersion = "6.4.0.0";
-    // The published package-validation baseline the release policy applies. It advances with
-    // `Directory.Build.targets`; a candidate below it fails ApiCompat's CP0003 identity rule.
-    private const string PublishedBaselineVersion = "6.3.0";
     private const string McpAssemblyFileName = "Hexalith.FrontComposer.Mcp.dll";
     private const string MissingBaselineVersion = "9999.0.0-frontcomposer-missing-baseline-6f8d3be41a0e4d46";
     private static readonly TimeSpan PackTimeout = TimeSpan.FromMinutes(2);
@@ -55,13 +53,14 @@ public sealed class McpRuntimePackageBoundaryTests {
         buildResult.ExitCode.ShouldBe(
             0,
             $"The offline package-validation test requires a deterministic release build.\n{buildResult.Output}");
+        string publishedBaselineVersion = ReadPublishedBaselineVersion(repositoryRoot);
         string restoredPackagesDirectory = LocateRestoredPackagesDirectory();
         string restoredBaselinePackagePath = GetPackagePath(
             restoredPackagesDirectory,
             "Hexalith.FrontComposer.Mcp",
-            PublishedBaselineVersion);
+            publishedBaselineVersion);
         File.Exists(restoredBaselinePackagePath).ShouldBeTrue(
-            $"the repository restore must cache the MCP {PublishedBaselineVersion} package-validation baseline before the offline test lane runs.");
+            $"the repository restore must cache the MCP {publishedBaselineVersion} package-validation baseline before the offline test lane runs.");
         string outputDirectory = Path.Combine(Path.GetTempPath(), $"frontcomposer-mcp-package-{Guid.NewGuid():N}");
         _ = Directory.CreateDirectory(outputDirectory);
         try {
@@ -71,7 +70,7 @@ public sealed class McpRuntimePackageBoundaryTests {
                 "artifacts-cold").ConfigureAwait(true);
             result.ExitCode.ShouldBe(
                 0,
-                $"MCP package validation against the configured {PublishedBaselineVersion} baseline must pass.\n{result.Output}");
+                $"MCP package validation against the configured {publishedBaselineVersion} baseline must pass.\n{result.Output}");
             ProcessResult warmCacheResult = await RunPackAsync(
                 repositoryRoot,
                 outputDirectory,
@@ -201,7 +200,7 @@ public sealed class McpRuntimePackageBoundaryTests {
         startInfo.ArgumentList.Add("--no-build");
         startInfo.ArgumentList.Add("-o");
         startInfo.ArgumentList.Add(outputDirectory);
-        AddReleaseProperties(startInfo, packageValidationBaselineVersion ?? PublishedBaselineVersion);
+        AddReleaseProperties(startInfo, packageValidationBaselineVersion ?? ReadPublishedBaselineVersion(repositoryRoot));
         startInfo.ArgumentList.Add("-p:NuGetAudit=false");
         startInfo.ArgumentList.Add(
             $"-p:IntermediateOutputPath={validationIntermediatePath}{Path.DirectorySeparatorChar}");
@@ -221,7 +220,7 @@ public sealed class McpRuntimePackageBoundaryTests {
         startInfo.ArgumentList.Add("Release");
         startInfo.ArgumentList.Add("--no-restore");
         startInfo.ArgumentList.Add("-m:1");
-        AddReleaseProperties(startInfo, PublishedBaselineVersion);
+        AddReleaseProperties(startInfo, ReadPublishedBaselineVersion(repositoryRoot));
         startInfo.ArgumentList.Add("-p:NuGetAudit=false");
         return RunProcessAsync(startInfo);
     }
@@ -312,6 +311,17 @@ public sealed class McpRuntimePackageBoundaryTests {
                 Path.Combine(referenceDirectory, Path.GetFileName(referenceAssembly)),
                 overwrite: true);
         }
+    }
+
+    private static string ReadPublishedBaselineVersion(string repositoryRoot)
+    {
+        string policy = File.ReadAllText(Path.Combine(repositoryRoot, "eng", "release_compatibility.py"));
+        Match match = Regex.Match(
+            policy,
+            @"^PUBLISHED_BASELINE_VERSION\s*=\s*""(?<version>[^""]+)""",
+            RegexOptions.Multiline);
+        match.Success.ShouldBeTrue("eng/release_compatibility.py must declare PUBLISHED_BASELINE_VERSION.");
+        return match.Groups["version"].Value;
     }
 
     private static string LocateRepositoryRoot() {

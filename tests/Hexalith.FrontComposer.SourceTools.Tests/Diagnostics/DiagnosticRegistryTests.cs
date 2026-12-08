@@ -1068,7 +1068,7 @@ public sealed partial class DiagnosticRegistryTests {
             @"<FrontComposerPackageValidationBaselineVersion Condition=""'\$\(FrontComposerPackageValidationBaselineVersion\)' == ''"">(?<version>[^<]+)</FrontComposerPackageValidationBaselineVersion>");
         sharedBaseline.Success.ShouldBeTrue("Directory.Build.targets must default the package-validation baseline.");
         string packageValidationBaseline = sharedBaseline.Groups["version"].Value;
-        packageValidationBaseline.ShouldBe("6.3.0");
+        packageValidationBaseline.ShouldBe(PublishedBaselineVersion());
         directoryBuildTargets.ShouldContain("Condition=\"'$(IsPackable)' == 'true' AND '$(EnableFrontComposerPackageValidation)' == 'true'\"");
         directoryBuildTargets.ShouldContain("<EnablePackageValidation>true</EnablePackageValidation>");
         directoryBuildTargets.ShouldContain("<PackageValidationBaselineVersion Condition=\"'$(FrontComposerPackageValidationSkipBaseline)' != 'true'\">$(FrontComposerPackageValidationBaselineVersion)</PackageValidationBaselineVersion>");
@@ -2368,6 +2368,23 @@ public sealed partial class DiagnosticRegistryTests {
         (int Start, int End) range,
         HashSet<(string Id, string OwnerPackage)> approvedExceptions)
         => (numericId >= range.Start && numericId <= range.End) || approvedExceptions.Contains(diagnostic);
+
+    /// <summary>
+    /// Read the published package-validation baseline from the release policy so the C# governance
+    /// assertion and <c>eng/release_compatibility.py</c> share one authoritative source.
+    /// </summary>
+    private static string PublishedBaselineVersion()
+    {
+        string policy = File.ReadAllText(
+            Path.Combine(ProjectRoot().FullName, "eng", "release_compatibility.py"),
+            Encoding.UTF8);
+        Match match = Regex.Match(
+            policy,
+            "^PUBLISHED_BASELINE_VERSION\\s*=\\s*\"(?<version>[^\"]+)\"",
+            RegexOptions.Multiline);
+        match.Success.ShouldBeTrue("eng/release_compatibility.py must declare PUBLISHED_BASELINE_VERSION.");
+        return match.Groups["version"].Value;
+    }
 
     /// <summary>
     /// Read the approved suppression reason from the release policy so the C# allowlist and

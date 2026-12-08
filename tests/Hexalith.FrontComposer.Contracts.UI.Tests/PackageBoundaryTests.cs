@@ -64,7 +64,7 @@ public sealed class PackageBoundaryTests {
             @"<FrontComposerPackageValidationBaselineVersion Condition=""'\$\(FrontComposerPackageValidationBaselineVersion\)' == ''"">(?<version>[^<]+)</FrontComposerPackageValidationBaselineVersion>");
         sharedBaseline.Success.ShouldBeTrue("Directory.Build.targets must default the package-validation baseline.");
         string baseline = sharedBaseline.Groups["version"].Value;
-        baseline.ShouldBe("6.3.0");
+        baseline.ShouldBe(ReadPublishedBaselineVersion(root));
 
         project.ShouldContain($"<FrontComposerPackageValidationBaselineVersion>{baseline}</FrontComposerPackageValidationBaselineVersion>");
         project.ShouldNotContain("<FrontComposerPackageValidationBaselineVersion>2.0.4</FrontComposerPackageValidationBaselineVersion>");
@@ -226,6 +226,17 @@ public static class Consumer {
         if (process.ExitCode != 0) {
             throw new InvalidOperationException($"dotnet {string.Join(' ', args)} failed with exit code {process.ExitCode}.{Environment.NewLine}{stdout}{Environment.NewLine}{stderr}");
         }
+    }
+
+    private static string ReadPublishedBaselineVersion(string root)
+    {
+        string policy = File.ReadAllText(Path.Combine(root, "eng", "release_compatibility.py"));
+        Match match = Regex.Match(
+            policy,
+            @"^PUBLISHED_BASELINE_VERSION\s*=\s*""(?<version>[^""]+)""",
+            RegexOptions.Multiline);
+        match.Success.ShouldBeTrue("eng/release_compatibility.py must declare PUBLISHED_BASELINE_VERSION.");
+        return match.Groups["version"].Value;
     }
 
     private static string FindRepoRoot() {

@@ -2109,9 +2109,19 @@ public sealed class CiGovernanceTests {
         buildJob.ShouldNotBeNullOrEmpty();
 
         string publishedBaseline = PublishedPackageValidationBaseline(root);
+        string resolvedBaseline = ResolveAuthoritativePublishedBaseline(root);
+        resolvedBaseline.ShouldBe(publishedBaseline);
+
+        string resolveStep = ExtractNamedStep(buildJob, "Resolve package-validation baseline");
         string gate1 = ExtractNamedStep(buildJob, "Gate 1: Contracts Build (netstandard2.0)");
         string gate2a = ExtractNamedStep(buildJob, "Gate 2a: CLI Tool Package Smoke");
 
+        resolveStep.ShouldContain("python3 eng/release_compatibility.py published-baseline");
+        resolveStep.ShouldContain("FC_PACKAGE_VALIDATION_BASELINE=");
+        resolveStep.ShouldContain("GITHUB_ENV");
+
+        buildJob.IndexOf("Resolve package-validation baseline", StringComparison.Ordinal)
+            .ShouldBeLessThan(buildJob.IndexOf("Gate 1: Contracts Build (netstandard2.0)", StringComparison.Ordinal));
         buildJob.IndexOf("Gate 1: Contracts Build (netstandard2.0)", StringComparison.Ordinal)
             .ShouldBeLessThan(buildJob.IndexOf("Gate 2a: CLI Tool Package Smoke", StringComparison.Ordinal));
 
@@ -2150,7 +2160,7 @@ public sealed class CiGovernanceTests {
         (string Name, string ExpectedValue)[] expectedProperties =
         [
             ("EnableFrontComposerPackageValidation", "true"),
-            ("FrontComposerPackageValidationBaselineVersion", publishedBaseline),
+            ("FrontComposerPackageValidationBaselineVersion", "$FC_PACKAGE_VALIDATION_BASELINE"),
             ("FrontComposerPackageValidationSkipBaseline", "false"),
         ];
 
@@ -2163,6 +2173,117 @@ public sealed class CiGovernanceTests {
             restoreProperties[name].ShouldBe(
                 packProperties[name],
                 $"Gate 1 dotnet restore must mirror Gate 2a's {name} value so --no-build pack cannot diverge from restored baseline packages.");
+        }
+    }
+
+    /// <summary>
+    /// Verifies that <c>.github/workflows/quality.yml</c> resolves the published package-validation
+    /// baseline once from <c>eng/release_compatibility.py</c> and passes that resolved environment
+    /// variable across Gate 1, Gate 2a, and Gate 4 with zero duplicated hardcoded literals (DW-1867).
+    /// </summary>
+    [Fact]
+    public void QualityWorkflow_PackageValidationBaseline_UsesSingleAuthoritativeSource()
+    {
+        string root = RepositoryRoot();
+        string rawQuality = File.ReadAllText(Path.Combine(root, ".github/workflows/quality.yml"));
+        string quality = StripYamlComments(rawQuality);
+        string buildJob = ExtractJobBlock(quality, "build-and-test");
+        buildJob.ShouldNotBeNullOrEmpty();
+
+        string authoritativeBaseline = ResolveAuthoritativePublishedBaseline(root);
+        string publishedBaseline = PublishedPackageValidationBaseline(root);
+        publishedBaseline.ShouldBe(authoritativeBaseline);
+
+        string resolveStep = ExtractNamedStep(buildJob, "Resolve package-validation baseline");
+        resolveStep.ShouldContain("python3 eng/release_compatibility.py published-baseline");
+        resolveStep.ShouldContain("FC_PACKAGE_VALIDATION_BASELINE=");
+        resolveStep.ShouldContain("GITHUB_ENV");
+        resolveStep.ShouldNotContain("if:");
+        resolveStep.ShouldNotContain("continue-on-error");
+
+        int resolveIndex = buildJob.IndexOf("Resolve package-validation baseline", StringComparison.Ordinal);
+        resolveIndex.ShouldBeGreaterThanOrEqualTo(0);
+        resolveIndex.ShouldBeLessThan(buildJob.IndexOf("Gate 1: Contracts Build (netstandard2.0)", StringComparison.Ordinal));
+        resolveIndex.ShouldBeLessThan(buildJob.IndexOf("Gate 2a: CLI Tool Package Smoke", StringComparison.Ordinal));
+        resolveIndex.ShouldBeLessThan(buildJob.IndexOf("Gate 4: Library Package Validation (ApiCompat baseline)", StringComparison.Ordinal));
+
+        MatchCollection baselineAssignments = Regex.Matches(
+            quality,
+            @"-p:FrontComposerPackageValidationBaselineVersion=(?<value>[^\s]+)");
+        baselineAssignments.Count.ShouldBe(3, "Gate 1, Gate 2a, and Gate 4 must all pass FrontComposerPackageValidationBaselineVersion.");
+        foreach (Match match in baselineAssignments)
+        {
+            string value = match.Groups["value"].Value.Trim('"', '\'');
+            value.ShouldBe(
+                "$FC_PACKAGE_VALIDATION_BASELINE",
+                "quality.yml must consume the resolved FC_PACKAGE_VALIDATION_BASELINE env var instead of hardcoding a baseline version literal.");
+        }
+
+        quality.ShouldNotContain(
+            $"-p:FrontComposerPackageValidationBaselineVersion={authoritativeBaseline}",
+            customMessage: "quality.yml must not hardcode the published package-validation baseline literal.");
+
+        string resolveScript = ExtractRunScript(rawQuality, "Resolve package-validation baseline");
+        if (!OperatingSystem.IsWindows())
+        {
+            string envFile = Path.Combine(Path.GetTempPath(), $"fc-baseline-env-{Guid.NewGuid():N}");
+            try
+            {
+                File.WriteAllText(envFile, string.Empty);
+                ProcessResult liveRun = RunProcess(
+                    root,
+                    "bash",
+                    ["-c", resolveScript],
+                    new Dictionary<string, string>(StringComparer.Ordinal) { ["GITHUB_ENV"] = envFile });
+                liveRun.ExitCode.ShouldBe(0, liveRun.Error);
+                File.ReadAllText(envFile).Trim().ShouldBe($"FC_PACKAGE_VALIDATION_BASELINE={authoritativeBaseline}");
+            }
+            finally
+            {
+                if (File.Exists(envFile))
+                {
+                    File.Delete(envFile);
+                }
+            }
+        }
+
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"fc-baseline-sot-{Guid.NewGuid():N}");
+        try
+        {
+            string tempEng = Path.Combine(tempRoot, "eng");
+            _ = Directory.CreateDirectory(tempEng);
+            string policySource = File.ReadAllText(Path.Combine(root, "eng/release_compatibility.py"));
+            const string mutatedBaseline = "7.2.0";
+            string mutatedPolicy = Regex.Replace(
+                policySource,
+                @"(?m)^PUBLISHED_BASELINE_VERSION\s*=\s*""[^""]+""",
+                $"PUBLISHED_BASELINE_VERSION = \"{mutatedBaseline}\"");
+            mutatedPolicy.ShouldNotBe(policySource);
+            File.WriteAllText(Path.Combine(tempEng, "release_compatibility.py"), mutatedPolicy);
+
+            ProcessResult mutatedCli = RunPython(tempRoot, ["eng/release_compatibility.py", "published-baseline"]);
+            mutatedCli.ExitCode.ShouldBe(0, mutatedCli.Error);
+            mutatedCli.Output.Trim().ShouldBe(mutatedBaseline);
+
+            if (!OperatingSystem.IsWindows())
+            {
+                string mutatedEnvFile = Path.Combine(tempRoot, "github.env");
+                File.WriteAllText(mutatedEnvFile, string.Empty);
+                ProcessResult mutatedRun = RunProcess(
+                    tempRoot,
+                    "bash",
+                    ["-c", resolveScript],
+                    new Dictionary<string, string>(StringComparer.Ordinal) { ["GITHUB_ENV"] = mutatedEnvFile });
+                mutatedRun.ExitCode.ShouldBe(0, mutatedRun.Error);
+                File.ReadAllText(mutatedEnvFile).Trim().ShouldBe($"FC_PACKAGE_VALIDATION_BASELINE={mutatedBaseline}");
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+            {
+                Directory.Delete(tempRoot, recursive: true);
+            }
         }
     }
 
@@ -2455,17 +2576,18 @@ public sealed class CiGovernanceTests {
         releasePrepublish.ShouldContain("\"--release-policy\"");
         releasePrepublish.ShouldContain("eng/verify-candidate-packages.cs");
 
-        // Bind the published baseline to the packer's own --plan output rather than to a Python
-        // source substring: the literal alone went green on a constant compared with itself.
+        // Bind the published baseline to the packer's own --plan output and the single
+        // authoritative CLI query in eng/release_compatibility.py rather than a duplicated literal.
+        string authoritativeBaseline = ResolveAuthoritativePublishedBaseline(root);
         string publishedBaseline = PublishedPackageValidationBaseline(root);
-        publishedBaseline.ShouldBe("6.3.0");
+        publishedBaseline.ShouldBe(authoritativeBaseline);
         File.Exists(Path.Combine(root, "eng/pack_release_packages.py")).ShouldBeFalse(
             "the retired build-plus-pack lifecycle entrypoint must not coexist with the live packer.");
         qualityWorkflow.ShouldContain("python3 -m unittest tests/eng/test_pack_release_packages.py tests/eng/test_release_prepublish.py");
+        qualityWorkflow.ShouldContain("python3 eng/release_compatibility.py published-baseline");
         qualityWorkflow.ShouldContain("dotnet restore Hexalith.FrontComposer.slnx -p:Configuration=Release -p:EnableFrontComposerPackageValidation=true");
         qualityWorkflow.ShouldMatch(@"dotnet pack[^\r\n]+-p:EnableFrontComposerPackageValidation=true");
-        qualityWorkflow.ShouldMatch(
-            $@"dotnet pack[^\r\n]+-p:FrontComposerPackageValidationBaselineVersion={Regex.Escape(publishedBaseline)}");
+        qualityWorkflow.ShouldMatch(@"dotnet pack[^\r\n]+-p:FrontComposerPackageValidationBaselineVersion=""?\$FC_PACKAGE_VALIDATION_BASELINE""?");
         qualityWorkflow.ShouldMatch(@"dotnet pack[^\r\n]+-p:FrontComposerPackageValidationSkipBaseline=false");
         directoryTargets.ShouldContain("Condition=\"'$(IsPackable)' == 'true' AND '$(EnableFrontComposerPackageValidation)' == 'true'\"");
         directoryTargets.ShouldContain("<IncludeSymbols>true</IncludeSymbols>");
@@ -2550,6 +2672,8 @@ public sealed class CiGovernanceTests {
         string root = RepositoryRoot();
         string quality = File.ReadAllText(Path.Combine(root, ".github/workflows/quality.yml"));
         string publishedBaseline = PublishedPackageValidationBaseline(root);
+        string resolvedBaseline = ResolveAuthoritativePublishedBaseline(root);
+        resolvedBaseline.ShouldBe(publishedBaseline);
         JsonElement compatibility = JsonElement.Parse(File.ReadAllText(
             Path.Combine(root, "docs/diagnostics/compatibility-suppressions.json")));
         string currentRelease = compatibility.GetProperty("currentRelease").GetString() ?? string.Empty;
@@ -2559,7 +2683,7 @@ public sealed class CiGovernanceTests {
         string libraryGate = ExtractNamedStep(quality, "Gate 4: Library Package Validation (ApiCompat baseline)");
         libraryGate.ShouldContain("eng/release-package-inventory.json");
         libraryGate.ShouldContain("-p:EnableFrontComposerPackageValidation=true");
-        libraryGate.ShouldContain($"-p:FrontComposerPackageValidationBaselineVersion={publishedBaseline}");
+        libraryGate.ShouldContain("-p:FrontComposerPackageValidationBaselineVersion=\"$FC_PACKAGE_VALIDATION_BASELINE\"");
         libraryGate.ShouldContain("-p:FrontComposerPackageValidationSkipBaseline=false");
         libraryGate.ShouldNotContain("continue-on-error");
 
@@ -2657,6 +2781,7 @@ public sealed class CiGovernanceTests {
         string[] PropertiesFor(string project) => [
             .. packProperties.Select(value => value
                 .Replace("$GITHUB_WORKSPACE", root, StringComparison.Ordinal)
+                .Replace("$FC_PACKAGE_VALIDATION_BASELINE", resolvedBaseline, StringComparison.Ordinal)
                 .Replace("$name", Path.GetFileNameWithoutExtension(project), StringComparison.Ordinal)),
         ];
 
@@ -2698,6 +2823,18 @@ public sealed class CiGovernanceTests {
         return (
             properties.GetProperty("EnablePackageValidation").GetString() ?? string.Empty,
             properties.GetProperty("PackageValidationBaselineVersion").GetString() ?? string.Empty);
+    }
+
+    private static string ResolveAuthoritativePublishedBaseline(string root)
+    {
+        ProcessResult result = RunPython(root, [
+            "eng/release_compatibility.py",
+            "published-baseline",
+        ]);
+        result.ExitCode.ShouldBe(0, result.Error);
+        string baseline = result.Output.Trim();
+        baseline.ShouldMatch(@"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$");
+        return baseline;
     }
 
     private static string PublishedPackageValidationBaseline(string root) {
