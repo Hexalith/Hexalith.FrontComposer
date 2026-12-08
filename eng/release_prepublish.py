@@ -961,19 +961,22 @@ def cmd_publish(args: argparse.Namespace) -> int:
             _record_incident("post-seal-verification", base)
             raise PhaseFailure("publish-verify", f"{package_id}: malformed symbol path for symbol package")
 
+    # NuGet 7.6+ reads both keys from its environment. Both artifact types
+    # use the same temporary key issued to the release workflow.
+    push_environment = {**os.environ, "NUGET_API_KEY": api_key, "NUGET_SYMBOL_API_KEY": api_key}
     pushed = 0
     for phase, artifact in push_plan:
         result = subprocess.run(
-            _nuget_push_command(phase, base / artifact, api_key),
-            cwd=REPO_ROOT, capture_output=True, text=True, check=False,
+            _nuget_push_command(phase, base / artifact),
+            cwd=REPO_ROOT, env=push_environment, capture_output=True, text=True, check=False,
         )
         if result.returncode != 0:
             _record_incident(phase, base)
             # Surface a sanitized failure tail so the operator can distinguish
             # 403-key / 409-conflict / quota / outage during reconciliation (review
-            # BH-11). The api key rides argv, never the captured streams; paths are
-            # sanitized before logging.
-            detail_source = (result.stderr or "") + "\n" + (result.stdout or "")
+            # BH-11). Strip the key before truncation, which could otherwise leave
+            # only part of an echoed credential. Sanitize paths before logging.
+            detail_source = ((result.stderr or "") + "\n" + (result.stdout or "")).replace(api_key, "<redacted>")
             detail = " | ".join(line.strip() for line in detail_source.splitlines() if line.strip())[-400:]
             log("publish", f"push failed for {artifact.name} after {pushed} successful pushes; partial-publication incident recorded")
             log("publish", f"push failure detail: {sanitize_paths(detail)}")
@@ -984,11 +987,10 @@ def cmd_publish(args: argparse.Namespace) -> int:
     return 0
 
 
-def _nuget_push_command(phase: str, artifact: pathlib.Path, api_key: str) -> list[str]:
+def _nuget_push_command(phase: str, artifact: pathlib.Path) -> list[str]:
     command = [
         "dotnet", "nuget", "push", str(artifact),
         "--source", "https://api.nuget.org/v3/index.json",
-        "--api-key", api_key,
     ]
     if phase == "package-push":
         # Symbols are pushed explicitly from the sealed plan; suppress NuGet's

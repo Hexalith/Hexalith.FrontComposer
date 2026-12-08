@@ -159,10 +159,82 @@ class ReleasePrepublishTests(unittest.TestCase):
     def test_package_push_suppresses_automatic_symbols_but_symbol_push_does_not(self) -> None:
         package = pathlib.Path("nupkgs/Package.2.0.0.nupkg")
         symbols = pathlib.Path("nupkgs/Package.2.0.0.snupkg")
-        package_command = prepublish._nuget_push_command("package-push", package, "secret")
-        symbol_command = prepublish._nuget_push_command("symbol-push", symbols, "secret")
+        package_command = prepublish._nuget_push_command("package-push", package)
+        symbol_command = prepublish._nuget_push_command("symbol-push", symbols)
         self.assertIn("--no-symbols", package_command)
         self.assertNotIn("--no-symbols", symbol_command)
+
+    def test_publish_refuses_missing_key_before_verification_or_push(self) -> None:
+        with (
+            mock.patch.dict(prepublish.os.environ, {"NUGET_SYMBOL_API_KEY": "fixture-symbol-only"}, clear=True),
+            mock.patch.object(prepublish, "run") as verify,
+            mock.patch.object(prepublish.subprocess, "run") as push,
+            self.assertRaisesRegex(prepublish.PhaseFailure, "NUGET_API_KEY is not available"),
+        ):
+            prepublish.cmd_publish(types.SimpleNamespace(version=self.version))
+
+        verify.assert_not_called()
+        push.assert_not_called()
+
+    def test_publish_passes_temporary_key_to_nuget_only_in_environment(self) -> None:
+        args = self._publish_args()
+        key = "fixture-only-empty-of-real-credentials"
+        with (
+            mock.patch.dict(prepublish.os.environ, {
+                "NUGET_API_KEY": key, "NUGET_SYMBOL_API_KEY": "unexpected-inherited-symbol-key",
+            }, clear=True),
+            mock.patch.object(prepublish, "run", return_value=subprocess.CompletedProcess([], 0)) as verify,
+            mock.patch.object(prepublish.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as push,
+        ):
+            self.assertEqual(prepublish.cmd_publish(args), 0)
+
+        self.assertEqual("publish-verify", verify.call_args.args[0])
+        self.assertEqual(2, push.call_count)
+        for call, extension in zip(push.call_args_list, (".nupkg", ".snupkg"), strict=True):
+            with self.subTest(extension=extension):
+                command = call.args[0]
+                self.assertEqual(["dotnet", "nuget", "push"], command[:3])
+                self.assertTrue(command[3].endswith(extension))
+                self.assertNotIn(key, " ".join(command))
+                self.assertNotIn("--api-key", command)
+                self.assertNotIn("--symbol-api-key", command)
+                self.assertEqual(key, call.kwargs["env"]["NUGET_API_KEY"])
+                self.assertEqual(key, call.kwargs["env"]["NUGET_SYMBOL_API_KEY"])
+                self.assertEqual(extension == ".nupkg", "--no-symbols" in command)
+
+    def test_publish_redacts_even_a_key_crossing_the_failure_tail_boundary(self) -> None:
+        args = self._publish_args()
+        key = "fixture-secret-credential-tail"
+        with (
+            mock.patch.dict(prepublish.os.environ, {"NUGET_API_KEY": key}, clear=True),
+            mock.patch.object(prepublish, "run", return_value=subprocess.CompletedProcess([], 0)),
+            mock.patch.object(prepublish.subprocess, "run", return_value=subprocess.CompletedProcess(
+                [], 1, stdout="HTTP 403", stderr=key + ("x" * 370),
+            )),
+            mock.patch.object(prepublish, "_record_incident") as incident,
+            mock.patch.object(prepublish, "log") as log,
+            self.assertRaisesRegex(prepublish.PhaseFailure, "push failed during package-push"),
+        ):
+            prepublish.cmd_publish(args)
+
+        incident.assert_called_once_with("package-push", self.root)
+        messages = " ".join(call.args[1] for call in log.call_args_list)
+        self.assertNotIn(key[-12:], messages)
+        self.assertIn("HTTP 403", messages)
+
+    def _publish_args(self) -> types.SimpleNamespace:
+        package_id = release_contract.EXPECTED_PACKAGES[0][0]
+        package = pathlib.Path("nupkgs") / f"{package_id}.{self.version}.nupkg"
+        symbols = package.with_suffix(".snupkg")
+        (self.root / "release-evidence/release-readiness.json").write_text(
+            '{"classification":"ready","publish_authorized":true}', encoding="utf-8",
+        )
+        (self.root / "release-evidence/sealed-manifest.json").write_text(json.dumps({"packages": [{
+            "package_id": package_id, "version": self.version, "artifact_path": package.as_posix(),
+            "checksum": prepublish.sha256_file(package, self.root), "symbol_artifact": symbols.as_posix(),
+            "symbol_checksum": prepublish.sha256_file(symbols, self.root),
+        }]}), encoding="utf-8")
+        return types.SimpleNamespace(version=self.version)
 
     def test_phase_build_seals_identical_version_and_validation_properties(self) -> None:
         version = "4.2.0-review.compat"

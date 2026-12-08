@@ -6702,7 +6702,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: n/a
 source_spec: `_bmad-output/implementation-artifacts/rel-3-enforce-fr24-pre-publish-and-reconcile-releases.md`
 reason: summary: Move the NuGet push API key off process argv when the dotnet CLI grows an env/stdin alternative. evidence: Author signing was retired on 2026-08-04, so the certificate-password concern is resolved. `dotnet nuget push --api-key` still places the API key on argv (visible via /proc for the process lifetime); revisit via a CLI update or a credential-provider route.
-status: open
+status: done 2026-12-08
+resolution: The pinned NuGet CLI takes the push key only from the child environment, with package and symbol behavior proven against a local fixture.
 
 ### DW-1672: Deleted-tag blind spot residual in independent verification when both the tag and the GitHub release are removed after a partial publish.
 
