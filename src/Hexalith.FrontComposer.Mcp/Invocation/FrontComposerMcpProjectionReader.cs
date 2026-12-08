@@ -326,12 +326,24 @@ public sealed class FrontComposerMcpProjectionReader(
         => type.Assembly == typeof(Task).Assembly
             && string.Equals(type.FullName, "System.Threading.Tasks.VoidTaskResult", StringComparison.Ordinal);
 
-    private async Task<McpProjectionRenderRequest> BuildRenderRequestAsync(
+    /// <summary>
+    /// Materializes a projection query result into a <see cref="McpProjectionRenderRequest"/>,
+    /// completing synchronously when rows are non-empty or when empty-state suggestions complete synchronously.
+    /// </summary>
+    /// <param name="snapshot">The immutable projection read snapshot captured at admission.</param>
+    /// <param name="queryResult">The query result object returned by <see cref="IQueryService"/>.</param>
+    /// <param name="cancellationToken">Cancellation token for row materialization and suggestion evaluation.</param>
+    /// <returns>A value task resolving to the render request.</returns>
+    internal ValueTask<McpProjectionRenderRequest> BuildRenderRequestAsync(
         FrontComposerMcpProjectionReadSnapshot snapshot,
         object queryResult,
         CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled<McpProjectionRenderRequest>(cancellationToken);
+        }
+
         McpResourceDescriptor descriptor = snapshot.Descriptor.ToDescriptor();
         Type resultType = queryResult.GetType();
         object? itemsValue = resultType.GetProperty("Items")?.GetValue(queryResult);
@@ -351,7 +363,11 @@ public sealed class FrontComposerMcpProjectionReader(
             {
                 while (!cancellationToken.IsCancellationRequested && enumerator.MoveNext())
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
+
                     rawCount++;
                     if (enumerator.Current is { } item)
                     {
@@ -365,12 +381,77 @@ public sealed class FrontComposerMcpProjectionReader(
             }
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-        IReadOnlyList<McpCommandSuggestion>? suggestionPairs = items.Count == 0
-            ? await BuildSafeSuggestionsAsync(descriptor, cancellationToken).ConfigureAwait(false)
-            : null;
-        cancellationToken.ThrowIfCancellationRequested();
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ValueTask.FromCanceled<McpProjectionRenderRequest>(cancellationToken);
+        }
 
+        if (items.Count > 0)
+        {
+            return ValueTask.FromResult(CreateRenderRequest(
+                descriptor,
+                items,
+                totalCount,
+                rawCount,
+                snapshot.RequestId,
+                suggestionPairs: null));
+        }
+
+        ValueTask<IReadOnlyList<McpCommandSuggestion>?> suggestionsTask = BuildSafeSuggestionsAsync(
+            descriptor,
+            cancellationToken);
+        if (suggestionsTask.IsCompletedSuccessfully)
+        {
+            IReadOnlyList<McpCommandSuggestion>? suggestionPairs = suggestionsTask.Result;
+            return cancellationToken.IsCancellationRequested
+                ? ValueTask.FromCanceled<McpProjectionRenderRequest>(cancellationToken)
+                : ValueTask.FromResult(CreateRenderRequest(
+                    descriptor,
+                    items,
+                    totalCount,
+                    rawCount,
+                    snapshot.RequestId,
+                    suggestionPairs));
+        }
+
+        return CompleteBuildRenderRequestAsync(
+            descriptor,
+            items,
+            totalCount,
+            rawCount,
+            snapshot.RequestId,
+            suggestionsTask,
+            cancellationToken);
+    }
+
+    private static async ValueTask<McpProjectionRenderRequest> CompleteBuildRenderRequestAsync(
+        McpResourceDescriptor descriptor,
+        List<object> items,
+        long totalCount,
+        long rawCount,
+        string requestId,
+        ValueTask<IReadOnlyList<McpCommandSuggestion>?> suggestionsTask,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<McpCommandSuggestion>? suggestionPairs = await suggestionsTask.ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return CreateRenderRequest(
+            descriptor,
+            items,
+            totalCount,
+            rawCount,
+            requestId,
+            suggestionPairs);
+    }
+
+    private static McpProjectionRenderRequest CreateRenderRequest(
+        McpResourceDescriptor descriptor,
+        List<object> items,
+        long totalCount,
+        long rawCount,
+        string requestId,
+        IReadOnlyList<McpCommandSuggestion>? suggestionPairs)
+    {
         IReadOnlyList<string>? suggestions = suggestionPairs is null
             ? null
             : [.. suggestionPairs.Select(FormatSuggestionText)];
@@ -380,7 +461,7 @@ public sealed class FrontComposerMcpProjectionReader(
             items,
             totalCount,
             IsTruncated: totalCount > rawCount,
-            RequestId: snapshot.RequestId,
+            RequestId: requestId,
             SafeCommandSuggestions: suggestions)
         {
             SafeCommandSuggestionPairs = suggestionPairs,
