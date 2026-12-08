@@ -77,6 +77,99 @@ public sealed class SchemaMigrationDeltaAnalyzerTests {
         ]);
     }
 
+    /// <summary>Describes the changed schema labels without disclosing validation values.</summary>
+    [Fact]
+    public void Compare_EnumAndValidationChanges_IdentifyLabelsWithoutConstraintValues()
+    {
+        SchemaFieldContract field = new("Status", "String", "string", true, false);
+        SchemaBaselineSnapshot baseline = Snapshot([field with
+        {
+            EnumValues = ["Shared", "retired", "Duplicate", "Duplicate"],
+            ValidationConstraints = new Dictionary<string, string> { ["changed"] = "old secret", ["same"] = "same secret", ["removed/key"] = "removed secret" },
+        }]);
+        SchemaBaselineSnapshot current = Snapshot([field with
+        {
+            EnumValues = ["new member / \U0001F331", "Duplicate", "Shared", "New member"],
+            ValidationConstraints = new Dictionary<string, string> { ["same"] = "same secret", ["changed"] = "new secret", ["added"] = "added secret" },
+        }]);
+
+        SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, current);
+        result.Decision.ShouldBe(SchemaCompatibilityDecision.CompatibleWarning);
+        result.IsTruncated.ShouldBeFalse();
+        result.Deltas.Select(delta => (delta.Kind, delta.Path, delta.MessageKey)).ShouldBe([
+            (SchemaDeltaKind.EnumChanged, "$.Fields.Status.EnumValues", "schema.delta.enum-changed"),
+            (SchemaDeltaKind.ValidationConstraintChanged, "$.Fields.Status.ValidationConstraints", "schema.delta.validation-changed"),
+        ]);
+        result.Deltas[0].Parameters!.OrderBy(pair => pair.Key, StringComparer.Ordinal).ShouldBe([
+            new("added1", "New member"), new("added2", "new member / \U0001F331"), new("removed1", "Duplicate"), new("removed2", "retired"),
+        ]);
+        result.Deltas[1].Parameters!.OrderBy(pair => pair.Key, StringComparer.Ordinal).ShouldBe([
+            new("added1", "added"), new("changed1", "changed"), new("removed1", "removed/key"),
+        ]);
+    }
+
+    /// <summary>Bounds added labels and accounts for unsafe and over-budget names.</summary>
+    [Fact]
+    public void Compare_ManyOrUnprintableChangedLabels_BoundsParametersAndCountsOmissions()
+    {
+        SchemaFieldContract field = new("Status", "String", "string", true, false);
+        SchemaBaselineSnapshot baseline = Snapshot([field]);
+        SchemaBaselineSnapshot current = Snapshot([field with
+        {
+            EnumValues = ["E", "D", "C", "B", "A", "A\nmultiline", "A\u202Eformatting", new string('0', 65)],
+        }]);
+
+        SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, current);
+
+        result.IsTruncated.ShouldBeFalse();
+        result.Deltas.ShouldHaveSingleItem().Parameters!.OrderBy(pair => pair.Key, StringComparer.Ordinal).ShouldBe([
+            new("added1", "A"), new("added2", "B"), new("added3", "C"), new("added4", "D"), new("addedOmitted", "4"),
+        ]);
+    }
+
+    /// <summary>Ensures independent comparisons with the same details produce equivalent deltas.</summary>
+    [Fact]
+    public void Compare_RepeatedIdenticalInputs_ProduceEqualDeltaRecords()
+    {
+        SchemaFieldContract field = new("Status", "String", "string", true, false);
+        SchemaBaselineSnapshot baseline = Snapshot([field with { EnumValues = ["before"] }]);
+        SchemaBaselineSnapshot current = Snapshot([field with { EnumValues = ["after"] }]);
+        SchemaBaselineSnapshot other = Snapshot([field with { EnumValues = ["different"] }]);
+
+        SchemaDelta first = SchemaMigrationDeltaAnalyzer.Compare(baseline, current).Deltas.ShouldHaveSingleItem();
+        SchemaDelta repeated = SchemaMigrationDeltaAnalyzer.Compare(baseline, current).Deltas.ShouldHaveSingleItem();
+        SchemaDelta different = SchemaMigrationDeltaAnalyzer.Compare(baseline, other).Deltas.ShouldHaveSingleItem();
+
+        ReferenceEquals(first.Parameters, repeated.Parameters).ShouldBeFalse();
+        first.ShouldBe(repeated);
+        first.GetHashCode().ShouldBe(repeated.GetHashCode());
+        first.ShouldNotBe(different);
+    }
+
+    /// <summary>Covers the inclusive length limit and both removal and change omission counts.</summary>
+    [Fact]
+    public void Compare_MissingVisibleBasesAndBoundaryLengths_ReportsOnlySafeLabels()
+    {
+        string maximumLength = new('x', 64);
+        SchemaFieldContract field = new("Status", "String", "string", true, false);
+        SchemaBaselineSnapshot baseline = Snapshot([field with
+        {
+            EnumValues = [maximumLength, maximumLength + "x", "\u034f", "\u1160"],
+            ValidationConstraints = new Dictionary<string, string> { ["\u0300"] = "old secret" },
+        }]);
+        SchemaBaselineSnapshot current = Snapshot([field with
+        {
+            ValidationConstraints = new Dictionary<string, string> { ["\u0300"] = "new secret" },
+        }]);
+
+        SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, current);
+
+        result.Deltas[0].Parameters!.OrderBy(pair => pair.Key, StringComparer.Ordinal).ShouldBe([
+            new("removed1", maximumLength), new("removedOmitted", "3"),
+        ]);
+        result.Deltas[1].Parameters!.ShouldHaveSingleItem().ShouldBe(new("changedOmitted", "1"));
+    }
+
     /// <summary>Checks that metadata keys retain their categories while escaped as one literal member.</summary>
     [Fact]
     public void CompareEscapesLiteralMetadataKeysWithoutChangingCategories()

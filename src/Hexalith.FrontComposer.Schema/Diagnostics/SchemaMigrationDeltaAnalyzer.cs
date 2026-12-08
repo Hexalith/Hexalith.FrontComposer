@@ -11,6 +11,9 @@ public static class SchemaMigrationDeltaAnalyzer {
     // SchemaMigrationDeltaTruncationTests covers the default count and how findings and markers share it.
     private const int _maxDeltaCount = 25;
 
+    private const int _maxMemberLabelsPerChange = 4;
+    private const int _maxMemberLabelLength = 64;
+
     // Limit the allocation-free stable sort to tiny lists; preserve cached keys and
     // partial sorting for larger inputs.
     private const int _maxInPlaceSortCount = 4;
@@ -190,7 +193,14 @@ public static class SchemaMigrationDeltaAnalyzer {
     /// Each diagnostic path keeps at most 256 UTF-16 code units from the original path. A shortened path
     /// ends in three ASCII periods, so the complete path can occupy up to 259 UTF-16 code units.
     /// The prefix is shortened further when the cut would split a base character from its combining
-    /// marks or leave an unpaired surrogate at its end.
+    /// marks or leave an unpaired surrogate at its end. Enum and validation findings name changed
+    /// schema labels in one-based <c>added</c>, <c>removed</c>, or <c>changed</c> parameters in ordinal
+    /// order, up to four labels per change kind. Blank or overlong labels, control and formatting
+    /// characters, line separators, invalid UTF-16, and labels without a visible base character
+    /// are not copied into diagnostic parameters.
+    /// A label is overlong if it exceeds 64 UTF-16 code units. An
+    /// <c>addedOmitted</c>, <c>removedOmitted</c>, or <c>changedOmitted</c> parameter counts labels
+    /// withheld by those limits. Validation constraint values are never included.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxDeltaCount"/> is zero or negative.</exception>
     public static SchemaMigrationDeltaResult Compare(
@@ -274,12 +284,14 @@ public static class SchemaMigrationDeltaAnalyzer {
                 deltas.Add(MemberDelta(SchemaDeltaKind.TypeChanged, SchemaCompatibilityDecision.Breaking, "$.Fields", name, "schema.delta.type-changed", ref literalPaths, ".Type"));
             }
 
-            if (!SequenceEqual(oldField.EnumValues, newField.EnumValues)) {
-                deltas.Add(MemberDelta(SchemaDeltaKind.EnumChanged, SchemaCompatibilityDecision.CompatibleWarning, "$.Fields", name, "schema.delta.enum-changed", ref literalPaths, ".EnumValues"));
+            SchemaDeltaParameters? enumChanges = DescribeMemberChanges(oldField.EnumValues, newField.EnumValues, static value => value);
+            if (enumChanges is not null) {
+                deltas.Add(MemberDelta(SchemaDeltaKind.EnumChanged, SchemaCompatibilityDecision.CompatibleWarning, "$.Fields", name, "schema.delta.enum-changed", ref literalPaths, ".EnumValues", enumChanges));
             }
 
-            if (!DictionaryEqual(oldField.ValidationConstraints, newField.ValidationConstraints)) {
-                deltas.Add(MemberDelta(SchemaDeltaKind.ValidationConstraintChanged, SchemaCompatibilityDecision.CompatibleWarning, "$.Fields", name, "schema.delta.validation-changed", ref literalPaths, ".ValidationConstraints"));
+            SchemaDeltaParameters? constraintChanges = DescribeMemberChanges(oldField.ValidationConstraints, newField.ValidationConstraints, static pair => pair.Key);
+            if (constraintChanges is not null) {
+                deltas.Add(MemberDelta(SchemaDeltaKind.ValidationConstraintChanged, SchemaCompatibilityDecision.CompatibleWarning, "$.Fields", name, "schema.delta.validation-changed", ref literalPaths, ".ValidationConstraints", constraintChanges));
             }
         }
 
@@ -386,9 +398,10 @@ public static class SchemaMigrationDeltaAnalyzer {
         string name,
         string messageKey,
         ref System.Runtime.CompilerServices.ConditionalWeakTable<SchemaDelta, SchemaDeltaPath>? literalPaths,
-        string suffix = "")
+        string suffix = "",
+        IReadOnlyDictionary<string, string>? parameters = null)
     {
-        SchemaDelta delta = Delta(kind, decision, string.Concat(prefix, ".", name, suffix), messageKey);
+        SchemaDelta delta = new(kind, decision, TruncatePath(string.Concat(prefix, ".", name, suffix)), messageKey, parameters);
         if (SchemaDeltaPath.RequiresQuoting(name))
         {
             (literalPaths ??= new()).Add(delta, new SchemaDeltaPath(prefix, name, suffix));
@@ -506,12 +519,114 @@ public static class SchemaMigrationDeltaAnalyzer {
     private static SchemaDelta Delta(SchemaDeltaKind kind, SchemaCompatibilityDecision decision, string path, string messageKey)
         => new(kind, decision, TruncatePath(path), messageKey);
 
-    private static bool DictionaryEqual(IReadOnlyDictionary<string, string>? left, IReadOnlyDictionary<string, string>? right)
-        => (left ?? new Dictionary<string, string>(StringComparer.Ordinal))
-            .OrderBy(p => p.Key, StringComparer.Ordinal)
-            .SequenceEqual(
-                (right ?? new Dictionary<string, string>(StringComparer.Ordinal)).OrderBy(p => p.Key, StringComparer.Ordinal),
-                EqualityComparer<KeyValuePair<string, string>>.Default);
+    // Compare sorted sequences rather than sets: repeated enum members still count as changes.
+    // Constraint values participate in equality but only their keys reach the diagnostic.
+    private static SchemaDeltaParameters? DescribeMemberChanges<T>(
+        IEnumerable<T>? before,
+        IEnumerable<T>? after,
+        Func<T, string> getLabel)
+    {
+        using IEnumerator<T> oldMembers = (before ?? []).OrderBy(getLabel, StringComparer.Ordinal).GetEnumerator();
+        using IEnumerator<T> newMembers = (after ?? []).OrderBy(getLabel, StringComparer.Ordinal).GetEnumerator();
+        bool hasOld = oldMembers.MoveNext();
+        bool hasNew = newMembers.MoveNext();
+        Dictionary<string, string>? parameters = null;
+        int added = 0, addedOmitted = 0, removed = 0, removedOmitted = 0, changed = 0, changedOmitted = 0;
+
+        while (hasOld || hasNew)
+        {
+            int order = !hasOld ? 1 : !hasNew ? -1 : string.CompareOrdinal(getLabel(oldMembers.Current), getLabel(newMembers.Current));
+            if (order < 0)
+            {
+                Record("removed", getLabel(oldMembers.Current), ref removed, ref removedOmitted);
+                hasOld = oldMembers.MoveNext();
+            }
+            else if (order > 0)
+            {
+                Record("added", getLabel(newMembers.Current), ref added, ref addedOmitted);
+                hasNew = newMembers.MoveNext();
+            }
+            else
+            {
+                if (!EqualityComparer<T>.Default.Equals(oldMembers.Current, newMembers.Current))
+                {
+                    Record("changed", getLabel(newMembers.Current), ref changed, ref changedOmitted);
+                }
+
+                hasOld = oldMembers.MoveNext();
+                hasNew = newMembers.MoveNext();
+            }
+        }
+
+        if (parameters is null)
+        {
+            return null;
+        }
+
+        if (addedOmitted > 0)
+        {
+            parameters.Add("addedOmitted", addedOmitted.ToString(CultureInfo.InvariantCulture));
+        }
+
+        if (removedOmitted > 0)
+        {
+            parameters.Add("removedOmitted", removedOmitted.ToString(CultureInfo.InvariantCulture));
+        }
+
+        if (changedOmitted > 0)
+        {
+            parameters.Add("changedOmitted", changedOmitted.ToString(CultureInfo.InvariantCulture));
+        }
+
+        return new(parameters);
+
+        void Record(string action, string? label, ref int count, ref int omitted)
+        {
+            parameters ??= new(StringComparer.Ordinal);
+            if (count < _maxMemberLabelsPerChange && IsDiagnosticLabel(label))
+            {
+                parameters.Add(action + (++count).ToString(CultureInfo.InvariantCulture), label!);
+            }
+            else
+            {
+                omitted++;
+            }
+        }
+    }
+
+    private static bool IsDiagnosticLabel(string? label)
+    {
+        if (string.IsNullOrWhiteSpace(label) || label!.Length > _maxMemberLabelLength)
+        {
+            return false;
+        }
+
+        bool hasVisibleBase = false;
+        for (int index = 0; index < label.Length; index++)
+        {
+            UnicodeCategory category = CharUnicodeInfo.GetUnicodeCategory(label, index);
+            if (category is UnicodeCategory.Control or UnicodeCategory.Format
+                or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
+                or UnicodeCategory.Surrogate)
+            {
+                return false;
+            }
+
+            // Marks and spaces may participate in a label but cannot form a visible base by
+            // themselves. The Hangul filler letters are also default-ignorable.
+            hasVisibleBase |= category is not (UnicodeCategory.NonSpacingMark
+                or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark
+                or UnicodeCategory.SpaceSeparator or UnicodeCategory.OtherNotAssigned
+                or UnicodeCategory.PrivateUse)
+                && label[index] is not ('\u115f' or '\u1160' or '\u3164' or '\uffa0');
+            if (char.IsSurrogatePair(label, index))
+            {
+                index++;
+            }
+        }
+
+        return hasVisibleBase;
+    }
 
     private static SchemaMigrationDeltaResult Result(
         SchemaCompatibilityDecision decision,
@@ -549,9 +664,6 @@ public static class SchemaMigrationDeltaAnalyzer {
                 ("HFC-SCHEMA-UNKNOWN", _schemaMigrationDocsBaseUrl + "#unknown"),
             _ => ("HFC-SCHEMA-UNKNOWN", _schemaMigrationDocsBaseUrl + "#unknown"),
         };
-
-    private static bool SequenceEqual(IReadOnlyList<string>? left, IReadOnlyList<string>? right)
-                    => (left ?? []).OrderBy(v => v, StringComparer.Ordinal).SequenceEqual((right ?? []).OrderBy(v => v, StringComparer.Ordinal), StringComparer.Ordinal);
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0057:Use range operator", Justification = "Not supported in this context")]
     private static string TruncatePath(string path) {
