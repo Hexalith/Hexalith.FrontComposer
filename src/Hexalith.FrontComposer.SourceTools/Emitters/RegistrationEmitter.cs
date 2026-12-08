@@ -15,7 +15,15 @@ public static class RegistrationEmitter {
     /// </summary>
     /// <param name="model">The registration output model.</param>
     /// <returns>The generated C# source code string.</returns>
-    public static string Emit(RegistrationModel model) => Emit(model, includeFullPageRoute: true);
+    public static string Emit(RegistrationModel model)
+    {
+        if (model is null)
+        {
+            throw new ArgumentNullException(nameof(model));
+        }
+
+        return Emit(model, includeFullPageRoute: true);
+    }
 
     /// <summary>
     /// Emits domain metadata and includes an advertised route only when the consumer generates UI.

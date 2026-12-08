@@ -31,11 +31,24 @@ public static class ProjectionRoleBodyEmitter {
     /// one <see cref="Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder"/> per column,
     /// no inline actions, no filter.
     /// </summary>
-    public static void EmitDefaultBody(StringBuilder sb, RazorModel model) => EmitStandardDataGrid(
+    public static void EmitDefaultBody(StringBuilder sb, RazorModel model)
+    {
+        if (sb is null)
+        {
+            throw new ArgumentNullException(nameof(sb));
+        }
+
+        if (model is null)
+        {
+            throw new ArgumentNullException(nameof(model));
+        }
+
+        EmitStandardDataGrid(
             sb,
             model,
             filteredItemsExpression: "state.Items.AsQueryable()",
             emitExpandableRows: true);
+    }
 
     /// <summary>
     /// Story 4-1 T3.4 / D14 / G12 — ActionQueue DataGrid body with inline-action row
@@ -50,6 +63,16 @@ public static class ProjectionRoleBodyEmitter {
     /// touching the emitter.
     /// </summary>
     public static void EmitActionQueueBody(StringBuilder sb, RazorModel model) {
+        if (sb is null)
+        {
+            throw new ArgumentNullException(nameof(sb));
+        }
+
+        if (model is null)
+        {
+            throw new ArgumentNullException(nameof(model));
+        }
+
         string filteredSource = ResolveActionQueueFilteredSource(model);
         string? defaultSortPropertyName = RoleBodyHelpers.ResolveActionQueueSortColumn(model)?.PropertyName;
 
@@ -87,6 +110,16 @@ public static class ProjectionRoleBodyEmitter {
     /// so the URL format stays consumer-replaceable (D11 / H2).
     /// </summary>
     public static void EmitStatusOverviewBody(StringBuilder sb, RazorModel model) {
+        if (sb is null)
+        {
+            throw new ArgumentNullException(nameof(sb));
+        }
+
+        if (model is null)
+        {
+            throw new ArgumentNullException(nameof(model));
+        }
+
         ColumnModel? statusColumn = RoleBodyHelpers.ResolveStatusEnumColumn(model);
         if (statusColumn is null) {
             // D11 fallback — no status enum property → render the Default body.
@@ -240,6 +273,16 @@ public static class ProjectionRoleBodyEmitter {
         string itemExpression,
         int seqStart,
         bool groupByFieldGroup) {
+        if (sb is null)
+        {
+            throw new ArgumentNullException(nameof(sb));
+        }
+
+        if (model is null)
+        {
+            throw new ArgumentNullException(nameof(model));
+        }
+
         int primaryCap = 6;
         int supportedCount = model.Columns.Count;
         int primaryCount = Math.Min(primaryCap, supportedCount);
@@ -368,6 +411,11 @@ public static class ProjectionRoleBodyEmitter {
     /// pick up an unused dependency.
     /// </summary>
     public static bool HasSecondaryFieldGroupAnnotation(RazorModel model) {
+        if (model is null)
+        {
+            throw new ArgumentNullException(nameof(model));
+        }
+
         const int primaryCap = 6;
         if (model.Columns.Count <= primaryCap) {
             return false;
@@ -388,6 +436,16 @@ public static class ProjectionRoleBodyEmitter {
     /// DateTime property exists, order falls back to declaration order.
     /// </summary>
     public static void EmitTimelineBody(StringBuilder sb, RazorModel model) {
+        if (sb is null)
+        {
+            throw new ArgumentNullException(nameof(sb));
+        }
+
+        if (model is null)
+        {
+            throw new ArgumentNullException(nameof(model));
+        }
+
         ColumnModel? orderColumn = RoleBodyHelpers.ResolveFirstDateTimeColumn(model);
         string? orderProp = orderColumn?.PropertyName;
         ColumnModel? labelColumn = RoleBodyHelpers.ResolveTimelineLabelColumn(model);

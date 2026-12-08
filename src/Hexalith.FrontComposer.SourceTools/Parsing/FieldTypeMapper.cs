@@ -45,6 +45,11 @@ public static class FieldTypeMapper {
     /// <param name="isEnum">Whether the type is an enum.</param>
     /// <returns>The IR type name, or null if unsupported.</returns>
     public static string? MapType(string fullyQualifiedTypeName, bool isEnum) {
+        if (fullyQualifiedTypeName is null)
+        {
+            throw new ArgumentNullException(nameof(fullyQualifiedTypeName));
+        }
+
         if (isEnum) {
             return "Enum";
         }
@@ -68,6 +73,11 @@ public static class FieldTypeMapper {
     /// Determines whether a fully qualified type name is a known collection type.
     /// </summary>
     public static bool IsCollectionType(string fullyQualifiedTypeName) {
+        if (fullyQualifiedTypeName is null)
+        {
+            throw new ArgumentNullException(nameof(fullyQualifiedTypeName));
+        }
+
         foreach (string collectionPrefix in CollectionTypes) {
             if (fullyQualifiedTypeName.StartsWith(collectionPrefix + "<", System.StringComparison.Ordinal)
                 || fullyQualifiedTypeName == collectionPrefix) {

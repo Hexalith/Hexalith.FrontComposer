@@ -11,6 +11,11 @@ public static class CommandFluxorTransform {
     /// Transforms the command IR into Fluxor generation metadata.
     /// </summary>
     public static CommandFluxorModel Transform(CommandModel model) {
+        if (model is null)
+        {
+            throw new ArgumentNullException(nameof(model));
+        }
+
         string stateName = model.TypeName + "LifecycleState";
         string featureName = model.TypeName + "LifecycleFeature";
         string actionsWrapper = model.TypeName + "Actions";

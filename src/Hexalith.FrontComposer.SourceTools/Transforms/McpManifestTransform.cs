@@ -12,6 +12,11 @@ public static class McpManifestTransform {
     public const string SchemaVersion = "frontcomposer.mcp.v1";
 
     public static McpCommandDescriptorModel TransformCommand(CommandModel model, bool disambiguateProtocolName = false) {
+        if (model is null)
+        {
+            throw new ArgumentNullException(nameof(model));
+        }
+
         string boundedContext = ResolveBoundedContext(model.BoundedContext);
         string title = CommandFormTransform.Transform(model).ButtonLabel;
         ImmutableArray<McpParameterDescriptorModel>.Builder parameters = ImmutableArray.CreateBuilder<McpParameterDescriptorModel>();
@@ -38,6 +43,11 @@ public static class McpManifestTransform {
     }
 
     public static McpResourceDescriptorModel TransformProjection(DomainModel model, bool disambiguateProtocolUri = false) {
+        if (model is null)
+        {
+            throw new ArgumentNullException(nameof(model));
+        }
+
         string boundedContext = ResolveBoundedContext(model.BoundedContext);
         RazorModel razor = RazorModelTransform.Transform(model);
         ImmutableArray<McpParameterDescriptorModel>.Builder fields = ImmutableArray.CreateBuilder<McpParameterDescriptorModel>();

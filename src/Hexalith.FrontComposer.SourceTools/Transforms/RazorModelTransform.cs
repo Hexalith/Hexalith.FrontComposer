@@ -21,6 +21,16 @@ public static class RazorModelTransform {
     /// </param>
     /// <returns>A RazorModel ready for the Emit stage.</returns>
     public static RazorModel Transform(DomainModel model, List<DiagnosticInfo> diagnostics) {
+        if (model is null)
+        {
+            throw new ArgumentNullException(nameof(model));
+        }
+
+        if (diagnostics is null)
+        {
+            throw new ArgumentNullException(nameof(diagnostics));
+        }
+
         ImmutableArray<ColumnModel>.Builder columnsBuilder = ImmutableArray.CreateBuilder<ColumnModel>();
 
         foreach (PropertyModel property in model.Properties) {

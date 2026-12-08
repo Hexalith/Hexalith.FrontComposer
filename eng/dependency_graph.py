@@ -2328,6 +2328,7 @@ def assert_authoritative_package_presence(root: ET.Element, package_id: str, con
 
 
 _FRONTCOMPOSER_IMMUTABLE_PROJECTS = frozenset({
+    "AnalyzerIdentifierInventory",
     "Counter.Domain",
     "Counter.Specimens",
     "Counter.Specimens.Domain",

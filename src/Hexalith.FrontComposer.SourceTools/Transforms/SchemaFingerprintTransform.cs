@@ -74,7 +74,13 @@ public static class SchemaFingerprintTransform {
     };
 
     public static GeneratedSchemaPayload CreateCommandPayload(McpCommandDescriptorModel command)
-        => Payload(
+    {
+        if (command is null)
+        {
+            throw new ArgumentNullException(nameof(command));
+        }
+
+        return Payload(
             "CommandTool",
             command.ProtocolName,
             CommandSchemaVersion,
@@ -90,9 +96,16 @@ public static class SchemaFingerprintTransform {
                 ["derivablePropertyCount"] = command.DerivablePropertyNames.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["title"] = command.Title,
             });
+    }
 
     public static GeneratedSchemaPayload CreateResourcePayload(McpResourceDescriptorModel resource)
-        => Payload(
+    {
+        if (resource is null)
+        {
+            throw new ArgumentNullException(nameof(resource));
+        }
+
+        return Payload(
             "ProjectionResource",
             resource.ProtocolUri,
             ProjectionResourceSchemaVersion,
@@ -110,6 +123,7 @@ public static class SchemaFingerprintTransform {
                 ["renderStrategy"] = resource.RenderStrategy,
                 ["title"] = resource.Title,
             });
+    }
 
     public static GeneratedSchemaPayload CreateLifecycleResultPayload()
         => Payload(
@@ -177,6 +191,16 @@ public static class SchemaFingerprintTransform {
         int order,
         IReadOnlyList<string> publicApiReferences,
         IReadOnlyList<string> samplePaths) {
+        if (publicApiReferences is null)
+        {
+            throw new ArgumentNullException(nameof(publicApiReferences));
+        }
+
+        if (samplePaths is null)
+        {
+            throw new ArgumentNullException(nameof(samplePaths));
+        }
+
         // Keep v1 fingerprints for lists whose boundaries are recoverable from the
         // original encoding. Version the framed representation of ambiguous lists.
         bool requiresFraming = HasAmbiguousBoundaries(publicApiReferences) || HasAmbiguousBoundaries(samplePaths);

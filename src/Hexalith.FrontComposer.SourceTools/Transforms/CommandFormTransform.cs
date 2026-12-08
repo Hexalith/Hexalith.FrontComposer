@@ -20,6 +20,11 @@ public static class CommandFormTransform {
     /// <param name="model">The command IR from the Parse stage.</param>
     /// <returns>A ready-to-emit <see cref="CommandFormModel"/>.</returns>
     public static CommandFormModel Transform(CommandModel model) {
+        if (model is null)
+        {
+            throw new ArgumentNullException(nameof(model));
+        }
+
         ImmutableArray<FormFieldModel>.Builder fields = ImmutableArray.CreateBuilder<FormFieldModel>();
         foreach (PropertyModel property in model.NonDerivableProperties) {
             fields.Add(MapField(property));
@@ -121,6 +126,11 @@ public static class CommandFormTransform {
     /// Exposed for tests and for the emitter's inline helper generation.
     /// </summary>
     public static string HumanizeAndTruncateEnumMember(string memberName) {
+        if (memberName is null)
+        {
+            throw new ArgumentNullException(nameof(memberName));
+        }
+
         string? humanized = CamelCaseHumanizer.Humanize(memberName);
         string label = string.IsNullOrEmpty(humanized) ? memberName : humanized!;
         if (label.Length <= EnumOptionLabelMaxLength) {

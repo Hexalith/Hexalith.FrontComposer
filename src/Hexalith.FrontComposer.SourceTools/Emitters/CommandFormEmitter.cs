@@ -25,7 +25,19 @@ public static class CommandFormEmitter {
     /// <param name="fluxor">Companion Fluxor metadata that names the state, actions wrapper, and feature type.</param>
     /// <returns>The generated C# source code.</returns>
     public static string Emit(CommandFormModel form, CommandFluxorModel fluxor)
-        => Emit(form, fluxor, useAsyncValidation: true);
+    {
+        if (form is null)
+        {
+            throw new ArgumentNullException(nameof(form));
+        }
+
+        if (fluxor is null)
+        {
+            throw new ArgumentNullException(nameof(fluxor));
+        }
+
+        return Emit(form, fluxor, useAsyncValidation: true);
+    }
 
     /// <summary>Emits a form using the validation API available to its consumer compilation.</summary>
     /// <param name="form">Form-rendering metadata.</param>

@@ -12,6 +12,11 @@ public static class RegistrationModelTransform {
     /// <param name="model">The domain model IR from the Parse stage.</param>
     /// <returns>A RegistrationModel ready for the Emit stage.</returns>
     public static RegistrationModel Transform(DomainModel model) {
+        if (model is null)
+        {
+            throw new ArgumentNullException(nameof(model));
+        }
+
         // BoundedContext from attribute, or fallback to namespace last segment
         string boundedContext = model.BoundedContext
             ?? GetNamespaceLastSegment(model.Namespace);
@@ -31,6 +36,11 @@ public static class RegistrationModelTransform {
     /// Transforms a parsed command model into a registration output model.
     /// </summary>
     public static RegistrationModel TransformCommand(CommandModel model) {
+        if (model is null)
+        {
+            throw new ArgumentNullException(nameof(model));
+        }
+
         string boundedContext = string.IsNullOrEmpty(model.BoundedContext)
             ? "Default"
             : model.BoundedContext!;

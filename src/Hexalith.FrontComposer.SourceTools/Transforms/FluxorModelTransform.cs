@@ -11,10 +11,18 @@ public static class FluxorModelTransform {
     /// </summary>
     /// <param name="model">The domain model IR from the Parse stage.</param>
     /// <returns>A FluxorModel ready for the Emit stage.</returns>
-    public static FluxorModel Transform(DomainModel model) => new(
+    public static FluxorModel Transform(DomainModel model)
+    {
+        if (model is null)
+        {
+            throw new ArgumentNullException(nameof(model));
+        }
+
+        return new(
             model.TypeName,
             model.Namespace,
             model.ArtifactName + "State",
             model.ArtifactName + "Feature",
             model.NestedProjection);
+    }
 }

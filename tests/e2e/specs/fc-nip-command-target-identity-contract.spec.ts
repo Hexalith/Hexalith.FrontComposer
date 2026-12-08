@@ -173,14 +173,17 @@ test.describe('FC-NIP explicit command-target identity contract', () => {
       'catch (Exception ex) when (ex is not OperationCanceledException)',
     ]);
     assertContainsAll(outcomeResolver, [
-      '_indicatorDecisions.Contains(messageId!)',
-      'RecordIndicatorDecision(messageId!)',
-      '_ = _indicatorDecisions.Add(messageId)',
+      '_indicatorDecisions.ContainsKey(messageId!)',
+      'RecordIndicatorDecisionLocked(messageId!,',
+      '_indicatorDecisions.TryAdd(messageId, expiresAt)',
+      'EvictExpiredIndicatorDecisionsLocked(now)',
       'TryPublishIndicator(publication)',
       'TryGetCommittedRegistration(registration)',
       '!string.Equals(delegatedMessageId, canonicalMessageId, StringComparison.Ordinal)',
     ]);
-    expect(outcomeResolver).not.toContain('_indicatorDecisions.Remove');
+    expect(outcomeResolver.match(/_indicatorDecisions\.Remove\([^)]*\)/g)).toEqual([
+      '_indicatorDecisions.Remove(oldestMessageId)',
+    ]);
     expect((outcomeResolver.match(/_indicatorDecisions\.Clear\(\)/g) ?? []).length).toBe(1);
 
     const reservationSnapshotIndex = pollingCoordinator.indexOf('_pendingCommands.Snapshot()');

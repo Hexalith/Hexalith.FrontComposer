@@ -64,6 +64,21 @@ public static class AttributeParser {
         SyntaxNode targetNode,
         Compilation compilation,
         CancellationToken ct) {
+        if (typeSymbol is null)
+        {
+            throw new ArgumentNullException(nameof(typeSymbol));
+        }
+
+        if (targetNode is null)
+        {
+            throw new ArgumentNullException(nameof(targetNode));
+        }
+
+        if (compilation is null)
+        {
+            throw new ArgumentNullException(nameof(compilation));
+        }
+
         if (ct.IsCancellationRequested) {
             return EmptyParseResult;
         }
