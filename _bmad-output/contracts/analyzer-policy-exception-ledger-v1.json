@@ -333,8 +333,7 @@
       "exactScope": {
         "warningControls": [
           "msbuild-testing-package-nowarn",
-          "msbuild-contracts-ui-nowarn",
-          "msbuild-shell-package-nowarn"
+          "msbuild-contracts-ui-nowarn"
         ]
       },
       "mechanism": "project-local NU5104 and NU5128 NoWarn entries",
@@ -702,17 +701,6 @@
       "dispositionKey": "package-warning-policy"
     },
     {
-      "key": "msbuild-shell-package-nowarn",
-      "sourceKind": "msbuild",
-      "path": "src/Hexalith.FrontComposer.Shell/Hexalith.FrontComposer.Shell.csproj",
-      "property": "NoWarn",
-      "diagnosticIds": [
-        "NU5104"
-      ],
-      "mechanism": "NoWarn",
-      "dispositionKey": "package-warning-policy"
-    },
-    {
       "key": "editorconfig-ca1062",
       "sourceKind": "editorconfig",
       "path": ".editorconfig",
@@ -1011,7 +999,7 @@
         "tests/Hexalith.FrontComposer.Shell.Tests/Shortcuts/FrontComposerShortcutRegistrarTests.cs",
         "tests/Hexalith.FrontComposer.SourceTools.Tests/Diagnostics/SchemaMigrationDeltaPathTruncationTests.cs"
       ],
-      "entryCount": 84,
+      "entryCount": 85,
       "diagnosticIds": [
         "BL0013",
         "BL0016",
@@ -1021,6 +1009,7 @@
         "HFC1002",
         "IDE0057",
         "IL2026",
+        "IL2055",
         "IL2057",
         "IL2067",
         "IL2070",
