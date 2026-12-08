@@ -371,26 +371,188 @@ public sealed class ToolAdmissionTests {
         lifecycle.Name.ShouldBe("frontcomposer.lifecycle.subscribe");
     }
 
+    /// <summary>
+    /// Verifies the AC12 unknown-tool rejection P95 latency budget after deterministic registry and JIT warm-up
+    /// across visible, policy-hidden, and cross-tenant near-match query buckets without leaking hidden tool names.
+    /// </summary>
     [Fact]
     public async Task UnknownToolRejection_P95_IsBelowOneHundredMilliseconds() {
-        FrontComposerMcpCommandInvoker invoker = BuildInvoker(
-            out _,
-            configureOptions: o => o.Manifests.Add(LargeCatalogManifest(150)));
+        const double p95BudgetMs = 100.0;
+        const int samplesPerBucket = 30;
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
 
-        List<long> elapsed = [];
-        for (int i = 0; i < 30; i++) {
-            var sw = Stopwatch.StartNew();
-            FrontComposerMcpResult result = await invoker.InvokeAsync(
-                $"Billing.Missing{i}.Execute",
-                null,
-                TestContext.Current.CancellationToken);
-            sw.Stop();
-            result.Category.ShouldBe(FrontComposerMcpFailureCategory.UnknownTool);
-            elapsed.Add(sw.ElapsedMilliseconds);
+        await using ServiceProvider provider = BuildMultiTenantBenchmarkFixture(
+            out FrontComposerMcpCommandInvoker invoker,
+            out FrontComposerMcpDescriptorRegistry registry,
+            out FrontComposerMcpToolAdmissionService admission,
+            out RecordingCommandService service,
+            out StaticAccessor accessor);
+
+        string absentBaselineJson = await WarmUpBenchmarkFixtureAsync(
+            invoker,
+            registry,
+            admission,
+            service,
+            accessor,
+            cancellationToken);
+
+        List<double> visibleElapsedMs = new(samplesPerBucket);
+        List<double> policyHiddenElapsedMs = new(samplesPerBucket);
+        List<double> crossTenantElapsedMs = new(samplesPerBucket);
+
+        for (int i = 0; i < samplesPerBucket; i++) {
+            string visibleQuery = (i % 3) switch {
+                0 => $"Visible.OrderActon{i:D3}.Execute",
+                1 => $"visible-orderaction{i:D3}-execute",
+                _ => $"Visible.OrderAction{i:D3}.Execut",
+            };
+            long visibleStartedAt = Stopwatch.GetTimestamp();
+            FrontComposerMcpResult visibleResult = await invoker.InvokeAsync(visibleQuery, null, cancellationToken);
+            visibleElapsedMs.Add(Stopwatch.GetElapsedTime(visibleStartedAt).TotalMilliseconds);
+
+            visibleResult.IsError.ShouldBeTrue();
+            visibleResult.Category.ShouldBe(FrontComposerMcpFailureCategory.UnknownTool);
+            visibleResult.StructuredContent!["requestedToolName"].ShouldBeNull();
+            visibleResult.StructuredContent["suggestion"]!.GetValue<string>().ShouldBe($"Visible.OrderAction{i:D3}.Execute");
+
+            string policyHiddenQuery = (i % 3) switch {
+                0 => $"Restricted.SecretAction{i:D3}.Execute",
+                1 => $"Restricted.SecretActon{i:D3}.Execute",
+                _ => $"restricted-secretaction{i:D3}-execute",
+            };
+            long policyHiddenStartedAt = Stopwatch.GetTimestamp();
+            FrontComposerMcpResult policyHiddenResult = await invoker.InvokeAsync(policyHiddenQuery, null, cancellationToken);
+            policyHiddenElapsedMs.Add(Stopwatch.GetElapsedTime(policyHiddenStartedAt).TotalMilliseconds);
+
+            AssertHiddenUnknownParity(policyHiddenResult, absentBaselineJson);
+
+            string crossTenantQuery = (i % 3) switch {
+                0 => $"ForeignTenant.PartnerAction{i:D3}.Execute",
+                1 => $"ForeignTenant.PartnerActon{i:D3}.Execute",
+                _ => $"foreigntenant-partneraction{i:D3}-execute",
+            };
+            long crossTenantStartedAt = Stopwatch.GetTimestamp();
+            FrontComposerMcpResult crossTenantResult = await invoker.InvokeAsync(crossTenantQuery, null, cancellationToken);
+            crossTenantElapsedMs.Add(Stopwatch.GetElapsedTime(crossTenantStartedAt).TotalMilliseconds);
+
+            AssertHiddenUnknownParity(crossTenantResult, absentBaselineJson);
         }
 
-        long p95 = elapsed.Order().ElementAt((int)Math.Floor((elapsed.Count - 1) * 0.95));
-        p95.ShouldBeLessThan(100);
+        service.Dispatched.ShouldBeNull();
+        service.DispatchCount.ShouldBe(0);
+
+        ComputeP95(visibleElapsedMs).ShouldBeLessThan(p95BudgetMs);
+        ComputeP95(policyHiddenElapsedMs).ShouldBeLessThan(p95BudgetMs);
+        ComputeP95(crossTenantElapsedMs).ShouldBeLessThan(p95BudgetMs);
+        ComputeP95([.. visibleElapsedMs, .. policyHiddenElapsedMs, .. crossTenantElapsedMs]).ShouldBeLessThan(p95BudgetMs);
+    }
+
+    /// <summary>
+    /// Verifies that exact and near-match queries against policy-hidden and cross-tenant tools (including
+    /// descriptors within edit distance of a visible tool) never leak hidden names and produce envelopes
+    /// structurally and content-wise identical to absent probes.
+    /// </summary>
+    [Fact]
+    public async Task HiddenAndCrossTenantNearMatchesPreserveUnknownEnvelopeParityWithoutLeakageAsync() {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        McpManifest shadowManifest = new("frontcomposer.mcp.v1", [
+            new McpCommandDescriptor(
+                "Billing.PayInvoiceCommandAdmin.Execute",
+                typeof(RestrictedCommand).FullName!,
+                "Billing",
+                "Pay invoice admin",
+                "Policy-restricted invoice command.",
+                "RestrictedPolicy",
+                [new McpParameterDescriptor("Amount", "Int32", "number", true, false, "Amount", null, [], false)],
+                ["TenantId", "UserId", "MessageId"]),
+            new McpCommandDescriptor(
+                "Billing.PayInvoiceCommandPeer.Execute",
+                typeof(PayInvoiceCommand).FullName!,
+                "ForeignTenant",
+                "Pay invoice peer",
+                "Cross-tenant invoice command.",
+                null,
+                [new McpParameterDescriptor("Amount", "Int32", "number", true, false, "Amount", null, [], false)],
+                ["TenantId", "UserId", "MessageId"]),
+        ], []);
+
+        await using ServiceProvider provider = BuildMultiTenantBenchmarkFixture(
+            out FrontComposerMcpCommandInvoker invoker,
+            out _,
+            out FrontComposerMcpToolAdmissionService admission,
+            out RecordingCommandService service,
+            out StaticAccessor accessor,
+            extraManifest: shadowManifest);
+
+        accessor.TenantId = "tenant-b";
+        McpVisibleToolCatalog tenantBCatalog = await admission.BuildVisibleCatalogAsync(cancellationToken);
+        string[] tenantBToolNames = [.. tenantBCatalog.Tools.Select(t => t.Name)];
+        tenantBToolNames.ShouldContain("Billing.PayInvoiceCommandPeer.Execute");
+        tenantBToolNames.ShouldContain("ForeignTenant.PartnerAction000.Execute");
+        tenantBToolNames.ShouldNotContain("Billing.PayInvoiceCommand.Execute");
+        tenantBToolNames.ShouldNotContain("Billing.PayInvoiceCommandAdmin.Execute");
+
+        accessor.TenantId = "tenant-a";
+        McpVisibleToolCatalog tenantACatalog = await admission.BuildVisibleCatalogAsync(cancellationToken);
+        string[] tenantAToolNames = [.. tenantACatalog.Tools.Select(t => t.Name)];
+        tenantAToolNames.ShouldContain("Billing.PayInvoiceCommand.Execute");
+        tenantAToolNames.ShouldContain("Visible.OrderAction000.Execute");
+        tenantAToolNames.ShouldNotContain("Billing.PayInvoiceCommandAdmin.Execute");
+        tenantAToolNames.ShouldNotContain("Billing.PayInvoiceCommandPeer.Execute");
+        tenantAToolNames.ShouldNotContain("Restricted.SecretAction007.Execute");
+        tenantAToolNames.ShouldNotContain("ForeignTenant.PartnerAction007.Execute");
+
+        FrontComposerMcpResult farAbsent = await invoker.InvokeAsync("Absent.NeverRegistered007.Execute", null, cancellationToken);
+        farAbsent.Category.ShouldBe(FrontComposerMcpFailureCategory.UnknownTool);
+        string farAbsentJson = farAbsent.StructuredContent!.ToJsonString();
+
+        string[] farHiddenProbes = [
+            "Restricted.SecretAction007.Execute",
+            "Restricted.SecretActon007.Execute",
+            "restricted-secretaction007-execute",
+            "ForeignTenant.PartnerAction007.Execute",
+            "ForeignTenant.PartnerActon007.Execute",
+            "foreigntenant-partneraction007-execute",
+        ];
+
+        foreach (string probe in farHiddenProbes) {
+            FrontComposerMcpResult result = await invoker.InvokeAsync(probe, null, cancellationToken);
+            AssertHiddenUnknownParity(result, farAbsentJson);
+        }
+
+        FrontComposerMcpResult closeAbsent = await invoker.InvokeAsync("Billing.PayInvoiceCommandGhost.Execute", null, cancellationToken);
+        closeAbsent.Category.ShouldBe(FrontComposerMcpFailureCategory.UnknownTool);
+        closeAbsent.StructuredContent!["suggestion"]!.GetValue<string>().ShouldBe("Billing.PayInvoiceCommand.Execute");
+        string closeAbsentJson = closeAbsent.StructuredContent.ToJsonString();
+
+        string[] closeHiddenProbes = [
+            "Billing.PayInvoiceCommandAdmin.Execute",
+            "billing-payinvoicecommandadmin-execute",
+            "Billing.PayInvoiceCommandPeer.Execute",
+            "billing-payinvoicecommandpeer-execute",
+        ];
+
+        foreach (string probe in closeHiddenProbes) {
+            FrontComposerMcpResult result = await invoker.InvokeAsync(probe, null, cancellationToken);
+            result.IsError.ShouldBeTrue();
+            result.Category.ShouldBe(FrontComposerMcpFailureCategory.UnknownTool);
+            result.Text.ShouldBe("Request failed.");
+            result.StructuredContent!["requestedToolName"].ShouldBeNull();
+            result.StructuredContent["suggestion"]!.GetValue<string>().ShouldBe("Billing.PayInvoiceCommand.Execute");
+
+            string json = result.StructuredContent.ToJsonString();
+            json.ShouldBe(closeAbsentJson);
+            json.ShouldNotContain("PayInvoiceCommandAdmin");
+            json.ShouldNotContain("PayInvoiceCommandPeer");
+            json.ShouldNotContain("RestrictedPolicy");
+            json.ShouldNotContain("ForeignTenant");
+            json.ShouldNotContain("tenant-a");
+            json.ShouldNotContain("tenant-b");
+            json.ShouldNotContain("agent-a");
+        }
+
+        service.Dispatched.ShouldBeNull();
+        service.DispatchCount.ShouldBe(0);
     }
 
     private static FrontComposerMcpCommandInvoker BuildInvoker(
@@ -470,16 +632,176 @@ public sealed class ToolAdmissionTests {
                 ["TenantId", "UserId", "MessageId"]),
         ], []);
 
-    private static McpManifest LargeCatalogManifest(int count)
-        => new("frontcomposer.mcp.v1", [.. Enumerable.Range(0, count).Select(i => new McpCommandDescriptor(
-            $"Generated.Tool{i:D3}.Execute",
-            typeof(PayInvoiceCommand).FullName!,
-            "Generated",
-            $"Generated tool {i:D3}",
-            "Generated test tool.",
-            null,
-            [new McpParameterDescriptor("Amount", "Int32", "number", true, false, "Amount", null, [], false)],
-            ["TenantId", "UserId", "MessageId"]))], []);
+    private static ServiceProvider BuildMultiTenantBenchmarkFixture(
+        out FrontComposerMcpCommandInvoker invoker,
+        out FrontComposerMcpDescriptorRegistry registry,
+        out FrontComposerMcpToolAdmissionService admission,
+        out RecordingCommandService service,
+        out StaticAccessor accessor,
+        McpManifest? extraManifest = null) {
+        service = new RecordingCommandService();
+        accessor = new StaticAccessor(tenantId: "tenant-a");
+        StaticAccessor capturedAccessor = accessor;
+        ServiceCollection sc = new();
+        _ = sc.AddSingleton<ICommandService>(service);
+        _ = sc.AddSingleton<IUlidFactory, FixedUlidFactory>();
+        _ = sc.Configure<FrontComposerMcpOptions>(o => {
+            o.Manifests.Add(Manifest());
+            o.Manifests.Add(MultiTenantBenchmarkManifest(visibleCount: 49, policyHiddenCount: 50, crossTenantCount: 50));
+            if (extraManifest is not null) {
+                o.Manifests.Add(extraManifest);
+            }
+        });
+        _ = sc.AddSingleton<FrontComposerMcpDescriptorRegistry>();
+        _ = sc.AddSingleton<FrontComposerMcpToolAdmissionService>();
+        _ = sc.AddSingleton<IFrontComposerMcpTenantToolGate>(
+            new TenantBoundedContextGate(new Dictionary<string, string>(StringComparer.Ordinal) {
+                ["Billing"] = "tenant-a",
+                ["Visible"] = "tenant-a",
+                ["Catalog"] = "tenant-b",
+                ["ForeignTenant"] = "tenant-b",
+            }));
+        _ = sc.AddSingleton<IFrontComposerMcpCommandPolicyGate>(new DenyingPolicyGate());
+        _ = sc.AddSingleton<IFrontComposerMcpResourceVisibilityGate, AllowAllResourceVisibilityGate>();
+        _ = sc.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
+        _ = sc.AddScoped<IFrontComposerMcpAgentContextAccessor>(_ => capturedAccessor);
+
+        ServiceProvider provider = sc.BuildServiceProvider();
+        registry = provider.GetRequiredService<FrontComposerMcpDescriptorRegistry>();
+        admission = provider.GetRequiredService<FrontComposerMcpToolAdmissionService>();
+        invoker = ActivatorUtilities.CreateInstance<FrontComposerMcpCommandInvoker>(provider);
+        return provider;
+    }
+
+    private static async Task<string> WarmUpBenchmarkFixtureAsync(
+        FrontComposerMcpCommandInvoker invoker,
+        FrontComposerMcpDescriptorRegistry registry,
+        FrontComposerMcpToolAdmissionService admission,
+        RecordingCommandService service,
+        StaticAccessor accessor,
+        CancellationToken cancellationToken) {
+        // Hydrate registry normalization map and prove multi-tenant catalog isolation before timing starts.
+        registry.Commands.Count.ShouldBe(152);
+        registry.GetNormalizedName(registry.Commands[0]).ShouldNotBeEmpty();
+
+        accessor.TenantId = "tenant-b";
+        McpVisibleToolCatalog tenantBCatalog = await admission.BuildVisibleCatalogAsync(cancellationToken).ConfigureAwait(false);
+        string[] tenantBToolNames = [.. tenantBCatalog.Tools.Select(t => t.Name)];
+        tenantBToolNames.ShouldContain("Catalog.LabelProductCommand.Execute");
+        tenantBToolNames.ShouldContain("ForeignTenant.PartnerAction000.Execute");
+        tenantBToolNames.ShouldNotContain("Visible.OrderAction000.Execute");
+        tenantBToolNames.ShouldNotContain("Restricted.SecretAction000.Execute");
+
+        accessor.TenantId = "tenant-a";
+        McpVisibleToolCatalog tenantACatalog = await admission.BuildVisibleCatalogAsync(cancellationToken).ConfigureAwait(false);
+        tenantACatalog.IsTruncated.ShouldBeFalse();
+        tenantACatalog.Tools.Count.ShouldBe(50);
+        string[] tenantAToolNames = [.. tenantACatalog.Tools.Select(t => t.Name)];
+        tenantAToolNames.ShouldContain("Billing.PayInvoiceCommand.Execute");
+        tenantAToolNames.ShouldContain("Visible.OrderAction000.Execute");
+        tenantAToolNames.ShouldNotContain("Restricted.SecretAction000.Execute");
+        tenantAToolNames.ShouldNotContain("ForeignTenant.PartnerAction000.Execute");
+
+        // Deterministic JIT and path warm-up across visible, policy-hidden, cross-tenant, and absent queries.
+        string[] warmUpQueries = [
+            "Visible.OrderActon000.Execute",
+            "Restricted.SecretAction000.Execute",
+            "Restricted.SecretActon000.Execute",
+            "ForeignTenant.PartnerAction000.Execute",
+            "ForeignTenant.PartnerActon000.Execute",
+            "Absent.NeverRegistered000.Execute",
+        ];
+
+        FrontComposerMcpResult? absentBaseline = null;
+        for (int pass = 0; pass < 3; pass++) {
+            foreach (string query in warmUpQueries) {
+                FrontComposerMcpResult warmUpResult = await invoker.InvokeAsync(query, null, cancellationToken).ConfigureAwait(false);
+                warmUpResult.IsError.ShouldBeTrue();
+                warmUpResult.Category.ShouldBe(FrontComposerMcpFailureCategory.UnknownTool);
+                if (string.Equals(query, "Absent.NeverRegistered000.Execute", StringComparison.Ordinal)) {
+                    absentBaseline = warmUpResult;
+                }
+            }
+        }
+
+        service.Dispatched.ShouldBeNull();
+        service.DispatchCount.ShouldBe(0);
+        _ = absentBaseline.ShouldNotBeNull();
+        absentBaseline!.StructuredContent!["requestedToolName"].ShouldBeNull();
+        absentBaseline.StructuredContent["suggestion"].ShouldBeNull();
+        absentBaseline.StructuredContent["visibleTools"]!.AsArray().Count.ShouldBe(50);
+        return absentBaseline.StructuredContent.ToJsonString();
+    }
+
+    private static void AssertHiddenUnknownParity(FrontComposerMcpResult result, string absentBaselineJson) {
+        result.IsError.ShouldBeTrue();
+        result.Category.ShouldBe(FrontComposerMcpFailureCategory.UnknownTool);
+        result.Text.ShouldBe("Request failed.");
+        _ = result.StructuredContent.ShouldNotBeNull();
+        result.StructuredContent!["requestedToolName"].ShouldBeNull();
+        result.StructuredContent["suggestion"].ShouldBeNull();
+
+        string json = result.StructuredContent.ToJsonString();
+        json.ShouldBe(absentBaselineJson);
+        json.ShouldNotContain("Restricted.");
+        json.ShouldNotContain("SecretAction");
+        json.ShouldNotContain("RestrictedPolicy");
+        json.ShouldNotContain("ForeignTenant.");
+        json.ShouldNotContain("PartnerAction");
+        json.ShouldNotContain("Catalog.LabelProductCommand.Execute");
+        json.ShouldNotContain("tenant-a");
+        json.ShouldNotContain("tenant-b");
+        json.ShouldNotContain("agent-a");
+    }
+
+    private static double ComputeP95(List<double> samples) {
+        samples.Count.ShouldBeGreaterThan(0);
+        double[] ordered = [.. samples.Order()];
+        int index = Math.Clamp((int)Math.Ceiling(ordered.Length * 0.95) - 1, 0, ordered.Length - 1);
+        return ordered[index];
+    }
+
+    private static McpManifest MultiTenantBenchmarkManifest(int visibleCount, int policyHiddenCount, int crossTenantCount) {
+        List<McpCommandDescriptor> commands = new(visibleCount + policyHiddenCount + crossTenantCount);
+
+        for (int i = 0; i < visibleCount; i++) {
+            commands.Add(new McpCommandDescriptor(
+                $"Visible.OrderAction{i:D3}.Execute",
+                typeof(PayInvoiceCommand).FullName!,
+                "Visible",
+                $"Visible order action {i:D3}",
+                "Visible benchmark test tool.",
+                null,
+                [new McpParameterDescriptor("Amount", "Int32", "number", true, false, "Amount", null, [], false)],
+                ["TenantId", "UserId", "MessageId"]));
+        }
+
+        for (int i = 0; i < policyHiddenCount; i++) {
+            commands.Add(new McpCommandDescriptor(
+                $"Restricted.SecretAction{i:D3}.Execute",
+                typeof(RestrictedCommand).FullName!,
+                "Visible",
+                $"Restricted secret action {i:D3}",
+                "Policy-hidden benchmark test tool.",
+                "RestrictedPolicy",
+                [new McpParameterDescriptor("Amount", "Int32", "number", true, false, "Amount", null, [], false)],
+                ["TenantId", "UserId", "MessageId"]));
+        }
+
+        for (int i = 0; i < crossTenantCount; i++) {
+            commands.Add(new McpCommandDescriptor(
+                $"ForeignTenant.PartnerAction{i:D3}.Execute",
+                typeof(LabelProductCommand).FullName!,
+                "ForeignTenant",
+                $"Foreign tenant partner action {i:D3}",
+                "Cross-tenant benchmark test tool.",
+                null,
+                [new McpParameterDescriptor("Label", "String", "string", true, false, "Label", null, [], false)],
+                ["TenantId", "UserId", "MessageId"]));
+        }
+
+        return new McpManifest("frontcomposer.mcp.v1", commands, []);
+    }
 
     public sealed class PayInvoiceCommand {
         public string MessageId { get; set; } = "";
@@ -517,9 +839,13 @@ public sealed class ToolAdmissionTests {
         }
     }
 
-    private sealed class StaticAccessor(SchemaFingerprint? clientFingerprintHint = null) : IFrontComposerMcpAgentContextAccessor {
+    private sealed class StaticAccessor(
+        SchemaFingerprint? clientFingerprintHint = null,
+        string tenantId = "tenant-a") : IFrontComposerMcpAgentContextAccessor {
+        public string TenantId { get; set; } = tenantId;
+
         public FrontComposerMcpAgentContext GetContext()
-            => new("tenant-a", "agent-a", new ClaimsPrincipal(new ClaimsIdentity("test")));
+            => new(TenantId, "agent-a", new ClaimsPrincipal(new ClaimsIdentity("test")));
 
         public SchemaFingerprint? ClientFingerprintHint => clientFingerprintHint;
     }
