@@ -271,6 +271,10 @@ public sealed class SecurityLoggingGovernanceTests
         "src/Hexalith.FrontComposer.Shell/Registration/FrontComposerRegistry.cs:ChooseDisplayManifest:407:LogWarning",
         "src/Hexalith.FrontComposer.Shell/Services/Customization/CustomizationContractValidationGate.cs:StartAsync:101:LogError",
         "src/Hexalith.FrontComposer.Shell/Services/InMemoryDiagnosticSink.cs:Publish:52:LogWarning",
+        "src/Hexalith.FrontComposer.Shell/Services/ProjectionSlots/ProjectionSlotRegistry.cs:EnumerateSources:96:LogWarning",
+        "src/Hexalith.FrontComposer.Shell/Services/ProjectionSlots/ProjectionSlotRegistry.cs:EnumerateSources:108:LogWarning",
+        "src/Hexalith.FrontComposer.Shell/Services/ProjectionSlots/ProjectionSlotRegistry.cs:EnumerateSourceDescriptors:123:LogWarning",
+        "src/Hexalith.FrontComposer.Shell/Services/ProjectionSlots/ProjectionSlotRegistry.cs:EnumerateSourceDescriptors:135:LogWarning",
         "src/Hexalith.FrontComposer.Shell/Services/ProjectionSlots/ProjectionSlotRegistry.cs:Register:86:LogWarning",
         "src/Hexalith.FrontComposer.Shell/Services/ProjectionSlots/ProjectionSlotRegistry.cs:Register:98:LogWarning",
         "src/Hexalith.FrontComposer.Shell/Services/ProjectionSlots/ProjectionSlotRegistry.cs:Register:142:LogWarning",
@@ -392,8 +396,10 @@ public sealed class SecurityLoggingGovernanceTests
         }
 
         LoggerEvent[] warningEvents = [.. events.Where(static entry => entry.Path.EndsWith("/FrontComposerWarningLog.cs", StringComparison.Ordinal))];
-        warningEvents.Select(static entry => entry.EventId).Order().ShouldBe(Enumerable.Range(5800, 56));
-        warningEvents.Count(static entry => entry.Level == "Warning").ShouldBe(50);
+        // 5856-5858 are owned by InlinePopoverCircuitHandler and InlinePopoverRegistry.
+        warningEvents.Select(static entry => entry.EventId).Order().ShouldBe(
+            Enumerable.Range(5800, 56).Concat(Enumerable.Range(5859, 4)));
+        warningEvents.Count(static entry => entry.Level == "Warning").ShouldBe(54);
         warningEvents.Count(static entry => entry.Level == "Error").ShouldBe(6);
         foreach (LoggerEvent entry in warningEvents)
         {
@@ -697,9 +703,9 @@ public sealed class SecurityLoggingGovernanceTests
             .SelectMany(FindLoggerEvents)
             .Where(static entry => entry.Path.EndsWith("/FrontComposerWarningLog.cs", StringComparison.Ordinal))];
 
-        ExpectedResidualWarningAndAboveLocations.Length.ShouldBe(56);
+        ExpectedResidualWarningAndAboveLocations.Length.ShouldBe(60);
         ExpectedResidualWarningAndAboveLocations.Count(static location =>
-            location.EndsWith("LogWarning", StringComparison.Ordinal)).ShouldBe(50);
+            location.EndsWith("LogWarning", StringComparison.Ordinal)).ShouldBe(54);
         ExpectedResidualWarningAndAboveLocations.Count(static location =>
             location.EndsWith("LogError", StringComparison.Ordinal)).ShouldBe(6);
         ExpectedResidualWarningAndAboveLocations.Count(static location =>
@@ -709,10 +715,10 @@ public sealed class SecurityLoggingGovernanceTests
         generatedSites.Select(static site => site.MemberKey).Order(StringComparer.Ordinal).ShouldBe(
             ExpectedResidualWarningAndAboveLocations.Select(GetMemberKey).Order(StringComparer.Ordinal),
             "each frozen production branch must retain exactly one generated warning wrapper call");
-        generatedSites.Select(static site => site.MethodName).Distinct(StringComparer.Ordinal).Count().ShouldBe(56);
+        generatedSites.Select(static site => site.MethodName).Distinct(StringComparer.Ordinal).Count().ShouldBe(60);
         generatedSites.Select(static site => site.MethodName).Order(StringComparer.Ordinal).ShouldBe(
             warningEvents.Select(static entry => entry.EventName).OfType<string>().Order(StringComparer.Ordinal),
-            "all 56 generated warning events must each have one production call site");
+            "all 60 generated warning events must each have one production call site");
     }
 
     private static IEnumerable<DirectLogSite> FindDirectLogSites(SourceFile source)

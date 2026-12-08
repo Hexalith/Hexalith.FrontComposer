@@ -37,6 +37,11 @@ public sealed class ProjectionSlotDescriptorSource {
         Descriptors = descriptors;
     }
 
+    private ProjectionSlotDescriptorSource(Func<IReadOnlyList<ProjectionSlotDescriptor>> descriptorProvider)
+    {
+        Descriptors = descriptorProvider();
+    }
+
     /// <summary>Gets the immutable slot descriptors supplied by one registration source.</summary>
     public IReadOnlyList<ProjectionSlotDescriptor> Descriptors { get; }
 
@@ -45,4 +50,13 @@ public sealed class ProjectionSlotDescriptorSource {
     /// <returns>The descriptor source for this registration.</returns>
     internal static ProjectionSlotDescriptorSource FromOverrides(ImmutableList<ProjectionSlotDescriptor> descriptors)
         => new(descriptors);
+
+    /// <summary>
+    /// Creates a source directly wrapping <paramref name="descriptors"/> without defensive copying
+    /// so internal tests can exercise custom or failing descriptor enumerators.
+    /// </summary>
+    /// <param name="descriptors">Descriptor list to expose directly.</param>
+    /// <returns>The descriptor source wrapping <paramref name="descriptors"/>.</returns>
+    internal static ProjectionSlotDescriptorSource FromRawDescriptors(IReadOnlyList<ProjectionSlotDescriptor> descriptors)
+        => new(() => descriptors);
 }

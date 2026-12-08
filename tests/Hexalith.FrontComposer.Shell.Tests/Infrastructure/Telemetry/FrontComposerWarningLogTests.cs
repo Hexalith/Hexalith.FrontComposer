@@ -70,6 +70,10 @@ public sealed class FrontComposerWarningLogTests
         "ThemePersistenceFailed",
         "EventStoreLifecycleCallbackFailed",
         "RegistryDisplayLabelConflict",
+        "ProjectionSlotNullSource",
+        "ProjectionSlotSourceEnumerationFailed",
+        "ProjectionSlotDescriptorEnumerationFailed",
+        "ProjectionSlotNullDescriptor",
     ];
 
     [Fact]
@@ -236,10 +240,15 @@ public sealed class FrontComposerWarningLogTests
         FrontComposerWarningLog.ThemePersistenceFailed(logger, exception);
         FrontComposerWarningLog.EventStoreLifecycleCallbackFailed(logger, Sensitive, exception);
         FrontComposerWarningLog.RegistryDisplayLabelConflict(logger, Sensitive, Sensitive, Sensitive);
+        FrontComposerWarningLog.ProjectionSlotNullSource(logger, 2);
+        FrontComposerWarningLog.ProjectionSlotSourceEnumerationFailed(logger, 2, exception);
+        FrontComposerWarningLog.ProjectionSlotDescriptorEnumerationFailed(logger, 2, 1, exception);
+        FrontComposerWarningLog.ProjectionSlotNullDescriptor(logger, 2, 1);
 
-        logger.Entries.Select(static entry => entry.EventId.Id).ShouldBe(Enumerable.Range(5800, 56));
+        logger.Entries.Select(static entry => entry.EventId.Id).ShouldBe(
+            Enumerable.Range(5800, 56).Concat(Enumerable.Range(5859, 4)));
         logger.Entries.Select(static entry => entry.EventId.Name).ShouldBe(ExpectedEventNames);
-        logger.Entries.Count(static entry => entry.Level == LogLevel.Warning).ShouldBe(50);
+        logger.Entries.Count(static entry => entry.Level == LogLevel.Warning).ShouldBe(54);
         logger.Entries.Count(static entry => entry.Level == LogLevel.Error).ShouldBe(6);
         logger.Entries.ShouldAllBe(static entry => entry.Exception == null);
         logger.Entries.ShouldAllBe(entry => !entry.Message.Contains(Sensitive, StringComparison.Ordinal));
@@ -251,7 +260,7 @@ public sealed class FrontComposerWarningLogTests
         logger.Entries[7].State["FieldDigest"].ShouldBe("sha256:961a8528b6efb484");
         logger.Entries[7].State["DescriptorFieldTypeDigest"].ShouldBe("sha256:10bb37e980be0d75");
         logger.Entries[7].State["HostFieldTypeDigest"].ShouldBe("sha256:736340e6842adca3");
-        foreach (int eventId in new[] { 5806, 5807, 5825, 5826, 5827, 5828, 5830, 5831, 5832, 5833, 5834, 5848 })
+        foreach (int eventId in new[] { 5806, 5807, 5825, 5826, 5827, 5828, 5830, 5831, 5832, 5833, 5834, 5848, 5859, 5860, 5861, 5862 })
         {
             logger.Entries.Single(entry => entry.EventId.Id == eventId).Message.ShouldContain(
                 eventId == 5848 ? "AddHexalithFrontComposer" : "Fix");

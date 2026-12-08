@@ -586,6 +586,74 @@ internal static partial class FrontComposerWarningLog
             Digest(newComponent));
     }
 
+    /// <summary>Emits the <c>ProjectionSlotNullSource</c> residual warning-and-above event.</summary>
+    public static void ProjectionSlotNullSource(
+        ILogger? logger,
+        int index)
+    {
+        if (logger is null || !logger.IsEnabled(LogLevel.Warning))
+        {
+            return;
+        }
+
+        LogProjectionSlotNullSource(
+            logger,
+            index);
+    }
+
+    /// <summary>Emits the <c>ProjectionSlotSourceEnumerationFailed</c> residual warning-and-above event.</summary>
+    public static void ProjectionSlotSourceEnumerationFailed(
+        ILogger? logger,
+        int index,
+        Exception exception)
+    {
+        if (logger is null || !logger.IsEnabled(LogLevel.Warning))
+        {
+            return;
+        }
+
+        LogProjectionSlotSourceEnumerationFailed(
+            logger,
+            index,
+            ExceptionType(exception));
+    }
+
+    /// <summary>Emits the <c>ProjectionSlotDescriptorEnumerationFailed</c> residual warning-and-above event.</summary>
+    public static void ProjectionSlotDescriptorEnumerationFailed(
+        ILogger? logger,
+        int sourceIndex,
+        int descriptorIndex,
+        Exception exception)
+    {
+        if (logger is null || !logger.IsEnabled(LogLevel.Warning))
+        {
+            return;
+        }
+
+        LogProjectionSlotDescriptorEnumerationFailed(
+            logger,
+            sourceIndex,
+            descriptorIndex,
+            ExceptionType(exception));
+    }
+
+    /// <summary>Emits the <c>ProjectionSlotNullDescriptor</c> residual warning-and-above event.</summary>
+    public static void ProjectionSlotNullDescriptor(
+        ILogger? logger,
+        int sourceIndex,
+        int descriptorIndex)
+    {
+        if (logger is null || !logger.IsEnabled(LogLevel.Warning))
+        {
+            return;
+        }
+
+        LogProjectionSlotNullDescriptor(
+            logger,
+            sourceIndex,
+            descriptorIndex);
+    }
+
     /// <summary>Emits the <c>ProjectionTemplateIncompatibleContractVersion</c> residual warning-and-above event.</summary>
     public static void ProjectionTemplateIncompatibleContractVersion(
         ILogger? logger,
@@ -1488,6 +1556,22 @@ internal static partial class FrontComposerWarningLog
     [LoggerMessage(EventId = 5853, EventName = "ThemePersistenceFailed", Level = LogLevel.Warning,
         Message = "Failed to persist theme state. ExceptionType={ExceptionType}.")]
     private static partial void LogThemePersistenceFailed(ILogger logger, string exceptionType);
+
+    [LoggerMessage(EventId = 5859, EventName = "ProjectionSlotNullSource", Level = LogLevel.Warning,
+        Message = "Null ProjectionSlotDescriptorSource at index {Index} was skipped during registry construction. Fix: remove the DI registration that produced a null source.")]
+    private static partial void LogProjectionSlotNullSource(ILogger logger, int index);
+
+    [LoggerMessage(EventId = 5860, EventName = "ProjectionSlotSourceEnumerationFailed", Level = LogLevel.Warning,
+        Message = "Enumeration of ProjectionSlotDescriptorSource registrations threw at index {Index}; previously registered descriptors were kept and remaining sources were skipped. ExceptionType={ExceptionType}. Fix: register concrete ProjectionSlotDescriptorSource instances rather than a throwing deferred sequence.")]
+    private static partial void LogProjectionSlotSourceEnumerationFailed(ILogger logger, int index, string exceptionType);
+
+    [LoggerMessage(EventId = 5861, EventName = "ProjectionSlotDescriptorEnumerationFailed", Level = LogLevel.Warning,
+        Message = "Enumeration of ProjectionSlotDescriptorSource descriptors threw for source index {SourceIndex} at descriptor index {DescriptorIndex}; previously registered descriptors were kept and remaining sources continue. ExceptionType={ExceptionType}. Fix: supply an immutable descriptor collection to ProjectionSlotDescriptorSource.")]
+    private static partial void LogProjectionSlotDescriptorEnumerationFailed(ILogger logger, int sourceIndex, int descriptorIndex, string exceptionType);
+
+    [LoggerMessage(EventId = 5862, EventName = "ProjectionSlotNullDescriptor", Level = LogLevel.Warning,
+        Message = "Null ProjectionSlotDescriptor in source index {SourceIndex} at descriptor index {DescriptorIndex} was skipped during registry construction. Fix: supply non-null descriptors to ProjectionSlotDescriptorSource.")]
+    private static partial void LogProjectionSlotNullDescriptor(ILogger logger, int sourceIndex, int descriptorIndex);
 
 }
 

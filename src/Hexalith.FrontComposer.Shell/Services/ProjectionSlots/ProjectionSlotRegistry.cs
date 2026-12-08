@@ -39,11 +39,7 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
         _logger = logger;
         _rejectionLog = rejectionLog;
 
-        foreach (ProjectionSlotDescriptorSource source in sources) {
-            foreach (ProjectionSlotDescriptor descriptor in source.Descriptors) {
-                Register(descriptor);
-            }
-        }
+        EnumerateSources(sources);
 
         // GB-P6 — freeze the descriptor snapshot once after constructor enumeration completes
         // so concurrent renders observe a stable immutable view per D16. The underlying
@@ -84,6 +80,60 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
         };
         ReportFallbackOnce(reason);
         return null;
+    }
+
+    private void EnumerateSources(IEnumerable<ProjectionSlotDescriptorSource> sources)
+    {
+        int sourceIndex = 0;
+        try
+        {
+            using IEnumerator<ProjectionSlotDescriptorSource> enumerator = sources.GetEnumerator();
+            while (enumerator.MoveNext())
+            {
+                ProjectionSlotDescriptorSource? source = enumerator.Current;
+                if (source?.Descriptors is null)
+                {
+                    FrontComposerWarningLog.ProjectionSlotNullSource(_logger, sourceIndex);
+                }
+                else
+                {
+                    EnumerateSourceDescriptors(source.Descriptors, sourceIndex);
+                }
+
+                sourceIndex++;
+            }
+        }
+        catch (Exception ex) when (!ExceptionGuard.IsFatal(ex))
+        {
+            FrontComposerWarningLog.ProjectionSlotSourceEnumerationFailed(_logger, sourceIndex, ex);
+        }
+    }
+
+    private void EnumerateSourceDescriptors(IReadOnlyList<ProjectionSlotDescriptor> descriptors, int sourceIndex)
+    {
+        int descriptorIndex = 0;
+        try
+        {
+            using IEnumerator<ProjectionSlotDescriptor> enumerator = descriptors.GetEnumerator();
+            while (enumerator.MoveNext())
+            {
+                ProjectionSlotDescriptor? descriptor = enumerator.Current;
+                if (descriptor is null)
+                {
+                    FrontComposerWarningLog.ProjectionSlotNullDescriptor(_logger, sourceIndex, descriptorIndex);
+                }
+                else
+                {
+                    Register(descriptor);
+                }
+
+                descriptorIndex++;
+            }
+        }
+        catch (Exception ex) when (!ExceptionGuard.IsFatal(ex))
+        {
+            FrontComposerWarningLog.ProjectionSlotDescriptorEnumerationFailed(_logger, sourceIndex, descriptorIndex, ex);
+        }
     }
 
     private void ReportFallbackOnce(ProjectionSlotResolutionFallbackReason reason)
