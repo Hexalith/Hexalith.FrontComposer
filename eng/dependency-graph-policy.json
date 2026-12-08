@@ -3546,40 +3546,7 @@
       "builds_commit": "e4c75d97deb0a22ea277dcffe4712f65ba62aad0",
       "builds_project": "src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj",
       "root_selectors_sha256": "c0ab9f30a1a49b12f010e51f84e7ce0ccbdc78cc7647c962686c3829ecc158d5",
-      "consumer_configuration_sha256": "a88ed6d6e7d9357595350541781afd174fcb4a27703ac93102d64c57ea356c3b"
-    }
-  },
-  "consumer_projection_transition": {
-    "owner_repository": "github.com/hexalith/hexalith.platform",
-    "to": {
-      "owner_commit": "a3eb5d2f3d0a1805c9076ccaae23a87ef075b6d3",
-      "gitmodules_sha256": "0e0b9eaf9e639f24cc4e9816aabbda14909358e70f3ab66d4714a99ae61897bd",
-      "inventory_sha256": "f15102177624120c9f85069625dbe576dbed6e758cc622ebaf3e1da66c4a3d4e",
-      "inventory_only_identities": [
-        "github.com/hexalith/hexalith.agents",
-        "github.com/hexalith/hexalith.chatbot",
-        "github.com/hexalith/hexalith.conversations",
-        "github.com/hexalith/hexalith.folders",
-        "github.com/hexalith/hexalith.projects",
-        "github.com/hexalith/hexalith.timesheets",
-        "github.com/hexalith/hexalith.works"
-      ],
-      "source_files": {
-        "DaprSelfHostedMtls.cs": "a378574e27ed24e1d503e4ba1fc74e91e57165980e5d86801efe39eb2d4099a7",
-        "DaprSelfHostedMtlsSubscriber.cs": "e36dee920aacc19873d5deafbca7130b0eba7dd3e3ae627e8ef3116fa4ef26c8"
-      },
-      "consumer_repository": "github.com/hexalith/hexalith.frontcomposer",
-      "consumer_project": "src/Hexalith.FrontComposer.AppHost/Hexalith.FrontComposer.AppHost.csproj",
-      "source_root_property": "HexalithPlatformRoot",
-      "compile_links": {
-        "DaprSelfHostedMtls.cs": "Platform/DaprSelfHostedMtls.cs",
-        "DaprSelfHostedMtlsSubscriber.cs": "Platform/DaprSelfHostedMtlsSubscriber.cs"
-      },
-      "builds_commit": "e4c75d97deb0a22ea277dcffe4712f65ba62aad0",
-      "builds_project": "src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj",
-      "root_selectors_sha256": "c0ab9f30a1a49b12f010e51f84e7ce0ccbdc78cc7647c962686c3829ecc158d5",
       "consumer_configuration_sha256": "56e5487712ca56a993fad895d9c649508bff297fcda09bd6ae209e5a7fd36814"
-    },
-    "profiles": {}
+    }
   }
 }
