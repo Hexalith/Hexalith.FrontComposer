@@ -12,6 +12,8 @@ Historical evidence referring to `Story11_5ResolutionTests` or `Story12_4_RedPha
 
 The [historical outcome vocabulary](deferred-work-historical-outcomes.md) explains how the old reconciliation summary counted accepted rows.
 
+The [Story 11.6 accepted-risk evidence](story-11-6-accepted-risk-evidence.md) maps each historical row to its current ledger item and records when to revisit it.
+
 Closed records may have compact headings. Full closure records are in the [archive](deferred-work-archive.md) and the original [September archive](../implementation-artifacts/deferred-work-archive-2026-09.md). The [source notes](deferred-work-source-notes.md) retain non-entry prose in original order.
 
 ### DW-667: Archived
@@ -5016,7 +5018,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 11-6-shell-ux-accessibility-and-sample-coverage-follow-ups (2026-05-13)"), 2026-08-27
 location: 11-6-row-evidence-matrix.md
 reason: **W5 — AC32 acceptance matrix boilerplate rationale:** All 62 accepted rows in `11-6-row-evidence-matrix.md` share identical evidence text; per-row likelihood, downstream consumer impact, and distinct revisit triggers are absent per AC3. Evidence quality issue, not a code correctness defect. Owner: Story 11.6 post-review improvement.
-status: open
+status: done 2026-12-08
+resolution: Mapped all 62 historical Story 11.6 accepted-risk rows to current ledger IDs with distinct likelihood, downstream impact, and revisit evidence. See the [row-specific supplement](story-11-6-accepted-risk-evidence.md).
 
 ### DW-1426: Archived
 
