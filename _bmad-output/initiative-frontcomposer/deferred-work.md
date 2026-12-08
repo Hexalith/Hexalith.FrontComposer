@@ -5127,7 +5127,8 @@ decision: 2026-08-27 Implement the change — Implement the behavior requested b
 origin: migrated from legacy ledger ("Deferred from: code review of 12-2-mcp-ledger-closure-and-contract-snapshot-decisions (2026-05-15)"), 2026-08-27
 location: Watcher
 reason: **W6 — Spec-required matrix sub-fields missing on every accepted-constraint row:** T5.5 names four sub-fields (`Watcher`, `Artifact to update`, `Release-note impact`, `Package-promotion impact`) that need row-specific values across 35 rows. Plus `target story or gate` is absent on every row (T5.5 row-level requirement). Owner: Story 12.2.1 follow-up.
-status: open
+status: done 2026-12-08
+resolution: Added the [T5.5 trigger matrix](story-12-2-mcp-constraint-trigger-matrix.md) for all 35 historical constraints, with specific watchers, artifacts, review targets, release-note impact, and promotion impact.
 
 ### DW-1442: AC18 / D13: 8 accepted-constraint rows have team-level `Decision owner: MCP v1.x contract-hardening owner`: L10 forbids generic / team-only owners. Each of the 8 rows needs a named release artifact / story decision. Owner: Story 12.2.1 follow-up.
 
