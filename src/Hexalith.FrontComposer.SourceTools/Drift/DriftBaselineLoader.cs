@@ -45,8 +45,9 @@ internal static class DriftBaselineLoader {
         bool trustFailed = false;
 
         foreach (DriftBaselineInput input in eligible) {
+            string text = input.Text;
             // Story 9-1 P10: count UTF-8 bytes, not chars — option name is MaxBaselineBytes.
-            int byteCount = Encoding.UTF8.GetByteCount(input.Text);
+            int byteCount = Encoding.UTF8.GetByteCount(text);
             if (byteCount > options.MaxBaselineBytes) {
                 diagnostics.Add(DriftDiagnosticFact.TrustFailure(
                     DriftConstants.BaselineBoundsExceededId,
@@ -58,7 +59,7 @@ internal static class DriftBaselineLoader {
                 continue;
             }
 
-            if (string.IsNullOrWhiteSpace(input.Text)) {
+            if (string.IsNullOrWhiteSpace(text)) {
                 diagnostics.Add(DriftDiagnosticFact.TrustFailure(
                     DriftConstants.InvalidBaselineContentId,
                     "empty baseline",
@@ -71,7 +72,7 @@ internal static class DriftBaselineLoader {
 
             // Story 9-1 P11: strip a leading UTF-8 BOM so editors that save with a BOM (very
             // common on Windows) do not produce HFC1060 against an otherwise valid baseline.
-            string textForParse = StripUtf8Bom(input.Text);
+            string textForParse = StripUtf8Bom(text);
 
             JsonDocument document;
             try {
