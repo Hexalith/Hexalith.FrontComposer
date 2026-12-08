@@ -8653,7 +8653,8 @@ location: n/a
 source_spec: `spec-settings-persistence-ci.md`
 severity: low
 reason: The follow-up-review damping cap (limits.max_followup_reviews = 1) was spent with the story finalized (status: done, verify green) while the review pass still recommended an independent follow-up. The work was committed by bmad-loop run 20260901-072044-3ff7; this entry preserves the lingering recommendation for a deliberate later review.
-status: open
+status: done 2026-12-08
+resolution: Completed the independent follow-up. Verified isolated browserless reports, all storage-key mirror branches, and hosted CI selection of the seven browser scenarios. No production change was needed.
 decision: 2026-11-24 Skipped. Review-only recommendation. It needs a deliberate follow-up review session rather than an implementation change.
 
 ### DW-1929: Archived
