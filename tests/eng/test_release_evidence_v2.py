@@ -3201,6 +3201,43 @@ class BuildsExecutionInventoryExclusionTests(unittest.TestCase):
             unexpected = HELPER.discover_unexpected_packable_outside_src(root)
             self.assertEqual([project.resolve()], [path.resolve() for path in unexpected])
 
+    def test_inventory_checks_packability_of_engineering_projects(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            checkout_tool = pathlib.Path("eng/analyzer-identifier-inventory/AnalyzerIdentifierInventory.csproj")
+            tool = root / checkout_tool
+            tool.parent.mkdir(parents=True)
+            tool.write_bytes((REPOSITORY_ROOT / checkout_tool).read_bytes())
+            expected = root / "eng/release-package-inventory.json"
+            _write_json(expected, {"packages": []})
+            output = root / "inventory.json"
+            args = argparse.Namespace(root=root, expected=expected, output=output)
+
+            self.assertEqual(0, HELPER.inventory(args))
+            report = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual("valid", report["status"])
+            self.assertEqual([], report["diagnostics"])
+            self.assertEqual([], report["rows"])
+
+            (root / "eng/Explicit.csproj").write_text(
+                '<Project Sdk="Microsoft.NET.Sdk">'
+                '<PropertyGroup><IsPackable>true</IsPackable></PropertyGroup></Project>', encoding="utf-8",
+            )
+            (root / "eng/experimental").mkdir()
+            (root / "eng/experimental/Default.csproj").write_text(
+                '<Project Sdk="Microsoft.NET.Sdk" />', encoding="utf-8",
+            )
+
+            self.assertEqual(1, HELPER.inventory(args))
+            report = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual("invalid", report["status"])
+            self.assertEqual([], report["rows"])
+            diagnostic = ": packable project outside src/ is not allowed by AC4 inventory contract"
+            self.assertEqual([
+                "eng/Explicit.csproj" + diagnostic,
+                "eng/experimental/Default.csproj" + diagnostic,
+            ], report["diagnostics"])
+
 
 class BoundedEvidencePathsTests(unittest.TestCase):
     @staticmethod

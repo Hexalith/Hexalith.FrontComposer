@@ -53,7 +53,8 @@ from typing import Any, NamedTuple
 # 4.4.10: cross-check manifest test_count against test_payload and checks test_count.
 # 4.5.0: support publish-resume for partial_publish_state=recovered with explicit re-affirmed owner approval (DW-1477).
 # 4.5.1: sanitize context_class values before formatting blocking messages and diagnostics (DW-1545).
-__version__ = "4.5.1"
+# 4.5.2: include engineering projects in the unexpected packability scan (DW-1500).
+__version__ = "4.5.2"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -1251,9 +1252,6 @@ _INVENTORY_FIRST_COMPONENT_DENYLIST = {
     "tests",        # test projects
     "perf",         # benchmark projects
     "tools",        # developer tooling
-    "eng",          # CR-12-4-P181 (round-7): build/release script tree; if an eng/*.csproj
-                    # MSBuild-task project is added without IsPackable=false the release
-                    # would otherwise be blocked by the AC4 inventory diff.
     "_bmad-output",
     "_bmad",
     "artifacts",    # generated docs snippets etc.
@@ -1320,9 +1318,9 @@ def discover_unexpected_packable_outside_src(repo: pathlib.Path) -> list[pathlib
 
     CR-12-4-P104 (round-5): the primary inventory diff (`discover_projects`) is keyed on
     `src/` to preserve the expected-inventory contract. AC4 also requires that no
-    project OUTSIDE `src/` declares `<IsPackable>true</IsPackable>`; this scan reports
-    any such drift so the inventory step fails closed. Build artifacts, submodule
-    roots, and generated trees are excluded.
+    unexpected project outside `src/` is packable, including by SDK default. Build
+    artifacts, submodule roots, and generated trees are excluded. Engineering
+    tool projects are scanned and must declare `IsPackable=false` to opt out.
     """
     unexpected = []
     for project in repo.rglob("*.csproj"):
@@ -3283,7 +3281,7 @@ def inventory(args: argparse.Namespace) -> int:
             state = "packable" if is_packable(discovered_by_path[path]) else "non-packable"
             diagnostics.append(f"{path}: unexpected {state} project missing from release package inventory")
     # CR-12-4-P104 (round-5): in addition to the src/-keyed inventory diff above,
-    # report any project OUTSIDE src/ that declares `<IsPackable>true</IsPackable>`.
+    # report unexpected packable projects outside src/, including SDK defaults.
     # AC4 requires unexpected packable projects to fail closed. Build artifacts,
     # generated docs snippets, and submodule roots are excluded by
     # `discover_unexpected_packable_outside_src`.

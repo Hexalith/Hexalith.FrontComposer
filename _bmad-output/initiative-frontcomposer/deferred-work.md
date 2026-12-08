@@ -5499,7 +5499,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 8 verification (2026-05-19)"), 2026-08-27
 location: eng/*.csproj
 reason: **CR-12-4-Def57 — `_INVENTORY_FIRST_COMPONENT_DENYLIST` exempts hypothetical `eng/*.csproj` with `IsPackable=true`:** No `eng/*.csproj` exists; P181 added the exemption for build-task projects. Pick up if a real build-task project lands in `eng/`. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:593, 799-803`.
-status: open
+status: done 2026-12-08
+resolution: Release inventory now rejects packable engineering projects and still excludes the explicitly non-packable identifier tool.
 
 ### DW-1501: Archived
 
