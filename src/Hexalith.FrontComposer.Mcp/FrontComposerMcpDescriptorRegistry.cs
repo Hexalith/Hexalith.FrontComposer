@@ -133,9 +133,18 @@ public sealed class FrontComposerMcpDescriptorRegistry : IFrontComposerMcpDescri
 
     private static Dictionary<string, string> BuildNormalizedNameMap(IEnumerable<McpCommandDescriptor> commands) {
         Dictionary<string, string> map = new(StringComparer.Ordinal);
+        HashSet<string> seenNormalizedNames = new(StringComparer.Ordinal);
         foreach (McpCommandDescriptor descriptor in commands) {
             string normalized = FrontComposerMcpToolAdmissionService.NormalizeForMatching(descriptor.ProtocolName, out bool unsupported);
-            map[descriptor.ProtocolName] = unsupported ? string.Empty : normalized;
+            string normalizedKey = unsupported ? string.Empty : normalized;
+            // Reject distinct protocol names that collapse to the same non-empty normalized key
+            // (for example `billing_create_invoice` and `billing.create-invoice`) so suggestion
+            // matching never chooses arbitrarily between colliding manifest descriptors.
+            if (normalizedKey.Length > 0 && !seenNormalizedNames.Add(normalizedKey)) {
+                throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.DuplicateDescriptor);
+            }
+
+            map[descriptor.ProtocolName] = normalizedKey;
         }
 
         return map;
