@@ -1,8 +1,19 @@
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
+using System.Reflection;
+using System.Security.Claims;
+using System.Text.Json.Nodes;
 
+using Hexalith.FrontComposer.Contracts.Communication;
 using Hexalith.FrontComposer.Contracts.Mcp;
+using Hexalith.FrontComposer.Mcp.Invocation;
 using Hexalith.FrontComposer.Mcp.Rendering;
+using Hexalith.FrontComposer.Mcp.Tests.Logging;
+
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+using NSubstitute;
 
 using Shouldly;
 
@@ -446,6 +457,227 @@ public sealed class McpMarkdownProjectionRendererTests {
         result.Category.ShouldBe(FrontComposerMcpFailureCategory.DownstreamFailed);
         result.ContentType.ShouldBeNull();
         result.Document.ShouldBeNull();
+        result.ToString().ShouldNotContain("raw tenant-a exception text");
+        result.ToString().ShouldNotContain("tenant-a");
+    }
+
+    /// <summary>
+    /// Verifies that formatter and getter failures carrying outer and inner canary secrets never leak into
+    /// <see cref="McpProjectionRenderResult"/> across single-item, collection, summary, and timeline strategies.
+    /// </summary>
+    /// <param name="strategy">The render strategy under test.</param>
+    /// <param name="throwFromFormatter">Whether the exception originates in cell formatting rather than property access.</param>
+    /// <param name="includeCommittedRow">Whether a safe row precedes the failing row.</param>
+    [Theory]
+    [InlineData(McpProjectionRenderStrategy.Default, false, false)]
+    [InlineData(McpProjectionRenderStrategy.Default, true, true)]
+    [InlineData(McpProjectionRenderStrategy.DetailRecord, false, false)]
+    [InlineData(McpProjectionRenderStrategy.DetailRecord, true, false)]
+    [InlineData(McpProjectionRenderStrategy.StatusOverview, false, false)]
+    [InlineData(McpProjectionRenderStrategy.StatusOverview, true, true)]
+    [InlineData(McpProjectionRenderStrategy.Timeline, false, false)]
+    [InlineData(McpProjectionRenderStrategy.Timeline, true, true)]
+    public void RenderFormatterFailureSanitizesDirectAndInnerExceptionCanariesAcrossStrategies(
+        McpProjectionRenderStrategy strategy,
+        bool throwFromFormatter,
+        bool includeCommittedRow)
+    {
+        const string OuterCanary = "CANARY_OUTER_TENANT_9f2a8c_SECRET";
+        const string InnerCanary = "CANARY_INNER_PII_4b7e1d_TOKEN";
+        const string SafeRowMarker = "SAFE-COMMITTED-ROW";
+        McpResourceDescriptor descriptor = CanaryDescriptor(strategy);
+        CanaryThrowingProjection failingRow = new(
+            () => new InvalidOperationException(
+                $"Formatter failed for {OuterCanary}",
+                new FormatException($"Inner detail {InnerCanary}")),
+            throwFromFormatter);
+        object[] items = includeCommittedRow
+            ? [new CanaryThrowingProjection(safeValue: SafeRowMarker), failingRow]
+            : [failingRow];
+
+        McpProjectionRenderResult result = McpMarkdownProjectionRenderer.Render(
+            new McpProjectionRenderRequest(descriptor, items, TotalCount: items.Length),
+            new FrontComposerMcpOptions(),
+            TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeFalse();
+        result.Category.ShouldBe(FrontComposerMcpFailureCategory.DownstreamFailed);
+        result.ContentType.ShouldBeNull();
+        result.Document.ShouldBeNull();
+        string renderedResult = result.ToString();
+        renderedResult.ShouldNotContain(OuterCanary);
+        renderedResult.ShouldNotContain(InnerCanary);
+        renderedResult.ShouldNotContain(SafeRowMarker);
+    }
+
+    /// <summary>
+    /// Verifies end-to-end through <see cref="FrontComposerMcpProjectionReader.ReadAsync"/> that default-renderer
+    /// formatter failures return a sanitized failure envelope and never leak outer or inner canary secrets into logs.
+    /// </summary>
+    /// <param name="strategy">The render strategy under test.</param>
+    /// <param name="throwFromFormatter">Whether the exception originates in cell formatting rather than property access.</param>
+    /// <param name="includeInnerException">Whether the thrown exception carries a nested inner exception canary.</param>
+    /// <param name="includeCommittedRow">Whether a safe row precedes the failing row.</param>
+    [Theory]
+    [InlineData(McpProjectionRenderStrategy.Default, false, false, true)]
+    [InlineData(McpProjectionRenderStrategy.Default, true, true, true)]
+    [InlineData(McpProjectionRenderStrategy.DetailRecord, false, true, false)]
+    [InlineData(McpProjectionRenderStrategy.StatusOverview, true, true, false)]
+    [InlineData(McpProjectionRenderStrategy.Timeline, true, true, true)]
+    public async Task ReadAsyncDefaultRendererFormatterFailureSanitizesEnvelopeAndLogsNoSecretsAsync(
+        McpProjectionRenderStrategy strategy,
+        bool throwFromFormatter,
+        bool includeInnerException,
+        bool includeCommittedRow)
+    {
+        const string OuterCanary = "CANARY_READER_OUTER_8e3d1a_SECRET";
+        const string InnerCanary = "CANARY_READER_INNER_2c6f9b_PII";
+        const string SafeRowMarker = "SAFE-COMMITTED-ROW";
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        McpResourceDescriptor descriptor = CanaryDescriptor(strategy);
+        CanaryThrowingProjection failingRow = new(
+            () => includeInnerException
+                ? new InvalidOperationException(
+                    $"Formatter failed for {OuterCanary}",
+                    new FormatException($"Inner detail {InnerCanary}"))
+                : new InvalidOperationException($"Formatter failed for {OuterCanary}"),
+            throwFromFormatter);
+        CanaryThrowingProjection[] items = includeCommittedRow
+            ? [new CanaryThrowingProjection(safeValue: SafeRowMarker), failingRow]
+            : [failingRow];
+        CapturingLogger<FrontComposerMcpProjectionReader> logger = new();
+
+        await using ServiceProvider provider = BuildCanaryReaderServices(
+            descriptor,
+            items,
+            logger,
+            cancellationToken);
+        FrontComposerMcpProjectionReader reader = provider.GetRequiredService<FrontComposerMcpProjectionReader>();
+
+        FrontComposerMcpResult result = await reader.ReadAsync(descriptor.ProtocolUri, cancellationToken);
+
+        result.IsError.ShouldBeTrue();
+        result.Category.ShouldBe(FrontComposerMcpFailureCategory.DownstreamFailed);
+        result.Text.ShouldBe("Projection data is temporarily unavailable.");
+        result.Text.ShouldNotContain(OuterCanary);
+        result.Text.ShouldNotContain(InnerCanary);
+        result.Text.ShouldNotContain(SafeRowMarker);
+        result.Text.ShouldNotContain("tenant-canary-scope");
+        result.Text.ShouldNotContain("agent-canary-scope");
+
+        JsonObject payload = result.StructuredContent.ShouldNotBeNull();
+        payload["category"]?.GetValue<string>().ShouldBe("downstream_failed");
+        payload["message"]?.GetValue<string>().ShouldBe("Projection data is temporarily unavailable.");
+        payload["docsCode"]?.GetValue<string>().ShouldBe("HFC-MCP-PROJECTION-DOWNSTREAM-FAILED");
+        string payloadJson = payload.ToJsonString();
+        payloadJson.ShouldNotContain(OuterCanary);
+        payloadJson.ShouldNotContain(InnerCanary);
+        payloadJson.ShouldNotContain(SafeRowMarker);
+        payloadJson.ShouldNotContain("tenant-canary-scope");
+        payloadJson.ShouldNotContain("agent-canary-scope");
+
+        logger.Entries.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// Verifies end-to-end through <see cref="FrontComposerMcpProjectionReader.ReadAsync"/> that an escaping
+    /// renderer or formatter exception activates the logger spy, logs only bounded failure metadata with a null
+    /// exception object, and never leaks outer or inner canary secrets into logs or the returned failure envelope.
+    /// </summary>
+    /// <param name="strategy">The render strategy under test.</param>
+    /// <param name="wrapInTargetInvocation">Whether the escaping exception is wrapped in a <see cref="TargetInvocationException"/>.</param>
+    /// <param name="includeInnerException">Whether the failure carries a nested inner exception canary.</param>
+    /// <param name="includeCommittedRow">Whether multiple projection rows are supplied.</param>
+    [Theory]
+    [InlineData(McpProjectionRenderStrategy.DetailRecord, false, false, false)]
+    [InlineData(McpProjectionRenderStrategy.Default, false, true, true)]
+    [InlineData(McpProjectionRenderStrategy.StatusOverview, false, true, false)]
+    [InlineData(McpProjectionRenderStrategy.Timeline, true, true, true)]
+    public async Task ReadAsyncEscapingRendererFailureLogsSanitizedWarningWithoutCanaryLeakAsync(
+        McpProjectionRenderStrategy strategy,
+        bool wrapInTargetInvocation,
+        bool includeInnerException,
+        bool includeCommittedRow)
+    {
+        const string OuterCanary = "CANARY_LOG_OUTER_7a4c2e_SECRET";
+        const string InnerCanary = "CANARY_LOG_INNER_5d9b1f_PII";
+        const string SafeRowMarker = "SAFE-COMMITTED-ROW";
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        McpResourceDescriptor descriptor = CanaryDescriptor(strategy);
+        CanaryThrowingProjection[] items = includeCommittedRow
+            ? [new CanaryThrowingProjection(safeValue: SafeRowMarker), new CanaryThrowingProjection(safeValue: "ROW-2")]
+            : [new CanaryThrowingProjection(safeValue: SafeRowMarker)];
+        Exception exceptionToThrow = includeInnerException
+            ? new InvalidOperationException(
+                $"Formatter failed for {OuterCanary}",
+                new FormatException($"Inner detail {InnerCanary}"))
+            : new InvalidOperationException($"Formatter failed for {OuterCanary}");
+        if (wrapInTargetInvocation)
+        {
+            exceptionToThrow = new TargetInvocationException($"Wrapper {OuterCanary}", exceptionToThrow);
+        }
+
+        IFrontComposerMcpProjectionRenderer escapingRenderer = Substitute.For<IFrontComposerMcpProjectionRenderer>();
+        _ = escapingRenderer.Render(
+                Arg.Any<McpProjectionRenderRequest>(),
+                Arg.Any<FrontComposerMcpOptions>(),
+                cancellationToken)
+            .Returns(_ => throw exceptionToThrow);
+
+        CapturingLogger<FrontComposerMcpProjectionReader> logger = new();
+        await using ServiceProvider provider = BuildCanaryReaderServices(
+            descriptor,
+            items,
+            logger,
+            cancellationToken,
+            escapingRenderer);
+        FrontComposerMcpProjectionReader reader = provider.GetRequiredService<FrontComposerMcpProjectionReader>();
+
+        FrontComposerMcpResult result = await reader.ReadAsync(descriptor.ProtocolUri, cancellationToken);
+
+        result.IsError.ShouldBeTrue();
+        result.Category.ShouldBe(FrontComposerMcpFailureCategory.DownstreamFailed);
+        result.Text.ShouldBe("Projection data is temporarily unavailable.");
+        result.Text.ShouldNotContain(OuterCanary);
+        result.Text.ShouldNotContain(InnerCanary);
+        result.Text.ShouldNotContain(SafeRowMarker);
+        result.Text.ShouldNotContain("tenant-canary-scope");
+        result.Text.ShouldNotContain("agent-canary-scope");
+
+        JsonObject payload = result.StructuredContent.ShouldNotBeNull();
+        payload["category"]?.GetValue<string>().ShouldBe("downstream_failed");
+        payload["message"]?.GetValue<string>().ShouldBe("Projection data is temporarily unavailable.");
+        payload["docsCode"]?.GetValue<string>().ShouldBe("HFC-MCP-PROJECTION-DOWNSTREAM-FAILED");
+        string payloadJson = payload.ToJsonString();
+        payloadJson.ShouldNotContain(OuterCanary);
+        payloadJson.ShouldNotContain(InnerCanary);
+        payloadJson.ShouldNotContain(SafeRowMarker);
+        payloadJson.ShouldNotContain("tenant-canary-scope");
+        payloadJson.ShouldNotContain("agent-canary-scope");
+
+        CapturedLogEntry entry = logger.Entries.ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Warning);
+        entry.EventId.Id.ShouldBe(8312);
+        entry.Exception.ShouldBeNull();
+        entry.State["Category"].ShouldBe(nameof(FrontComposerMcpFailureCategory.DownstreamFailed));
+        entry.State["ExceptionType"].ShouldBe(exceptionToThrow.GetType().FullName);
+        entry.Message.ShouldContain("MCP projection reader failed closed");
+        entry.Message.ShouldNotContain(OuterCanary);
+        entry.Message.ShouldNotContain(InnerCanary);
+        entry.Message.ShouldNotContain(SafeRowMarker);
+        entry.Message.ShouldNotContain("tenant-canary-scope");
+        entry.Message.ShouldNotContain("agent-canary-scope");
+        foreach (KeyValuePair<string, object?> pair in entry.State)
+        {
+            pair.Key.ShouldNotContain(OuterCanary);
+            pair.Key.ShouldNotContain(InnerCanary);
+            string renderedValue = pair.Value?.ToString() ?? string.Empty;
+            renderedValue.ShouldNotContain(OuterCanary);
+            renderedValue.ShouldNotContain(InnerCanary);
+            renderedValue.ShouldNotContain(SafeRowMarker);
+            renderedValue.ShouldNotContain("tenant-canary-scope");
+            renderedValue.ShouldNotContain("agent-canary-scope");
+        }
     }
 
     [Fact]
@@ -660,6 +892,9 @@ public sealed class McpMarkdownProjectionRendererTests {
         result.Category.ShouldBe(FrontComposerMcpFailureCategory.DownstreamFailed);
         result.ContentType.ShouldBeNull();
         result.Document.ShouldBeNull();
+        result.ToString().ShouldNotContain("raw tenant-a exception text");
+        result.ToString().ShouldNotContain("tenant-a");
+        result.ToString().ShouldNotContain("INV-1");
     }
 
     [Fact]
@@ -1367,6 +1602,72 @@ public sealed class McpMarkdownProjectionRendererTests {
         overview.Document.Text.ShouldContain("api\\_key=\\[redacted\\]");
         overview.Document.Text.ShouldContain("Bearer \\[redacted\\]");
         overview.Document.Text.ShouldContain("\\|");
+    }
+
+    private static McpResourceDescriptor CanaryDescriptor(McpProjectionRenderStrategy strategy)
+        => new(
+            "frontcomposer://Billing/projections/CanaryThrowingProjection",
+            "CanaryThrowingProjection",
+            typeof(CanaryThrowingProjection).FullName!,
+            "Billing",
+            "Canary invoices",
+            null,
+            [
+                new McpParameterDescriptor("Explodes", "String", "string", true, false, "Explodes", null, [], false),
+                new McpParameterDescriptor("OccurredAt", "DateTimeOffset", "string", true, false, "Occurred at", null, [], false),
+                new McpParameterDescriptor(
+                    "Status",
+                    "Enum",
+                    "string",
+                    true,
+                    false,
+                    "Status",
+                    null,
+                    ["Pending"],
+                    false,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["Pending"] = "Warning",
+                    }),
+            ],
+            RenderStrategy: strategy,
+            EntityPluralLabel: "Canary invoices");
+
+    private static ServiceProvider BuildCanaryReaderServices(
+        McpResourceDescriptor descriptor,
+        CanaryThrowingProjection[] items,
+        CapturingLogger<FrontComposerMcpProjectionReader> logger,
+        CancellationToken cancellationToken,
+        IFrontComposerMcpProjectionRenderer? renderer = null)
+    {
+        IQueryService query = Substitute.For<IQueryService>();
+        _ = query.QueryAsync<CanaryThrowingProjection>(Arg.Any<QueryRequest>(), cancellationToken)
+            .Returns(new QueryResult<CanaryThrowingProjection>(items, items.Length, null));
+        IFrontComposerMcpAgentContextAccessor contextAccessor = Substitute.For<IFrontComposerMcpAgentContextAccessor>();
+        _ = contextAccessor.GetContext().Returns(new FrontComposerMcpAgentContext(
+            "tenant-canary-scope",
+            "agent-canary-scope",
+            new ClaimsPrincipal(new ClaimsIdentity(authenticationType: "test"))));
+
+        ServiceCollection services = [];
+        _ = services.AddSingleton(query);
+        _ = services.Configure<FrontComposerMcpOptions>(options =>
+            options.Manifests.Add(new McpManifest("frontcomposer.mcp.v1", [], [descriptor])));
+        _ = services.AddSingleton<FrontComposerMcpDescriptorRegistry>();
+        _ = services.AddScoped<IFrontComposerMcpAgentContextAccessor>(_ => contextAccessor);
+        _ = services.AddScoped<FrontComposerMcpProjectionReader>();
+        _ = services.AddSingleton<IFrontComposerMcpResourceVisibilityGate, AllowAllResourceVisibilityGate>();
+        _ = services.AddSingleton<ILogger<FrontComposerMcpProjectionReader>>(logger);
+        if (renderer is not null)
+        {
+            _ = services.AddSingleton(renderer);
+        }
+        else
+        {
+            _ = services.AddSingleton<IFrontComposerMcpProjectionRenderer, DefaultFrontComposerMcpProjectionRenderer>();
+        }
+
+        return services.BuildServiceProvider();
     }
 
     private static McpResourceDescriptor DisplayEnumDescriptor(
