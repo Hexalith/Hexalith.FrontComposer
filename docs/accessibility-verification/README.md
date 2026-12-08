@@ -67,6 +67,14 @@ Each pack must include:
 - Evidence manifest for screenshots, recordings, exported logs, external links, or retained artifacts
 - Machine-readable final classification summary
 
+Run the local YAML schema check from the repository root before reviewing a new or updated pack. If the root Node tooling is not installed yet, run `npm ci` first. Pass the path of the pack being reviewed.
+
+```bash
+node eng/validate-accessibility-evidence-pack.mjs docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md
+```
+
+The command checks the single fenced YAML block under `## Machine-Readable Classification` and exits nonzero for invalid YAML, duplicate or non-string keys, fields that do not match the classification schema, or mismatches between the YAML classification, blockers, and sign-offs. A schema pass does not check the prose or tables, confirm that evidence references are valid, or authorize a release.
+
 ### Machine-readable stakeholder sign-offs
 
 In new or updated packs, record `stakeholder_sign_offs` as a mapping with one entry per stakeholder gate. Keep the four canonical gate IDs and their role labels from the Stakeholder Acceptance table.

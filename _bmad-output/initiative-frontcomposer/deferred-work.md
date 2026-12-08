@@ -5579,7 +5579,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 12-5-accessibility-and-stakeholder-acceptance-evidence-pack (2026-05-19)"), 2026-08-27
 location: docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:13-44
 reason: **CR-12-5-Def12 — YAML schema validation for the machine-readable block:** Edge Case Hunter EC-32 — Dev Agent Record's check was `rg`-style keyword counting, not full YAML parsing or schema validation. Duplicate keys, missing colons, or wrong-typed fields would not be caught. Pick up when the evidence-pack generator/validator script is added. Owner: release-evidence/workflow maintainer. Evidence: `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:13-44`, story `Debug Log References:323`.
-status: open
+status: done 2026-12-08
+resolution: Added the documented Node validator for the machine-readable accessibility evidence-pack schema. It validates the top-level fenced YAML, rejects malformed or duplicate/non-string keys and wrong types, and checks YAML-only sign-off and classification consistency. The real pack, 11 Node fixtures, and the documentation check passed. Details: [DW-1513 plan](plan-dw-1513-validate-accessibility-evidence-pack.md).
 
 ### DW-1514: Vague reopen events for ROADMAP-* rows aren't observable conditions: Edge Case Hunter EC-21 — "New supported AT/browser policy, adopter request, or release-owner decision" is aspirational; no mechanism detects when such events occur. Pick up when reopen-event automation is designed (likely alongside Def07). Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:103-106`.
 
