@@ -8046,7 +8046,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-7-add
 location: -p:FrontComposerPackageValidationBaselineVersion=4.1.1
 source_spec: `_bmad-output/implementation-artifacts/spec-9-7-add-story-id-and-commit-scope-evidence.md`
 reason: summary: Mirror the Gate 2a package-validation baseline properties on the Gate 1 restore. evidence: Gate 2a now passes `-p:EnableFrontComposerPackageValidation=true`, `-p:FrontComposerPackageValidationBaselineVersion=4.1.1`, and `-p:FrontComposerPackageValidationSkipBaseline=false` to `dotnet pack --no-build`, which implies `--no-restore`. If the restore-time defaults diverge from these pack-time properties the baseline is unrestored at pack time. Owned by the release-compatibility work declared `shared`, not by Story 9.7.
-status: open
+status: done 2026-12-08
+resolution: Mirrored Gate 2a's package-validation baseline properties (`-p:EnableFrontComposerPackageValidation=true -p:FrontComposerPackageValidationBaselineVersion=6.3.0 -p:FrontComposerPackageValidationSkipBaseline=false`) onto the Gate 1 `dotnet restore Hexalith.FrontComposer.slnx` command in `.github/workflows/quality.yml` so restore-time defaults cannot diverge from Gate 2a's `--no-build` pack properties; added `CiGovernanceTests.QualityWorkflow_Gate1Restore_MirrorsGate2aPackageValidationBaselineProperties` in `tests/Hexalith.FrontComposer.Shell.Tests/Governance/CiGovernanceTests.cs` and resealed CA1707 `identifierInventory` (`3768 -> 3769`) in `_bmad-output/contracts/analyzer-policy-exception-ledger-v1.json`. Verified with PyYAML, Release `Shell.Tests` build (0W/0E), targeted `CiGovernanceTests` (13/13 passed), full `CiGovernanceTests` (118/120 passed; only the 2 pre-existing unrelated failures), `AnalyzerPolicyGovernanceTests` non-GovernanceBuild (62/62 passed), and `tests/eng/test_pack_release_packages.py` + `tests/eng/test_release_prepublish.py` (92/92 passed).
 
 ### DW-1856: Archived
 

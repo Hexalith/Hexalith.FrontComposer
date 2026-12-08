@@ -2094,6 +2094,78 @@ public sealed class CiGovernanceTests {
             .ShouldBeLessThan(workflow.IndexOf("Gate 2: Solution Build", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Verifies that the Gate 1 solution restore in <c>.github/workflows/quality.yml</c> mirrors
+    /// the Gate 2a <c>dotnet pack --no-build</c> package-validation baseline properties so that
+    /// restore-time defaults cannot diverge from pack-time properties when <c>--no-build</c>
+    /// implies <c>--no-restore</c> (DW-1855).
+    /// </summary>
+    [Fact]
+    public void QualityWorkflow_Gate1Restore_MirrorsGate2aPackageValidationBaselineProperties()
+    {
+        string root = RepositoryRoot();
+        string quality = StripYamlComments(File.ReadAllText(Path.Combine(root, ".github/workflows/quality.yml")));
+        string buildJob = ExtractJobBlock(quality, "build-and-test");
+        buildJob.ShouldNotBeNullOrEmpty();
+
+        string publishedBaseline = PublishedPackageValidationBaseline(root);
+        string gate1 = ExtractNamedStep(buildJob, "Gate 1: Contracts Build (netstandard2.0)");
+        string gate2a = ExtractNamedStep(buildJob, "Gate 2a: CLI Tool Package Smoke");
+
+        buildJob.IndexOf("Gate 1: Contracts Build (netstandard2.0)", StringComparison.Ordinal)
+            .ShouldBeLessThan(buildJob.IndexOf("Gate 2a: CLI Tool Package Smoke", StringComparison.Ordinal));
+
+        string gate1Normalized = Regex.Replace(gate1, @"\\\r?\n[ \t]*", " ");
+        string gate2aNormalized = Regex.Replace(gate2a, @"\\\r?\n[ \t]*", " ");
+
+        string restoreCommand = Regex.Matches(gate1Normalized, @"(?m)^[ \t]*dotnet restore[^\r\n]*").Single().Value;
+        string packCommand = Regex.Matches(gate2aNormalized, @"(?m)^[ \t]*dotnet pack[^\r\n]*").Single().Value;
+
+        restoreCommand.ShouldContain("Hexalith.FrontComposer.slnx");
+        packCommand.ShouldContain("--no-build");
+
+        const string propertySwitch = @"(?:--?|/)(?i:p|property)(?::|=|[ \t]+)";
+        static Dictionary<string, string> ExtractMsBuildProperties(string command)
+        {
+            Dictionary<string, string> properties = new(StringComparer.OrdinalIgnoreCase);
+            foreach (Match match in Regex.Matches(
+                command,
+                $@"(?<!\S)(?:""{propertySwitch}[^""]*""|'{propertySwitch}[^']*'|{propertySwitch}(?:[^\s""]|""[^""]*"")+)"))
+            {
+                string normalized = Regex.Replace(match.Value.Trim('"', '\''), $"^{propertySwitch}", string.Empty)
+                    .Replace("\"", string.Empty, StringComparison.Ordinal);
+                int separator = normalized.IndexOf('=', StringComparison.Ordinal);
+                if (separator > 0)
+                {
+                    properties[normalized[..separator]] = normalized[(separator + 1)..];
+                }
+            }
+
+            return properties;
+        }
+
+        Dictionary<string, string> restoreProperties = ExtractMsBuildProperties(restoreCommand);
+        Dictionary<string, string> packProperties = ExtractMsBuildProperties(packCommand);
+
+        (string Name, string ExpectedValue)[] expectedProperties =
+        [
+            ("EnableFrontComposerPackageValidation", "true"),
+            ("FrontComposerPackageValidationBaselineVersion", publishedBaseline),
+            ("FrontComposerPackageValidationSkipBaseline", "false"),
+        ];
+
+        foreach ((string name, string expectedValue) in expectedProperties)
+        {
+            packProperties.ShouldContainKey(name, $"Gate 2a dotnet pack must declare -p:{name}.");
+            packProperties[name].ShouldBe(expectedValue, $"Gate 2a dotnet pack must set {name}={expectedValue}.");
+
+            restoreProperties.ShouldContainKey(name, $"Gate 1 dotnet restore must mirror Gate 2a's -p:{name}.");
+            restoreProperties[name].ShouldBe(
+                packProperties[name],
+                $"Gate 1 dotnet restore must mirror Gate 2a's {name} value so --no-build pack cannot diverge from restored baseline packages.");
+        }
+    }
+
     [Fact]
     public void ReleaseWorkflow_DelegatesToCallerOwnedPublisherAfterCiGate() {
         string root = RepositoryRoot();
