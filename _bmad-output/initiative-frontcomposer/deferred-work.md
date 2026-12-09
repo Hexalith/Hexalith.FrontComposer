@@ -12,7 +12,7 @@ Historical evidence referring to `Story11_5ResolutionTests` or `Story12_4_RedPha
 
 The [historical outcome vocabulary](deferred-work-historical-outcomes.md) explains how the old reconciliation summary counted accepted rows.
 
-The [Story 11.6 accepted-risk evidence](story-11-6-accepted-risk-evidence.md) maps each historical row to its current ledger item and records when to revisit it.
+The [Story 11.6 accepted-risk evidence](tickets/epic-adopters-launch-an-operations-ready-domain-shell/legacy-evidence/story-11-6-accepted-risk-evidence.md) maps each historical row to its current ledger item and records when to revisit it.
 
 Closed records may have compact headings. Full closure records are in the [archive](deferred-work-archive.md) and the original [September archive](../implementation-artifacts/deferred-work-archive-2026-09.md). The [source notes](deferred-work-source-notes.md) retain non-entry prose in original order.
 
@@ -5019,7 +5019,7 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-6-shell-u
 location: 11-6-row-evidence-matrix.md
 reason: **W5 — AC32 acceptance matrix boilerplate rationale:** All 62 accepted rows in `11-6-row-evidence-matrix.md` share identical evidence text; per-row likelihood, downstream consumer impact, and distinct revisit triggers are absent per AC3. Evidence quality issue, not a code correctness defect. Owner: Story 11.6 post-review improvement.
 status: done 2026-12-08
-resolution: Mapped all 62 historical Story 11.6 accepted-risk rows to current ledger IDs with distinct likelihood, downstream impact, and revisit evidence. See the [row-specific supplement](story-11-6-accepted-risk-evidence.md).
+resolution: Mapped all 62 historical Story 11.6 accepted-risk rows to current ledger IDs with distinct likelihood, downstream impact, and revisit evidence. See the [row-specific supplement](tickets/epic-adopters-launch-an-operations-ready-domain-shell/legacy-evidence/story-11-6-accepted-risk-evidence.md).
 
 ### DW-1426: Archived
 
@@ -5087,7 +5087,7 @@ origin: migrated from legacy ledger ("Deferred from: code review of 12-2-mcp-led
 location: tests/Hexalith.FrontComposer.Mcp.Tests/Schema/SchemaNegotiationSnapshotInputTests.cs:76-93
 reason: **W1 — 28 `resolved` rows use identical generic evidence boilerplate; row-specific concerns not addressed:** All resolved rows share the same Evidence/Negative-cases paragraph. Edge Case Hunter verified concrete mismatches: DW-0071 (test in `tests/Hexalith.FrontComposer.Mcp.Tests/Schema/SchemaNegotiationSnapshotInputTests.cs:76-93` still uses the breaking-path config the row flagged); DW-0082 (five enumerated parser coverage gaps); DW-0087 (no runtime payload emission cross-check for `McpLifecycleResult`); DW-0090 (Story 11.5 itself recorded as "AC5 revalidation pending"); DW-0100 (constructor visibility/API surface). Violates AC2/AC16/AC24/D18. Deferred because per-row rework across 28 rows is out of scope for a code review; needs a Story 12.2.1 follow-up. Owner: Story 12.2.1 (MCP ledger evidence per-row hardening, to be created).
 status: done 2026-12-08
-resolution: Reconciled the 28 historical resolved MCP rows against row-specific source and tests, with explicit partial evidence and open behavior gaps. The [evidence index](story-12-2-resolved-mcp-evidence.md) preserves the original dispositions.
+resolution: Reconciled the 28 historical resolved MCP rows against row-specific source and tests, with explicit partial evidence and open behavior gaps. The [evidence index](tickets/epic-adopters-launch-an-operations-ready-domain-shell/legacy-evidence/story-12-2-resolved-mcp-evidence.md) preserves the original dispositions.
 
 ### DW-1437: 35 `accepted-constraint` rows are bulk-filled with identical risk/regression-guard metadata: Concrete mismatch confirmed: DW-0590 (System.Text.Json last-wins duplicate-key behavior) is not covered by any of the four named regression-guard test classes — `grep duplicate.*[Pp]ropert` returns zero hits across the cited test files. Violates AC17. Owner: Story 12.2.1 follow-up.
 

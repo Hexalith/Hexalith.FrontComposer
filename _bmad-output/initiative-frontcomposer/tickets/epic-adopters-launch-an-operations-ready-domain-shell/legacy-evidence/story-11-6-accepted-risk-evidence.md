@@ -4,7 +4,7 @@ This read-side supplement addresses DW-1425. It covers the 62 `accepted-with-ris
 rows in the [original Story 11.6 matrix](https://github.com/Hexalith/Hexalith.FrontComposer/blob/fd47b9cac8a823da4de144fc31d931911fe6250a/_bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md)
 with evidence from the [corresponding historical ledger rows](https://github.com/Hexalith/Hexalith.FrontComposer/blob/fd47b9cac8a823da4de144fc31d931911fe6250a/_bmad-output/implementation-artifacts/deferred-work.md).
 The first column is the original ID. The second matches the marker in the live or
-archived text and shows the state in the [live deferred-work ledger](deferred-work.md)
+archived text and shows the state in the [live deferred-work ledger](../../../deferred-work.md)
 at `56cb0885e3d23323f51fd2863a83285976faaf9e`. Search the live ledger by current ID
 for later decisions and closure evidence. A done state records the ledger status,
 not a claim that the original concern still occurs.
