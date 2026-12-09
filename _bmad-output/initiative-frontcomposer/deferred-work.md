@@ -5167,7 +5167,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-3-eventstore-pending-command-provider-release-gate (2026-05-15)"), 2026-08-27
 location: n/a
 reason: **W2 — Row-id fingerprint `sha256:0dab7c…46702` is tautological for a 4-row ordered list:** The fingerprint for `DW-0232, DW-0461, DW-0465, DW-0469` will always hash identically while IDs and order are unchanged, so "starting = final fingerprint" is satisfied by definition rather than by computation. T1's intent ("Recompute the ordered row-id hash before ledger mutation") is preserved in form but not in substance. Methodology inherited from Story 12.1. Owner: deferred-work inventory-script maintainer.
-status: open
+status: done 2026-12-09
+resolution: Recompute the four historical row IDs and digest from three exact Git snapshots and verify missing, duplicate, malformed and reordered rows are rejected.
 
 ### DW-1447: Archived
 
