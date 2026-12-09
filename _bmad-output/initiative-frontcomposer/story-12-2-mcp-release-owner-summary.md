@@ -23,6 +23,11 @@ for the latest state of any corresponding item.
 | MCP release gate | 0 | No row in this certification was designated a blocking MCP release gate. |
 | **Total** | **205** | The three nonempty cohorts do not overlap. |
 
+If a historical Category A–E note names an original owner, use the
+[current owner handoff lookup][category-handoffs] to find its present decision
+venue or confirm that no active owner is needed. That lookup covers the
+202 rows in the Story 12.3 review diff, not all 205 certification rows.
+
 ## Risk and release boundaries
 
 The audit found no blocking residual MCP risk for that v1 certification.
@@ -56,6 +61,7 @@ They were not rerun to assemble this documentation index.
 [constraints]: story-12-2-mcp-constraint-evidence.md
 [triggers]: story-12-2-mcp-constraint-trigger-matrix.md
 [owners]: story-12-2-mcp-decision-owners.md
+[category-handoffs]: story-12-2-mcp-category-owner-handoffs.md
 [splits]: tickets/epic-adopters-launch-an-operations-ready-domain-shell/legacy-evidence/story-12-2-split-row-handoff.md#inventory-on-december-3-2026
 [publication]: ../../docs/release-trusted-publishing.md#publication-must-stay-halted
 [retirement]: ../../README.md#legacy-compatibility-surfaces

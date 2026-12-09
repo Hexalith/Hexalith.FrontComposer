@@ -5186,7 +5186,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-3-eventstore-pending-command-provider-release-gate (2026-05-15)"), 2026-08-27
 location: Owner
 reason: **W5 — `Owner` → `Original owner` downgrade across Category A–E rows in this diff:** Across mass-reclassified rows the active "Owner: Story 11.X" field is silently downgraded to "Original owner" with no replacement owner named. Story 12.2 reclassification scope; not Story 12.3 work. Owner: Story 12.2.1 follow-up.
-status: open
+status: done 2026-12-09
+resolution: Map all 202 affected historical rows to current ledger entries, documenting decision handoffs and unassigned owner gaps for the 38 open rows.
 decision: 2026-08-28 Implement approved behavior — Implement the narrowest compatible behavior described by DW-1449 across affected contracts and consumers, then add focused regression evidence.
 decision: 2026-08-28 Implement approved behavior — Implement the narrowest compatible behavior described by DW-1449 across affected contracts and consumers, then add focused regression evidence.
 
