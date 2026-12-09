@@ -4238,7 +4238,7 @@ public sealed class CiGovernanceTests {
         readme.ShouldContain("happy path");
         readme.ShouldContain("disconnect/reconnect");
         readme.ShouldContain("rejection rollback");
-        mutationNightly.ShouldContain("Validate mutation reports");
+        mutationNightly.ShouldContain("Validate strict mutation reports");
         mutationNightly.ShouldContain("Validate property artifacts");
         ci.ShouldNotContain("Category!=Mutation");
         ci.ShouldNotContain("Category!=Property");

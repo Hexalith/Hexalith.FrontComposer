@@ -166,7 +166,7 @@ class FiniteTriageTests(unittest.TestCase):
         self.assertIsNotNone(self.historical_rows['13541']['followup'])
 
     def testNative14499TimeoutIsLimitedToErrorHandling(self):
-        row = self.rows['14499']
+        row = self.rows['15117']
         self.assertEqual(check.expression(row), {
             'path': 'src/Hexalith.FrontComposer.SourceTools/Parsing/NestedProjectionIdentity.cs',
             'span': [36, 16, 36, 75],
@@ -179,7 +179,7 @@ class FiniteTriageTests(unittest.TestCase):
         self.assertFalse(self.result(row, 'Timeout', 'happy-path')['acceptedByThisFiniteCheck'])
 
     def testEightReviewedHashSurvivorsAreLimitedToSurvivedInBothCohorts(self):
-        for ident in ('14068', '14069', '15396', '15397', '15721', '15722', '16043', '16044'):
+        for ident in ('14670', '14671', '16046', '16047', '16390', '16391', '16719', '16720'):
             with self.subTest(id=ident):
                 self.assertEqual(self.rows[ident]['allowedRemaining'], {
                     'error-handling': ['Survived'],
@@ -391,10 +391,10 @@ class FiniteTriageTests(unittest.TestCase):
 
     def testAggregateRequiresMatcherAfterStrictBothAndGuardScansItsAudit(self):
         workflow=(OWNER/'.github/workflows/mutation-property-nightly.yml').read_text().split('  source-tools-mutation:\n',1)[1].split('  lifecycle-properties:\n',1)[0]
-        self.assertLess(workflow.index('Validate mutation reports'),workflow.index('Validate finite mutation identities and statuses'))
-        self.assertLess(workflow.index('Validate finite mutation identities and statuses'),workflow.index('Require both complete segment jobs to succeed'))
-        self.assertIn('run: ./eng/validate-stryker-reports.ps1 -RequireCompatibilityProvenance',workflow)
-        self.assertIn('Validate finite mutation identities and statuses\n        if: always()\n        run: python3 eng/check-mutation-triage.py',workflow)
+        self.assertLess(workflow.index('Require all three complete workers in this attempt'),workflow.index('Validate strict mutation reports'))
+        self.assertLess(workflow.index('Validate strict mutation reports'),workflow.index('Validate finite mutation identities and statuses'))
+        self.assertIn('run: ./eng/validate-stryker-reports.ps1 -RequireCompatibilityProvenance -UseShardedHappyPath',workflow)
+        self.assertIn("Validate finite mutation identities and statuses\n        if: always() && steps.derived.outcome == 'success'\n        run: python3 eng/check-mutation-triage.py",workflow)
         self.assertIn('run: test "$SEGMENT_RESULT" = success',workflow)
         self.assertIn('artifacts/mutation/mutation-triage-admission.json',workflow)
         self.assertIn('"mutation-triage-admission.json"',(OWNER/'eng/prepare-mutation-artifacts.ps1').read_text())

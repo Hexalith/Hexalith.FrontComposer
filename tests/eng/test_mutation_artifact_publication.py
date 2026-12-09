@@ -297,14 +297,15 @@ class PublicationTests(unittest.TestCase):
         worker, aggregate = text.split('  source-tools-mutation-segment:\n', 1)[1].split('\n  source-tools-mutation:\n', 1)
         aggregate = aggregate.split('\n  lifecycle-properties:\n', 1)[0]
         condition = "        if: always() && steps.publication.outcome == 'success'\n"
-        for block, preparation, upload in [
-            (worker, 'Prepare segment artifacts for publication', 'Upload segment reports and provenance'),
-            (aggregate, 'Prepare aggregate artifacts for publication', 'Upload mutation artifacts'),
+        for block, preparation, prep_if, upload in [
+            (worker, 'Prepare segment artifacts for publication', "        if: always() && matrix.worker == 'error-handling'\n", 'Upload segment reports and provenance'),
+            (aggregate, 'Prepare aggregate artifacts for publication', "        if: always() && steps.derived.outcome == 'success'\n", 'Upload mutation artifacts'),
         ]:
             self.assertLess(block.index('- name: ' + preparation), block.index('- name: ' + upload))
-            self.assertIn('- name: ' + preparation + '\n        id: publication\n        if: always()\n', block)
+            self.assertIn('- name: ' + preparation + '\n        id: publication\n' + prep_if, block)
             self.assertIn('- name: ' + upload + '\n' + condition, block)
             self.assertNotIn('continue-on-error', block)
+        self.assertIn("        if: always() && steps.happy.outcome == 'success'\n", worker)
         self.assertIn('./eng/validate-stryker-reports.ps1 -RequireCompatibilityProvenance', aggregate)
         self.assertIn('run: test "$SEGMENT_RESULT" = success', aggregate)
         self.assertIn('fail-fast: false', worker)
