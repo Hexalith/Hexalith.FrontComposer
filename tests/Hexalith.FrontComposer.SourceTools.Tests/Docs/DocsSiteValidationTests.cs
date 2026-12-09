@@ -416,9 +416,12 @@ public sealed partial class DocsSiteValidationTests {
             page.ShouldContain("../reference/components/customization.md");
             page.ShouldContain("compiled with `DEBUG`");
             page.ShouldContain("`IHostEnvironment` explicitly identifying");
-            page.ShouldContain("Register logging and the environment before `AddFrontComposerDevMode()`");
-            page.ShouldContain("published Release");
-            page.ShouldContain("NuGet package does not emit these customization diagnostics/panels");
+            page.ShouldContain("Register logging and an unkeyed `IHostEnvironment` before calling `AddFrontComposerDevMode()`");
+            page.ShouldContain("supports instances, factories, and implementation types");
+            page.ShouldContain("`AddSingleton<IHostEnvironment, TEnvironment>()`");
+            page.ShouldContain("registering only `IWebAssemblyHostEnvironment` does not satisfy this requirement");
+            page.ShouldContain("explicit overload, also keep it registered as `IHostEnvironment` for the diagnostic panel");
+            page.ShouldContain("published Release NuGet package does not emit these customization diagnostics or panels");
         }
         howTo.ShouldContain("`applied=false` on emitted reports");
         howTo.ShouldContain("Migration sidecars support arrays of diagnostic objects");

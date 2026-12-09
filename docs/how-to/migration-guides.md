@@ -46,11 +46,14 @@ not produce those migration sidecars.
 For customization diagnostics, follow the [Customization prerequisites](../reference/components/customization.md)
 and [customization cookbook](../how-to/customization-gradient-cookbook.md). The Shell assembly itself
 must be compiled with `DEBUG`, and DI must contain an `IHostEnvironment` explicitly identifying
-Development. Register logging and the environment before `AddFrontComposerDevMode()`; the
-parameterless overload recognizes instance/factory environment registrations, or use the explicit
-environment overload while keeping `IHostEnvironment` registered in DI. The published Release
-NuGet package does not emit these customization diagnostics/panels, even for a Debug adopter in
-Development.
+Development. Register logging and an unkeyed `IHostEnvironment` before calling
+`AddFrontComposerDevMode()`. The parameterless overload uses the last matching registration and
+supports instances, factories, and implementation types such as
+`AddSingleton<IHostEnvironment, TEnvironment>()`. In a WebAssembly host, registering only
+`IWebAssemblyHostEnvironment` does not satisfy this requirement. If you pass an environment to the
+explicit overload, also keep it registered as `IHostEnvironment` for the diagnostic panel.
+The published Release NuGet package does not emit these customization diagnostics or panels,
+even for a Debug adopter in Development.
 
 Use the [classified migration index](../migrations/index.md) to select an exact edge. A
 `manual-only` package/API guide does not enable CLI execution of that edge. Explicit versions

@@ -5015,7 +5015,8 @@ decision: 2026-09-05 Add media guards — Add Fluent-token-compatible forced-col
 origin: migrated from legacy ledger ("Deferred from: code review of 11-6-shell-ux-accessibility-and-sample-coverage-follow-ups (2026-05-13)"), 2026-08-27
 location: IHostEnvironment
 reason: **W4 — AC28 WASM/Blazor Auto `IHostEnvironment` ImplementationType registration gap:** `FindRegisteredEnvironment` checks `ImplementationInstance` and `ImplementationFactory` but not `ImplementationType`. A standard `AddSingleton<IHostEnvironment, BlazorWebAssemblyEnvironment>()` registration is silently skipped. Owner: Blazor Auto hosting story.
-status: open
+status: done 2026-12-09
+resolution: Align both migration guides with existing typed IHostEnvironment resolution and fail-closed WebAssembly behavior, and reseal the changed producer fingerprint. Eight Debug and seven Release tests passed.
 
 ### DW-1425: AC32 acceptance matrix boilerplate rationale: All 62 accepted rows in `11-6-row-evidence-matrix.md` share identical evidence text; per-row likelihood, downstream consumer impact, and distinct revisit triggers are absent per AC3. Evidence quality issue, not a code correctness defect. Owner: Story 11.6 post-review improvement.
 
