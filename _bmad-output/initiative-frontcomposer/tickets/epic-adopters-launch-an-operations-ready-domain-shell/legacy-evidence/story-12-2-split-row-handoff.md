@@ -55,6 +55,9 @@ uses the current ledger and its individual evidence to determine the next step.
 | Release packaging and checkout provenance | `DW-0143`, `DW-0341–DW-0344` | Evaluate against the current governed Release, approved catalog and root-only dependency checkout, not the old trigger names or submodule states. Changes to release authority belong with the owning workflow or dependency policy. | These are reproducibility and publication risks rather than changes to MCP reply semantics. Verify intended dependency revisions, stable package graph, and authorized publication behavior with the current release evidence chain. |
 | MCP discovery, adapters and host composition | `DW-0576`, `DW-0581`, `DW-0584–DW-0587` | Distinguish assembly discovery, service registration and SDK representation from normalized tool admission/suggestions. Check the retained host and public SDK contracts before changing matching or options. | Adopters can see missing or colliding commands, changed discovery output, or altered omitted fields. Verify deterministic collision handling, visibility-scoped suggestions and the relevant SDK round-trip before closing behavior rows. |
 
+The [individual split-row rationales](story-12-2-split-row-rationales.md)
+explain each of the 142 rows from its underlying finding.
+
 ## MCP rows formerly routed to Story 11.7
 
 These twelve rows were routed to EventStore and release governance even though

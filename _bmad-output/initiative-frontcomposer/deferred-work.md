@@ -5194,7 +5194,8 @@ decision: 2026-08-28 Implement approved behavior — Implement the narrowest com
 origin: migrated from legacy ledger ("Deferred from: code review of 12-3-eventstore-pending-command-provider-release-gate (2026-05-15)"), 2026-08-27
 location: n/a
 reason: **W6 — Identical boilerplate rationale across dozens of `split-to-named-story` rows:** Identical word-for-word `Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence` text on substantively different rows (DW-0058, 0067-0072, …) is a documentation smell suggesting bulk reclassification rather than per-row analysis. Story 12.2 reclassification scope. Owner: Story 12.2.1 follow-up.
-status: open
+status: done 2026-12-09
+resolution: Document distinct reasons for all 142 historical splits, cross-checked against the source inventory and current handoff.
 
 ### DW-1451: Identical `negative cases covered` evidence text on unrelated `resolved` rows: Same paragraph reused as the evidence for DW-0071 (`AuthContextAccessor` parser coverage), DW-0082, DW-0087, DW-0634–0641, despite each row having distinct concerns. Story 12.2 reclassification scope. Owner: Story 12.2.1 follow-up.
 
