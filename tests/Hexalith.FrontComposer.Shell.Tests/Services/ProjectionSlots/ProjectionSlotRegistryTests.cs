@@ -76,7 +76,8 @@ public sealed class ProjectionSlotRegistryTests {
     [Fact]
     public void MissingSlotsLogOneFallbackReason()
     {
-        ListLogger<ProjectionSlotRegistry> logger = new();
+        // A registry with no conflicts must not ask the provider to enable warnings.
+        ListLogger<ProjectionSlotRegistry> logger = new() { ThrowOnWarningProbe = true };
         ProjectionSlotRegistry registry = new(logger, []);
 
         registry.Resolve(typeof(SlotProjection), ProjectionRole.Timeline, "clientField\r\nexample").ShouldBeNull();
@@ -147,14 +148,37 @@ public sealed class ProjectionSlotRegistryTests {
         registry.Resolve(typeof(SlotProjection), null, "PRIORITY").ShouldBeNull();
     }
 
-    [Fact]
-    public void Resolve_DuplicateExactSlot_FailsClosed() {
-        ProjectionSlotRegistry registry = NewRegistry(
-            Descriptor("Priority", typeof(int), null, typeof(AnyPrioritySlot)),
-            Descriptor("Priority", typeof(int), null, typeof(SecondPrioritySlot)));
+    [Theory]
+    [InlineData(false, false, 2)]
+    [InlineData(false, true, 1)]
+    [InlineData(true, false, 0)]
+    public void Resolve_DuplicateExactSlot_FailsClosed(
+        bool throwOnWarningProbe,
+        bool throwOnFirstConflict,
+        int expectedWarnings)
+    {
+        string priority = nameof(SlotProjection.Priority);
+        string name = nameof(SlotProjection.Name);
+        ProjectionSlotDescriptor unaffected = Descriptor(name, typeof(string), null, typeof(NameSlot));
+        ListLogger<ProjectionSlotRegistry> logger = new()
+        {
+            ThrowOnWarningProbe = throwOnWarningProbe,
+            ThrowOnFirstEventId = throwOnFirstConflict ? 5827 : null,
+        };
+        ProjectionSlotRegistry registry = new(logger,
+        [
+            new ProjectionSlotDescriptorSource([
+                Descriptor(priority, typeof(int), null, typeof(AnyPrioritySlot)),
+                Descriptor(priority, typeof(int), null, typeof(SecondPrioritySlot)),
+                Descriptor(priority, typeof(int), null, typeof(DetailPrioritySlot)),
+                unaffected,
+            ]),
+        ]);
 
-        registry.Resolve(typeof(SlotProjection), null, "Priority").ShouldBeNull();
-        registry.Descriptors.ShouldBeEmpty();
+        registry.Resolve(typeof(SlotProjection), null, priority).ShouldBeNull();
+        registry.Resolve(typeof(SlotProjection), null, name).ShouldBe(unaffected);
+        registry.Descriptors.ShouldHaveSingleItem().ShouldBe(unaffected);
+        logger.Entries.Count(static entry => entry.EventId.Id == 5827).ShouldBe(expectedWarnings);
     }
 
     [Fact]
@@ -444,27 +468,43 @@ public sealed class ProjectionSlotRegistryTests {
             && !e.Message.Contains(typeof(WrongContextSlot).FullName!, StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void Register_DuplicateExactSlot_LogsHfc1040_WithBothComponentTypes() {
-        ListLogger<ProjectionSlotRegistry> logger = new();
-        ProjectionSlotRegistry registry = new(
-            logger,
-            [
-                new ProjectionSlotDescriptorSource([
-                    Descriptor("Priority", typeof(int), null, typeof(AnyPrioritySlot)),
-                    Descriptor("Priority", typeof(int), null, typeof(SecondPrioritySlot)),
-                ])
-            ]);
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Register_DuplicateExactSlot_LogsHfc1040_WithBothComponentTypes(bool includeThirdComponent)
+    {
+        string field = nameof(SlotProjection.Priority);
+        ProjectionSlotDescriptor first = Descriptor(field, typeof(int), null, typeof(AnyPrioritySlot));
+        ProjectionSlotDescriptor second = Descriptor(field, typeof(int), null, typeof(SecondPrioritySlot));
+        ProjectionSlotDescriptor third = Descriptor(field, typeof(int), null, typeof(DetailPrioritySlot));
+        ProjectionSlotDescriptor compatible = first with { ContractVersion = ProjectionSlotContractVersion.Current + 1 };
+        ProjectionSlotDescriptor[][] registrations = includeThirdComponent
+            ? [[first, second, third], [third, second, compatible, first], [second, first, third, compatible]]
+            : [[first, second], [second, compatible, first]];
 
-        registry.Resolve(typeof(SlotProjection), null, "Priority").ShouldBeNull();
-        logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning
-            && e.EventId.Id == 5827
-            && e.EventId.Name == "ProjectionSlotDuplicate"
-            && e.Message.Contains("HFC1040")
-            && e.Message.Contains("ExistingComponentDigest=sha256:")
-            && e.Message.Contains("NewComponentDigest=sha256:")
-            && !e.Message.Contains(typeof(AnyPrioritySlot).FullName!, StringComparison.Ordinal)
-            && !e.Message.Contains(typeof(SecondPrioritySlot).FullName!, StringComparison.Ordinal));
+        string[]? expected = null;
+        foreach (ProjectionSlotDescriptor[] order in registrations)
+        {
+            ListLogger<ProjectionSlotRegistry> logger = new();
+            ProjectionSlotRegistry registry = new(logger, order.Select(static descriptor => new ProjectionSlotDescriptorSource([descriptor])));
+
+            registry.Resolve(typeof(SlotProjection), null, field).ShouldBeNull();
+            registry.Descriptors.ShouldBeEmpty();
+            var warnings = logger.Entries.Where(static entry => entry.Level == LogLevel.Warning).ToArray();
+            warnings.Length.ShouldBe(includeThirdComponent ? 2 : 1);
+            warnings.ShouldAllBe(static entry => entry.EventId.Id == 5827 && entry.EventId.Name == "ProjectionSlotDuplicate"
+                && entry.Message.Contains("HFC1040")
+                && entry.Message.Contains("ExistingComponentDigest=sha256:")
+                && entry.Message.Contains("NewComponentDigest=sha256:")
+                && !entry.Message.Contains(typeof(AnyPrioritySlot).FullName!, StringComparison.Ordinal)
+                && !entry.Message.Contains(typeof(SecondPrioritySlot).FullName!, StringComparison.Ordinal)
+                && !entry.Message.Contains(typeof(DetailPrioritySlot).FullName!, StringComparison.Ordinal));
+
+            string[] messages = [.. warnings.Select(static entry => entry.Message)];
+            messages.Distinct(StringComparer.Ordinal).Count().ShouldBe(warnings.Length);
+            expected ??= messages;
+            messages.ShouldBe(expected);
+        }
     }
 
     // GB-P12 — abstract / interface component rejection.
@@ -576,7 +616,19 @@ public sealed class ProjectionSlotRegistryTests {
 
         public bool DebugEnabled { get; set; } = true;
 
-        public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.Debug || DebugEnabled;
+        public bool ThrowOnWarningProbe { get; set; }
+
+        public int? ThrowOnFirstEventId { get; set; }
+
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            if (logLevel == LogLevel.Warning && ThrowOnWarningProbe)
+            {
+                throw new InvalidOperationException("Warning probe failed.");
+            }
+
+            return logLevel != LogLevel.Debug || DebugEnabled;
+        }
 
         public void Log<TState>(
             LogLevel logLevel,
@@ -584,7 +636,15 @@ public sealed class ProjectionSlotRegistryTests {
             TState state,
             Exception? exception,
             Func<TState, Exception?, string> formatter)
-            => Entries.Add((logLevel, eventId, formatter(state, exception)));
+        {
+            if (ThrowOnFirstEventId == eventId.Id)
+            {
+                ThrowOnFirstEventId = null;
+                throw new InvalidOperationException("Event logging failed.");
+            }
+
+            Entries.Add((logLevel, eventId, formatter(state, exception)));
+        }
 
         private sealed class NullScope : IDisposable {
             public static readonly NullScope Instance = new();

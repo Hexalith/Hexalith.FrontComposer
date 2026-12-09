@@ -39,7 +39,9 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
         _logger = logger;
         _rejectionLog = rejectionLog;
 
-        EnumerateSources(sources);
+        Dictionary<RegistryKey, HashSet<(Type ComponentType, Type FieldType)>> conflicts = [];
+        EnumerateSources(sources, conflicts);
+        ReportConflicts(conflicts);
 
         // GB-P6 — freeze the descriptor snapshot once after constructor enumeration completes
         // so concurrent renders observe a stable immutable view per D16. The underlying
@@ -82,7 +84,9 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
         return null;
     }
 
-    private void EnumerateSources(IEnumerable<ProjectionSlotDescriptorSource> sources)
+    private void EnumerateSources(
+        IEnumerable<ProjectionSlotDescriptorSource> sources,
+        Dictionary<RegistryKey, HashSet<(Type ComponentType, Type FieldType)>> conflicts)
     {
         int sourceIndex = 0;
         try
@@ -97,7 +101,7 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
                 }
                 else
                 {
-                    EnumerateSourceDescriptors(source.Descriptors, sourceIndex);
+                    EnumerateSourceDescriptors(source.Descriptors, sourceIndex, conflicts);
                 }
 
                 sourceIndex++;
@@ -109,7 +113,10 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
         }
     }
 
-    private void EnumerateSourceDescriptors(IReadOnlyList<ProjectionSlotDescriptor> descriptors, int sourceIndex)
+    private void EnumerateSourceDescriptors(
+        IReadOnlyList<ProjectionSlotDescriptor> descriptors,
+        int sourceIndex,
+        Dictionary<RegistryKey, HashSet<(Type ComponentType, Type FieldType)>> conflicts)
     {
         int descriptorIndex = 0;
         try
@@ -124,7 +131,7 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
                 }
                 else
                 {
-                    Register(descriptor);
+                    Register(descriptor, conflicts);
                 }
 
                 descriptorIndex++;
@@ -151,7 +158,9 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
         }
     }
 
-    private void Register(ProjectionSlotDescriptor descriptor) {
+    private void Register(
+        ProjectionSlotDescriptor descriptor,
+        Dictionary<RegistryKey, HashSet<(Type ComponentType, Type FieldType)>> conflicts) {
         ArgumentNullException.ThrowIfNull(descriptor);
         ArgumentNullException.ThrowIfNull(descriptor.ProjectionType);
         ArgumentException.ThrowIfNullOrWhiteSpace(descriptor.FieldName);
@@ -246,15 +255,47 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
                     return preferIncoming ? existing with { Descriptor = descriptor } : existing;
                 }
 
-                FrontComposerWarningLog.ProjectionSlotDuplicate(
-                    _logger,
-                    descriptor.ProjectionType,
-                    descriptor.Role,
-                    descriptor.FieldName,
-                    existing.Descriptor.ComponentType,
-                    descriptor.ComponentType);
+                if (!conflicts.TryGetValue(key, out HashSet<(Type ComponentType, Type FieldType)>? contenders))
+                {
+                    contenders = [(existing.Descriptor.ComponentType, existing.Descriptor.FieldType)];
+                    conflicts.Add(key, contenders);
+                }
+
+                contenders.Add((descriptor.ComponentType, descriptor.FieldType));
                 return new RegistryEntry(existing.Descriptor, Ambiguous: true);
             });
+    }
+
+    private void ReportConflicts(Dictionary<RegistryKey, HashSet<(Type ComponentType, Type FieldType)>> conflicts)
+    {
+        if (conflicts.Count == 0)
+        {
+            return;
+        }
+
+        // Retain the structured event, but anchor each warning to the same component
+        // regardless of which source first made the slot ambiguous.
+        foreach (var (key, contenders) in conflicts
+            .OrderBy(static pair => pair.Key.ProjectionType.ToString(), StringComparer.Ordinal)
+            .ThenBy(static pair => pair.Key.Role)
+            .ThenBy(static pair => pair.Key.FieldName, StringComparer.Ordinal))
+        {
+            Type[] ordered = [.. contenders.Select(static contender => contender.ComponentType)
+                .OrderBy(static componentType => componentType.ToString(), StringComparer.Ordinal)];
+            for (int i = 1; i < ordered.Length; i++)
+            {
+                try
+                {
+                    FrontComposerWarningLog.ProjectionSlotDuplicate(
+                        _logger, key.ProjectionType, key.Role, key.FieldName, ordered[0], ordered[i]);
+                }
+                catch (Exception ex) when (!ExceptionGuard.IsFatal(ex))
+                {
+                    // Registry state is already final. A broken logging provider must not
+                    // abort startup or prevent attempts to report the remaining pairs.
+                }
+            }
+        }
     }
 
     private static ProjectionSlotDescriptorIssue GetDescriptorIssue(ProjectionSlotDescriptor descriptor)
