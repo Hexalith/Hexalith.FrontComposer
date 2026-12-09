@@ -4145,7 +4145,8 @@ decision: 2026-11-29 Skipped. The visitor marker and implementation are public. 
 origin: migrated from legacy ledger ("Deferred from: code review of 6-5-fcdevmodeoverlay-and-starter-template-generator (2026-05-01)"), 2026-08-27
 location: src/Hexalith.FrontComposer.Shell/Components/DevMode/FcDevModeAnnotation.razor
 reason: D2 — `FcDevModeAnnotation` button inserts interactive `<button>` inside cell content of a `FluentDataGrid` row, breaking tab order and nesting interactive controls. DEBUG-only annoyance; defer to Story 10-2 visual specimen + Story 6-6 a11y polish. [`src/Hexalith.FrontComposer.Shell/Components/DevMode/FcDevModeAnnotation.razor`] Reconciliation: Row: DW-0562; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC5-AC13, AC26-AC29, AC33-AC34; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: src/Hexalith.FrontComposer.Shell/Components/DevMode/FcDevModeAnnotation.razor.
-status: open
+status: done 2026-12-09
+resolution: Keep unsupported stock grid placeholders and move their focusable developer details to one visible column marker outside the grid. All 12 focused generator tests passed.
 
 ### DW-1294: Archived
 

@@ -478,6 +478,8 @@ public static class RazorEmitter {
         // injected members and every instance member this class has already declared (see
         // ReferencesProjectionInstanceMember). Metadata-only Debug markers live in the instance
         // dispatch above so that they cannot force an instance modifier on this renderer in Release.
+        bool stockGridOwnsUnsupportedMarkers = RoleBodyHelpers.IsGridRenderingStrategy(model.Strategy)
+            && model.Columns.Any(static column => column.TypeCategory == TypeCategory.Unsupported);
         StringBuilder defaultFieldBody = new(1024);
         _ = defaultFieldBody.AppendLine("        if (row is null || string.IsNullOrEmpty(columnPropertyName))");
         _ = defaultFieldBody.AppendLine("        {");
@@ -493,7 +495,8 @@ public static class RazorEmitter {
             _ = defaultFieldBody.AppendLine("                {");
             _ = defaultFieldBody.AppendLine("                    if (row is null) { return; }");
             _ = defaultFieldBody.AppendLine("                    int fieldSeq = 0;");
-            EmitTemplateFieldContent(defaultFieldBody, model, col, "row", "builder", "fieldSeq", "                    ");
+            EmitTemplateFieldContent(defaultFieldBody, model, col, "row", "builder", "fieldSeq", "                    ",
+                annotationCondition: stockGridOwnsUnsupportedMarkers ? "includeUnsupportedAnnotation" : null);
             _ = defaultFieldBody.AppendLine("                };");
         }
 
@@ -504,7 +507,8 @@ public static class RazorEmitter {
         string defaultFieldModifier = ReferencesProjectionInstanceMember(sb, defaultFieldBody.ToString())
             ? "    private "
             : "    private static ";
-        _ = sb.AppendLine(defaultFieldModifier + "global::Microsoft.AspNetCore.Components.RenderFragment RenderTemplateDefaultField(" + model.TypeReference + " row, string columnPropertyName)");
+        _ = sb.AppendLine(defaultFieldModifier + "global::Microsoft.AspNetCore.Components.RenderFragment RenderTemplateDefaultField(" + model.TypeReference
+            + " row, string columnPropertyName" + (stockGridOwnsUnsupportedMarkers ? ", bool includeUnsupportedAnnotation = true" : string.Empty) + ")");
         _ = sb.AppendLine("    {");
         _ = sb.Append(defaultFieldBody);
         _ = sb.AppendLine("    }");
@@ -899,7 +903,8 @@ public static class RazorEmitter {
         string currentLevel = "Default",
         bool isUnsupported = false,
         bool distinguishViewInstance = false,
-        bool distinguishMountedInstance = false) {
+        bool distinguishMountedInstance = false,
+        string? annotationCondition = null) {
         string roleExpr = RoleExpression(model);
         string fieldLiteral = fieldAccessor is null
             ? "(string?)null"
@@ -909,7 +914,8 @@ public static class RazorEmitter {
             : "fc-devmode-annotation";
 
         _ = sb.AppendLine(indent + "#if DEBUG");
-        _ = sb.AppendLine(indent + "if (DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)");
+        string guardPrefix = annotationCondition is null ? string.Empty : annotationCondition + " && ";
+        _ = sb.AppendLine(indent + "if (" + guardPrefix + "DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)");
         _ = sb.AppendLine(indent + "{");
         _ = sb.AppendLine(indent + "    " + builderName + ".OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(" + seqVariable + "++);");
         _ = sb.AppendLine(indent + "    " + builderName + ".AddAttribute(" + seqVariable + "++, \"Node\", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(");
@@ -950,7 +956,8 @@ public static class RazorEmitter {
         string instanceName,
         string builderName,
         string seqVariable,
-        string indent) {
+        string indent,
+        string? annotationCondition) {
         string propertyAccess = instanceName + "." + col.PropertyName;
 
         if (col.TypeCategory == TypeCategory.Unsupported) {
@@ -974,7 +981,8 @@ public static class RazorEmitter {
                 col.PropertyName,
                 unsupportedTypeName,
                 currentLevel: "Level3",
-                isUnsupported: true);
+                isUnsupported: true,
+                annotationCondition: annotationCondition);
             return;
         }
 
@@ -2258,6 +2266,10 @@ public static class RazorEmitter {
             .Select(static column => "\"" + RoleBodyHelpers.EscapeString(column.PropertyName) + "\"")
             .ToArray();
 
+        ColumnModel[] unsupportedColumns = statusColumn is null
+            ? model.Columns.Where(static column => column.TypeCategory == TypeCategory.Unsupported).ToArray()
+            : [];
+        bool emitsUnsupportedMarker = unsupportedColumns.Length > 0;
         const string levelType = "global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel";
         string levelExpression = annotatedFields.Length == 0
             ? levelType + ".Default"
@@ -2275,6 +2287,22 @@ public static class RazorEmitter {
             _ = sb.AppendLine("                    if (hiddenColumnSet.Contains(__fcColumn.PropertyName)) { continue; }");
         }
 
+        if (emitsUnsupportedMarker) {
+            _ = sb.AppendLine("                    string? __fcUnsupportedType = __fcColumn.PropertyName switch");
+            _ = sb.AppendLine("                    {");
+            foreach (ColumnModel column in unsupportedColumns) {
+                // A resolved slot owns the row-specific active or faulted marker. Do not
+                // offer a duplicate starter from the column marker for that same role/field.
+                _ = sb.AppendLine("                        " + SlotStringLiteral(column.PropertyName)
+                    + " when !HasProjectionSlot(__fcColumn.PropertyName) => "
+                    + SlotStringLiteral(column.UnsupportedTypeFullyQualifiedName ?? column.PropertyName) + ",");
+            }
+
+            _ = sb.AppendLine("                        _ => null,");
+            _ = sb.AppendLine("                    };");
+            levelExpression = "__fcUnsupportedType is not null ? " + levelType + ".Level3 : " + levelExpression;
+        }
+
         _ = sb.AppendLine("                    var __fcLevel = " + levelExpression + ";");
         _ = sb.AppendLine("                    string __fcProjectionName = typeof(" + model.TypeReference + ").FullName ?? typeof(" + model.TypeReference + ").Name;");
         _ = sb.AppendLine("                    string __fcColumnKey = __fcProjectionName + \":grid-column:\" + __fcColumn.PropertyName;");
@@ -2282,8 +2310,15 @@ public static class RazorEmitter {
         _ = sb.AppendLine("                    builder.SetKey(__fcColumnKey);");
         _ = sb.AppendLine("                    builder.AddAttribute(seq++, \"Node\", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(");
         _ = sb.AppendLine("                        AnnotationKey: __fcColumnKey + _devModeAnnotationInstanceKey,");
-        _ = sb.AppendLine("                        Convention: new global::Hexalith.FrontComposer.Contracts.DevMode.ConventionDescriptor(string.IsNullOrWhiteSpace(__fcColumn.Header) ? __fcColumn.PropertyName : __fcColumn.Header, \"Generated grid column.\", \"Use field annotations to configure the column.\", " + levelType + ".Level1),");
-        _ = sb.AppendLine("                        ContractTypeName: __fcProjectionName,");
+        const string conventionType = "new global::Hexalith.FrontComposer.Contracts.DevMode.ConventionDescriptor";
+        string regularConvention = conventionType + "(string.IsNullOrWhiteSpace(__fcColumn.Header) ? __fcColumn.PropertyName : __fcColumn.Header, \"Generated grid column.\", \"Use field annotations to configure the column.\", " + levelType + ".Level1)";
+        _ = sb.AppendLine(emitsUnsupportedMarker
+            ? "                        Convention: __fcUnsupportedType is null ? " + regularConvention
+                + " : " + conventionType + "(__fcColumn.PropertyName + \" unsupported field\", \"Unsupported field placeholder for \" + __fcUnsupportedType + \".\", \"Use a Level 3 slot override.\", " + levelType + ".Level3),"
+            : "                        Convention: " + regularConvention + ",");
+        _ = sb.AppendLine(emitsUnsupportedMarker
+            ? "                        ContractTypeName: __fcUnsupportedType ?? __fcProjectionName,"
+            : "                        ContractTypeName: __fcProjectionName,");
         _ = sb.AppendLine("                        CurrentLevel: __fcLevel,");
         _ = sb.AppendLine("                        OriginatingProjectionTypeName: __fcProjectionName,");
         _ = sb.AppendLine("                        Role: " + RoleExpression(model) + ",");
@@ -2292,7 +2327,18 @@ public static class RazorEmitter {
         _ = sb.AppendLine("                        RenderEpoch: 0,");
         _ = sb.AppendLine("                        ComponentTreeContractVersion: global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeContractVersion.Current,");
         _ = sb.AppendLine("                        DescriptorHash: __fcColumnKey,");
-        _ = sb.AppendLine("                        SourceComponentIdentity: __fcColumnKey));");
+        if (emitsUnsupportedMarker) {
+            _ = sb.AppendLine("                        SourceComponentIdentity: __fcColumnKey,");
+            _ = sb.AppendLine("                        IsUnsupported: __fcUnsupportedType is not null));");
+            _ = sb.AppendLine("                    if (__fcUnsupportedType is not null)");
+            _ = sb.AppendLine("                    {");
+            _ = sb.AppendLine("                        builder.AddAttribute(seq++, \"CssClass\", \"fc-devmode-unsupported\");");
+            _ = sb.AppendLine("                        builder.AddAttribute(seq++, \"UnsupportedTypeName\", __fcUnsupportedType);");
+            _ = sb.AppendLine("                    }");
+        }
+        else {
+            _ = sb.AppendLine("                        SourceComponentIdentity: __fcColumnKey));");
+        }
         _ = sb.AppendLine("                    builder.CloseComponent();");
         _ = sb.AppendLine("                }");
         _ = sb.AppendLine("            }");

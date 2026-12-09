@@ -27,12 +27,36 @@ public sealed class DevModeAnnotationInjectionTests {
 
     [Fact]
     public void UnsupportedPlaceholder_EmitsUnsupportedDevModeAnnotationSibling() {
-        string source = RazorEmitter.Emit(Model(Unsupported("Metadata", "System.Collections.Generic.Dictionary<string, string>")));
+        const string unsupportedType = "System.Collections.Generic.Dictionary<string, string>";
+        ColumnModel metadata = Unsupported("Metadata", unsupportedType);
+        string source = RazorEmitter.Emit(Model(Col("Name", TypeCategory.Text), metadata));
 
         source.ShouldContain("FcFieldPlaceholder");
-        source.ShouldContain("fc-devmode-unsupported");
-        source.ShouldContain("IsUnsupported: true");
-        source.ShouldContain("Use a Level 3 slot override.");
+        source.ShouldContain("RenderTemplateDefaultField(__ctx.Parent, \"Metadata\", includeUnsupportedAnnotation: false)");
+        source.ShouldContain(": RenderTemplateDefaultField(row, \"Metadata\");");
+        source.ShouldContain("bool includeUnsupportedAnnotation = true");
+        source.ShouldContain("if (includeUnsupportedAnnotation && DevModeServices.GetService");
+
+        int columnMarker = source.IndexOf("foreach (var __fcColumn in _templateColumnsDescriptor)", StringComparison.Ordinal);
+        columnMarker.ShouldBeGreaterThan(source.IndexOf("builder.OpenComponent<FluentDataGrid<", StringComparison.Ordinal));
+        string markerSource = source[columnMarker..];
+        markerSource.ShouldContain("\"Metadata\" when !HasProjectionSlot(__fcColumn.PropertyName) => \"" + unsupportedType + "\"");
+        markerSource.ShouldNotContain("\"Name\" when");
+        markerSource.ShouldContain("_ => null,");
+        markerSource.ShouldContain("Convention: __fcUnsupportedType is null ?");
+        markerSource.ShouldContain("\"Generated grid column.\", \"Use field annotations to configure the column.\"");
+        markerSource.ShouldContain("IsUnsupported: __fcUnsupportedType is not null");
+        source.ShouldContain("ProjectionSlotRegistry.Resolve(typeof(OrderProjection), (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)null, fieldName) is not null");
+        markerSource.ShouldContain("ContractTypeName: __fcUnsupportedType ?? __fcProjectionName");
+        markerSource.ShouldContain(".Level3 :");
+        markerSource.ShouldContain("\"Use a Level 3 slot override.\"");
+        markerSource.ShouldContain("\"CssClass\", \"fc-devmode-unsupported\"");
+
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        CSharpParseOptions debug = CSharpParseOptions.Default.WithPreprocessorSymbols("DEBUG");
+        CSharpSyntaxTree.ParseText(source, debug, cancellationToken: cancellationToken)
+            .GetDiagnostics(cancellationToken)
+            .ShouldBeEmpty();
     }
 
     [Fact]
