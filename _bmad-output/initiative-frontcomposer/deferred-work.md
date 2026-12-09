@@ -5615,7 +5615,8 @@ resolution: Added the documented Node validator for the machine-readable accessi
 origin: migrated from legacy ledger ("Deferred from: code review of 12-5-accessibility-and-stakeholder-acceptance-evidence-pack (2026-05-19)"), 2026-08-27
 location: docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:103-106
 reason: **CR-12-5-Def13 — Vague reopen events for ROADMAP-* rows aren't observable conditions:** Edge Case Hunter EC-21 — "New supported AT/browser policy, adopter request, or release-owner decision" is aspirational; no mechanism detects when such events occur. Pick up when reopen-event automation is designed (likely alongside Def07). Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:103-106`.
-status: open
+status: done 2026-12-09
+resolution: Define dateable issue, decision or rerun evidence for six accessibility roadmap rows and record explicit no-trigger and not-evaluated outcomes without changing approvals.
 
 ### DW-1515: Archived
 

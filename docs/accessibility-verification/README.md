@@ -101,6 +101,54 @@ If the structured records, the table, `sign_off_refs`, `residual_gates`, `blocke
 
 Per-row `post-v1 roadmap` status is provisional. AC23 is satisfied at pack level whenever the overall `final_classification` is `blocked`. When a future pack proposes `ready` or `ready-with-accepted-constraints`, each ROADMAP-* row must obtain Product, Accessibility/Stakeholder, and Release Owner approval references before being claimed as roadmap rather than `blocked`. Approval references are recorded in the Post-v1 Roadmap Register.
 
+### Roadmap reopen check
+
+At each release-candidate refresh, compare the proposed candidate with the previous
+reviewed candidate. Inspect changes to the supported accessibility commitments,
+specimen routes, and existing checks. Review new or updated adopter issues and
+Product, Accessibility/Stakeholder, or Release Owner decisions since the last
+review. A label, an unscoped request, or a new candidate SHA alone is not a
+trigger. A change to a checked route or baseline means rerun the affected check,
+not that the broader roadmap scope was approved. Record regressions in required
+checks on those gates without waiting for a roadmap decision.
+
+When both commits are available locally, start the comparison from the
+repository root. Set `previous_candidate` and `current_candidate` to the two
+reviewed commit SHAs.
+
+```bash
+git diff --name-status "$previous_candidate" "$current_candidate" -- \
+  docs/accessibility-verification docs/reference/components tests/e2e samples/Counter \
+  src/Hexalith.FrontComposer.Shell src/Hexalith.FrontComposer.SourceTools
+```
+
+Open the matching diffs to identify the changed commitment or check, including
+changes to shared helpers, fixtures, and the specimen manifest. An empty list
+does not rule out relevant changes elsewhere, such as a browser dependency
+update. Review those inputs before deciding no rerun is needed. Use the current
+candidate checkout for reruns. The [manual walkthrough](story-13-6-manual-walkthrough.md)
+describes the human checks. Use `npm run test:e2e:a11y` for current automated
+specimen coverage. Record a named test and failing assertion or a reproducible
+manual observation, not an infrastructure error or a screenshot alone.
+
+| Roadmap row | Reopen for owner review when this evidence exists |
+| --- | --- |
+| `ROADMAP-CROSS-AT-EXPANSION` | A linked scope decision or adopter issue names an additional AT/browser pairing and the journey that needs it, or a dated manual check shows that the named pairing misannounces state or cannot complete the journey. Record versions and distinguish the pairing from the three required pairings. |
+| `ROADMAP-BROAD-LOCALIZATION` | A linked scope decision or adopter issue names a locale or localized journey beyond the representative EN/FR evidence, or a candidate reproduction names the locale and shows a missing localized name, unreadable truncation, or incorrect announcement. |
+| `ROADMAP-RTL-MATRIX` | A linked scope decision or adopter issue names an RTL locale and journey, or a candidate reproduction with `dir="rtl"` shows inaccessible navigation or focus order, or clipped content or controls. Record the route and direction as well as the locale. |
+| `ROADMAP-ZOOM-MATRIX` | A linked scope decision adds a zoom or text-resize target, or a named check on the candidate shows lost content, failed reflow, or an unreachable control at a recorded width or magnification. Distinguish viewport emulation from actual browser zoom and record the measured reference and resulting widths for an actual zoom check. |
+| `ROADMAP-FORCED-COLORS-MATRIX` | A linked scope decision adds a forced-colors platform, browser, or journey, or a named check on the candidate shows a lost focus, state, or control cue with forced colors active. Record platform/browser, route, and the missing cue. |
+| `ROADMAP-REDUCED-MOTION-MATRIX` | A linked scope decision adds a reduced-motion platform, browser, or journey, or a named check on the candidate shows nonessential motion continuing or required state feedback disappearing with the preference set to reduce. Record platform/browser, route, and the observed behavior. |
+
+Record the check date, reviewer, previous and current immutable candidate
+references, and the per-row outcome in the refreshed pack. For a match, add the
+sanitized issue, decision, test, or evidence reference and hand it to the named
+owner in the Post-v1 Roadmap Register. Keep the existing roadmap disposition
+until the owner records a decision. If the check ran and found no matching
+evidence, record **no trigger observed**. If an input was unavailable or a check
+could not run, record **not evaluated**, the reason, and who will follow up.
+Neither outcome is a pass, approval, or change to the pack's release classification.
+
 ### Machine-readable sanitization status
 
 Use one exact value in `sanitization_status`:
