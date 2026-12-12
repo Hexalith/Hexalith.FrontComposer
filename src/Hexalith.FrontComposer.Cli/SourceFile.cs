@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text;
 
 namespace Hexalith.FrontComposer.Cli;
@@ -303,28 +304,71 @@ internal static class SourceFile
         return new SourceFileContent(encoding.GetString(payload), encoding);
     }
 
-    private static Encoding DetectEncoding(ReadOnlySpan<byte> bytes) {
-        if (bytes.Length >= 4 && bytes[0] == 0x00 && bytes[1] == 0x00 && bytes[2] == 0xFE && bytes[3] == 0xFF) {
+    /// <summary>
+    /// Detects the text encoding for a source byte buffer using standard BOM precedence with
+    /// UTF-32 LE versus UTF-16 LE disambiguation for files starting with <c>FF FE 00 00</c>.
+    /// </summary>
+    /// <remarks>
+    /// An exact 4-byte <c>FF FE 00 00</c> buffer is inherently ambiguous between an empty UTF-32 LE
+    /// file (BOM only) and a UTF-16 LE file containing a single <c>U+0000</c> code unit; standard
+    /// BOM precedence resolves that exact 4-byte tie-breaker to UTF-32 LE. When additional bytes
+    /// follow <c>FF FE 00 00</c>, UTF-32 LE is selected only if the remaining payload length is a
+    /// multiple of 4 and every 4-byte little-endian unit is a valid Unicode scalar value
+    /// (<c>U+0000</c>–<c>U+D7FF</c> or <c>U+E000</c>–<c>U+10FFFF</c>); otherwise detection falls
+    /// through to UTF-16 LE (<c>FF FE</c>).
+    /// </remarks>
+    internal static Encoding DetectEncoding(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length >= 4 && bytes[0] == 0x00 && bytes[1] == 0x00 && bytes[2] == 0xFE && bytes[3] == 0xFF)
+        {
             return new UTF32Encoding(bigEndian: true, byteOrderMark: true);
         }
 
-        if (bytes.Length >= 4 && bytes[0] == 0xFF && bytes[1] == 0xFE && bytes[2] == 0x00 && bytes[3] == 0x00) {
+        if (bytes.Length >= 4
+            && bytes[0] == 0xFF
+            && bytes[1] == 0xFE
+            && bytes[2] == 0x00
+            && bytes[3] == 0x00
+            && IsValidUtf32LittleEndianPayload(bytes[4..]))
+        {
             return new UTF32Encoding(bigEndian: false, byteOrderMark: true);
         }
 
-        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) {
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+        {
             return new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
         }
 
-        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) {
+        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+        {
             return Encoding.Unicode;
         }
 
-        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) {
+        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+        {
             return Encoding.BigEndianUnicode;
         }
 
         // Strict UTF-8: fail closed on invalid bytes rather than silently replacing with U+FFFD.
         return new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+    }
+
+    private static bool IsValidUtf32LittleEndianPayload(ReadOnlySpan<byte> payload)
+    {
+        if ((payload.Length & 3) != 0)
+        {
+            return false;
+        }
+
+        for (int offset = 0; offset < payload.Length; offset += 4)
+        {
+            uint codePoint = BinaryPrimitives.ReadUInt32LittleEndian(payload.Slice(offset, 4));
+            if (!Rune.IsValid(codePoint))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

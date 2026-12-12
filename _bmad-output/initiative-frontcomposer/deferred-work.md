@@ -589,7 +589,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 9-2-cli-inspection-and-migration-tools — third pass (2026-05-09)"), 2026-08-27
 location: src/Hexalith.FrontComposer.Cli/MigrationCommand.cs
 reason: **DEF-9-2-23 — `DetectEncoding` UTF-32 LE BOM `FF FE 00 00` collides with a 4-byte UTF-16 LE file containing one U+0000** [`src/Hexalith.FrontComposer.Cli/MigrationCommand.cs`] — Extreme edge case; no realistic .cs source matches. Sources: blind+edge. Reconciliation: Row: DW-0022; Accepted constraint 2026-05-12; Evidence: CLI encoding docs; User-visible behavior: BOM variants are interpreted by standard BOM precedence; Risk: likelihood extremely low, impact low because valid C# source with that exact four-byte shape is not realistic; Follow-up story: none.
-status: open
+status: done 2026-12-12
+resolution: Updated `SourceFile.DetectEncoding` (`src/Hexalith.FrontComposer.Cli/SourceFile.cs`) to validate `bytes[4..]` via `IsValidUtf32LittleEndianPayload` (length multiple of 4 and every 4-byte little-endian unit a valid Unicode scalar value via `Rune.IsValid`) before selecting UTF-32 LE for buffers starting with `FF FE 00 00`, preserving standard BOM precedence for exact 4-byte `FF FE 00 00` and falling through to UTF-16 LE (`Encoding.Unicode`) for non-UTF-32 LE payloads; documented the tie-breaker in XML docs and `src/Hexalith.FrontComposer.Cli/README.md`, and added 12 regression test cases (including 6 byte-for-byte `ReadAsync`/`TryWriteAsync` round-trips) in `tests/Hexalith.FrontComposer.Cli.Tests/SourceFileTests.cs` (34/34 `SourceFileTests` and 392/392 `Hexalith.FrontComposer.Cli.Tests` excluding `ToolPackagingSmokeTests` passed).
 
 ### DW-754: Archived
 

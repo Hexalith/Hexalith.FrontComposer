@@ -78,7 +78,10 @@ may select exactly one `.csproj`, and a current directory with exactly one `.csp
 Ambiguous discovery, `.slnx`, `.fsproj`, malformed `.sln` project entries, and unsupported
 solution project types fail closed with sanitized guidance.
 
-Migration reads UTF-8, UTF-8 with BOM, UTF-16 LE/BE, and UTF-32 LE/BE source files. Unknown byte
+Migration reads UTF-8, UTF-8 with BOM, UTF-16 LE/BE, and UTF-32 LE/BE source files. For files
+starting with `FF FE 00 00`, an exact 4-byte buffer resolves to an empty UTF-32 LE BOM by standard
+BOM precedence, while longer buffers select UTF-32 LE only when the remaining payload is a multiple
+of 4 bytes of valid Unicode scalar values and otherwise fall back to UTF-16 LE. Unknown byte
 encodings fail closed rather than replacing invalid bytes, and files larger than 16 MiB are refused
 before decoding. The `formattingApplied` field is reserved for future formatter-backed edges and is
 currently always `false`.
