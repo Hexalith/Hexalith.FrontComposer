@@ -75,7 +75,7 @@ jobs:
       - name: Restore tools and packages
         run: |
           dotnet tool restore
-          dotnet restore Hexalith.FrontComposer.slnx -p:Configuration=Release
+          dotnet restore tests/Hexalith.FrontComposer.SourceTools.Tests/Hexalith.FrontComposer.SourceTools.Tests.csproj -p:Configuration=Release
 
       - name: Build authenticated private mutation tool
         run: python3 eng/stryker_compat.py prepare
@@ -204,7 +204,7 @@ jobs:
       - name: Restore tools and packages
         run: |
           dotnet tool restore
-          dotnet restore Hexalith.FrontComposer.slnx -p:Configuration=Release
+          dotnet restore tests/Hexalith.FrontComposer.SourceTools.Tests/Hexalith.FrontComposer.SourceTools.Tests.csproj -p:Configuration=Release
 
       - name: Build authenticated private mutation tool
         run: python3 eng/stryker_compat.py prepare
@@ -323,7 +323,7 @@ jobs:
         run: ./eng/install-net11-runtime.ps1
 
       - name: Restore packages
-        run: dotnet restore Hexalith.FrontComposer.slnx
+        run: dotnet restore tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj -p:Configuration=Release
 
       - name: Run high-count lifecycle property suite
         shell: pwsh
