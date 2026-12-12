@@ -29,13 +29,14 @@ jobs:
           persist-credentials: false
 
       - name: Initialize build submodules
-        uses: Hexalith/Hexalith.Builds/Github/initialize-build@main
+        uses: Hexalith/Hexalith.Builds/Github/initialize-build@e4c75d97deb0a22ea277dcffe4712f65ba62aad0
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
 
       - name: Install .NET 11 runtimes
+        id: net11_runtime
         shell: pwsh
         run: ./eng/install-net11-runtime.ps1
 
@@ -54,16 +55,24 @@ jobs:
       - name: Require benchmark run-summary artifact
         run: test -f artifacts/benchmark/run-summary.json
 
+      - name: Restore and build benchmark contract tests
+        id: build_benchmark_tests
+        if: ${{ !cancelled() && steps.net11_runtime.outcome == 'success' }}
+        run: |
+          dotnet restore tests/Hexalith.FrontComposer.Shell.Tests.Bench/Hexalith.FrontComposer.Shell.Tests.Bench.csproj -p:Configuration=Release
+          dotnet build tests/Hexalith.FrontComposer.Shell.Tests.Bench/Hexalith.FrontComposer.Shell.Tests.Bench.csproj --configuration Release --no-restore
+
       - name: Run benchmark contract tests
-        if: always()
+        if: ${{ !cancelled() && steps.build_benchmark_tests.outcome == 'success' }}
         env:
           DiffEngine_Disabled: true
-        run: dotnet test tests/Hexalith.FrontComposer.Shell.Tests.Bench/Hexalith.FrontComposer.Shell.Tests.Bench.csproj --configuration Release --filter-trait "Category=Performance" --filter-method "*BenchmarkHarnessTests*" --results-directory ./TestResults --report-xunit-trx --report-xunit-trx-filename benchmark-results.trx
+        run: dotnet test tests/Hexalith.FrontComposer.Shell.Tests.Bench/Hexalith.FrontComposer.Shell.Tests.Bench.csproj --configuration Release --no-build --filter-trait "Category=Performance" --filter-method "*BenchmarkHarnessTests*" --results-directory ./TestResults --report-xunit-trx --report-xunit-trx-filename benchmark-results.trx --no-artifact-post-processing
 
       - name: Publish bounded benchmark summary
-        if: always()
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
+          set -euo pipefail
           {
             echo '## LLM benchmark evidence'
             echo
@@ -72,11 +81,34 @@ jobs:
             echo '- Baseline writes: trusted main/release contexts only; PR, fork, local dry-run, and unapproved scheduled runs emit candidate evidence only'
             echo '- Deferred policy: 28-day ratchet and provider/model transition rules remain v1.x follow-ups'
           } >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          from pathlib import Path
+
+          def safe_read(path_str: str) -> dict:
+              path = Path(path_str)
+              if not path.is_file():
+                  return {}
+              try:
+                  data = json.loads(path.read_text(encoding="utf-8"))
+                  return data if isinstance(data, dict) else {}
+              except Exception:
+                  return {}
+
+          budget = safe_read("artifacts/benchmark/budget.json")
+          summary = safe_read("artifacts/benchmark/run-summary.json")
+          if budget:
+              print(f"- Budget status: `{budget.get('status', 'unknown')}` (spend allowed: `{budget.get('api_spend_allowed', False)}`)")
+          if summary:
+              print(f"- Run classification: `{summary.get('classification', 'unknown')}` ({summary.get('passed_count', 0)}/{summary.get('prompt_count', 0)} passed)")
+          PY
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
           name: llm-benchmark-evidence
+          retention-days: 14
+          if-no-files-found: warn
           path: |
             artifacts/benchmark/**
             TestResults/**

@@ -1,7 +1,8 @@
 param(
   [int] $MaxTest = 1000,
   [string] $Replay = "",
-  [string] $ResultsDirectory = "TestResults/property"
+  [string] $ResultsDirectory = "TestResults/property",
+  [switch] $NoRestore
 )
 
 $ErrorActionPreference = "Stop"
@@ -75,9 +76,13 @@ New-Item -ItemType Directory -Force -Path $summaryDir | Out-Null
   "- Replay command: $replayCommand"
 ) | Set-Content -LiteralPath (Join-Path $summaryDir "property-seed-summary.md") -Encoding utf8
 
+$restoreArguments = if ($NoRestore) { @("--no-restore") } else { @() }
+
 dotnet test tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj `
   --configuration Release `
+  @restoreArguments `
   @filterArguments `
   --results-directory $ResultsDirectory `
   --report-xunit-trx `
-  --report-xunit-trx-filename lifecycle-property.trx
+  --report-xunit-trx-filename lifecycle-property.trx `
+  --no-artifact-post-processing

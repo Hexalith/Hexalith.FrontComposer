@@ -62,7 +62,7 @@ jobs:
           cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.swap.max /sys/fs/cgroup/cpu.max
 
       - name: Initialize build submodules
-        uses: Hexalith/Hexalith.Builds/Github/initialize-build@main
+        uses: Hexalith/Hexalith.Builds/Github/initialize-build@e4c75d97deb0a22ea277dcffe4712f65ba62aad0
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -157,12 +157,28 @@ jobs:
       CONTROL_RUN_ID: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_RUN_ID }}
       CONTROL_ARTIFACT_ID: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_ARTIFACT_ID }}
       CONTROL_SHA256: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_RECEIPT_SHA256 }}
-    timeout-minutes: 360
+    timeout-minutes: 45
     steps:
       - name: Require all three complete workers in this attempt
         env:
           SEGMENT_RESULT: ${{ needs.source-tools-mutation-segment.result }}
         run: test "$SEGMENT_RESULT" = success
+
+      - name: Require a reviewed candidate control pointer
+        run: |
+          set -euo pipefail
+          if [[ ! "$CONTROL_RUN_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Missing or invalid repository variable FRONTCOMPOSER_HAPPY_CONTROL_RUN_ID." >&2
+            exit 1
+          fi
+          if [[ ! "$CONTROL_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Missing or invalid repository variable FRONTCOMPOSER_HAPPY_CONTROL_ARTIFACT_ID." >&2
+            exit 1
+          fi
+          if [[ ! "$CONTROL_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "Missing or invalid repository variable FRONTCOMPOSER_HAPPY_CONTROL_RECEIPT_SHA256." >&2
+            exit 1
+          fi
 
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -191,7 +207,7 @@ jobs:
           cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.swap.max /sys/fs/cgroup/cpu.max
 
       - name: Initialize build submodules
-        uses: Hexalith/Hexalith.Builds/Github/initialize-build@main
+        uses: Hexalith/Hexalith.Builds/Github/initialize-build@e4c75d97deb0a22ea277dcffe4712f65ba62aad0
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -211,13 +227,6 @@ jobs:
 
       - name: Build SourceTools tests
         run: dotnet build tests/Hexalith.FrontComposer.SourceTools.Tests/Hexalith.FrontComposer.SourceTools.Tests.csproj --configuration Release --no-restore
-
-      - name: Require a reviewed candidate control pointer
-        run: |
-          set -euo pipefail
-          [[ "$CONTROL_RUN_ID" =~ ^[1-9][0-9]*$ ]]
-          [[ "$CONTROL_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
-          [[ "$CONTROL_SHA256" =~ ^[0-9a-f]{64}$ ]]
 
       - name: Download exact reviewed unsharded Happy-path control
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -312,7 +321,7 @@ jobs:
           submodules: false
 
       - name: Initialize build submodules
-        uses: Hexalith/Hexalith.Builds/Github/initialize-build@main
+        uses: Hexalith/Hexalith.Builds/Github/initialize-build@e4c75d97deb0a22ea277dcffe4712f65ba62aad0
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -323,19 +332,20 @@ jobs:
         run: ./eng/install-net11-runtime.ps1
 
       - name: Restore packages
+        id: restore_packages
         run: dotnet restore tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj -p:Configuration=Release
 
       - name: Run high-count lifecycle property suite
         shell: pwsh
-        run: ./eng/run-lifecycle-property-suite.ps1 -MaxTest 10000 -ResultsDirectory "TestResults/property-nightly"
+        run: ./eng/run-lifecycle-property-suite.ps1 -MaxTest 10000 -ResultsDirectory "TestResults/property-nightly" -NoRestore
 
       - name: Validate property artifacts
-        if: always()
+        if: ${{ !cancelled() && steps.restore_packages.outcome == 'success' }}
         shell: pwsh
         run: ./eng/validate-property-artifacts.ps1
 
       - name: Property Summary
-        if: always()
+        if: ${{ !cancelled() && steps.restore_packages.outcome == 'success' }}
         shell: bash
         run: |
           if [ -f artifacts/property/job-summary.md ]; then
@@ -348,7 +358,7 @@ jobs:
         with:
           name: lifecycle-property-artifacts
           retention-days: 14
-          if-no-files-found: error
+          if-no-files-found: warn
           path: |
             artifacts/property/**
             TestResults/property-nightly/**

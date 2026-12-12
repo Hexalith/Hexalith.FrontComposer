@@ -29,7 +29,7 @@ jobs:
           submodules: false
 
       - name: Initialize build submodules
-        uses: Hexalith/Hexalith.Builds/Github/initialize-build@main
+        uses: Hexalith/Hexalith.Builds/Github/initialize-build@e4c75d97deb0a22ea277dcffe4712f65ba62aad0
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -44,6 +44,7 @@ jobs:
         run: echo "FC_NIGHTLY_STARTED_AT=$(date -u +%s)" >> "$GITHUB_ENV"
 
       - name: Restore and build
+        id: restore_build
         run: |
           dotnet restore Hexalith.FrontComposer.slnx -p:Configuration=Release
           dotnet build Hexalith.FrontComposer.slnx --configuration Release --no-restore
@@ -53,151 +54,157 @@ jobs:
 
       - name: Run quarantined tests for reintroduction evidence
         id: quarantine_tests
+        if: ${{ !cancelled() && steps.restore_build.outcome == 'success' }}
         continue-on-error: true
         env:
           DiffEngine_Disabled: true
-        run: dotnet test Hexalith.FrontComposer.slnx --configuration Release --no-build --filter-trait "Category=Quarantined" --ignore-exit-code 8 --results-directory ./TestResults/quarantine --report-xunit-trx
+        run: dotnet test Hexalith.FrontComposer.slnx --configuration Release --no-build --filter-trait "Category=Quarantined" --ignore-exit-code 8 --results-directory ./TestResults/quarantine --report-xunit-trx --no-artifact-post-processing
 
       - name: Summarize quarantine evidence
-        if: always()
+        if: ${{ !cancelled() }}
         run: |
           python3 .github/scripts/ci_governance.py summarize-quarantine \
             --results-dir ./TestResults/quarantine \
             --markdown artifacts/quarantine/quarantine-summary.md \
             --json artifacts/quarantine/quarantine-summary.json \
             --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          cat artifacts/quarantine/quarantine-summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Evaluate reintroduction evidence
-        if: always()
+        if: ${{ !cancelled() }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_SHA_VALUE: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
+          REF_PROTECTED: ${{ github.ref_protected }}
         run: |
+          set -euo pipefail
           mkdir -p artifacts/quarantine
-          gh auth setup-git
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          summary = json.loads(Path("artifacts/quarantine/quarantine-summary.json").read_text())
-          results = summary.get("results", [])
-          if not results:
-            Path("artifacts/quarantine/reintroduction-decision.json").write_text(json.dumps({
-              "action": "no-quarantined-tests",
-              "reason": "The quarantine lane discovered zero quarantined tests."
-            }, indent=2) + "\n")
-            raise SystemExit(0)
-          evidences = []
-          for result in results:
-            evidences.append({
-              "identity": result["identity"],
-              "outcome": str(result.get("outcome", "")).lower(),
-              "filter": "Category=Quarantined",
-              "protected_branch_sha": "${{ github.sha }}",
-              "canceled": False,
-              "partial": False,
-              "dynamic_skip": False,
-              "rerun_only": False,
-              "malformed": summary["classification"] == "invalid evidence",
-              "missing_evidence": False,
-              "changed_identity": False
-            })
-          Path("artifacts/quarantine/reintroduction-evidence.json").write_text(json.dumps({"evidences": evidences}, indent=2) + "\n")
-          PY
+          python3 .github/scripts/ci_governance.py build-reintroduction-evidence \
+            --summary artifacts/quarantine/quarantine-summary.json \
+            --sha "$GITHUB_SHA_VALUE" \
+            --output-evidence artifacts/quarantine/reintroduction-evidence.json \
+            --output-decision artifacts/quarantine/reintroduction-decision.json
           if [ -f artifacts/quarantine/reintroduction-evidence.json ]; then
+            apply_args=()
+            if [ "$REF_NAME" = "refs/heads/main" ] || [ "$REF_PROTECTED" = "true" ]; then
+              gh auth setup-git
+              apply_args+=(--apply)
+            fi
             python3 .github/scripts/ci_governance.py reintroduction \
               --evidence artifacts/quarantine/reintroduction-evidence.json \
               --state tests/ci-governance/quarantine-reintroduction-state.json \
               --output-state artifacts/quarantine/quarantine-reintroduction-state.next.json \
               --output artifacts/quarantine/reintroduction-decision.json \
               --source-root . \
-              --apply \
-              --event-name "${{ github.event_name }}" \
-              --ref "${{ github.ref }}" \
-              --ref-protected "${{ github.ref_protected }}" \
+              "${apply_args[@]}" \
+              --event-name "$EVENT_NAME" \
+              --ref "$REF_NAME" \
+              --ref-protected "$REF_PROTECTED" \
               --from-fork "false"
           fi
 
       - name: Record nightly duration summary
-        if: always()
+        if: ${{ !cancelled() }}
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          COMMIT_SHA: ${{ github.sha }}
+          JOB_STATUS: ${{ job.status }}
+          PROTECTED_BRANCH: ${{ github.ref == 'refs/heads/main' }}
         run: |
+          set -euo pipefail
           mkdir -p artifacts/ci-duration
-          now="$(date -u +%s)"
-          started="${FC_NIGHTLY_STARTED_AT:-$now}"
-          duration="$((now - started))"
-          cat > artifacts/ci-duration/nightly-evidence.json <<JSON
-          {
-            "runs": [
-              {
-                "timestamp": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-                "run_id": "${{ github.run_id }}",
-                "commit": "${{ github.sha }}",
-                "workflow": "Quarantine Governance Nightly",
-                "lane": "quarantine-governance",
-                "lane_type": "nightly",
-                "duration_seconds": ${duration},
-                "conclusion": "${{ job.status }}",
-                "blocking": false,
-                "protected_branch": ${{ github.ref == 'refs/heads/main' }}
-              }
-            ]
-          }
-          JSON
-          python3 .github/scripts/ci_governance.py duration-monitor \
-            --evidence artifacts/ci-duration/nightly-evidence.json \
-            --output artifacts/ci-duration/nightly-summary.json \
-            --markdown artifacts/ci-duration/nightly-summary.md \
-            --apply \
-            --event-name "${{ github.event_name }}" \
-            --ref "${{ github.ref }}" \
-            --ref-protected "${{ github.ref_protected }}" \
-            --from-fork "false"
-          cat artifacts/ci-duration/nightly-summary.md >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Evaluate full CI duration budget
-        if: always()
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p artifacts/ci-duration
-          gh run list --workflow CI --branch main --limit 20 --json databaseId,headSha,createdAt,updatedAt,conclusion > artifacts/ci-duration/full-ci-history.raw.json
           python3 - <<'PY'
           import datetime as dt
           import json
+          import os
           from pathlib import Path
-          raw = json.loads(Path("artifacts/ci-duration/full-ci-history.raw.json").read_text())
-          runs = []
-          for item in raw:
-            created = dt.datetime.fromisoformat(item["createdAt"].replace("Z", "+00:00"))
-            updated = dt.datetime.fromisoformat(item["updatedAt"].replace("Z", "+00:00"))
-            runs.append({
-              "timestamp": item["createdAt"],
-              "run_id": str(item["databaseId"]),
-              "commit": item["headSha"],
-              "workflow": "CI",
-              "lane": "build-and-test",
-              "lane_type": "full-ci",
-              "duration_seconds": int((updated - created).total_seconds()),
-              "conclusion": item.get("conclusion") or "unknown",
-              "blocking": True,
-              "protected_branch": True
-            })
-          Path("artifacts/ci-duration/full-ci-history.json").write_text(json.dumps({"runs": runs}, indent=2) + "\n")
+
+          now_dt = dt.datetime.now(dt.timezone.utc)
+          now_epoch = int(now_dt.timestamp())
+          try:
+              started_epoch = int(os.environ.get("FC_NIGHTLY_STARTED_AT", str(now_epoch)))
+          except ValueError:
+              started_epoch = now_epoch
+          duration = max(0, now_epoch - started_epoch)
+          payload = {
+              "runs": [
+                  {
+                      "timestamp": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                      "run_id": os.environ.get("RUN_ID", ""),
+                      "commit": os.environ.get("COMMIT_SHA", ""),
+                      "workflow": "Quarantine Governance Nightly",
+                      "lane": "quarantine-governance",
+                      "lane_type": "nightly",
+                      "duration_seconds": duration,
+                      "conclusion": os.environ.get("JOB_STATUS", "unknown"),
+                      "blocking": False,
+                      "protected_branch": os.environ.get("PROTECTED_BRANCH", "").lower() == "true",
+                  }
+              ]
+          }
+          Path("artifacts/ci-duration/nightly-evidence.json").write_text(
+              json.dumps(payload, indent=2) + "\n",
+              encoding="utf-8",
+          )
           PY
+          python3 .github/scripts/ci_governance.py duration-monitor \
+            --evidence artifacts/ci-duration/nightly-evidence.json \
+            --output artifacts/ci-duration/nightly-summary.json \
+            --markdown artifacts/ci-duration/nightly-summary.md
+          if [ -f artifacts/ci-duration/nightly-summary.md ]; then
+            cat artifacts/ci-duration/nightly-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Evaluate full CI duration budget
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
+          REF_PROTECTED: ${{ github.ref_protected }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/ci-duration
+          collection_error=""
+          if ! gh run list \
+            --workflow ci.yml \
+            --branch main \
+            --status completed \
+            --limit 20 \
+            --json databaseId,headSha,createdAt,startedAt,updatedAt,status,conclusion \
+            > artifacts/ci-duration/full-ci-history.raw.json 2> artifacts/ci-duration/full-ci-history.stderr.log; then
+            collection_error="gh run list failed while querying completed CI runs on main"
+            printf '[]\n' > artifacts/ci-duration/full-ci-history.raw.json
+          fi
+          python3 .github/scripts/ci_governance.py normalize-gh-runs \
+            --input artifacts/ci-duration/full-ci-history.raw.json \
+            --output artifacts/ci-duration/full-ci-history.json \
+            --workflow CI \
+            --lane build-and-test \
+            --lane-type full-ci \
+            --blocking \
+            --protected-branch \
+            --collection-error "$collection_error"
+          apply_args=()
+          if [ "$REF_NAME" = "refs/heads/main" ] || [ "$REF_PROTECTED" = "true" ]; then
+            apply_args+=(--apply)
+          fi
           python3 .github/scripts/ci_governance.py duration-monitor \
             --evidence artifacts/ci-duration/full-ci-history.json \
             --output artifacts/ci-duration/full-ci-budget-summary.json \
             --markdown artifacts/ci-duration/full-ci-budget-summary.md \
-            --apply \
-            --event-name "${{ github.event_name }}" \
-            --ref "${{ github.ref }}" \
-            --ref-protected "${{ github.ref_protected }}" \
+            "${apply_args[@]}" \
+            --event-name "$EVENT_NAME" \
+            --ref "$REF_NAME" \
+            --ref-protected "$REF_PROTECTED" \
             --from-fork "false"
-          cat artifacts/ci-duration/full-ci-budget-summary.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -f artifacts/ci-duration/full-ci-budget-summary.md ]; then
+            cat artifacts/ci-duration/full-ci-budget-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload quarantine governance artifacts
         if: always()
@@ -205,7 +212,7 @@ jobs:
         with:
           name: quarantine-governance-artifacts
           retention-days: 14
-          if-no-files-found: error
+          if-no-files-found: warn
           path: |
             artifacts/quarantine/**
             artifacts/ci-duration/**

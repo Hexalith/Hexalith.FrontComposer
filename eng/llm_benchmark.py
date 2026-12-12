@@ -7,6 +7,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import math
 import pathlib
 import sys
 from typing import Any
@@ -23,9 +24,14 @@ def read_json(path: pathlib.Path) -> Any:
         raise SystemExit(f"invalid JSON evidence {path}: {exc}") from exc
 
 
-def read_json_or_default(path: pathlib.Path | None, default: Any) -> Any:
+def read_json_or_default(path: pathlib.Path | None, default: Any, *, allow_malformed: bool = False) -> Any:
     if path is None or not path.is_file():
         return default
+    if allow_malformed:
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return default
     return read_json(path)
 
 
@@ -78,18 +84,44 @@ def load_prompt_contract(root: pathlib.Path) -> tuple[dict[str, Any], list[dict[
     return data, typed_prompts, ids
 
 
+def _as_finite_float(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
 def budget_status(args: argparse.Namespace) -> int:
-    data = read_json_or_default(pathlib.Path(args.budget) if args.budget else None, None)
+    data = read_json_or_default(
+        pathlib.Path(args.budget) if args.budget else None,
+        None,
+        allow_malformed=True,
+    )
     now = dt.datetime.fromisoformat(args.now.replace("Z", "+00:00")) if args.now else dt.datetime.now(dt.timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=dt.timezone.utc)
     status = "budget-unknown"
     if isinstance(data, dict):
         try:
-            cap = float(data["monthly_cap"])
-            consumed = float(data["consumed"])
+            cap = _as_finite_float(data["monthly_cap"])
+            consumed = _as_finite_float(data["consumed"])
             expires = dt.datetime.fromisoformat(str(data["expires_at"]).replace("Z", "+00:00"))
-            cost_ok = bool(data.get("provider_cost_metadata_available", False))
-            retry_storm = bool(data.get("retry_storm_detected", False))
-            if cap > 0 and consumed >= 0 and expires > now and cost_ok and not retry_storm:
+            cost_ok = data.get("provider_cost_metadata_available") is True
+            retry_storm_raw = data.get("retry_storm_detected", False)
+            retry_storm_clear = retry_storm_raw is False
+            if (
+                cap is not None
+                and consumed is not None
+                and expires.tzinfo is not None
+                and cap > 0
+                and consumed >= 0
+                and expires > now
+                and cost_ok
+                and retry_storm_clear
+            ):
                 status = "available" if consumed < cap else "budget-exhausted"
         except Exception:
             status = "budget-unknown"
@@ -102,12 +134,14 @@ def budget_status(args: argparse.Namespace) -> int:
 def run_benchmark(args: argparse.Namespace) -> int:
     root = pathlib.Path(args.root)
     data, prompts, ids = load_prompt_contract(root)
-    budget = read_json_or_default(
+    raw_budget = read_json_or_default(
         pathlib.Path(args.budget_artifact) if args.budget_artifact else None,
         {},
+        allow_malformed=True,
     )
+    budget = raw_budget if isinstance(raw_budget, dict) else {}
     budget_status_value = str(budget.get("status", "budget-unknown"))
-    api_spend_allowed = bool(budget.get("api_spend_allowed", False))
+    api_spend_allowed = budget.get("api_spend_allowed") is True
     provider_payload = read_json(pathlib.Path(args.provider_results)) if args.provider_results else None
     provider_result_items = provider_payload.get("results", []) if isinstance(provider_payload, dict) else []
     provider_results = {
@@ -154,9 +188,18 @@ def run_benchmark(args: argparse.Namespace) -> int:
     if pass_rate < 0.80 and invalid_count == 0:
         diagnostics.append("one-shot-pass-rate-below-80-percent")
 
+    if not diagnostics:
+        classification = "pass"
+    elif not api_spend_allowed:
+        classification = "budget-blocked"
+    elif invalid_count == 0 and pass_rate < 0.80:
+        classification = "below-target"
+    else:
+        classification = "invalid-evidence"
+
     payload = {
         "status": "valid" if not diagnostics else "invalid",
-        "classification": "pass" if not diagnostics else ("budget-blocked" if not api_spend_allowed else "invalid-evidence"),
+        "classification": classification,
         "corpus_version": data.get("version", ""),
         "corpus_hash": sha256_text(json.dumps(data, sort_keys=True, separators=(",", ":"))),
         "prompt_count": len(results),

@@ -28,6 +28,20 @@ QUARANTINE_FILTER = "Category=Quarantined"
 MAIN_FILTER = "Category!=Quarantined"
 MAX_FIELD = 600
 MAX_SUMMARY_BYTES = 64 * 1024
+NON_TERMINAL_OR_EXCLUDED_CONCLUSIONS = frozenset(
+    {
+        "",
+        "cancelled",
+        "skipped",
+        "unknown",
+        "in_progress",
+        "queued",
+        "waiting",
+        "pending",
+        "stale",
+        "requested",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -696,10 +710,224 @@ def apply_reintroduction_update(payload: dict[str, Any], state: dict[str, Any], 
 
 
 def parse_run_date(value: str) -> dt.date | None:
+    parsed = _parse_iso_utc(value)
+    return parsed.date() if parsed is not None else None
+
+
+def _parse_iso_utc(value: Any) -> dt.datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
     try:
-        return dt.datetime.fromisoformat(value.replace("Z", "+00:00")).date()
+        parsed = dt.datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
     except ValueError:
         return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def build_reintroduction_evidence(args: argparse.Namespace) -> int:
+    summary_path = pathlib.Path(args.summary)
+    evidence_path = pathlib.Path(args.output_evidence)
+    decision_path = pathlib.Path(args.output_decision)
+
+    if evidence_path.exists():
+        evidence_path.unlink()
+
+    if not summary_path.is_file():
+        write_json(
+            decision_path,
+            {
+                "action": "missing-or-invalid-evidence",
+                "classification": "missing evidence",
+                "reason": "Quarantine summary artifact was not produced; skipping reintroduction evaluation.",
+                "diagnostics": [sanitize(f"Missing quarantine summary file: {summary_path.name}")],
+            },
+        )
+        return 0
+
+    try:
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        write_json(
+            decision_path,
+            {
+                "action": "missing-or-invalid-evidence",
+                "classification": "invalid evidence",
+                "reason": "Quarantine summary artifact is malformed JSON; skipping reintroduction evaluation.",
+                "diagnostics": [sanitize(f"Malformed quarantine summary JSON: {exc}")],
+            },
+        )
+        return 0
+
+    if not isinstance(summary, dict):
+        write_json(
+            decision_path,
+            {
+                "action": "missing-or-invalid-evidence",
+                "classification": "invalid evidence",
+                "reason": "Quarantine summary artifact must be a JSON object; skipping reintroduction evaluation.",
+                "diagnostics": ["Quarantine summary root value is not a JSON object."],
+            },
+        )
+        return 0
+
+    classification = sanitize(summary.get("classification", "")).strip()
+    raw_diagnostics = summary.get("diagnostics", [])
+    diagnostics = [sanitize(item) for item in raw_diagnostics] if isinstance(raw_diagnostics, list) else []
+
+    if classification in {"missing evidence", "invalid evidence"}:
+        write_json(
+            decision_path,
+            {
+                "action": "missing-or-invalid-evidence",
+                "classification": classification,
+                "reason": f"Skipping quarantine reintroduction because quarantine evidence was classified as '{classification}'.",
+                "diagnostics": diagnostics,
+            },
+        )
+        return 0
+
+    results = summary.get("results", [])
+    if not isinstance(results, list):
+        write_json(
+            decision_path,
+            {
+                "action": "missing-or-invalid-evidence",
+                "classification": "invalid evidence",
+                "reason": "Quarantine summary 'results' field is not a list; skipping reintroduction evaluation.",
+                "diagnostics": diagnostics + ["Quarantine summary results field is not a list."],
+            },
+        )
+        return 0
+
+    if not results:
+        write_json(
+            decision_path,
+            {
+                "action": "no-quarantined-tests",
+                "reason": "The quarantine lane discovered zero quarantined tests.",
+            },
+        )
+        return 0
+
+    evidences: list[dict[str, Any]] = []
+    for result in results:
+        if not isinstance(result, dict):
+            continue
+        identity = sanitize(result.get("identity", ""))
+        if not identity:
+            continue
+        evidences.append(
+            {
+                "identity": identity,
+                "outcome": sanitize(result.get("outcome", "")).lower(),
+                "filter": QUARANTINE_FILTER,
+                "protected_branch_sha": sanitize(args.sha),
+                "canceled": False,
+                "partial": False,
+                "dynamic_skip": False,
+                "rerun_only": False,
+                "malformed": classification == "invalid evidence",
+                "missing_evidence": False,
+                "changed_identity": False,
+            }
+        )
+
+    if not evidences:
+        write_json(
+            decision_path,
+            {
+                "action": "missing-or-invalid-evidence",
+                "classification": "invalid evidence",
+                "reason": "Quarantine summary contained results with no valid test identities.",
+                "diagnostics": diagnostics + ["No valid test identities found in quarantine summary results."],
+            },
+        )
+        return 0
+
+    write_json(evidence_path, {"evidences": evidences})
+    return 0
+
+
+def normalize_gh_runs(args: argparse.Namespace) -> int:
+    input_path = pathlib.Path(args.input)
+    output_path = pathlib.Path(args.output)
+    diagnostics: list[str] = []
+    if args.collection_error:
+        diagnostics.append(sanitize(args.collection_error))
+
+    raw: Any = None
+    if not input_path.is_file():
+        diagnostics.append(sanitize(f"Missing GitHub Actions run history input: {input_path.name}"))
+    else:
+        raw_text = input_path.read_text(encoding="utf-8").strip()
+        if not raw_text:
+            diagnostics.append("GitHub Actions run history input was empty.")
+        else:
+            try:
+                raw = json.loads(raw_text)
+            except Exception as exc:
+                diagnostics.append(sanitize(f"Malformed GitHub Actions run history JSON: {exc}"))
+
+    if not isinstance(raw, list):
+        if raw is not None:
+            diagnostics.append("GitHub Actions run history JSON must be an array.")
+        write_json(output_path, {"runs": [], "skipped_runs": 0, "diagnostics": diagnostics})
+        return 0
+
+    runs: list[dict[str, Any]] = []
+    skipped = 0
+    for item in raw:
+        if not isinstance(item, dict):
+            skipped += 1
+            continue
+        status = str(item.get("status", "")).strip().lower()
+        if status and status != "completed":
+            skipped += 1
+            continue
+        conclusion = sanitize(item.get("conclusion") or "").strip().lower()
+        if conclusion in NON_TERMINAL_OR_EXCLUDED_CONCLUSIONS:
+            skipped += 1
+            continue
+
+        # Prefer startedAt over createdAt so re-runs and runner queue delays do not
+        # inflate measured execution duration into false CI-diet breaches.
+        start_raw = item.get("startedAt") or item.get("createdAt")
+        start_dt = _parse_iso_utc(start_raw)
+        updated_dt = _parse_iso_utc(item.get("updatedAt"))
+        if start_dt is None or updated_dt is None:
+            skipped += 1
+            diagnostics.append(
+                sanitize(f"Skipped run {item.get('databaseId', 'unknown')} with missing or invalid timestamps.")
+            )
+            continue
+
+        duration_seconds = max(0, int((updated_dt - start_dt).total_seconds()))
+        runs.append(
+            {
+                "timestamp": sanitize(start_raw),
+                "run_id": sanitize(item.get("databaseId", "")),
+                "commit": sanitize(item.get("headSha", "")),
+                "workflow": sanitize(args.workflow),
+                "lane": sanitize(args.lane),
+                "lane_type": sanitize(args.lane_type),
+                "duration_seconds": duration_seconds,
+                "conclusion": conclusion,
+                "blocking": bool(args.blocking),
+                "protected_branch": bool(args.protected_branch),
+            }
+        )
+
+    write_json(
+        output_path,
+        {
+            "runs": runs,
+            "skipped_runs": skipped,
+            "diagnostics": diagnostics,
+        },
+    )
+    return 0
 
 
 def has_three_consecutive_breach_days(runs: list[dict[str, Any]]) -> bool:
@@ -724,12 +952,25 @@ def has_three_consecutive_breach_days(runs: list[dict[str, Any]]) -> bool:
 def duration_monitor(args: argparse.Namespace) -> int:
     raw = read_json(args.evidence)
     runs = raw.get("runs", raw) if isinstance(raw, dict) else raw
+    raw_diagnostics = raw.get("diagnostics", []) if isinstance(raw, dict) else []
+    collection_diagnostics = (
+        [sanitize(item) for item in raw_diagnostics]
+        if isinstance(raw_diagnostics, list)
+        else []
+    )
     if not isinstance(runs, list):
         raise SystemExit("invalid duration evidence: expected runs list")
     valid_runs = []
     for run in runs:
         if not isinstance(run, dict):
             raise SystemExit("invalid duration evidence: run must be object")
+        raw_duration = run.get("duration_seconds", 0)
+        if isinstance(raw_duration, bool):
+            raise SystemExit("invalid duration evidence: duration_seconds must be an integer")
+        try:
+            duration_seconds = max(0, int(raw_duration))
+        except (TypeError, ValueError) as exc:
+            raise SystemExit(f"invalid duration evidence: invalid duration_seconds {raw_duration!r}") from exc
         valid_runs.append(
             {
                 "timestamp": sanitize(run.get("timestamp", "")),
@@ -738,13 +979,19 @@ def duration_monitor(args: argparse.Namespace) -> int:
                 "workflow": sanitize(run.get("workflow", "")),
                 "lane": sanitize(run.get("lane", "")),
                 "lane_type": sanitize(run.get("lane_type", "")),
-                "duration_seconds": int(run.get("duration_seconds", 0)),
+                "duration_seconds": duration_seconds,
                 "conclusion": sanitize(run.get("conclusion", "")),
                 "blocking": bool(run.get("blocking", False)),
                 "protected_branch": bool(run.get("protected_branch", False)),
             }
         )
-    full_ci = [r for r in valid_runs if r["lane_type"] == "full-ci" and r["protected_branch"] and r["conclusion"] not in {"cancelled", "skipped"}]
+    full_ci = [
+        r
+        for r in valid_runs
+        if r["lane_type"] == "full-ci"
+        and r["protected_branch"]
+        and r["conclusion"].strip().lower() not in NON_TERMINAL_OR_EXCLUDED_CONCLUSIONS
+    ]
     breaches = [r for r in full_ci if r["duration_seconds"] > 15 * 60]
     suspected = sorted(full_ci, key=lambda r: r["duration_seconds"], reverse=True)[:5]
     action = "open-or-update-ci-diet-issue" if has_three_consecutive_breach_days(full_ci) else "record-only"
@@ -754,6 +1001,7 @@ def duration_monitor(args: argparse.Namespace) -> int:
         "budgets": {"inner-loop": 300, "full-ci": 720, "nightly": 2700, "mandatory_ci_diet": 900},
         "runs": valid_runs,
         "suspected_slow_lanes": suspected,
+        "diagnostics": collection_diagnostics,
     }
     lines = [
         "## CI Duration Governance",
@@ -766,6 +1014,11 @@ def duration_monitor(args: argparse.Namespace) -> int:
     ]
     for r in suspected:
         lines.append(f"| {r['lane']} | {r['duration_seconds']} | {r['run_id']} | `{r['commit']}` |")
+    if collection_diagnostics:
+        lines.append("")
+        lines.append("Collection diagnostics:")
+        for diagnostic in collection_diagnostics:
+            lines.append(f"- {diagnostic}")
     if args.output:
         write_json(args.output, payload)
     if args.markdown:
@@ -888,6 +1141,24 @@ def main() -> int:
     d.add_argument("--ref-protected", default=os.environ.get("GITHUB_REF_PROTECTED", "false"))
     d.add_argument("--from-fork", default="false")
     d.set_defaults(func=duration_monitor)
+
+    b = sub.add_parser("build-reintroduction-evidence")
+    b.add_argument("--summary", required=True)
+    b.add_argument("--sha", default=os.environ.get("GITHUB_SHA", ""))
+    b.add_argument("--output-evidence", required=True)
+    b.add_argument("--output-decision", required=True)
+    b.set_defaults(func=build_reintroduction_evidence)
+
+    n = sub.add_parser("normalize-gh-runs")
+    n.add_argument("--input", required=True)
+    n.add_argument("--output", required=True)
+    n.add_argument("--workflow", default="CI")
+    n.add_argument("--lane", default="build-and-test")
+    n.add_argument("--lane-type", default="full-ci")
+    n.add_argument("--blocking", action="store_true")
+    n.add_argument("--protected-branch", action="store_true")
+    n.add_argument("--collection-error", default="")
+    n.set_defaults(func=normalize_gh_runs)
 
     m = sub.add_parser("validate-quarantine-metadata")
     m.add_argument("--root", default=".")
