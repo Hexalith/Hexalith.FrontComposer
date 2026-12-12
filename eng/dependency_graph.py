@@ -1611,6 +1611,17 @@ def _ancestors(el: ET.Element, parents: dict[ET.Element, ET.Element]) -> list[ET
     return chain
 
 
+def _reject_choose_selected(
+    elements: list[ET.Element], subject: str, parents: dict[ET.Element, ET.Element], context: str,
+) -> None:
+    """Reject declarations selected solely through MSBuild Choose branches before cardinality checks."""
+    if elements and all(
+        any(node.tag in ("Choose", "When", "Otherwise") for node in _ancestors(element, parents))
+        for element in elements
+    ):
+        raise GraphError(f"{context}: {subject} must not be selected through an MSBuild Choose branch")
+
+
 def _require_unique_catalog_property(
     matches: list[ET.Element], prop_name: str, context: str,
 ) -> ET.Element:
@@ -1655,8 +1666,11 @@ def assert_selected_catalog_property(root: ET.Element, prop_name: str, expected_
     validator cannot observe -- the same rule assert_authoritative_package_version
     applies to package rows.
     """
-    element = _require_unique_catalog_property(list(root.iter(prop_name)), prop_name, context)
-    _assert_static_property_conditions(element, prop_name, _parent_map(root), context)
+    matches = list(root.iter(prop_name))
+    parents = _parent_map(root)
+    _reject_choose_selected(matches, prop_name, parents, context)
+    element = _require_unique_catalog_property(matches, prop_name, context)
+    _assert_static_property_conditions(element, prop_name, parents, context)
     observed_text = element.text or ""
     if observed_text != expected_value:
         raise GraphError(f"{context}: {prop_name} expected {expected_value!r}, found {observed_text!r}")
@@ -2273,10 +2287,9 @@ def assert_selected_catalog_property_shape(
         override = _timesheets_net10_qualification(root, parents, context, catalog_source).get(prop_name)
         if override is not None:
             matches.remove(override)
+    _reject_choose_selected(matches, prop_name, parents, context)
     element = _require_unique_catalog_property(matches, prop_name, context)
     ancestors = _ancestors(element, parents)
-    if any(node.tag in ("Choose", "When", "Otherwise") for node in ancestors):
-        raise GraphError(f"{context}: {prop_name} must not be selected through an MSBuild Choose branch")
     if any(node.get("Condition") is not None for node in ancestors):
         raise GraphError(f"{context}: {prop_name} must not be declared under a conditional group in the shared catalog")
     property_group = parents.get(element)
@@ -2303,6 +2316,8 @@ def assert_selected_catalog_property_shape(
 def assert_authoritative_package_presence(root: ET.Element, package_id: str, context: str) -> ET.Element:
     """Assert the selected catalog has exactly one authoritative Include row with a literal NuGet version."""
     ops = find_package_version_ops(root, package_id)
+    parents = _parent_map(root)
+    _reject_choose_selected(ops, package_id, parents, context)
     if len(ops) != 1:
         raise GraphError(f"{context}: {package_id} must have exactly one unmasked shared operation (found {len(ops)})")
     el = ops[0]
@@ -2313,12 +2328,9 @@ def assert_authoritative_package_presence(root: ET.Element, package_id: str, con
         raise GraphError(f"{context}: {package_id} must not use Update in the shared catalog")
     if el.get("Exclude") is not None:
         raise GraphError(f"{context}: {package_id} must not use Exclude in the shared catalog")
-    parents = _parent_map(root)
     ancestors = _ancestors(el, parents)
     if el.get("Condition") is not None or any(node.get("Condition") is not None for node in ancestors):
         raise GraphError(f"{context}: {package_id} must be unconditional in the shared catalog")
-    if any(node.tag in ("Choose", "When", "Otherwise") for node in ancestors):
-        raise GraphError(f"{context}: {package_id} must not be selected through an MSBuild Choose branch")
     version = el.get("Version")
     if not version or _NUGET_VERSION.fullmatch(version) is None:
         raise GraphError(

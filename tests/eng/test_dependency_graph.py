@@ -763,6 +763,16 @@ class SemanticEvaluationTests(unittest.TestCase):
         self.assertIn("references/Builds", message)
         self.assertIn("SomeVersion must define exactly one version property", message)
         self.assertIn("found 2 declarations with values ['1.0.0', '1.0.0']", message)
+        self.assertNotIn("expected '1.0.0'", message)
+
+    def test_required_property_conflicting_duplicate_reports_cardinality_not_value_drift(self) -> None:
+        with self.assertRaises(dg.GraphError) as ctx:
+            self._evaluate_required_property(["1.0.0", "2.0.0"])
+        message = str(ctx.exception)
+        self.assertIn("references/Builds", message)
+        self.assertIn("SomeVersion must define exactly one version property", message)
+        self.assertIn("found 2 declarations with values ['1.0.0', '2.0.0']", message)
+        self.assertNotIn("expected '1.0.0'", message)
 
     def test_required_property_mismatch_fails_with_actionable_diagnostic(self) -> None:
         with self.assertRaises(dg.GraphError) as ctx:
@@ -770,6 +780,164 @@ class SemanticEvaluationTests(unittest.TestCase):
         message = str(ctx.exception)
         self.assertIn("references/Builds", message)
         self.assertIn("SomeVersion expected '1.0.0', found '2.0.0'", message)
+
+    def test_required_property_mutually_exclusive_choose_branches_report_choose_branch(self) -> None:
+        branches = {
+            "when-otherwise-identical": (
+                b"  <Choose>\r\n"
+                b"    <When Condition=\"'$(TargetFramework)' == 'net11.0'\">\r\n"
+                b"      <PropertyGroup><SomeVersion>1.0.0</SomeVersion></PropertyGroup>\r\n"
+                b"    </When>\r\n"
+                b"    <Otherwise>\r\n"
+                b"      <PropertyGroup><SomeVersion>1.0.0</SomeVersion></PropertyGroup>\r\n"
+                b"    </Otherwise>\r\n"
+                b"  </Choose>\r\n"
+            ),
+            "when-when-different": (
+                b"  <Choose>\r\n"
+                b"    <When Condition=\"'$(TargetFramework)' == 'net11.0'\">\r\n"
+                b"      <PropertyGroup><SomeVersion>1.0.0</SomeVersion></PropertyGroup>\r\n"
+                b"    </When>\r\n"
+                b"    <When Condition=\"'$(TargetFramework)' == 'net10.0'\">\r\n"
+                b"      <PropertyGroup><SomeVersion>2.0.0</SomeVersion></PropertyGroup>\r\n"
+                b"    </When>\r\n"
+                b"  </Choose>\r\n"
+            ),
+        }
+        for label, body in branches.items():
+            root = dg._parse_selected_catalog_xml(self._catalog_with_property_body(body), label)
+            for check_name, check in (
+                ("value", lambda r=root, ctx=label: dg.assert_selected_catalog_property(r, "SomeVersion", "1.0.0", ctx)),
+                ("shape", lambda r=root, ctx=label: dg.assert_selected_catalog_property_shape(r, "SomeVersion", ctx)),
+            ):
+                with self.subTest(branch=label, check=check_name):
+                    with self.assertRaises(dg.GraphError) as ctx:
+                        check()
+                    message = str(ctx.exception)
+                    self.assertIn("SomeVersion must not be selected through an MSBuild Choose branch", message)
+                    self.assertNotIn("found 2 declarations", message)
+                    self.assertNotIn("expected '1.0.0'", message)
+
+    def test_required_package_choose_and_cardinality_diagnostics_are_distinct_from_value_drift(self) -> None:
+        choose_cases = {
+            "single-when": (
+                b'  <Choose><When Condition="true"><ItemGroup>'
+                b'<PackageVersion Include="Some.Package" Version="1.0.0" />'
+                b"</ItemGroup></When></Choose>\r\n"
+            ),
+            "when-otherwise-identical": (
+                b"  <Choose>\r\n"
+                b"    <When Condition=\"'$(TargetFramework)' == 'net11.0'\">\r\n"
+                b'      <ItemGroup><PackageVersion Include="Some.Package" Version="1.0.0" /></ItemGroup>\r\n'
+                b"    </When>\r\n"
+                b"    <Otherwise>\r\n"
+                b'      <ItemGroup><PackageVersion Include="Some.Package" Version="1.0.0" /></ItemGroup>\r\n'
+                b"    </Otherwise>\r\n"
+                b"  </Choose>\r\n"
+            ),
+            "when-otherwise-different": (
+                b"  <Choose>\r\n"
+                b"    <When Condition=\"'$(TargetFramework)' == 'net11.0'\">\r\n"
+                b'      <ItemGroup><PackageVersion Include="Some.Package" Version="1.0.0" /></ItemGroup>\r\n'
+                b"    </When>\r\n"
+                b"    <Otherwise>\r\n"
+                b'      <ItemGroup><PackageVersion Include="Some.Package" Version="2.0.0" /></ItemGroup>\r\n'
+                b"    </Otherwise>\r\n"
+                b"  </Choose>\r\n"
+            ),
+        }
+        for label, body in choose_cases.items():
+            root = dg._parse_selected_catalog_xml(self._catalog_with_property_body(body), label)
+            for check_name, check in (
+                ("presence", lambda r=root, ctx=label: dg.assert_authoritative_package_presence(r, "Some.Package", ctx)),
+                ("version", lambda r=root, ctx=label: dg.assert_authoritative_package_version(r, "Some.Package", "1.0.0", ctx)),
+            ):
+                with self.subTest(case=label, check=check_name):
+                    with self.assertRaises(dg.GraphError) as ctx:
+                        check()
+                    message = str(ctx.exception)
+                    self.assertIn("Some.Package must not be selected through an MSBuild Choose branch", message)
+                    self.assertNotIn("must be unconditional", message)
+                    self.assertNotIn("found 2", message)
+
+        for label, versions in (("duplicate-identical", ("1.0.0", "1.0.0")), ("duplicate-conflicting", ("1.0.0", "2.0.0"))):
+            with self.subTest(case=label):
+                rows = b"".join(
+                    b'    <PackageVersion Include="Some.Package" Version="' + version.encode("ascii") + b'" />\r\n'
+                    for version in versions
+                )
+                root = dg._parse_selected_catalog_xml(
+                    self._catalog_with_property_body(b"  <ItemGroup>\r\n" + rows + b"  </ItemGroup>\r\n"),
+                    label,
+                )
+                with self.assertRaises(dg.GraphError) as ctx:
+                    dg.assert_authoritative_package_version(root, "Some.Package", "1.0.0", label)
+                message = str(ctx.exception)
+                self.assertIn("Some.Package must have exactly one unmasked shared operation (found 2)", message)
+                self.assertNotIn("expected version '1.0.0'", message)
+
+        conditional_root = dg._parse_selected_catalog_xml(
+            self._catalog_with_property_body(
+                b'  <ItemGroup><PackageVersion Include="Some.Package" Version="1.0.0" Condition="true" /></ItemGroup>\r\n'
+            ),
+            "conditional-package",
+        )
+        with self.assertRaisesRegex(dg.GraphError, "Some.Package must be unconditional in the shared catalog"):
+            dg.assert_authoritative_package_version(conditional_root, "Some.Package", "1.0.0", "conditional-package")
+
+    def test_namespaced_catalog_reports_actual_drift_and_rejects_foreign_root_namespace(self) -> None:
+        legacy_drifted = (
+            b'\xef\xbb\xbf<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">\r\n'
+            b"  <PropertyGroup>\r\n"
+            b"    <SomeVersion>2.0.0</SomeVersion>\r\n"
+            b"  </PropertyGroup>\r\n"
+            b'  <ItemGroup><PackageVersion Include="Some.Package" Version="3.0.0" /></ItemGroup>\r\n'
+            b"</Project>\r\n"
+        )
+        with self.assertRaises(dg.GraphError) as ctx:
+            self._evaluate_required_property_catalog(legacy_drifted, {
+                **REQUIRED_PROPERTY_PROFILE,
+                "selected_catalog_required_packages": {"Some.Package": "1.0.0"},
+            })
+        message = str(ctx.exception)
+        self.assertIn("SomeVersion expected '1.0.0', found '2.0.0'", message)
+        self.assertIn("Some.Package expected version '1.0.0', found '3.0.0'", message)
+        self.assertNotIn("found no declarations", message)
+        self.assertNotIn("found 0", message)
+
+        legacy_choose = (
+            b'\xef\xbb\xbf<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">\r\n'
+            b'  <Choose><When Condition="true">\r\n'
+            b"    <PropertyGroup><SomeVersion>1.0.0</SomeVersion></PropertyGroup>\r\n"
+            b'    <ItemGroup><PackageVersion Include="Some.Package" Version="1.0.0" /></ItemGroup>\r\n'
+            b"  </When><Otherwise>\r\n"
+            b"    <PropertyGroup><SomeVersion>1.0.0</SomeVersion></PropertyGroup>\r\n"
+            b'    <ItemGroup><PackageVersion Include="Some.Package" Version="1.0.0" /></ItemGroup>\r\n'
+            b"  </Otherwise></Choose>\r\n"
+            b"</Project>\r\n"
+        )
+        root = dg._parse_selected_catalog_xml(legacy_choose, "legacy-choose")
+        with self.assertRaisesRegex(dg.GraphError, "SomeVersion must not be selected through an MSBuild Choose branch"):
+            dg.assert_selected_catalog_property(root, "SomeVersion", "1.0.0", "legacy-choose")
+        with self.assertRaisesRegex(dg.GraphError, "Some.Package must not be selected through an MSBuild Choose branch"):
+            dg.assert_authoritative_package_version(root, "Some.Package", "1.0.0", "legacy-choose")
+
+    def test_foreign_root_namespace_fails_at_catalog_parse_not_missing_property_or_package(self) -> None:
+        foreign_root = (
+            b'\xef\xbb\xbf<Project xmlns="urn:unexpected-msbuild-namespace">\r\n'
+            b"  <PropertyGroup><SomeVersion>1.0.0</SomeVersion></PropertyGroup>\r\n"
+            b'  <ItemGroup><PackageVersion Include="Some.Package" Version="1.0.0" /></ItemGroup>\r\n'
+            b"</Project>\r\n"
+        )
+        with self.assertRaises(dg.GraphError) as ctx:
+            self._evaluate_required_property_catalog(foreign_root, {
+                **REQUIRED_PROPERTY_PROFILE,
+                "selected_catalog_required_packages": {"Some.Package": "1.0.0"},
+            })
+        message = str(ctx.exception)
+        self.assertIn("unprefixed MSBuild Project root", message)
+        self.assertNotIn("found no declarations", message)
+        self.assertNotIn("found 0", message)
 
     def test_selected_catalog_accepts_legacy_msbuild_namespace_for_properties_and_packages(self) -> None:
         catalog = (
