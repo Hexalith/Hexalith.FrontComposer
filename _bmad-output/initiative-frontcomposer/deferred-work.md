@@ -6337,7 +6337,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/SourceFile.cs:20-35
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Preserve source-file metadata when replacing a migrated file. evidence: `SourceFile.WriteAsync` writes a new same-directory temporary file and moves it over the target without copying Unix mode bits, ACLs, or other attributes (`src/Hexalith.FrontComposer.Cli/SourceFile.cs:20-35`). The replacement semantics are pre-existing and explicitly frozen by this mechanical story.
-status: open
+status: done 2026-12-12
+resolution: Updated `SourceFile.TryWriteAsync` in `src/Hexalith.FrontComposer.Cli/SourceFile.cs` to capture existing regular-file metadata without following symlinks (`FileAttributes.ReparsePoint | FileAttributes.Directory` and `FileInfo.LinkTarget` refusal), stage replacements for existing Unix targets with `FileMode.CreateNew` and owner-only `0600` mode during write, and apply normalized POSIX permission bits (preserving all 9 `User*`/`Group*`/`Other*` rwx bits while stripping `SetUser | SetGroup | StickyBit`) on non-Windows and safe regular-file `FileAttributes` (`Hidden | Archive | NotContentIndexed`, excluding `ReadOnly`, `System`, and structural flags) on Windows before `canReplace()` and `File.Move(tempPath, fullPath, overwrite: true)`, while preserving read-only (`0444`) staged temp cleanup in `finally`; added 9 PascalCase test methods (17 new cases) in `tests/Hexalith.FrontComposer.Cli.Tests/SourceFileTests.cs` (`21/21` in `SourceFileTests`, `379/379` across all non-smoke CLI test classes, `0` warnings/errors in Release, CA1707 inventory seal unchanged).
 decision: 2026-09-06 Keep for contract design
 decision: 2026-09-06 Keep for contract design
 

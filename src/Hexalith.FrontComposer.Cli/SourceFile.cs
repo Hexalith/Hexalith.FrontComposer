@@ -2,8 +2,36 @@ using System.Text;
 
 namespace Hexalith.FrontComposer.Cli;
 
-internal static class SourceFile {
+internal static class SourceFile
+{
     public const long MaxSupportedBytes = 16 * 1024 * 1024;
+
+    /// <summary>
+    /// Standard POSIX rwx permission bits preserved across replacement; special privilege bits
+    /// (<see cref="UnixFileMode.SetUser"/>, <see cref="UnixFileMode.SetGroup"/>, and
+    /// <see cref="UnixFileMode.StickyBit"/>) are intentionally excluded so newly staged files
+    /// never inherit privilege-escalation bits.
+    /// </summary>
+    internal const UnixFileMode PreservedUnixFileModeMask =
+        UnixFileMode.UserRead
+        | UnixFileMode.UserWrite
+        | UnixFileMode.UserExecute
+        | UnixFileMode.GroupRead
+        | UnixFileMode.GroupWrite
+        | UnixFileMode.GroupExecute
+        | UnixFileMode.OtherRead
+        | UnixFileMode.OtherWrite
+        | UnixFileMode.OtherExecute;
+
+    /// <summary>
+    /// Safe non-structural regular-file attributes preserved across replacement.
+    /// Structural, symlink, and write-blocking attributes (such as <see cref="FileAttributes.ReadOnly"/>,
+    /// <see cref="FileAttributes.ReparsePoint"/>, and <see cref="FileAttributes.Directory"/>) are excluded.
+    /// </summary>
+    internal const FileAttributes PreservedFileAttributesMask =
+        FileAttributes.Hidden
+        | FileAttributes.Archive
+        | FileAttributes.NotContentIndexed;
 
     /// <summary>
     /// Reads and decodes a source file within the migration byte limit.
@@ -62,26 +90,207 @@ internal static class SourceFile {
         string text,
         Encoding encoding,
         Func<bool> canReplace,
-        CancellationToken cancellationToken) {
-        string directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
-        string tempPath = Path.Combine(directory, "." + Path.GetFileName(path) + "." + Guid.NewGuid().ToString("N") + ".tmp");
-        try {
-            await File.WriteAllTextAsync(tempPath, text, encoding, cancellationToken).ConfigureAwait(false);
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(encoding);
+        ArgumentNullException.ThrowIfNull(canReplace);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        string fullPath = Path.GetFullPath(path);
+        string? directory = Path.GetDirectoryName(fullPath);
+        if (string.IsNullOrEmpty(directory))
+        {
+            throw new ArgumentException("Target path must include a parent directory.", nameof(path));
+        }
+
+        string tempPath = Path.Combine(directory, "." + Path.GetFileName(fullPath) + "." + Guid.NewGuid().ToString("N") + ".tmp");
+        (FileAttributes? safeAttributes, UnixFileMode? unixMode) = TryCaptureTargetMetadata(fullPath);
+
+        try
+        {
+            await WriteStagedFileAsync(
+                tempPath,
+                text,
+                encoding,
+                restrictToOwnerDuringStaging: unixMode.HasValue,
+                cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            if (!canReplace()) {
+
+            ApplyTargetMetadata(tempPath, safeAttributes, unixMode);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (!canReplace())
+            {
                 return false;
             }
 
-            File.Move(tempPath, path, overwrite: true);
+            File.Move(tempPath, fullPath, overwrite: true);
             return true;
         }
-        finally {
-            try {
-                if (File.Exists(tempPath)) {
+        finally
+        {
+            try
+            {
+                if (File.Exists(tempPath))
+                {
+                    if (OperatingSystem.IsWindows())
+                    {
+                        FileAttributes tempAttributes = File.GetAttributes(tempPath);
+                        if ((tempAttributes & FileAttributes.ReadOnly) != 0)
+                        {
+                            File.SetAttributes(tempPath, tempAttributes & ~FileAttributes.ReadOnly);
+                        }
+                    }
+
                     File.Delete(tempPath);
                 }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+
+    /// <summary>
+    /// Retains only the 9 standard POSIX rwx permission bits and strips setuid, setgid, and sticky bits.
+    /// </summary>
+    internal static UnixFileMode NormalizeUnixFileMode(UnixFileMode mode)
+        => mode & PreservedUnixFileModeMask;
+
+    /// <summary>
+    /// Retains only safe non-structural regular-file attributes for cross-platform preservation.
+    /// </summary>
+    internal static FileAttributes NormalizePreservedAttributes(FileAttributes attributes)
+        => attributes & PreservedFileAttributesMask;
+
+    private static (FileAttributes? SafeAttributes, UnixFileMode? UnixMode) TryCaptureTargetMetadata(string fullPath)
+    {
+        FileAttributes existingAttributes;
+        try
+        {
+            existingAttributes = File.GetAttributes(fullPath);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return (null, null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return (null, null);
+        }
+
+        // Never follow symlinks/reparse points or copy directory metadata onto a staged regular file.
+        if ((existingAttributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0
+            || HasLinkTarget(fullPath))
+        {
+            return (null, null);
+        }
+
+        FileAttributes safeAttributes = NormalizePreservedAttributes(existingAttributes);
+        UnixFileMode? unixMode = null;
+        if (!OperatingSystem.IsWindows())
+        {
+            try
+            {
+                unixMode = NormalizeUnixFileMode(File.GetUnixFileMode(fullPath));
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return (null, null);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException or NotSupportedException)
+            {
+                unixMode = null;
+            }
+        }
+
+        return (safeAttributes, unixMode);
+    }
+
+    private static bool HasLinkTarget(string fullPath)
+    {
+        try
+        {
+            return new FileInfo(fullPath).LinkTarget is not null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return true;
+        }
+    }
+
+    private static async Task WriteStagedFileAsync(
+        string tempPath,
+        string text,
+        Encoding encoding,
+        bool restrictToOwnerDuringStaging,
+        CancellationToken cancellationToken)
+    {
+        FileStreamOptions options = new()
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+            BufferSize = 4096,
+            Options = FileOptions.Asynchronous,
+        };
+        if (restrictToOwnerDuringStaging && !OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        using FileStream stream = new(tempPath, options);
+        byte[] preamble = encoding.GetPreamble();
+        if (preamble.Length > 0)
+        {
+            await stream.WriteAsync(preamble, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (text.Length > 0)
+        {
+            byte[] payload = encoding.GetBytes(text);
+            await stream.WriteAsync(payload, cancellationToken).ConfigureAwait(false);
+        }
+
+        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void ApplyTargetMetadata(
+        string tempPath,
+        FileAttributes? safeAttributes,
+        UnixFileMode? unixMode)
+    {
+        if (safeAttributes.HasValue && OperatingSystem.IsWindows())
+        {
+            try
+            {
+                FileAttributes currentAttributes = File.GetAttributes(tempPath);
+                FileAttributes updatedAttributes = (currentAttributes & ~PreservedFileAttributesMask) | safeAttributes.Value;
+                if (updatedAttributes == 0)
+                {
+                    updatedAttributes = FileAttributes.Normal;
+                }
+
+                if (updatedAttributes != currentAttributes)
+                {
+                    File.SetAttributes(tempPath, updatedAttributes);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException or NotSupportedException)
+            {
+            }
+        }
+
+        if (unixMode.HasValue && !OperatingSystem.IsWindows())
+        {
+            try
+            {
+                File.SetUnixFileMode(tempPath, unixMode.Value);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException or NotSupportedException)
+            {
             }
         }
     }
