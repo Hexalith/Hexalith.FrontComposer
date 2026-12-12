@@ -3,8 +3,9 @@
 
 from __future__ import annotations
 
-import copy
 import contextlib
+import copy
+import hashlib
 import io
 import json
 import os
@@ -2032,6 +2033,362 @@ class ReleaseEvidenceWorkflowIncidentTests(unittest.TestCase):
             result = self._run_step(work, self.download_assets_script, extra_bin=bin_dir)
             self.assertEqual(1, result.returncode, result.stdout + result.stderr)
             self._assert_typed_incident(work, expected_phase="github-release")
+            self._assert_ledger_records_incident(work)
+
+    def _stage_eight_package_reconcile_fixture(self, work: pathlib.Path) -> dict[str, bytes]:
+        """Stage eight valid unsigned candidate .nupkg/.snupkg files and return signed published payloads."""
+        (work / "nupkgs").mkdir(parents=True, exist_ok=True)
+        (work / "downloaded/github").mkdir(parents=True, exist_ok=True)
+        (work / "release-evidence").mkdir(parents=True, exist_ok=True)
+
+        def make_zip(members: dict[str, bytes]) -> bytes:
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_STORED) as archive:
+                for name, data in members.items():
+                    archive.writestr(name, data)
+            return buffer.getvalue()
+
+        published_by_url: dict[str, bytes] = {}
+        rows = []
+        checksum_files = []
+        for idx in range(8):
+            pkg_id = f"Hexalith.Pkg{idx}"
+            pkg_name = f"{pkg_id}.{self.version}.nupkg"
+            sym_name = f"{pkg_id}.{self.version}.snupkg"
+            members = {
+                f"{pkg_id}.nuspec": f"<package><id>{pkg_id}</id></package>".encode("utf-8"),
+                f"lib/net11.0/{pkg_id}.dll": f"dll-bytes-{idx}".encode("utf-8"),
+            }
+            candidate_bytes = make_zip(members)
+            published_bytes = make_zip({**members, rc.NUGET_SIGNATURE_MEMBER: f"repo-sig-{idx}".encode("utf-8")})
+            sym_bytes = make_zip({f"lib/net11.0/{pkg_id}.pdb": f"pdb-bytes-{idx}".encode("utf-8")})
+
+            (work / "nupkgs" / pkg_name).write_bytes(candidate_bytes)
+            (work / "downloaded/github" / pkg_name).write_bytes(candidate_bytes)
+            (work / "nupkgs" / sym_name).write_bytes(sym_bytes)
+            (work / "downloaded/github" / sym_name).write_bytes(sym_bytes)
+
+            pkg_hash = hashlib.sha256(candidate_bytes).hexdigest()
+            sym_hash = hashlib.sha256(sym_bytes).hexdigest()
+            rows.append({
+                "package_id": pkg_id,
+                "version": self.version,
+                "artifact_path": f"nupkgs/{pkg_name}",
+                "checksum": pkg_hash,
+                "symbol_artifact": f"nupkgs/{sym_name}",
+                "symbol_checksum": sym_hash,
+            })
+            checksum_files.append({"path": f"nupkgs/{pkg_name}", "sha256": pkg_hash})
+            checksum_files.append({"path": f"nupkgs/{sym_name}", "sha256": sym_hash})
+            url = (
+                f"https://api.nuget.org/v3-flatcontainer/"
+                f"{pkg_id.lower()}/{self.version}/{pkg_id.lower()}.{self.version}.nupkg"
+            )
+            published_by_url[url] = published_bytes
+
+        sbom_bytes = b'{"bomFormat":"CycloneDX"}\n'
+        (work / "release-evidence/sbom.json").write_bytes(sbom_bytes)
+        (work / "release-evidence/release-readiness.json").write_text(
+            json.dumps({"classification": "ready", "publish_authorized": True}),
+            encoding="utf-8",
+        )
+        (work / "release-evidence/checksums.json").write_text(
+            json.dumps({"files": checksum_files}),
+            encoding="utf-8",
+        )
+        (work / "release-evidence/sealed-manifest.json").write_text(
+            json.dumps({
+                "tag": self.tag,
+                "commit_sha": self.sha,
+                "sbom_hash": hashlib.sha256(sbom_bytes).hexdigest(),
+                "packages": rows,
+            }),
+            encoding="utf-8",
+        )
+        return published_by_url
+
+    def test_reconcile_nuget_polling_shares_one_global_deadline_across_all_eight_packages(self) -> None:
+        """DW-1740: all eight packages share one bounded global polling budget and persist incident evidence."""
+        with tempfile.TemporaryDirectory() as temporary:
+            work = pathlib.Path(temporary)
+            self._stage_eng(work)
+            self._stage_eight_package_reconcile_fixture(work)
+            site_dir = work / "site-stub"
+            site_dir.mkdir()
+            telemetry_path = work / "poll-telemetry.json"
+            (site_dir / "sitecustomize.py").write_text(
+                "import atexit, json, pathlib, sys, time, urllib.error, urllib.request\n"
+                "if sys.argv and sys.argv[0] == '-':\n"
+                "    start = 1000.0\n"
+                "    clock = [start]\n"
+                "    sleeps = []\n"
+                "    requests = []\n"
+                "    def fake_monotonic():\n"
+                "        return clock[0]\n"
+                "    def fake_sleep(seconds):\n"
+                "        begin = clock[0]\n"
+                "        clock[0] += seconds\n"
+                "        sleeps.append({'start': begin, 'seconds': seconds, 'end': clock[0]})\n"
+                "    def fake_urlopen(url, timeout=60):\n"
+                "        begin = clock[0]\n"
+                "        clock[0] += 1.0\n"
+                "        requests.append({'url': url, 'timeout': timeout, 'start': begin, 'end': clock[0]})\n"
+                "        raise urllib.error.HTTPError(url, 404, 'Not Found', {}, None)\n"
+                "    time.monotonic = fake_monotonic\n"
+                "    time.sleep = fake_sleep\n"
+                "    urllib.request.urlopen = fake_urlopen\n"
+                f"    atexit.register(lambda: pathlib.Path({str(telemetry_path)!r}).write_text("
+                "json.dumps({'start': start, 'end': clock[0], 'sleeps': sleeps, 'requests': requests}), encoding='utf-8'))\n",
+                encoding="utf-8",
+            )
+
+            result = self._run_step(
+                work,
+                self.reconcile_nuget_script,
+                extra_env={"PYTHONPATH": str(site_dir)},
+            )
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+
+            telemetry = json.loads(telemetry_path.read_text(encoding="utf-8"))
+            global_budget = 15 * 60
+            elapsed = telemetry["end"] - telemetry["start"]
+            self.assertGreater(elapsed, 0)
+            self.assertLessEqual(
+                elapsed,
+                global_budget,
+                f"all 8 unavailable packages must finish within one {global_budget}s global budget, got {elapsed}s",
+            )
+            deadline = telemetry["start"] + global_budget
+            self.assertTrue(telemetry["sleeps"], "expected backoff sleeps during polling")
+            for entry in telemetry["sleeps"]:
+                self.assertGreater(entry["seconds"], 0)
+                self.assertLessEqual(entry["end"], deadline + 1e-6)
+            for entry in telemetry["requests"]:
+                self.assertGreater(entry["timeout"], 0)
+                self.assertLessEqual(entry["timeout"], 60)
+                self.assertLessEqual(entry["start"] + entry["timeout"], deadline + 1e-6)
+
+            comparison = json.loads(
+                (work / "verification-evidence/published-byte-comparison.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual("divergent", comparison["status"])
+            self.assertEqual([], comparison["packages"])
+            for idx in range(8):
+                pkg_id = f"Hexalith.Pkg{idx}"
+                self.assertTrue(
+                    any(pkg_id in msg and "global polling budget exhausted" in msg for msg in comparison["failures"]),
+                    comparison["failures"],
+                )
+            self._assert_typed_incident(work, expected_phase="post-seal-verification")
+            ledger = self._assert_ledger_records_incident(work)
+            self.assertFalse(ledger["published_bytes_verified"])
+
+    def test_reconcile_nuget_polling_clamps_timeout_and_fails_remaining_packages_fast_after_exhaustion(self) -> None:
+        """DW-1740: slow requests clamp urlopen timeout to remaining budget and exhausted budget skips remaining network waits."""
+        with tempfile.TemporaryDirectory() as temporary:
+            work = pathlib.Path(temporary)
+            self._stage_eng(work)
+            self._stage_eight_package_reconcile_fixture(work)
+            site_dir = work / "site-stub"
+            site_dir.mkdir()
+            telemetry_path = work / "poll-telemetry.json"
+            (site_dir / "sitecustomize.py").write_text(
+                "import atexit, json, pathlib, sys, time, urllib.error, urllib.request\n"
+                "if sys.argv and sys.argv[0] == '-':\n"
+                "    start = 5000.0\n"
+                "    clock = [start]\n"
+                "    sleeps = []\n"
+                "    requests = []\n"
+                "    def fake_monotonic():\n"
+                "        return clock[0]\n"
+                "    def fake_sleep(seconds):\n"
+                "        begin = clock[0]\n"
+                "        clock[0] += seconds\n"
+                "        sleeps.append({'start': begin, 'seconds': seconds, 'end': clock[0]})\n"
+                "    def fake_urlopen(url, timeout=60):\n"
+                "        begin = clock[0]\n"
+                "        # Consume min(55s, timeout) per attempt so the final attempt observes timeout < 60 and hits deadline.\n"
+                "        duration = min(55.0, float(timeout))\n"
+                "        clock[0] += duration\n"
+                "        requests.append({'url': url, 'timeout': timeout, 'start': begin, 'end': clock[0]})\n"
+                "        if duration < 55.0:\n"
+                "            raise TimeoutError('socket timed out at remaining deadline')\n"
+                "        raise urllib.error.HTTPError(url, 404, 'Not Found', {}, None)\n"
+                "    time.monotonic = fake_monotonic\n"
+                "    time.sleep = fake_sleep\n"
+                "    urllib.request.urlopen = fake_urlopen\n"
+                f"    atexit.register(lambda: pathlib.Path({str(telemetry_path)!r}).write_text("
+                "json.dumps({'start': start, 'end': clock[0], 'sleeps': sleeps, 'requests': requests}), encoding='utf-8'))\n",
+                encoding="utf-8",
+            )
+
+            result = self._run_step(
+                work,
+                self.reconcile_nuget_script,
+                extra_env={"PYTHONPATH": str(site_dir)},
+            )
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+
+            telemetry = json.loads(telemetry_path.read_text(encoding="utf-8"))
+            global_budget = 15 * 60
+            deadline = telemetry["start"] + global_budget
+            self.assertLessEqual(telemetry["end"] - telemetry["start"], global_budget + 1e-6)
+            # Clamped urlopen timeout (< 60) must have been passed when remaining budget fell below 60s.
+            clamped = [entry for entry in telemetry["requests"] if entry["timeout"] < 60]
+            self.assertTrue(clamped, f"expected at least one clamped urlopen timeout < 60: {telemetry['requests']}")
+            for entry in telemetry["requests"]:
+                self.assertGreater(entry["timeout"], 0)
+                self.assertLessEqual(entry["start"] + entry["timeout"], deadline + 1e-6)
+                # Only Hexalith.Pkg0 should have been requested; once Pkg0 exhausted the global deadline,
+                # Pkg1..Pkg7 must fail fast with zero network calls or sleeps.
+                self.assertIn("hexalith.pkg0", entry["url"], f"unexpected request after exhaustion: {entry}")
+            for entry in telemetry["sleeps"]:
+                self.assertLessEqual(entry["end"], deadline + 1e-6)
+
+            comparison = json.loads(
+                (work / "verification-evidence/published-byte-comparison.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual("divergent", comparison["status"])
+            self.assertIn(
+                "Hexalith.Pkg0: NuGet package unavailable (TimeoutError; global polling budget exhausted)",
+                comparison["failures"],
+            )
+            for idx in range(1, 8):
+                self.assertIn(
+                    f"Hexalith.Pkg{idx}: NuGet package unavailable (global polling budget exhausted)",
+                    comparison["failures"],
+                )
+            self._assert_typed_incident(work, expected_phase="post-seal-verification")
+            self._assert_ledger_records_incident(work)
+
+    def test_reconcile_nuget_polling_succeeds_after_transient_retries_within_global_budget(self) -> None:
+        """DW-1740: transient 404/network/HTTPException retries within the global budget still verify all 8 packages."""
+        with tempfile.TemporaryDirectory() as temporary:
+            work = pathlib.Path(temporary)
+            self._stage_eng(work)
+            published_by_url = self._stage_eight_package_reconcile_fixture(work)
+            payload_dir = work / "nuget-payloads"
+            payload_dir.mkdir()
+            url_map = {}
+            for idx, (url, data) in enumerate(published_by_url.items()):
+                path = payload_dir / f"pkg{idx}.nupkg"
+                path.write_bytes(data)
+                url_map[url] = str(path)
+            (work / "nuget-map.json").write_text(json.dumps(url_map), encoding="utf-8")
+
+            site_dir = work / "site-stub"
+            site_dir.mkdir()
+            telemetry_path = work / "poll-telemetry.json"
+            (site_dir / "sitecustomize.py").write_text(
+                "import atexit, http.client, io, json, pathlib, sys, time, urllib.error, urllib.request\n"
+                "if sys.argv and sys.argv[0] == '-':\n"
+                "    start = 2000.0\n"
+                "    clock = [start]\n"
+                "    attempts = {}\n"
+                "    sleeps = []\n"
+                "    url_map = json.loads(pathlib.Path('nuget-map.json').read_text(encoding='utf-8'))\n"
+                "    class _Resp(io.BytesIO):\n"
+                "        def __enter__(self): return self\n"
+                "        def __exit__(self, *args): return False\n"
+                "    def fake_monotonic():\n"
+                "        return clock[0]\n"
+                "    def fake_sleep(seconds):\n"
+                "        clock[0] += seconds\n"
+                "        sleeps.append(seconds)\n"
+                "    def fake_urlopen(url, timeout=60):\n"
+                "        count = attempts.get(url, 0) + 1\n"
+                "        attempts[url] = count\n"
+                "        clock[0] += 0.5\n"
+                "        if 'hexalith.pkg0' in url and count <= 2:\n"
+                "            raise urllib.error.HTTPError(url, 404, 'Not Found', {}, None)\n"
+                "        if 'hexalith.pkg1' in url and count == 1:\n"
+                "            raise urllib.error.URLError('transient reset')\n"
+                "        if 'hexalith.pkg1' in url and count == 2:\n"
+                "            raise http.client.IncompleteRead(b'partial')\n"
+                "        return _Resp(pathlib.Path(url_map[url]).read_bytes())\n"
+                "    time.monotonic = fake_monotonic\n"
+                "    time.sleep = fake_sleep\n"
+                "    urllib.request.urlopen = fake_urlopen\n"
+                f"    atexit.register(lambda: pathlib.Path({str(telemetry_path)!r}).write_text("
+                "json.dumps({'start': start, 'end': clock[0], 'sleeps': sleeps, 'attempts': attempts}), encoding='utf-8'))\n",
+                encoding="utf-8",
+            )
+
+            result = self._run_step(
+                work,
+                self.reconcile_nuget_script,
+                extra_env={"PYTHONPATH": str(site_dir)},
+            )
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+            telemetry = json.loads(telemetry_path.read_text(encoding="utf-8"))
+            self.assertEqual([30, 30, 30, 30], telemetry["sleeps"])
+            self.assertLess(telemetry["end"] - telemetry["start"], 15 * 60)
+
+            comparison = json.loads(
+                (work / "verification-evidence/published-byte-comparison.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual("verified", comparison["status"])
+            self.assertEqual([], comparison["failures"])
+            self.assertEqual(8, len(comparison["packages"]))
+            self.assertFalse((work / "verification-evidence/partial-publish-incident.json").exists())
+
+    def test_reconcile_nuget_polling_fails_immediately_on_non_404_http_error(self) -> None:
+        """DW-1740: non-404 HTTP errors fail fast without sleeping while remaining packages still verify."""
+        with tempfile.TemporaryDirectory() as temporary:
+            work = pathlib.Path(temporary)
+            self._stage_eng(work)
+            published_by_url = self._stage_eight_package_reconcile_fixture(work)
+            payload_dir = work / "nuget-payloads"
+            payload_dir.mkdir()
+            url_map = {}
+            for idx, (url, data) in enumerate(published_by_url.items()):
+                path = payload_dir / f"pkg{idx}.nupkg"
+                path.write_bytes(data)
+                url_map[url] = str(path)
+            (work / "nuget-map.json").write_text(json.dumps(url_map), encoding="utf-8")
+
+            site_dir = work / "site-stub"
+            site_dir.mkdir()
+            telemetry_path = work / "poll-telemetry.json"
+            (site_dir / "sitecustomize.py").write_text(
+                "import atexit, io, json, pathlib, sys, time, urllib.error, urllib.request\n"
+                "if sys.argv and sys.argv[0] == '-':\n"
+                "    sleeps = []\n"
+                "    url_map = json.loads(pathlib.Path('nuget-map.json').read_text(encoding='utf-8'))\n"
+                "    class _Resp(io.BytesIO):\n"
+                "        def __enter__(self): return self\n"
+                "        def __exit__(self, *args): return False\n"
+                "    time.sleep = lambda seconds: sleeps.append(seconds)\n"
+                "    def fake_urlopen(url, timeout=60):\n"
+                "        if 'hexalith.pkg0' in url:\n"
+                "            raise urllib.error.HTTPError(url, 500, 'Internal Server Error', {}, None)\n"
+                "        return _Resp(pathlib.Path(url_map[url]).read_bytes())\n"
+                "    urllib.request.urlopen = fake_urlopen\n"
+                f"    atexit.register(lambda: pathlib.Path({str(telemetry_path)!r}).write_text("
+                "json.dumps({'sleeps': sleeps}), encoding='utf-8'))\n",
+                encoding="utf-8",
+            )
+
+            result = self._run_step(
+                work,
+                self.reconcile_nuget_script,
+                extra_env={"PYTHONPATH": str(site_dir)},
+            )
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+
+            telemetry = json.loads(telemetry_path.read_text(encoding="utf-8"))
+            self.assertEqual([], telemetry["sleeps"])
+            comparison = json.loads(
+                (work / "verification-evidence/published-byte-comparison.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual("divergent", comparison["status"])
+            self.assertEqual(7, len(comparison["packages"]))
+            self.assertEqual(
+                ["Hexalith.Pkg0: NuGet package unavailable (HTTP 500)"],
+                comparison["failures"],
+            )
+            self._assert_typed_incident(work, expected_phase="post-seal-verification")
             self._assert_ledger_records_incident(work)
 
 

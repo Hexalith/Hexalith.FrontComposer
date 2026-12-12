@@ -7313,7 +7313,8 @@ origin: migrated from legacy ledger ("Deferred from: remove-author-signing-requi
 location: .github/workflows/release-evidence.yml
 source_spec: `_bmad-output/implementation-artifacts/spec-remove-author-signing-requirement.md`
 reason: summary: Bound NuGet availability polling to one global deadline that reserves time to persist verification evidence. evidence: `.github/workflows/release-evidence.yml` gives each of eight sequential package downloads a fresh 12-minute deadline under a 40-minute job timeout, so repeated unavailability can terminate the job before incident upload. The polling topology predates the signing removal.
-status: open
+status: done 2026-12-12
+resolution: Hoisted a single shared 15-minute (`15 * 60`s) global monotonic polling deadline before the eight-package loop in `.github/workflows/release-evidence.yml` (reserving 25 minutes of the 40-minute job timeout for setup, incident persistence, ledger composition, and artifact upload), clamped `urllib.request.urlopen` timeouts and retry sleeps to the remaining global budget with immediate fail-fast once exhausted, authorized the updated workflow blob in `eng/dependency-graph-policy.json`, and verified with `actionlint`, 9/9 `ReleaseEvidenceWorkflowIncidentTests` (500/500 Python release/governance tests, 2 Windows-only skipped), and 146/146 .NET governance tests.
 
 ### DW-1741: Confine every path read from downloaded checksums evidence before opening it during reconciliation.
 
