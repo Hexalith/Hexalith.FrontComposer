@@ -71,7 +71,18 @@ stakeholder_sign_offs:
     date: null
     scope: "Story 12.5 release readiness"
     evidence_ref: null
+# Pack-level sanitization summary derived from artifact_sanitization_status below.
 sanitization_status: "passed"
+artifact_sanitization_status:
+  EV-PACK-2026-05-15:
+    status: "passed"
+    redaction: "clean"
+  EV-README-2026-05-15:
+    status: "passed"
+    redaction: "clean"
+  EV-TEMPLATE-2026-05-15:
+    status: "passed"
+    redaction: "clean"
 ```
 
 ## Pre-Edit Evidence Inventory
@@ -186,11 +197,11 @@ The Classification column in this register uses the AC13 feedback-classification
 
 | Artifact id | Artifact type | Source | Path or immutable ref | Retention owner | Checksum or immutable ref | Sanitization result | Approved exceptions |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| EV-PACK-2026-05-15 | Repository markdown (internal) | Story 12.5 implementation | `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md` | Release Owner | Git commit SHA (immutable post-commit) | Passed manual redaction review; repository-relative paths only | None |
-| EV-README-2026-05-15 | Repository markdown (internal) | Story 12.5 implementation | `docs/accessibility-verification/README.md` | Release Owner | Git commit SHA (immutable post-commit) | Passed manual redaction review; repository-relative paths only | None |
-| EV-TEMPLATE-2026-05-15 | Repository markdown (internal) | Story 12.5 implementation | `docs/accessibility-verification/manual-log-template.md` | Release Owner | Git commit SHA (immutable post-commit) | Passed manual redaction review; repository-relative paths only | None |
+| EV-PACK-2026-05-15 | Repository markdown (internal) | Story 12.5 implementation | `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md` | Release Owner | Git commit SHA (immutable post-commit) | Passed (clean): manual redaction review; repository-relative paths only | None |
+| EV-README-2026-05-15 | Repository markdown (internal) | Story 12.5 implementation | `docs/accessibility-verification/README.md` | Release Owner | Git commit SHA (immutable post-commit) | Passed (clean): manual redaction review; repository-relative paths only | None |
+| EV-TEMPLATE-2026-05-15 | Repository markdown (internal) | Story 12.5 implementation | `docs/accessibility-verification/manual-log-template.md` | Release Owner | Git commit SHA (immutable post-commit) | Passed (clean): manual redaction review; repository-relative paths only | None |
 
-No screenshots, recordings, exported logs, raw screen-reader transcripts, external links, cookies, local absolute paths, secrets, tenant/user values, command payloads, full DOM dumps, or unbounded logs are added by this evidence pack.
+`artifact_sanitization_status` in `## Machine-Readable Classification` mirrors every row in this manifest, and `sanitization_status` rolls up those per-artifact statuses. No screenshots, recordings, exported logs, raw screen-reader transcripts, external links, cookies, local absolute paths, secrets, tenant/user values, command payloads, full DOM dumps, or unbounded logs are added by this evidence pack.
 
 ## Duplicate Status Reconciliation
 

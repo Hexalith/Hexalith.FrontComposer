@@ -20,6 +20,13 @@ const evidenceManifestHeading = 'Evidence Manifest';
 const packSchema = CORE_SCHEMA.extend({ implicit: [types.timestamp] });
 const classifications = ['ready', 'blocked', 'ready-with-accepted-constraints'];
 const sanitizationStatuses = ['passed', 'pending', 'failed'];
+const artifactRedactionStatuses = ['clean', 'redacted', 'pending-redaction', 'failed', 'not-applicable'];
+const allowedRedactionsByStatus = {
+    passed: new Set(['clean', 'redacted', 'not-applicable']),
+    pending: new Set(['pending-redaction']),
+    failed: new Set(['failed']),
+};
+const artifactIdPattern = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 const msPerDay = 86_400_000;
 const maxNegativeTimezoneOffsetMs = 12 * 60 * 60 * 1000;
 const embeddedCommitPattern = /(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])/giu;
@@ -32,7 +39,12 @@ const windowsDrivePathPattern = /^[A-Za-z]:/u;
 const uriSchemePattern = /^([A-Za-z][A-Za-z0-9+.-]*):/u;
 const rawUrlInProsePattern = /(?:https?|ftp|file|javascript|data|mailto|ssh):[^\s`<>)\]"']+/giu;
 const hasRawUrlSchemePattern = /(?:https?|ftp|file|javascript|data|mailto|ssh):/iu;
+const manifestArtifactIdHeaderPattern = /^artifact\s+id$/iu;
+const manifestArtifactTypeHeaderPattern = /^artifact\s+type$/iu;
 const manifestRefHeaderPattern = /^(?:path|evidence\s+path|evidence\s+ref|path\s+or\s+(?:immutable\s+)?ref|artifact\s+(?:path|link|ref))$/iu;
+const manifestSanitizationHeaderPattern = /^sanitization(?:\s+(?:result|status))?$/iu;
+const sensitiveArtifactTypePattern = /\b(?:screenshot|screenshots|recording|recordings|video|videos|audio|image|images|capture|captures|transcript|transcripts|log|logs|trace|traces|har|dump|dumps|external|attachment|attachments)\b/iu;
+const sensitiveArtifactExtensionPattern = /\.(?:png|jpe?g|gif|webp|svg|bmp|tiff?|heic|mp4|webm|mov|mkv|avi|mp3|wav|m4a|ogg|log|har|trace|zip|tar|gz|tgz|txt|json|html|xml|csv|pdf)$/iu;
 const supportedOptionKeys = new Set([
     'expectedCommit',
     'checkHead',
@@ -893,14 +905,216 @@ function extractRawUrlsFromText(input) {
     return urls;
 }
 
-function validateEvidenceManifest(tokens, evidenceReferences) {
+function extractCellPlainText(tokens, label, { allowLinks = false } = {}) {
+    const parts = [];
+    const walk = (nodes) => {
+        if (!Array.isArray(nodes)) return;
+        for (const token of nodes) {
+            if (token.type === 'html') {
+                if (token.raw.startsWith('<!--')
+                    && token.raw.endsWith('-->')
+                    && !token.raw.slice(4, -3).includes('-->')) {
+                    continue;
+                }
+                throw new Error(`${label} must not contain raw HTML`);
+            }
+            if (token.type === 'link') {
+                if (!allowLinks) {
+                    throw new Error(`${label} must not contain Markdown links`);
+                }
+                if (Array.isArray(token.tokens) && token.tokens.length) {
+                    walk(token.tokens);
+                } else if (typeof token.text === 'string') {
+                    parts.push(token.text);
+                }
+                continue;
+            }
+            if (token.type === 'codespan' || token.type === 'escape') {
+                if (typeof token.text === 'string') {
+                    parts.push(token.text);
+                }
+                continue;
+            }
+            if (Array.isArray(token.tokens) && token.tokens.length) {
+                walk(token.tokens);
+            } else if (typeof token.text === 'string') {
+                parts.push(token.text);
+            }
+        }
+    };
+    walk(tokens);
+    return parts.join('').replace(/\s+/gu, ' ').trim();
+}
+
+/** Parses and validates a single Evidence Manifest Sanitization result cell fail-closed. */
+export function parseManifestSanitizationResult(value, label = 'Sanitization result') {
+    if (typeof value !== 'string' || !value.trim()) {
+        throw new Error(`${label} must be a non-empty sanitization result`);
+    }
+    const trimmed = value.trim();
+    const statusMatch = /^(passed|pending|failed)(?=$|[\s:;(.])/iu.exec(trimmed);
+    if (!statusMatch) {
+        throw new Error(`${label} ("${trimmed}") must begin with a canonical sanitization status (Passed, Pending, or Failed)`);
+    }
+
+    const status = statusMatch[1].toLowerCase();
+    const afterStatus = trimmed.slice(statusMatch[0].length);
+    let redaction = null;
+    let remainder = afterStatus;
+
+    const parenMatch = /^\s*\(([^)]+)\)/u.exec(afterStatus);
+    if (parenMatch) {
+        const qualifier = parenMatch[1].trim().toLowerCase();
+        if (!artifactRedactionStatuses.includes(qualifier)) {
+            throw new Error(
+                `${label} has unrecognized redaction qualifier "(${parenMatch[1].trim()})" (allowed: ${artifactRedactionStatuses.join(', ')})`,
+            );
+        }
+        if (!allowedRedactionsByStatus[status].has(qualifier)) {
+            throw new Error(
+                `${label} redaction qualifier "${qualifier}" is incompatible with status "${status}"`,
+            );
+        }
+        redaction = qualifier;
+        remainder = afterStatus.slice(parenMatch[0].length);
+    }
+
+    if (status === 'passed') {
+        if (/\b(?:pending-redaction|unredacted|not\s+redacted|pending|failed)\b/iu.test(remainder)) {
+            throw new Error(`${label} contains contradictory status or redaction text for status "passed"`);
+        }
+        const mentionsNotApplicable = /\bnot[- ]applicable\b/iu.test(remainder) || /\bn\/a\b/iu.test(remainder);
+        const mentionsRedacted = /(?<!\b(?:not|nothing|none)\s)\bredacted\b/iu.test(remainder);
+        if (redaction === null) {
+            if (mentionsNotApplicable) {
+                redaction = 'not-applicable';
+            } else if (mentionsRedacted) {
+                redaction = 'redacted';
+            } else if (/\bclean\b/iu.test(remainder)) {
+                redaction = 'clean';
+            }
+        } else if ((redaction === 'clean' || redaction === 'redacted') && mentionsNotApplicable) {
+            throw new Error(`${label} contains contradictory "not-applicable" text for redaction "${redaction}"`);
+        } else if (redaction === 'not-applicable' && mentionsRedacted) {
+            throw new Error(`${label} contains contradictory "redacted" text for redaction "not-applicable"`);
+        }
+    } else if (status === 'pending') {
+        if (/\b(?:passed|failed|clean|not[- ]applicable)\b/iu.test(remainder)
+            || /(?<!\bnot\s)\bredacted\b/iu.test(remainder)) {
+            throw new Error(`${label} contains contradictory status or redaction text for status "pending"`);
+        }
+    } else if (status === 'failed') {
+        if (/\b(?:passed|clean|not[- ]applicable)\b/iu.test(remainder)) {
+            throw new Error(`${label} contains contradictory status or redaction text for status "failed"`);
+        }
+    }
+
+    return { status, redaction, text: trimmed };
+}
+
+function isSensitiveOrExternalArtifact(artifactTypeText, rowReferences) {
+    if (artifactTypeText && sensitiveArtifactTypePattern.test(artifactTypeText)) {
+        return true;
+    }
+    for (const ref of rowReferences) {
+        if (ref.kind === 'external-url') {
+            return true;
+        }
+        if (ref.kind === 'repo-path') {
+            let decodedPath = ref.relativePath;
+            try {
+                decodedPath = decodeURIComponent(ref.relativePath);
+            } catch {
+                decodedPath = ref.relativePath;
+            }
+            if (sensitiveArtifactExtensionPattern.test(decodedPath)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+function validateArtifactSanitizationMapping(pack) {
+    const raw = pack.artifact_sanitization_status;
+    if (raw === null || typeof raw !== 'object' || Object.getPrototypeOf(raw) !== Object.prototype) {
+        throw new Error('artifact_sanitization_status must be a mapping');
+    }
+
+    const entries = [];
+    const seenLower = new Map();
+    for (const [artifactId, entry] of Object.entries(raw)) {
+        if (!artifactIdPattern.test(artifactId)) {
+            throw new Error(
+                `artifact_sanitization_status key "${artifactId}" must be a valid artifact id matching ${artifactIdPattern.source}`,
+            );
+        }
+        const lowerId = artifactId.toLowerCase();
+        if (seenLower.has(lowerId)) {
+            throw new Error(
+                `artifact_sanitization_status contains case-colliding duplicate artifact ids "${seenLower.get(lowerId)}" and "${artifactId}"`,
+            );
+        }
+        seenLower.set(lowerId, artifactId);
+
+        const path = `artifact_sanitization_status.${artifactId}`;
+        mapping(entry, path, ['status', 'redaction']);
+        if (!sanitizationStatuses.includes(entry.status)) {
+            throw new Error(`${path}.status must be one of ${sanitizationStatuses.join(', ')}`);
+        }
+        if (!artifactRedactionStatuses.includes(entry.redaction)) {
+            throw new Error(`${path}.redaction must be one of ${artifactRedactionStatuses.join(', ')}`);
+        }
+        if (!allowedRedactionsByStatus[entry.status].has(entry.redaction)) {
+            throw new Error(
+                `${path}.redaction ("${entry.redaction}") is incompatible with ${path}.status ("${entry.status}")`,
+            );
+        }
+        entries.push([artifactId, entry]);
+    }
+    return entries;
+}
+
+function validateSanitizationRollup(pack, artifactEntries) {
+    if (pack.final_classification !== 'blocked' && pack.sanitization_status !== 'passed') {
+        throw new Error('non-blocked classification requires sanitization_status to be passed');
+    }
+    if (pack.final_classification !== 'blocked' && artifactEntries.length === 0) {
+        throw new Error('non-blocked classification requires at least one entry in artifact_sanitization_status');
+    }
+    if (artifactEntries.length === 0) {
+        return;
+    }
+
+    const failedIds = artifactEntries.filter(([, entry]) => entry.status === 'failed').map(([id]) => id);
+    const pendingIds = artifactEntries.filter(([, entry]) => entry.status === 'pending').map(([id]) => id);
+    const derivedStatus = failedIds.length > 0 ? 'failed' : (pendingIds.length > 0 ? 'pending' : 'passed');
+
+    if (pack.sanitization_status !== derivedStatus) {
+        if (derivedStatus === 'failed') {
+            throw new Error(
+                `sanitization_status ("${pack.sanitization_status}") contradicts artifact_sanitization_status: expected "failed" (failed artifact(s): ${failedIds.join(', ')})`,
+            );
+        }
+        if (derivedStatus === 'pending') {
+            throw new Error(
+                `sanitization_status ("${pack.sanitization_status}") contradicts artifact_sanitization_status: expected "pending" (pending artifact(s): ${pendingIds.join(', ')})`,
+            );
+        }
+        throw new Error(
+            `sanitization_status ("${pack.sanitization_status}") contradicts artifact_sanitization_status: expected "passed" (all ${artifactEntries.length} artifact(s) are passed)`,
+        );
+    }
+}
+
+function validateEvidenceManifest(tokens, evidenceReferences, pack, artifactEntries) {
     const matches = [];
     for (const [index, token] of tokens.entries()) {
         if (token.type === 'heading' && token.depth === 2 && token.text === evidenceManifestHeading) {
             matches.push(index);
         }
     }
-    if (matches.length === 0) return;
+    if (matches.length === 0) return [];
     if (matches.length > 1) {
         throw new Error(`expected at most one ## ${evidenceManifestHeading} section`);
     }
@@ -910,20 +1124,77 @@ function validateEvidenceManifest(tokens, evidenceReferences) {
     const section = tokens.slice(start, end === -1 ? tokens.length : end);
     const tables = section.filter(token => token.type === 'table');
 
+    if (tables.length === 0) {
+        if (artifactEntries.length > 0) {
+            throw new Error(`## ${evidenceManifestHeading} must contain a manifest table matching artifact_sanitization_status`);
+        }
+        if (pack.sanitization_status === 'passed') {
+            throw new Error(`## ${evidenceManifestHeading} must contain a manifest table with at least one artifact when sanitization_status is "passed"`);
+        }
+        return [];
+    }
+
+    const manifestArtifacts = [];
+    const manifestById = new Map();
+    const manifestByLowerId = new Map();
+
     for (const [tableIndex, table] of tables.entries()) {
         const refColumns = new Set();
+        const artifactIdColumns = [];
+        const sanitizationColumns = [];
+        const artifactTypeColumns = [];
         for (const [colIndex, headerCell] of table.header.entries()) {
             const normalizedHeader = headerCell.text.trim().toLowerCase().replace(/\s+/gu, ' ');
             if (manifestRefHeaderPattern.test(normalizedHeader)) {
                 refColumns.add(colIndex);
             }
+            if (manifestArtifactIdHeaderPattern.test(normalizedHeader)) {
+                artifactIdColumns.push(colIndex);
+            }
+            if (manifestSanitizationHeaderPattern.test(normalizedHeader)) {
+                sanitizationColumns.push(colIndex);
+            }
+            if (manifestArtifactTypeHeaderPattern.test(normalizedHeader)) {
+                artifactTypeColumns.push(colIndex);
+            }
         }
         if (refColumns.size === 0) {
             throw new Error(`Evidence Manifest table #${tableIndex + 1} must include a "Path or immutable ref" column`);
         }
+        if (artifactIdColumns.length !== 1) {
+            throw new Error(`Evidence Manifest table #${tableIndex + 1} must include exactly one "Artifact id" column`);
+        }
+        if (sanitizationColumns.length !== 1) {
+            throw new Error(`Evidence Manifest table #${tableIndex + 1} must include exactly one "Sanitization result" column`);
+        }
+        if (artifactTypeColumns.length > 1) {
+            throw new Error(`Evidence Manifest table #${tableIndex + 1} must not include duplicate "Artifact type" columns`);
+        }
+
+        const artifactIdColumn = artifactIdColumns[0];
+        const sanitizationColumn = sanitizationColumns[0];
+        const artifactTypeColumn = artifactTypeColumns[0] ?? -1;
 
         for (const [rowIndex, row] of table.rows.entries()) {
-            const artifactId = row[0]?.text?.trim() || `row ${rowIndex + 1}`;
+            const fallbackLabel = `row ${rowIndex + 1}`;
+            const rawArtifactIdCell = row[artifactIdColumn];
+            const artifactId = rawArtifactIdCell
+                ? extractCellPlainText(rawArtifactIdCell.tokens, `Evidence Manifest (${fallbackLabel}) Artifact id`)
+                : '';
+            if (!artifactId || !artifactIdPattern.test(artifactId)) {
+                throw new Error(
+                    `Evidence Manifest (${fallbackLabel}) Artifact id ("${artifactId}") must be a valid artifact id matching ${artifactIdPattern.source}`,
+                );
+            }
+            const lowerArtifactId = artifactId.toLowerCase();
+            if (manifestByLowerId.has(lowerArtifactId)) {
+                throw new Error(
+                    `Evidence Manifest contains duplicate Artifact id "${artifactId}" (conflicts with "${manifestByLowerId.get(lowerArtifactId)}")`,
+                );
+            }
+            manifestByLowerId.set(lowerArtifactId, artifactId);
+
+            const rowReferences = [];
             for (const [colIndex, cell] of row.entries()) {
                 const headerName = table.header[colIndex]?.text?.trim() || `column ${colIndex + 1}`;
                 const cellLabel = `Evidence Manifest (${artifactId}) ${headerName}`;
@@ -953,7 +1224,9 @@ function validateEvidenceManifest(tokens, evidenceReferences) {
 
                     for (const candidate of candidates) {
                         const validated = validateEvidenceReference(candidate, cellLabel);
-                        evidenceReferences.push({ label: cellLabel, ...validated });
+                        const record = { label: cellLabel, ...validated };
+                        evidenceReferences.push(record);
+                        rowReferences.push(record);
                     }
                 } else {
                     const proseCandidates = [
@@ -968,8 +1241,79 @@ function validateEvidenceManifest(tokens, evidenceReferences) {
                     }
                 }
             }
+
+            const sanitizationHeader = table.header[sanitizationColumn]?.text?.trim() || 'Sanitization result';
+            const sanitizationCell = row[sanitizationColumn];
+            const sanitizationCellLabel = `Evidence Manifest (${artifactId}) ${sanitizationHeader}`;
+            const sanitizationText = sanitizationCell
+                ? extractCellPlainText(sanitizationCell.tokens, sanitizationCellLabel, { allowLinks: true })
+                : '';
+            const parsedSanitization = parseManifestSanitizationResult(sanitizationText, sanitizationCellLabel);
+
+            const artifactTypeCell = artifactTypeColumn >= 0 ? row[artifactTypeColumn] : null;
+            const artifactTypeText = artifactTypeCell
+                ? extractCellPlainText(artifactTypeCell.tokens, `Evidence Manifest (${artifactId}) Artifact type`, { allowLinks: true })
+                : '';
+            const sensitiveOrExternal = isSensitiveOrExternalArtifact(artifactTypeText, rowReferences);
+
+            const manifestArtifact = {
+                artifactId,
+                artifactType: artifactTypeText,
+                status: parsedSanitization.status,
+                redaction: parsedSanitization.redaction,
+                sanitizationText: parsedSanitization.text,
+                isSensitiveOrExternal: sensitiveOrExternal,
+                references: rowReferences,
+            };
+            manifestById.set(artifactId, manifestArtifact);
+            manifestArtifacts.push(manifestArtifact);
         }
     }
+
+    if (manifestArtifacts.length === 0 && pack.sanitization_status === 'passed') {
+        throw new Error(`## ${evidenceManifestHeading} must list at least one artifact when sanitization_status is "passed"`);
+    }
+
+    for (const artifact of manifestArtifacts) {
+        if (!Object.hasOwn(pack.artifact_sanitization_status, artifact.artifactId)) {
+            throw new Error(
+                `artifact_sanitization_status is missing entry for Evidence Manifest artifact "${artifact.artifactId}"`,
+            );
+        }
+        const yamlEntry = pack.artifact_sanitization_status[artifact.artifactId];
+        if (yamlEntry.status !== artifact.status) {
+            throw new Error(
+                `sanitization status mismatch for artifact "${artifact.artifactId}": YAML artifact_sanitization_status has "${yamlEntry.status}" but Evidence Manifest has "${artifact.status}"`,
+            );
+        }
+        if (artifact.redaction !== null && yamlEntry.redaction !== artifact.redaction) {
+            throw new Error(
+                `redaction status mismatch for artifact "${artifact.artifactId}": YAML artifact_sanitization_status has "${yamlEntry.redaction}" but Evidence Manifest has "${artifact.redaction}"`,
+            );
+        }
+        if (artifact.isSensitiveOrExternal) {
+            if (yamlEntry.redaction === 'not-applicable') {
+                throw new Error(
+                    `artifact_sanitization_status.${artifact.artifactId}.redaction cannot be "not-applicable" for external, media, or log artifact "${artifact.artifactId}"`,
+                );
+            }
+            if (yamlEntry.status === 'passed' && artifact.redaction === null) {
+                throw new Error(
+                    `Evidence Manifest (${artifact.artifactId}) Sanitization result must explicitly record redaction status ("clean" or "redacted") for external, media, or log artifacts`,
+                );
+            }
+        }
+    }
+
+    for (const [artifactId] of artifactEntries) {
+        if (!manifestById.has(artifactId)) {
+            throw new Error(
+                `artifact_sanitization_status contains unknown artifact "${artifactId}" not listed in ## ${evidenceManifestHeading}`,
+            );
+        }
+    }
+
+    return manifestArtifacts;
 }
 
 function validateRepoRelativePaths(evidenceReferences, repoRoot) {
@@ -1149,7 +1493,8 @@ export function validateEvidencePack(markdown, options = undefined) {
     const textKeys = ['evidence_pack_version', 'owner_story', 'classification_reason'];
     const listKeys = ['residual_gates', 'blockers', 'accepted_constraints', 'post_v1_roadmap_refs', 'sign_off_refs'];
     mapping(pack, 'classification', [
-        ...textKeys, ...listKeys, 'final_classification', 'release_candidate', 'stakeholder_sign_offs', 'sanitization_status',
+        ...textKeys, ...listKeys, 'final_classification', 'release_candidate', 'stakeholder_sign_offs',
+        'sanitization_status', 'artifact_sanitization_status',
     ]);
     for (const key of textKeys) text(pack[key], key);
     for (const key of listKeys) textList(pack[key], key);
@@ -1159,6 +1504,7 @@ export function validateEvidencePack(markdown, options = undefined) {
     if (!sanitizationStatuses.includes(pack.sanitization_status)) {
         throw new Error(`sanitization_status must be one of ${sanitizationStatuses.join(', ')}`);
     }
+    const artifactEntries = validateArtifactSanitizationMapping(pack);
 
     const candidateKeys = ['branch_or_tag', 'commit', 'freshness_rule'];
     mapping(pack.release_candidate, 'release_candidate', candidateKeys);
@@ -1216,16 +1562,14 @@ export function validateEvidencePack(markdown, options = undefined) {
     if (pack.final_classification === 'ready' && pack.residual_gates.length) {
         throw new Error('ready classification must not have residual gates');
     }
-    if (pack.final_classification !== 'blocked' && pack.sanitization_status !== 'passed') {
-        throw new Error('non-blocked classification requires sanitization_status to be passed');
-    }
+    validateSanitizationRollup(pack, artifactEntries);
     validateProseFinalClassification(tokens, pack.final_classification);
-    validateEvidenceManifest(tokens, evidenceReferences);
+    const manifestArtifacts = validateEvidenceManifest(tokens, evidenceReferences, pack, artifactEntries);
     validateStaleness(pack, signedEntries, normalizedOptions);
     if (normalizedOptions.checkLinks) {
         validateRepoRelativePaths(evidenceReferences, normalizedOptions.repoRoot ?? defaultRepoRoot);
     }
-    return { evidenceReferences };
+    return { evidenceReferences, manifestArtifacts };
 }
 
 if (import.meta.main) {

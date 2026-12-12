@@ -73,7 +73,7 @@ Run the local YAML schema check from the repository root before reviewing a new 
 node eng/validate-accessibility-evidence-pack.mjs docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md
 ```
 
-The command checks the single fenced YAML block under `## Machine-Readable Classification` and exits nonzero for invalid YAML, duplicate or non-string keys, fields that do not match the classification schema, mismatches between the YAML classification, blockers, sign-offs, and sanitization status, signed stakeholder entries whose `scope` or `evidence_ref` embeds a 40-character commit SHA that contradicts `release_candidate.commit`, or evidence references in `stakeholder_sign_offs.*.evidence_ref` or `## Evidence Manifest` that violate the trusted-origin, immutability, or repository-relative path rules below.
+The command checks the single fenced YAML block under `## Machine-Readable Classification` and exits nonzero for invalid YAML, duplicate or non-string keys, fields that do not match the classification schema, mismatches between the YAML classification, blockers, sign-offs, pack-level `sanitization_status`, and per-artifact `artifact_sanitization_status` (including parity with `## Evidence Manifest`), signed stakeholder entries whose `scope` or `evidence_ref` embeds a 40-character commit SHA that contradicts `release_candidate.commit`, or evidence references in `stakeholder_sign_offs.*.evidence_ref` or `## Evidence Manifest` that violate the trusted-origin, immutability, or repository-relative path rules below.
 
 In `## Final Release Classification`, include exactly one standalone paragraph in the form ``Final classification: `blocked` ``. Use the actual status from `final_classification`. The command compares that declaration to the YAML and enforces trusted-reference syntax on `stakeholder_sign_offs.*.evidence_ref` and `## Evidence Manifest`. Pass `--check-links` (and `--check-remote-links` when probing external GitHub URLs at a release gate) to detect missing files or rotted external URLs. The validator does not interpret other prose tables or authorize a release.
 
@@ -251,13 +251,33 @@ Neither outcome is a pass, approval, or change to the pack's release classificat
 
 ### Machine-readable sanitization status
 
+Track sanitization at both the per-artifact level (`artifact_sanitization_status`) and the derived pack-level summary (`sanitization_status`).
+
+#### Per-artifact sanitization mapping (`artifact_sanitization_status`)
+
+Record `artifact_sanitization_status` as a YAML mapping keyed by each exact `Artifact id` from `## Evidence Manifest`. Each entry is a closed mapping with two required keys:
+
+- `status`: one exact value from `passed`, `pending`, or `failed`.
+- `redaction`: one exact value from `clean`, `redacted`, `pending-redaction`, `failed`, or `not-applicable`.
+
+Per-artifact status and redaction rules (enforced fail-closed by `eng/validate-accessibility-evidence-pack.mjs`):
+
+- **Status/redaction compatibility:**
+  - `status: "passed"` allows `redaction` of `clean` (reviewed and confirmed free of sensitive data), `redacted` (sensitive data masked and verified), or `not-applicable` (internal non-media/non-log repository documents only).
+  - `status: "pending"` requires `redaction: "pending-redaction"`.
+  - `status: "failed"` requires `redaction: "failed"`.
+- **External, media, and log artifacts:** For any artifact whose `Artifact type` indicates a screenshot, recording, video, audio, image, capture, transcript, log, trace, HAR, dump, attachment, or external artifact — or whose `Path or immutable ref` is an external GitHub URL or media/log file extension (`.png`, `.jpg`, `.mp4`, `.webm`, `.log`, `.har`, `.trace`, `.zip`, `.json`, `.txt`, `.html`, `.pdf`, etc.) — `redaction: "not-applicable"` is forbidden, and `passed` rows in `## Evidence Manifest` must explicitly record `(clean)` or `(redacted)` in `Sanitization result`.
+- **Strict Evidence Manifest parity:** Every row in `## Evidence Manifest` must have a unique `Artifact id` (case-insensitively) and a matching entry in `artifact_sanitization_status`; missing entries, phantom/extra YAML artifacts not listed in `## Evidence Manifest`, duplicate IDs, invalid vocabulary values, or status/redaction disagreements between YAML and the manifest `Sanitization result` column (formatted as `Passed (clean): ...`, `Passed (redacted): ...`, `Pending (pending-redaction): ...`, or `Failed (failed): ...`) fail closed.
+
+#### Pack-level summary (`sanitization_status`)
+
 Use one exact value in `sanitization_status`:
 
-- `passed` when the Evidence Manifest records satisfactory sanitization for every retained artifact or evidence path.
-- `pending` when sanitization review or its proof is incomplete.
-- `failed` when sanitization review found a problem that is still unresolved.
+- `passed` when `artifact_sanitization_status` records `passed` for every retained artifact or evidence path.
+- `pending` when no artifact is `failed` and at least one artifact is `pending` (or sanitization review is incomplete).
+- `failed` when at least one artifact is `failed` (an unresolved redaction or sanitization defect exists).
 
-Both `ready` and `ready-with-accepted-constraints` require `passed`. A `blocked` pack may have any of the three statuses, because another gate can block a pack whose retained evidence passed redaction review. Record the details in the Evidence Manifest. The validator checks the summary but does not inspect attachments or establish that a review actually happened.
+Whenever `artifact_sanitization_status` contains entries, `sanitization_status` must equal their exact rollup (`failed` dominates `pending`, which dominates `passed`); a pack cannot claim `sanitization_status: "passed"` if any artifact is `pending` or `failed`. Both `ready` and `ready-with-accepted-constraints` require `sanitization_status: "passed"` and at least one `passed` artifact entry in `artifact_sanitization_status`. A `blocked` pack may have any of the three statuses, because another gate can block a pack whose retained evidence passed redaction review. Record per-artifact redaction details in `## Evidence Manifest`; the validator enforces schema, rollup, and manifest parity, but does not inspect attachment bytes or establish that a manual review actually happened.
 
 ### Final classification
 
@@ -319,6 +339,13 @@ stakeholder_sign_offs:
     scope: "Release readiness for this candidate"
     evidence_ref: "example-evidence/ready/accessibility.md"
 sanitization_status: "passed"
+artifact_sanitization_status:
+  EV-READY-PACK:
+    status: "passed"
+    redaction: "clean"
+  EV-READY-NVDA-SCREENSHOT:
+    status: "passed"
+    redaction: "redacted"
 ```
 
 #### Ready with accepted constraints
@@ -377,6 +404,13 @@ stakeholder_sign_offs:
     scope: "Release readiness for this candidate with EXAMPLE-C01"
     evidence_ref: "example-evidence/with-constraints/accessibility.md"
 sanitization_status: "passed"
+artifact_sanitization_status:
+  EV-CONSTRAINTS-PACK:
+    status: "passed"
+    redaction: "clean"
+  EV-CONSTRAINTS-APPROVAL:
+    status: "passed"
+    redaction: "clean"
 ```
 
 ## Automated Evidence

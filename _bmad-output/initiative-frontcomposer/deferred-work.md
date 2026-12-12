@@ -5543,7 +5543,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-5-accessibility-and-stakeholder-acceptance-evidence-pack (2026-05-19)"), 2026-08-27
 location: docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:43
 reason: **CR-12-5-Def02 — Per-artifact `sanitization_status` (vs single bundled string) in pack YAML:** Edge Case Hunter EC-23 — the YAML `sanitization_status:` is a single string for the whole pack while the Evidence Manifest tracks per-artifact sanitization. AC26 records redaction per artifact. Pick up when the first external evidence artifact (screenshot/recording) is added. Owner: accessibility-evidence-pack maintainer. Evidence: `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:43,136-143`.
-status: open
+status: done 2026-12-12
+resolution: Added required per-artifact `artifact_sanitization_status` mapping (`status` + `redaction`) to the accessibility evidence pack YAML alongside the derived pack-level `sanitization_status` rollup, updated `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md`, `README.md`, and `manual-log-template.md`, and enforced fail-closed 1:1 `## Evidence Manifest` parity, status/redaction vocabulary, rollup agreement, and strict external/media redaction checks in `eng/validate-accessibility-evidence-pack.mjs` with unit and CLI tests in `tests/eng/validate-accessibility-evidence-pack.test.mjs`.
 
 ### DW-1504: Archived
 

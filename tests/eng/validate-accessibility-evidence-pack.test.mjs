@@ -9,6 +9,7 @@ import {
     CliUsageError,
     defaultPackPath,
     parseCliArgs,
+    parseManifestSanitizationResult,
     resolveGitHead,
     validateEvidencePack,
     validateEvidenceReference,
@@ -38,6 +39,7 @@ stakeholder_sign_offs:
   STAKEHOLDER-RELEASE-OWNER: { role: Release Owner, status: pending, date: null, scope: test, evidence_ref: null }
   STAKEHOLDER-ACCESSIBILITY: { role: Accessibility/Stakeholder, status: pending, date: null, scope: test, evidence_ref: null }
 sanitization_status: "pending"
+artifact_sanitization_status: {}
 `;
 
 function machineReadableMarkdown(body = yaml, marker = '```') {
@@ -231,7 +233,27 @@ test('CLI validates the real pack and fails closed without echoing invalid YAML 
     }
 });
 
-function readyPack({ sha = commit, branchOrTag = 'release/v1.0.0', date = '2026-05-20', scope = 'Release readiness', evidenceRef = 'approvals/signoff.md' } = {}) {
+function formatArtifactSanitizationYaml(entries) {
+    const pairs = Object.entries(entries);
+    if (pairs.length === 0) {
+        return 'artifact_sanitization_status: {}\n';
+    }
+    const lines = ['artifact_sanitization_status:'];
+    for (const [id, entry] of pairs) {
+        lines.push(`  ${id}: { status: "${entry.status}", redaction: "${entry.redaction}" }`);
+    }
+    return `${lines.join('\n')}\n`;
+}
+
+function readyPack({
+    sha = commit,
+    branchOrTag = 'release/v1.0.0',
+    date = '2026-05-20',
+    scope = 'Release readiness',
+    evidenceRef = 'approvals/signoff.md',
+    sanitizationStatus = 'passed',
+    artifactSanitization = { 'EV-SIGNOFF': { status: 'passed', redaction: 'clean' } },
+} = {}) {
     const body = `evidence_pack_version: "fixture-ready.v1"
 owner_story: "test"
 final_classification: "ready"
@@ -254,8 +276,8 @@ stakeholder_sign_offs:
   STAKEHOLDER-QUALITY: { role: Quality/Test, status: signed, date: "${date}", scope: "${scope}", evidence_ref: "${evidenceRef}" }
   STAKEHOLDER-RELEASE-OWNER: { role: Release Owner, status: signed, date: "${date}", scope: "${scope}", evidence_ref: "${evidenceRef}" }
   STAKEHOLDER-ACCESSIBILITY: { role: Accessibility/Stakeholder, status: signed, date: "${date}", scope: "${scope}", evidence_ref: "${evidenceRef}" }
-sanitization_status: "passed"
-`;
+sanitization_status: "${sanitizationStatus}"
+${formatArtifactSanitizationYaml(artifactSanitization)}`;
     return markdown(body, '```', 'ready');
 }
 
@@ -600,14 +622,20 @@ test('accepts trusted immutable GitHub URLs and normalized repo-relative paths i
     const packWithManifest = `${readyPack({
         sha: commit,
         evidenceRef: 'https://github.com/Hexalith/Hexalith.FrontComposer/pull/42#pullrequestreview-123',
+        artifactSanitization: {
+            'EV-1': { status: 'passed', redaction: 'clean' },
+            'EV-2': { status: 'passed', redaction: 'clean' },
+            'EV-3': { status: 'passed', redaction: 'redacted' },
+        },
     })}\n${manifestSection([
-        '| EV-1 | Markdown | Story 12.5 | `docs/accessibility-verification/README.md` | Release Owner | Git SHA | Passed | None |',
-        `| EV-2 | CI Run | GitHub Actions | [Run 12345](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/12345) | Quality | SHA-256 | Passed | None |`,
-        `| EV-3 | Blob | GitHub | https://github.com/Hexalith/Hexalith.FrontComposer/blob/${commit}/docs/accessibility-verification/manual-log-template.md | Release Owner | Git SHA | Passed | None |`,
+        '| EV-1 | Markdown | Story 12.5 | `docs/accessibility-verification/README.md` | Release Owner | Git SHA | Passed (clean): internal docs | None |',
+        `| EV-2 | CI Run | GitHub Actions | [Run 12345](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/12345) | Quality | SHA-256 | Passed (clean): bounded CI summary | None |`,
+        `| EV-3 | Blob | GitHub | https://github.com/Hexalith/Hexalith.FrontComposer/blob/${commit}/docs/accessibility-verification/manual-log-template.md | Release Owner | Git SHA | Passed (redacted): tokens stripped | None |`,
     ])}`;
 
     const validated = validateEvidencePack(packWithManifest);
     assert.equal(validated.evidenceReferences.length, 7);
+    assert.equal(validated.manifestArtifacts.length, 3);
 });
 
 test('rejects untrusted domains, wrong repos, insecure schemes, credentials, mutable refs, query leaks, and path traversal', () => {
@@ -788,8 +816,11 @@ test('enforces repository-relative file existence and rejects missing files, dir
             /symlink resolves outside repository root/u,
         );
 
-        const missingManifestPack = `${markdown()}\n${manifestSection([
-            '| EV-MISSING | Markdown | Audit | `approvals/deleted.md` | Owner | SHA | Passed | None |',
+        const missingManifestYaml = yaml
+            .replace('sanitization_status: "pending"', 'sanitization_status: "passed"')
+            .replace('artifact_sanitization_status: {}', 'artifact_sanitization_status:\n  EV-MISSING: { status: "passed", redaction: "clean" }');
+        const missingManifestPack = `${markdown(missingManifestYaml)}\n${manifestSection([
+            '| EV-MISSING | Markdown | Audit | `approvals/deleted.md` | Owner | SHA | Passed (clean): internal doc | None |',
         ])}`;
         assert.throws(
             () => validateEvidencePack(missingManifestPack, { checkLinks: true, repoRoot: sandbox }),
@@ -967,5 +998,346 @@ test('README and manual log template document trusted-domain, immutability, and 
         assert.match(content, /--check-links/u, `${name} must document --check-links`);
         assert.match(content, /--check-remote-links/u, `${name} must document --check-remote-links`);
         assert.match(content, /link-rot/iu, `${name} must document link-rot verification/remediation`);
+        assert.match(content, /artifact_sanitization_status/u, `${name} must document per-artifact artifact_sanitization_status`);
+        assert.match(content, /pending-redaction/u, `${name} must document pending-redaction vocabulary`);
+    }
+});
+
+function blockedPackWithArtifacts(sanitizationStatus, artifactSanitization, manifestRows) {
+    const body = yaml
+        .replace('sanitization_status: "pending"', `sanitization_status: "${sanitizationStatus}"`)
+        .replace('artifact_sanitization_status: {}\n', formatArtifactSanitizationYaml(artifactSanitization));
+    return manifestRows === null
+        ? markdown(body)
+        : `${markdown(body)}\n${manifestSection(manifestRows)}`;
+}
+
+test('validates per-artifact sanitization_status in the committed pack and across clean, redacted, and external media artifacts', () => {
+    const live = validateEvidencePack(readFileSync(packPath, 'utf8'));
+    assert.deepEqual(
+        live.manifestArtifacts.map(a => ({ id: a.artifactId, status: a.status, redaction: a.redaction })),
+        [
+            { id: 'EV-PACK-2026-05-15', status: 'passed', redaction: 'clean' },
+            { id: 'EV-README-2026-05-15', status: 'passed', redaction: 'clean' },
+            { id: 'EV-TEMPLATE-2026-05-15', status: 'passed', redaction: 'clean' },
+        ],
+    );
+
+    const readyWithMedia = `${readyPack({
+        sha: commit,
+        artifactSanitization: {
+            'EV-DOC-01': { status: 'passed', redaction: 'clean' },
+            'EV-SCHEMA-02': { status: 'passed', redaction: 'not-applicable' },
+            'EV-NVDA-SHOT-03': { status: 'passed', redaction: 'redacted' },
+            'EV-VOICEOVER-REC-04': { status: 'passed', redaction: 'clean' },
+        },
+    })}\n${manifestSection([
+        '| EV-DOC-01 | Repository markdown (internal) | Manual audit | `docs/accessibility-verification/README.md` | Release Owner | Git SHA | Passed manual redaction review; repository-relative paths only | None |',
+        '| EV-SCHEMA-02 | Repository markdown (internal) | Manual audit | `docs/accessibility-verification/manual-log-template.md` | Release Owner | Git SHA | Passed (not-applicable): template without session data | None |',
+        '| EV-NVDA-SHOT-03 | Screenshot (external) | NVDA + Firefox | https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/12345/artifacts/999 | Quality/Test | SHA-256 | Passed (redacted): tenant IDs and local paths masked | None |',
+        '| EV-VOICEOVER-REC-04 | Screen-reader recording | VoiceOver + Safari | `docs/accessibility-verification/voiceover-check.mp4` | Quality/Test | SHA-256 | Passed (clean): synthetic test account only | None |',
+    ])}`;
+    const parsedMedia = validateEvidencePack(readyWithMedia);
+    assert.equal(parsedMedia.manifestArtifacts.length, 4);
+    assert.equal(parsedMedia.manifestArtifacts[2].isSensitiveOrExternal, true);
+    assert.equal(parsedMedia.manifestArtifacts[3].isSensitiveOrExternal, true);
+
+    // Blocked pack with mixed passed + pending artifacts rolls up to pending.
+    assert.doesNotThrow(() => validateEvidencePack(blockedPackWithArtifacts(
+        'pending',
+        {
+            'EV-DOC-01': { status: 'passed', redaction: 'clean' },
+            'EV-SHOT-02': { status: 'pending', redaction: 'pending-redaction' },
+        },
+        [
+            '| EV-DOC-01 | Repository markdown (internal) | Audit | `docs/accessibility-verification/README.md` | Release Owner | Git SHA | Passed (clean): verified | None |',
+            '| EV-SHOT-02 | Screenshot | Manual NVDA | `docs/accessibility-verification/nvda.png` | Quality/Test | SHA-256 | Pending (pending-redaction): awaiting PII masking | None |',
+        ],
+    )));
+
+    // Blocked pack with passed + pending + failed rolls up to failed (failed dominates pending).
+    assert.doesNotThrow(() => validateEvidencePack(blockedPackWithArtifacts(
+        'failed',
+        {
+            'EV-DOC-01': { status: 'passed', redaction: 'clean' },
+            'EV-SHOT-02': { status: 'pending', redaction: 'pending-redaction' },
+            'EV-LOG-03': { status: 'failed', redaction: 'failed' },
+        },
+        [
+            '| EV-DOC-01 | Repository markdown (internal) | Audit | `docs/accessibility-verification/README.md` | Release Owner | Git SHA | Passed (clean): verified | None |',
+            '| EV-SHOT-02 | Screenshot | Manual NVDA | `docs/accessibility-verification/nvda.png` | Quality/Test | SHA-256 | Pending: not redacted yet | None |',
+            '| EV-LOG-03 | Exported log | Manual JAWS | `docs/accessibility-verification/jaws.log` | Quality/Test | SHA-256 | Failed (failed): unredacted tenant token found | None |',
+        ],
+    )));
+});
+
+test('rejects invalid artifact_sanitization_status schemas, duplicate keys, invalid vocabulary, and rollup contradictions', () => {
+    const schemaCases = [
+        [yaml.replace('artifact_sanitization_status: {}\n', ''), /classification\.artifact_sanitization_status is required/u],
+        [yaml.replace('artifact_sanitization_status: {}', 'artifact_sanitization_status: null'), /artifact_sanitization_status must be a mapping/u],
+        [yaml.replace('artifact_sanitization_status: {}', 'artifact_sanitization_status: []'), /artifact_sanitization_status must be a mapping/u],
+        [yaml.replace('artifact_sanitization_status: {}', 'artifact_sanitization_status: "passed"'), /artifact_sanitization_status must be a mapping/u],
+        [yaml.replace('artifact_sanitization_status: {}', 'artifact_sanitization_status:\n  "EV 1": { status: "passed", redaction: "clean" }'), /must be a valid artifact id/u],
+        [yaml.replace('artifact_sanitization_status: {}', 'artifact_sanitization_status:\n  "EV/1": { status: "passed", redaction: "clean" }'), /must be a valid artifact id/u],
+        [yaml.replace('artifact_sanitization_status: {}', 'artifact_sanitization_status:\n  [EV-1]: { status: "passed", redaction: "clean" }'), /YAML mapping keys must be strings/u],
+        [yaml.replace('sanitization_status: "pending"', 'sanitization_status: "passed"')
+            .replace('artifact_sanitization_status: {}', 'artifact_sanitization_status:\n  EV-1: { status: "passed", redaction: "clean" }\n  EV-1: { status: "passed", redaction: "clean" }'), /duplicate mapping key/u],
+        [yaml.replace('sanitization_status: "pending"', 'sanitization_status: "passed"')
+            .replace('artifact_sanitization_status: {}', 'artifact_sanitization_status:\n  EV-1: { status: "passed", redaction: "clean" }\n  ev-1: { status: "passed", redaction: "clean" }'), /case-colliding duplicate artifact ids/u],
+        [yaml.replace('artifact_sanitization_status: {}', 'artifact_sanitization_status:\n  EV-1: "passed"'), /artifact_sanitization_status\.EV-1 must be a mapping/u],
+        [yaml.replace('artifact_sanitization_status: {}', 'artifact_sanitization_status:\n  EV-1: { status: "passed" }'), /artifact_sanitization_status\.EV-1\.redaction is required/u],
+        [yaml.replace('artifact_sanitization_status: {}', 'artifact_sanitization_status:\n  EV-1: { status: "passed", redaction: "clean", extra: true }'), /artifact_sanitization_status\.EV-1 has unexpected keys/u],
+        [yaml.replace('artifact_sanitization_status: {}', 'artifact_sanitization_status:\n  EV-1: { status: "approved", redaction: "clean" }'), /artifact_sanitization_status\.EV-1\.status must be one of/u],
+        [yaml.replace('artifact_sanitization_status: {}', 'artifact_sanitization_status:\n  EV-1: { status: "passed", redaction: "approved" }'), /artifact_sanitization_status\.EV-1\.redaction must be one of/u],
+        [yaml.replace('artifact_sanitization_status: {}', 'artifact_sanitization_status:\n  EV-1: { status: "passed", redaction: "pending-redaction" }'), /incompatible with artifact_sanitization_status\.EV-1\.status/u],
+        [yaml.replace('artifact_sanitization_status: {}', 'artifact_sanitization_status:\n  EV-1: { status: "passed", redaction: "failed" }'), /incompatible with artifact_sanitization_status\.EV-1\.status/u],
+        [yaml.replace('artifact_sanitization_status: {}', 'artifact_sanitization_status:\n  EV-1: { status: "pending", redaction: "clean" }'), /incompatible with artifact_sanitization_status\.EV-1\.status/u],
+        [yaml.replace('artifact_sanitization_status: {}', 'artifact_sanitization_status:\n  EV-1: { status: "pending", redaction: "not-applicable" }'), /incompatible with artifact_sanitization_status\.EV-1\.status/u],
+        [yaml.replace('artifact_sanitization_status: {}', 'artifact_sanitization_status:\n  EV-1: { status: "failed", redaction: "clean" }'), /incompatible with artifact_sanitization_status\.EV-1\.status/u],
+    ];
+    for (const [body, pattern] of schemaCases) {
+        assert.throws(() => validateEvidencePack(markdown(body)), pattern);
+    }
+
+    // Non-blocked pack cannot have empty artifact_sanitization_status.
+    assert.throws(
+        () => validateEvidencePack(readyPack({ sha: commit, artifactSanitization: {} })),
+        /non-blocked classification requires at least one entry in artifact_sanitization_status/u,
+    );
+
+    // Pack-level summary contradictions fail closed on both ready and blocked packs.
+    assert.throws(
+        () => validateEvidencePack(readyPack({
+            sha: commit,
+            sanitizationStatus: 'passed',
+            artifactSanitization: {
+                'EV-1': { status: 'passed', redaction: 'clean' },
+                'EV-2': { status: 'pending', redaction: 'pending-redaction' },
+            },
+        })),
+        /sanitization_status \("passed"\) contradicts artifact_sanitization_status: expected "pending" \(pending artifact\(s\): EV-2\)/u,
+    );
+    assert.throws(
+        () => validateEvidencePack(blockedPackWithArtifacts('passed', {
+            'EV-1': { status: 'passed', redaction: 'clean' },
+            'EV-2': { status: 'failed', redaction: 'failed' },
+        }, null)),
+        /sanitization_status \("passed"\) contradicts artifact_sanitization_status: expected "failed" \(failed artifact\(s\): EV-2\)/u,
+    );
+    assert.throws(
+        () => validateEvidencePack(blockedPackWithArtifacts('pending', {
+            'EV-1': { status: 'pending', redaction: 'pending-redaction' },
+            'EV-2': { status: 'failed', redaction: 'failed' },
+        }, null)),
+        /sanitization_status \("pending"\) contradicts artifact_sanitization_status: expected "failed" \(failed artifact\(s\): EV-2\)/u,
+    );
+    assert.throws(
+        () => validateEvidencePack(blockedPackWithArtifacts('pending', {
+            'EV-1': { status: 'passed', redaction: 'clean' },
+        }, null)),
+        /sanitization_status \("pending"\) contradicts artifact_sanitization_status: expected "passed" \(all 1 artifact\(s\) are passed\)/u,
+    );
+});
+
+test('enforces strict 1:1 parity, manifest sanitization agreement, and external/media redaction rules fail-closed', () => {
+    // Missing YAML entry for manifest artifact.
+    assert.throws(
+        () => validateEvidencePack(blockedPackWithArtifacts(
+            'passed',
+            { 'EV-1': { status: 'passed', redaction: 'clean' } },
+            [
+                '| EV-1 | Repository markdown (internal) | Audit | `docs/accessibility-verification/README.md` | Release Owner | Git SHA | Passed (clean): verified | None |',
+                '| EV-2 | Repository markdown (internal) | Audit | `docs/accessibility-verification/manual-log-template.md` | Release Owner | Git SHA | Passed (clean): verified | None |',
+            ],
+        )),
+        /artifact_sanitization_status is missing entry for Evidence Manifest artifact "EV-2"/u,
+    );
+
+    // Extra / phantom YAML entry not present in Evidence Manifest.
+    assert.throws(
+        () => validateEvidencePack(blockedPackWithArtifacts(
+            'passed',
+            {
+                'EV-1': { status: 'passed', redaction: 'clean' },
+                'EV-PHANTOM': { status: 'passed', redaction: 'clean' },
+            },
+            [
+                '| EV-1 | Repository markdown (internal) | Audit | `docs/accessibility-verification/README.md` | Release Owner | Git SHA | Passed (clean): verified | None |',
+            ],
+        )),
+        /artifact_sanitization_status contains unknown artifact "EV-PHANTOM" not listed in ## Evidence Manifest/u,
+    );
+
+    // Duplicate Artifact id in Evidence Manifest (exact and case-insensitive).
+    assert.throws(
+        () => validateEvidencePack(blockedPackWithArtifacts(
+            'passed',
+            { 'EV-1': { status: 'passed', redaction: 'clean' } },
+            [
+                '| EV-1 | Repository markdown (internal) | Audit | `docs/accessibility-verification/README.md` | Release Owner | Git SHA | Passed (clean): verified | None |',
+                '| ev-1 | Repository markdown (internal) | Audit | `docs/accessibility-verification/manual-log-template.md` | Release Owner | Git SHA | Passed (clean): verified | None |',
+            ],
+        )),
+        /Evidence Manifest contains duplicate Artifact id "ev-1"/u,
+    );
+
+    // YAML vs Evidence Manifest status mismatch.
+    assert.throws(
+        () => validateEvidencePack(blockedPackWithArtifacts(
+            'passed',
+            { 'EV-1': { status: 'passed', redaction: 'clean' } },
+            [
+                '| EV-1 | Repository markdown (internal) | Audit | `docs/accessibility-verification/README.md` | Release Owner | Git SHA | Pending (pending-redaction): awaiting review | None |',
+            ],
+        )),
+        /sanitization status mismatch for artifact "EV-1": YAML artifact_sanitization_status has "passed" but Evidence Manifest has "pending"/u,
+    );
+
+    // YAML vs Evidence Manifest redaction mismatch (parenthetical and unparenthesized prose).
+    assert.throws(
+        () => validateEvidencePack(blockedPackWithArtifacts(
+            'passed',
+            { 'EV-1': { status: 'passed', redaction: 'clean' } },
+            [
+                '| EV-1 | Repository markdown (internal) | Audit | `docs/accessibility-verification/README.md` | Release Owner | Git SHA | Passed (redacted): tokens stripped | None |',
+            ],
+        )),
+        /redaction status mismatch for artifact "EV-1": YAML artifact_sanitization_status has "clean" but Evidence Manifest has "redacted"/u,
+    );
+    assert.throws(
+        () => validateEvidencePack(blockedPackWithArtifacts(
+            'passed',
+            { 'EV-1': { status: 'passed', redaction: 'clean' } },
+            [
+                '| EV-1 | Repository markdown (internal) | Audit | `docs/accessibility-verification/README.md` | Release Owner | Git SHA | Passed: redacted tenant IDs | None |',
+            ],
+        )),
+        /redaction status mismatch for artifact "EV-1": YAML artifact_sanitization_status has "clean" but Evidence Manifest has "redacted"/u,
+    );
+
+    // External/media/log artifacts cannot claim redaction: "not-applicable".
+    const forbiddenNotApplicableRows = [
+        '| EV-MEDIA | Screenshot | NVDA | `docs/accessibility-verification/README.md` | Quality | SHA | Passed (not-applicable): skipped | None |',
+        '| EV-MEDIA | Artifact | NVDA | `docs/accessibility-verification/capture.png` | Quality | SHA | Passed (not-applicable): skipped | None |',
+        '| EV-MEDIA | Artifact | NVDA | `docs/accessibility-verification/capture%2epng` | Quality | SHA | Passed (not-applicable): skipped | None |',
+        '| EV-MEDIA | Recording | VoiceOver | `docs/accessibility-verification/demo.mp4` | Quality | SHA | Passed (not-applicable): skipped | None |',
+        '| EV-MEDIA | CI Run | GitHub | https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/12345 | Quality | SHA | Passed (not-applicable): skipped | None |',
+    ];
+    for (const row of forbiddenNotApplicableRows) {
+        assert.throws(
+            () => validateEvidencePack(blockedPackWithArtifacts(
+                'passed',
+                { 'EV-MEDIA': { status: 'passed', redaction: 'not-applicable' } },
+                [row],
+            )),
+            /cannot be "not-applicable" for external, media, or log artifact "EV-MEDIA"/u,
+        );
+    }
+
+    // External/media/log artifacts require explicit redaction qualifier ("clean" or "redacted") in manifest when passed.
+    assert.throws(
+        () => validateEvidencePack(blockedPackWithArtifacts(
+            'passed',
+            { 'EV-SHOT': { status: 'passed', redaction: 'redacted' } },
+            [
+                '| EV-SHOT | Screenshot (external) | NVDA | https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/12345/artifacts/99 | Quality | SHA | Passed | None |',
+            ],
+        )),
+        /must explicitly record redaction status \("clean" or "redacted"\) for external, media, or log artifacts/u,
+    );
+
+    // Raw HTML in Artifact id or Sanitization result fails closed (including HTML appended after a comment).
+    assert.throws(
+        () => validateEvidencePack(blockedPackWithArtifacts(
+            'passed',
+            { 'EV-1': { status: 'passed', redaction: 'clean' } },
+            [
+                '| EV-1 | Repository markdown (internal) | Audit | `docs/accessibility-verification/README.md` | Release Owner | Git SHA | <!-- note --><b>Passed (clean)</b> | None |',
+            ],
+        )),
+        /must not contain raw HTML/u,
+    );
+
+    // Missing Sanitization result column or empty manifest fails closed.
+    assert.throws(
+        () => validateEvidencePack(`${markdown()}\n## Evidence Manifest\n\n| Artifact id | Path or immutable ref |\n| --- | --- |\n| EV-1 | \`docs/accessibility-verification/README.md\` |\n`),
+        /must include exactly one "Sanitization result" column/u,
+    );
+    assert.throws(
+        () => validateEvidencePack(`${blockedPackWithArtifacts('passed', { 'EV-1': { status: 'passed', redaction: 'clean' } }, null)}\n## Evidence Manifest\n\nNo table yet.\n`),
+        /must contain a manifest table matching artifact_sanitization_status/u,
+    );
+    assert.throws(
+        () => validateEvidencePack(blockedPackWithArtifacts('passed', {}, [])),
+        /must list at least one artifact when sanitization_status is "passed"/u,
+    );
+});
+
+test('parseManifestSanitizationResult parses canonical statuses and rejects ambiguous or contradictory text fail-closed', () => {
+    assert.deepEqual(
+        parseManifestSanitizationResult('Passed (clean): manual redaction review; repository-relative paths only'),
+        { status: 'passed', redaction: 'clean', text: 'Passed (clean): manual redaction review; repository-relative paths only' },
+    );
+    assert.deepEqual(
+        parseManifestSanitizationResult('Passed (redacted): tenant IDs masked; verified clean'),
+        { status: 'passed', redaction: 'redacted', text: 'Passed (redacted): tenant IDs masked; verified clean' },
+    );
+    assert.deepEqual(
+        parseManifestSanitizationResult('Passed manual redaction review; repository-relative paths only'),
+        { status: 'passed', redaction: null, text: 'Passed manual redaction review; repository-relative paths only' },
+    );
+    assert.deepEqual(
+        parseManifestSanitizationResult('Pending: not redacted yet'),
+        { status: 'pending', redaction: null, text: 'Pending: not redacted yet' },
+    );
+    assert.deepEqual(
+        parseManifestSanitizationResult('Pending (pending-redaction): queued'),
+        { status: 'pending', redaction: 'pending-redaction', text: 'Pending (pending-redaction): queued' },
+    );
+    assert.deepEqual(
+        parseManifestSanitizationResult('Failed (failed): leaked local path'),
+        { status: 'failed', redaction: 'failed', text: 'Failed (failed): leaked local path' },
+    );
+
+    for (const [bad, pattern] of [
+        ['', /non-empty sanitization result/u],
+        ['Approved', /must begin with a canonical sanitization status/u],
+        ['Clean', /must begin with a canonical sanitization status/u],
+        ['Passed-ish', /must begin with a canonical sanitization status/u],
+        ['Passed (approved)', /unrecognized redaction qualifier/u],
+        ['Passed (pending-redaction)', /incompatible with status "passed"/u],
+        ['Pending (clean)', /incompatible with status "pending"/u],
+        ['Failed (redacted)', /incompatible with status "failed"/u],
+        ['Passed; unredacted screenshot', /contradictory status or redaction text/u],
+        ['Passed; pending follow-up', /contradictory status or redaction text/u],
+        ['Passed (clean): not-applicable', /contradictory "not-applicable" text/u],
+        ['Passed (not-applicable): redacted tokens', /contradictory "redacted" text/u],
+        ['Pending: passed review', /contradictory status or redaction text/u],
+        ['Failed: verified clean', /contradictory status or redaction text/u],
+    ]) {
+        assert.throws(() => parseManifestSanitizationResult(bad), pattern, `expected rejection for "${bad}"`);
+    }
+});
+
+test('CLI fails closed on per-artifact sanitization drift and accepts live pack with --check-links', () => {
+    const live = spawnSync(process.execPath, [cli, '--check-links'], { encoding: 'utf8' });
+    assert.equal(live.status, 0, live.stderr);
+    assert.match(live.stdout, /link-rot checks are valid/u);
+
+    const directory = mkdtempSync(join(tmpdir(), 'frontcomposer-a11y-sanitization-'));
+    try {
+        const driftPath = join(directory, 'drift.md');
+        writeFileSync(driftPath, blockedPackWithArtifacts(
+            'passed',
+            { 'EV-1': { status: 'passed', redaction: 'clean' } },
+            [
+                '| EV-1 | Screenshot | NVDA | https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/12345/artifacts/1 | Quality | SHA | Pending (pending-redaction): unmasked | None |',
+            ],
+        ));
+        const drifted = spawnSync(process.execPath, [cli, driftPath], { encoding: 'utf8' });
+        assert.equal(drifted.status, 1);
+        assert.match(drifted.stderr, /sanitization status mismatch for artifact "EV-1"/u);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
     }
 });

@@ -40,7 +40,7 @@ Use this matrix to identify which fields are required for the canonical status s
 - Target release or non-planning rationale (required for `post-v1 roadmap`):
 - Reviewer or sign-off owner:
 - Approval references (list one per required approver; for `completed` the reviewer/sign-off owner; for `accepted v1 constraint` the four canonical roles Product, Quality/Test, Accessibility/Stakeholder, and Release Owner):
-- Sanitization status:
+- Sanitization status (record per-artifact `status`: `passed` / `pending` / `failed` and `redaction`: `clean` / `redacted` / `pending-redaction` / `failed` / `not-applicable`, mirrored in both `## Evidence Manifest` as e.g. `Passed (clean): ...` or `Passed (redacted): ...` and the pack YAML `artifact_sanitization_status` mapping; external links, screenshots, recordings, traces, and logs cannot use `not-applicable` and require an explicit `clean` or `redacted` verification before `passed` — see [Machine-readable sanitization status](./README.md#machine-readable-sanitization-status)):
 - Evidence attachment paths or links (must be a normalized repository-relative file path or an immutable `https://github.com/Hexalith/Hexalith.FrontComposer/...` URL; see [Trusted Evidence References and Link-Rot Policy](#trusted-evidence-references-and-link-rot-policy)):
 
 ## Date and environment
@@ -102,4 +102,4 @@ Record observed announcement quality, keyboard reachability, focus visibility, a
 
 If the gate was not exercised, do not leave the row blank and do not mark pass. Classify it as `not performed`, `blocked`, `accepted v1 constraint`, or `post-v1 roadmap` with the per-status required fields filled in.
 
-Do not include raw screen-reader transcripts, personal data, tenant/user values, secrets, local absolute paths, cookies, full DOM dumps, command payloads, or unbounded logs.
+Do not include raw screen-reader transcripts, personal data, tenant/user values, secrets, local absolute paths, cookies, full DOM dumps, command payloads, or unbounded logs. Every retained artifact listed in `## Evidence Manifest` must have a matching per-artifact entry in the pack YAML `artifact_sanitization_status` mapping whose `status` and `redaction` values agree with the manifest `Sanitization result` column and roll up to `sanitization_status` (see [`README.md`](./README.md#machine-readable-sanitization-status)).
