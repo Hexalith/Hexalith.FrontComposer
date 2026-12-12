@@ -4613,5 +4613,574 @@ class SbomEvidenceCapTests(unittest.TestCase):
                     self.assertIn("sbom checksum evidence is required", diag_text)
 
 
+class ReleaseDefinitionAllowlistDriftGuardTests(unittest.TestCase):
+    """DW-1461: fail-closed completeness and hygiene guard for RELEASE_DEFINITION_FILES."""
+
+    @staticmethod
+    def _seed_synthetic_repo(
+        root: pathlib.Path,
+        *,
+        release_yml: str | None = None,
+        release_publish_yml: str | None = None,
+        releaserc: dict[str, object] | None = None,
+        prepublish_py: str | None = None,
+        plan_mjs: str | None = None,
+        release_evidence_py: str | None = None,
+    ) -> tuple[tuple[str, ...], list[str]]:
+        files = {
+            ".github/workflows/release.yml": release_yml or (
+                "name: Release\n"
+                "jobs:\n"
+                "  prepare:\n"
+                "    steps:\n"
+                "      - run: |\n"
+                "          node eng/semantic-release-plan.mjs\n"
+                "          python3 eng/release_prepublish.py prepare --version 1.0.0\n"
+                "  release:\n"
+                "    uses: ./.github/workflows/release-publish.yml\n"
+            ),
+            ".github/workflows/release-publish.yml": release_publish_yml or (
+                "name: Publish\n"
+                "jobs:\n"
+                "  publish:\n"
+                "    steps:\n"
+                "      - run: npx semantic-release\n"
+            ),
+            ".releaserc.json": json.dumps(
+                releaserc or {
+                    "plugins": [
+                        [
+                            "@semantic-release/exec",
+                            {
+                                "prepareCmd": "python3 eng/release_prepublish.py verify-prepared",
+                            },
+                        ],
+                    ],
+                },
+                indent=2,
+            ) + "\n",
+            "eng/release_prepublish.py": prepublish_py or (
+                '"""Minimal synthetic prepublish orchestrator."""\n'
+                "import pathlib\n"
+                "HELPER = 'eng/release_evidence.py'\n"
+            ),
+            "eng/semantic-release-plan.mjs": plan_mjs or (
+                'import { join } from "node:path";\n'
+                "export const plan = join('a', 'b');\n"
+            ),
+            "eng/release_evidence.py": release_evidence_py or (
+                '"""Minimal synthetic release evidence helper."""\n'
+                '__version__ = "1.0.0"\n'
+            ),
+        }
+        for rel, content in files.items():
+            target = root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+
+        entry_points = (
+            ".github/workflows/release.yml",
+            ".github/workflows/release-publish.yml",
+            ".releaserc.json",
+        )
+        allowlist = [
+            ".github/workflows/release.yml",
+            ".github/workflows/release-publish.yml",
+            ".releaserc.json",
+            "eng/release_prepublish.py",
+            "eng/semantic-release-plan.mjs",
+        ]
+        return entry_points, allowlist
+
+    def test_live_release_definition_allowlist_is_complete_normalized_tracked_and_unique(self) -> None:
+        report = HELPER.audit_release_definition_files(
+            REPOSITORY_ROOT,
+            definition_files=HELPER.RELEASE_DEFINITION_FILES,
+            fallback_files=HELPER.FALLBACK_INVALIDATION_FILES,
+            entry_points=HELPER.RELEASE_DEFINITION_ENTRYPOINTS,
+            exclusions=HELPER.RELEASE_DEFINITION_EXCLUSIONS,
+            verify_git_tracked=True,
+        )
+        self.assertTrue(report["ok"], report["diagnostics"])
+        self.assertEqual([], report["missing_from_allowlist"])
+        self.assertEqual([], report["diagnostics"])
+
+        # Key transitive release-critical files must be explicitly protected.
+        for expected in (
+            ".github/workflows/ci.yml",
+            ".github/workflows/quality.yml",
+            ".github/workflows/release.yml",
+            ".github/workflows/release-publish.yml",
+            ".github/workflows/release-evidence.yml",
+            ".config/dotnet-tools.json",
+            ".gitmodules",
+            ".releaserc.json",
+            "global.json",
+            "Hexalith.FrontComposer.slnx",
+            "nuget.config",
+            "eng/llm_benchmark.py",
+            "eng/release_compatibility.py",
+            "eng/release_contract.py",
+            "eng/release_disposition.py",
+            "eng/release_prepublish.py",
+            "eng/verify-candidate-packages.cs",
+            "eng/workflow_source_closure.py",
+            "scripts/pack-release-packages.py",
+            "scripts/validate-nuget-packages.py",
+            "scripts/validate-consumer-package-references.py",
+            "docs/diagnostics/compatibility-suppressions.json",
+            "docs/skills/frontcomposer/benchmark-prompts/v1/prompt-set.json",
+            "tools/release-packages.json",
+            "Directory.Build.props",
+            "Directory.Build.targets",
+            "Directory.Packages.props",
+            "references/Hexalith.Builds/Props/Directory.Packages.props",
+            "deps.nuget.props",
+        ):
+            self.assertIn(expected, HELPER.RELEASE_DEFINITION_FILES)
+
+        # Self-version-sealed helper is explicitly accounted for outside both allowlists.
+        self.assertIn("eng/release_evidence.py", HELPER.RELEASE_DEFINITION_EXCLUSIONS)
+        self.assertNotIn("eng/release_evidence.py", HELPER.RELEASE_DEFINITION_FILES)
+        self.assertNotIn("eng/release_evidence.py", HELPER.FALLBACK_INVALIDATION_FILES)
+
+        # Fallback invalidation stays in exact parity with release definitions minus package catalogs.
+        self.assertIn(".github/workflows/release-publish.yml", HELPER.FALLBACK_INVALIDATION_FILES)
+        self.assertEqual(
+            set(HELPER.RELEASE_DEFINITION_FILES) - set(HELPER.FALLBACK_EXCLUDED_PACKAGE_CATALOG_FILES),
+            set(HELPER.FALLBACK_INVALIDATION_FILES),
+        )
+        self.assertEqual(len(HELPER.RELEASE_DEFINITION_FILES), len(set(HELPER.RELEASE_DEFINITION_FILES)))
+        self.assertEqual(len(HELPER.FALLBACK_INVALIDATION_FILES), len(set(HELPER.FALLBACK_INVALIDATION_FILES)))
+
+        # Exclusions must remain narrow exact paths with rationales (never wildcards).
+        for excluded_path, rationale in HELPER.RELEASE_DEFINITION_EXCLUSIONS.items():
+            self.assertFalse(any(ch in excluded_path for ch in "*?["), excluded_path)
+            self.assertTrue(rationale.strip(), excluded_path)
+
+    def test_drift_guard_fails_closed_when_synthetic_workflow_or_releaserc_adds_unlisted_file(self) -> None:
+        base_exclusions = {"eng/release_evidence.py": "Self-version-sealed helper."}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            entry_points, allowlist = self._seed_synthetic_repo(root)
+            baseline = HELPER.audit_release_definition_files(
+                root,
+                definition_files=allowlist,
+                fallback_files=allowlist,
+                entry_points=entry_points,
+                exclusions=base_exclusions,
+                verify_git_tracked=False,
+            )
+            self.assertTrue(baseline["ok"], baseline["diagnostics"])
+
+        cases = (
+            (
+                "workflow-new-helper",
+                {"eng/new_helper.py": "print('helper')\n"},
+                {
+                    "release_yml": (
+                        "name: Release\n"
+                        "jobs:\n"
+                        "  prepare:\n"
+                        "    steps:\n"
+                        "      - run: |\n"
+                        "          node eng/semantic-release-plan.mjs\n"
+                        "          python3 eng/release_prepublish.py prepare --version 1.0.0\n"
+                        "          python3 eng/new_helper.py --check\n"
+                        "  release:\n"
+                        "    uses: ./.github/workflows/release-publish.yml\n"
+                    ),
+                },
+                "eng/new_helper.py",
+            ),
+            (
+                "workflow-new-manifest",
+                {"tools/new_manifest.json": '{"items": []}\n'},
+                {
+                    "release_yml": (
+                        "name: Release\n"
+                        "jobs:\n"
+                        "  prepare:\n"
+                        "    steps:\n"
+                        "      - run: |\n"
+                        "          node eng/semantic-release-plan.mjs\n"
+                        "          python3 eng/release_prepublish.py --manifest tools/new_manifest.json\n"
+                        "  release:\n"
+                        "    uses: ./.github/workflows/release-publish.yml\n"
+                    ),
+                },
+                "tools/new_manifest.json",
+            ),
+            (
+                "releaserc-new-script",
+                {"scripts/new_publisher.py": "print('publish')\n"},
+                {
+                    "releaserc": {
+                        "plugins": [
+                            [
+                                "@semantic-release/exec",
+                                {
+                                    "prepareCmd": "python3 eng/release_prepublish.py verify-prepared",
+                                    "publishCmd": "python3 scripts/new_publisher.py",
+                                },
+                            ],
+                        ],
+                    },
+                },
+                "scripts/new_publisher.py",
+            ),
+        )
+        for label, extra_files, seed_kwargs, expected_missing in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                entry_points, allowlist = self._seed_synthetic_repo(root, **seed_kwargs)
+                for rel, content in extra_files.items():
+                    target = root / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(content, encoding="utf-8")
+
+                report = HELPER.audit_release_definition_files(
+                    root,
+                    definition_files=allowlist,
+                    fallback_files=allowlist,
+                    entry_points=entry_points,
+                    exclusions=base_exclusions,
+                    verify_git_tracked=False,
+                )
+                self.assertFalse(report["ok"])
+                self.assertIn(expected_missing, report["missing_from_allowlist"])
+                self.assertTrue(
+                    any(expected_missing in item for item in report["diagnostics"]),
+                    report["diagnostics"],
+                )
+
+    def test_drift_guard_fails_closed_when_synthetic_script_adds_unlisted_import_or_path_join(self) -> None:
+        base_exclusions = {"eng/release_evidence.py": "Self-version-sealed helper."}
+        cases = (
+            (
+                "direct-local-import",
+                {"eng/new_dep.py": "VALUE = 1\n"},
+                {"prepublish_py": "import new_dep\nHELPER = 'eng/release_evidence.py'\n"},
+                {"eng/new_dep.py"},
+            ),
+            (
+                "relative-ast-imports",
+                {"eng/rel_dep.py": "A = 1\n", "eng/sub_dep.py": "def run(): pass\n"},
+                {
+                    "prepublish_py": (
+                        "from . import rel_dep\n"
+                        "from .sub_dep import run\n"
+                        "HELPER = 'eng/release_evidence.py'\n"
+                    ),
+                },
+                {"eng/rel_dep.py", "eng/sub_dep.py"},
+            ),
+            (
+                "dynamic-importlib-import",
+                {"eng/dyn_dep.py": "DYN = True\n", "eng/rel_dyn.py": "REL = True\n"},
+                {
+                    "prepublish_py": (
+                        "import importlib\n"
+                        "mod = importlib.import_module('dyn_dep')\n"
+                        "rel = importlib.import_module('.rel_dyn', package='eng')\n"
+                        "HELPER = 'eng/release_evidence.py'\n"
+                    ),
+                },
+                {"eng/dyn_dep.py", "eng/rel_dyn.py"},
+            ),
+            (
+                "pathlib-and-os-path-join",
+                {
+                    "tools/new_manifest.json": "{}\n",
+                    "eng/joined_helper.py": "X = 1\n",
+                },
+                {
+                    "prepublish_py": (
+                        "import os\n"
+                        "import pathlib\n"
+                        "REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]\n"
+                        "TOOLS_DIR = pathlib.Path('tools')\n"
+                        "MANIFEST = TOOLS_DIR / 'new_manifest.json'\n"
+                        "JOINED = os.path.join(REPO_ROOT, 'eng', 'joined_helper.py')\n"
+                        "HELPER = 'eng/release_evidence.py'\n"
+                    ),
+                },
+                {"tools/new_manifest.json", "eng/joined_helper.py"},
+            ),
+            (
+                "release-evidence-self-helper-adds-local-import",
+                {"eng/unlisted_helper_dep.py": "OK = True\n"},
+                {
+                    "release_evidence_py": (
+                        "import unlisted_helper_dep\n"
+                        '__version__ = "1.0.0"\n'
+                    ),
+                },
+                {"eng/unlisted_helper_dep.py"},
+            ),
+            (
+                "mjs-local-relative-import",
+                {"eng/new_js_dep.mjs": "export const value = 1;\n"},
+                {
+                    "plan_mjs": (
+                        'import { value } from "./new_js_dep.mjs";\n'
+                        "export const out = value;\n"
+                    ),
+                },
+                {"eng/new_js_dep.mjs"},
+            ),
+        )
+        for label, extra_files, seed_kwargs, expected_missing in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                entry_points, allowlist = self._seed_synthetic_repo(root, **seed_kwargs)
+                for rel, content in extra_files.items():
+                    target = root / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(content, encoding="utf-8")
+
+                report = HELPER.audit_release_definition_files(
+                    root,
+                    definition_files=allowlist,
+                    fallback_files=allowlist,
+                    entry_points=entry_points,
+                    exclusions=base_exclusions,
+                    verify_git_tracked=False,
+                )
+                self.assertFalse(report["ok"], label)
+                self.assertTrue(
+                    expected_missing.issubset(set(report["missing_from_allowlist"])),
+                    (label, report["missing_from_allowlist"]),
+                )
+
+    def test_drift_guard_ignores_comments_and_docstrings_without_false_positives(self) -> None:
+        base_exclusions = {"eng/release_evidence.py": "Self-version-sealed helper."}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            entry_points, allowlist = self._seed_synthetic_repo(
+                root,
+                release_yml=(
+                    "name: Release\n"
+                    "# python3 eng/commented_workflow_helper.py\n"
+                    "jobs:\n"
+                    "  prepare:\n"
+                    "    steps:\n"
+                    "      - name: Verify owner's config # python3 eng/commented_after_apostrophe.py\n"
+                    "        run: |\n"
+                    "          # python3 eng/commented_shell_helper.py\n"
+                    "          node eng/semantic-release-plan.mjs # tools/commented_manifest.json\n"
+                    "          python3 eng/release_prepublish.py prepare --version 1.0.0\n"
+                    "  release:\n"
+                    "    uses: ./.github/workflows/release-publish.yml\n"
+                ),
+                prepublish_py=(
+                    '"""Example invocation: python3 eng/docstring_only.py"""\n'
+                    "# import commented_py_dep\n"
+                    "def run():\n"
+                    '    """Also mentions tools/commented_manifest.json in a docstring."""\n'
+                    "    return 'eng/release_evidence.py'\n"
+                ),
+                plan_mjs=(
+                    '// import { x } from "./commented_js_dep.mjs";\n'
+                    '/* import { y } from "./block_comment_js_dep.mjs"; */\n'
+                    'import { join } from "node:path";\n'
+                    "export const plan = join('a', 'b');\n"
+                ),
+            )
+            for decoy in (
+                "eng/commented_workflow_helper.py",
+                "eng/commented_after_apostrophe.py",
+                "eng/commented_shell_helper.py",
+                "eng/docstring_only.py",
+                "eng/commented_py_dep.py",
+                "tools/commented_manifest.json",
+                "eng/commented_js_dep.mjs",
+                "eng/block_comment_js_dep.mjs",
+            ):
+                target = root / decoy
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("# decoy\n", encoding="utf-8")
+
+            report = HELPER.audit_release_definition_files(
+                root,
+                definition_files=allowlist,
+                fallback_files=allowlist,
+                entry_points=entry_points,
+                exclusions=base_exclusions,
+                verify_git_tracked=False,
+            )
+            self.assertTrue(report["ok"], report["diagnostics"])
+            self.assertEqual([], report["missing_from_allowlist"])
+
+    def test_drift_guard_fails_closed_on_hygiene_tracking_wildcard_and_fallback_violations(self) -> None:
+        base_exclusions = {"eng/release_evidence.py": "Self-version-sealed helper."}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            entry_points, allowlist = self._seed_synthetic_repo(root)
+
+            # 1. Missing entry on disk.
+            missing_report = HELPER.audit_release_definition_files(
+                root,
+                definition_files=[*allowlist, "eng/nonexistent_file.py"],
+                fallback_files=None,
+                entry_points=entry_points,
+                exclusions=base_exclusions,
+                verify_git_tracked=False,
+            )
+            self.assertFalse(missing_report["ok"])
+            self.assertTrue(
+                any("missing on disk: eng/nonexistent_file.py" in d for d in missing_report["diagnostics"]),
+                missing_report["diagnostics"],
+            )
+
+            # 2. Duplicate entry.
+            dup_report = HELPER.audit_release_definition_files(
+                root,
+                definition_files=[*allowlist, "eng/release_prepublish.py"],
+                fallback_files=None,
+                entry_points=entry_points,
+                exclusions=base_exclusions,
+                verify_git_tracked=False,
+            )
+            self.assertFalse(dup_report["ok"])
+            self.assertTrue(
+                any("duplicate RELEASE_DEFINITION_FILES entry: eng/release_prepublish.py" in d for d in dup_report["diagnostics"]),
+                dup_report["diagnostics"],
+            )
+
+            # 3. Non-normalized / Windows backslash path.
+            for bad_path in ("eng\\release_prepublish.py", "./eng/release_prepublish.py"):
+                with self.subTest(bad_path=bad_path):
+                    bad_report = HELPER.audit_release_definition_files(
+                        root,
+                        definition_files=[*allowlist, bad_path],
+                        fallback_files=None,
+                        entry_points=entry_points,
+                        exclusions=base_exclusions,
+                        verify_git_tracked=False,
+                    )
+                    self.assertFalse(bad_report["ok"])
+                    self.assertTrue(
+                        any("not a normalized forward-slash relative path" in d for d in bad_report["diagnostics"]),
+                        bad_report["diagnostics"],
+                    )
+
+            # 4. Symlink entry.
+            link = root / "eng/link_file.py"
+            link.symlink_to(root / "eng/release_prepublish.py")
+            symlink_report = HELPER.audit_release_definition_files(
+                root,
+                definition_files=[*allowlist, "eng/link_file.py"],
+                fallback_files=None,
+                entry_points=entry_points,
+                exclusions=base_exclusions,
+                verify_git_tracked=False,
+            )
+            self.assertFalse(symlink_report["ok"])
+            self.assertTrue(
+                any("not a symlink: eng/link_file.py" in d for d in symlink_report["diagnostics"]),
+                symlink_report["diagnostics"],
+            )
+            link.unlink()
+
+            # 5. Self-version-sealed helper added back into RELEASE_DEFINITION_FILES.
+            self_report = HELPER.audit_release_definition_files(
+                root,
+                definition_files=[*allowlist, "eng/release_evidence.py"],
+                fallback_files=None,
+                entry_points=entry_points,
+                exclusions={},
+                verify_git_tracked=False,
+            )
+            self.assertFalse(self_report["ok"])
+            self.assertTrue(
+                any("self-version-sealed via helper_version" in d for d in self_report["diagnostics"]),
+                self_report["diagnostics"],
+            )
+
+            # 6. Wildcard exclusion rejected.
+            wildcard_report = HELPER.audit_release_definition_files(
+                root,
+                definition_files=allowlist,
+                fallback_files=None,
+                entry_points=entry_points,
+                exclusions={**base_exclusions, "eng/*.py": "too broad"},
+                verify_git_tracked=False,
+            )
+            self.assertFalse(wildcard_report["ok"])
+            self.assertTrue(
+                any("must not use wildcards" in d for d in wildcard_report["diagnostics"]),
+                wildcard_report["diagnostics"],
+            )
+
+            # 7. Fallback invalidation parity drift (omitted workflow or included package catalog).
+            omitted_fallback = [p for p in allowlist if p != ".github/workflows/release-publish.yml"]
+            fallback_missing_report = HELPER.audit_release_definition_files(
+                root,
+                definition_files=allowlist,
+                fallback_files=omitted_fallback,
+                entry_points=entry_points,
+                exclusions=base_exclusions,
+                verify_git_tracked=False,
+            )
+            self.assertFalse(fallback_missing_report["ok"])
+            self.assertTrue(
+                any("FALLBACK_INVALIDATION_FILES is missing" in d for d in fallback_missing_report["diagnostics"]),
+                fallback_missing_report["diagnostics"],
+            )
+
+            (root / "Directory.Packages.props").write_text("<Project />\n", encoding="utf-8")
+            fallback_catalog_report = HELPER.audit_release_definition_files(
+                root,
+                definition_files=[*allowlist, "Directory.Packages.props"],
+                fallback_files=[*allowlist, "Directory.Packages.props"],
+                entry_points=entry_points,
+                exclusions=base_exclusions,
+                verify_git_tracked=False,
+            )
+            self.assertFalse(fallback_catalog_report["ok"])
+            self.assertTrue(
+                any("FALLBACK_INVALIDATION_FILES contains excluded" in d for d in fallback_catalog_report["diagnostics"]),
+                fallback_catalog_report["diagnostics"],
+            )
+
+            # 8. Untracked file rejected when verify_git_tracked=True.
+            for cmd in (
+                ("git", "init", "-q"),
+                ("git", "config", "user.email", "drift-guard@example.test"),
+                ("git", "config", "user.name", "Drift Guard"),
+                ("git", "add", *allowlist, "eng/release_evidence.py"),
+                ("git", "commit", "-q", "-m", "test: seed tracked release files"),
+            ):
+                res = _run(*cmd, cwd=root)
+                self.assertEqual(0, res.returncode, res.stderr)
+
+            (root / "eng/untracked_extra.py").write_text("X = 1\n", encoding="utf-8")
+            tracked_ok = HELPER.audit_release_definition_files(
+                root,
+                definition_files=allowlist,
+                fallback_files=allowlist,
+                entry_points=entry_points,
+                exclusions=base_exclusions,
+                verify_git_tracked=True,
+            )
+            self.assertTrue(tracked_ok["ok"], tracked_ok["diagnostics"])
+
+            untracked_fail = HELPER.audit_release_definition_files(
+                root,
+                definition_files=[*allowlist, "eng/untracked_extra.py"],
+                fallback_files=None,
+                entry_points=entry_points,
+                exclusions=base_exclusions,
+                verify_git_tracked=True,
+            )
+            self.assertFalse(untracked_fail["ok"])
+            self.assertTrue(
+                any("untracked" in d and "eng/untracked_extra.py" in d for d in untracked_fail["diagnostics"]),
+                untracked_fail["diagnostics"],
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

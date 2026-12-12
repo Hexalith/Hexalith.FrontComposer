@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import copy
 import datetime as dt
 import hashlib
@@ -19,6 +20,7 @@ import sys
 import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
+from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
 
@@ -57,7 +59,8 @@ from typing import Any, NamedTuple
 # 4.5.3: confine downloaded checksum paths before publication reconciliation (DW-1741).
 # 4.5.4: distinguish malformed readiness evidence before publication reconciliation (DW-1785).
 # 4.5.5: size SBOM evidence caps from measured CycloneDX output and scan top-level sbom.json (DW-1561).
-__version__ = "4.5.5"
+# 4.5.6: expand RELEASE_DEFINITION_FILES to cover transitive release-pipeline inputs and add allowlist drift auditing (DW-1461).
+__version__ = "4.5.6"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -164,22 +167,49 @@ LEGACY_MANIFEST_RELEASE_DEFINITION_FILES = [
     "references/Hexalith.Builds/Props/Directory.Packages.props",
     "deps.nuget.props",
 ]
+# DW-1461: explicit fail-closed static allowlist covering every workflow, release script,
+# transitive local module, release contract, tooling manifest, and MSBuild package-policy
+# file consumed by the operator release pipeline. Verified for completeness and hygiene
+# against the live release workflow/script graph by `audit_release_definition_files` in
+# `tests/eng/test_release_evidence_v2.py` (Gate 2b).
 RELEASE_DEFINITION_FILES = [
+    # Workflows (release entrypoints and required push-CI gates)
     ".github/workflows/ci.yml",
+    ".github/workflows/quality.yml",
     ".github/workflows/release.yml",
     ".github/workflows/release-publish.yml",
+    ".github/workflows/release-evidence.yml",
+    # Release & tooling configuration
+    ".config/dotnet-tools.json",
+    ".gitmodules",
     ".releaserc.json",
+    "global.json",
+    "package.json",
+    "package-lock.json",
+    # Engineering scripts, policies & inventories
     "eng/dependency-graph-policy.json",
     "eng/dependency_graph.py",
     "eng/dependency_handoff.py",
+    "eng/llm_benchmark.py",
+    "eng/release-package-inventory.json",
+    "eng/release_compatibility.py",
     "eng/release_contract.py",
+    "eng/release_disposition.py",
     "eng/release_prepublish.py",
     "eng/semantic-release-plan.mjs",
+    "eng/verify-candidate-packages.cs",
     "eng/workflow_source_closure.py",
-    "eng/release-package-inventory.json",
     "tools/release-packages.json",
-    "package.json",
-    "package-lock.json",
+    # Packaging & consumer-validation scripts
+    "scripts/pack-release-packages.py",
+    "scripts/validate-consumer-package-references.py",
+    "scripts/validate-nuget-packages.py",
+    # Compatibility & benchmark contracts
+    "docs/diagnostics/compatibility-suppressions.json",
+    "docs/skills/frontcomposer/benchmark-prompts/v1/prompt-set.json",
+    # Solution, NuGet & MSBuild package policy
+    "Hexalith.FrontComposer.slnx",
+    "nuget.config",
     "Directory.Build.props",
     "Directory.Build.targets",
     "Directory.Packages.props",
@@ -192,21 +222,47 @@ RELEASE_DEFINITION_FILES = [
 # `manifest_diagnostics` but does not trigger `fallback_complete` rejection.
 # CR-12-4-P215 (round-8): `eng/release_evidence.py` excluded for the same reason as in
 # `RELEASE_DEFINITION_FILES`; drift is caught via the helper_version field instead.
+# DW-1461: kept in exact parity with `RELEASE_DEFINITION_FILES` minus the two package
+# catalog files (including `.github/workflows/release-publish.yml` and transitive release
+# scripts), enforced by `audit_release_definition_files`.
 FALLBACK_INVALIDATION_FILES = [
+    # Workflows
     ".github/workflows/ci.yml",
+    ".github/workflows/quality.yml",
     ".github/workflows/release.yml",
+    ".github/workflows/release-publish.yml",
+    ".github/workflows/release-evidence.yml",
+    # Release & tooling configuration
+    ".config/dotnet-tools.json",
+    ".gitmodules",
     ".releaserc.json",
+    "global.json",
+    "package.json",
+    "package-lock.json",
+    # Engineering scripts, policies & inventories
     "eng/dependency-graph-policy.json",
     "eng/dependency_graph.py",
     "eng/dependency_handoff.py",
+    "eng/llm_benchmark.py",
+    "eng/release-package-inventory.json",
+    "eng/release_compatibility.py",
     "eng/release_contract.py",
+    "eng/release_disposition.py",
     "eng/release_prepublish.py",
     "eng/semantic-release-plan.mjs",
+    "eng/verify-candidate-packages.cs",
     "eng/workflow_source_closure.py",
-    "eng/release-package-inventory.json",
     "tools/release-packages.json",
-    "package.json",
-    "package-lock.json",
+    # Packaging & consumer-validation scripts
+    "scripts/pack-release-packages.py",
+    "scripts/validate-consumer-package-references.py",
+    "scripts/validate-nuget-packages.py",
+    # Compatibility & benchmark contracts
+    "docs/diagnostics/compatibility-suppressions.json",
+    "docs/skills/frontcomposer/benchmark-prompts/v1/prompt-set.json",
+    # Solution, NuGet & MSBuild package policy (package catalogs excluded per CR-12-4-P124)
+    "Hexalith.FrontComposer.slnx",
+    "nuget.config",
     "Directory.Build.props",
     "Directory.Build.targets",
     "deps.nuget.props",
@@ -2509,6 +2565,660 @@ def classify_context(
         recovery_resume,
         awaiting_recovery_reaffirmation,
     )
+
+
+# DW-1461: deterministic release-definition allowlist completeness and hygiene auditing.
+# Kept after `APPROVAL_MATRIX` so package-catalog constants never sit inside the
+# `FALLBACK_INVALIDATION_FILES` slice checked by `CiGovernanceTests`.
+RELEASE_DEFINITION_ENTRYPOINTS: tuple[str, ...] = (
+    ".github/workflows/release.yml",
+    ".github/workflows/release-publish.yml",
+    ".github/workflows/release-evidence.yml",
+    ".releaserc.json",
+)
+FALLBACK_EXCLUDED_PACKAGE_CATALOG_FILES: tuple[str, ...] = (
+    "Directory.Packages.props",
+    "references/Hexalith.Builds/Props/Directory.Packages.props",
+)
+# Narrow, exact-path-only exclusions for repository files referenced by release
+# workflows/scripts that are deliberately NOT entries in `RELEASE_DEFINITION_FILES`.
+# Never add glob wildcards here.
+RELEASE_DEFINITION_EXCLUSIONS: dict[str, str] = {
+    "eng/release_evidence.py": (
+        "Self-version-sealed via manifest helper_version (__version__ + content_sha256, "
+        "CR-12-4-P215/CR-12-4-P232) and verified separately by manifest_diagnostics and "
+        "tests/eng/test_release_evidence_v2.py."
+    ),
+    ".github/release-evidence-recovery.json": (
+        "Per-incident operational push-trigger payload used to re-run release-evidence.yml "
+        "against a historical completed Release run; not part of the active candidate release definition."
+    ),
+    # Packable product project files enumerated as inventory constants in release_contract.py /
+    # release_prepublish.py. Product source membership and outputs are bound by exact commit_sha,
+    # eng/release-package-inventory.json, tools/release-packages.json, package_set_fingerprint,
+    # and package/SBOM checksums.
+    "src/Hexalith.FrontComposer.Cli/Hexalith.FrontComposer.Cli.csproj": "Product package project bound by commit_sha and release-package-inventory.json.",
+    "src/Hexalith.FrontComposer.Contracts/Hexalith.FrontComposer.Contracts.csproj": "Product package project bound by commit_sha and release-package-inventory.json.",
+    "src/Hexalith.FrontComposer.Contracts.UI/Hexalith.FrontComposer.Contracts.UI.csproj": "Product package project bound by commit_sha and release-package-inventory.json.",
+    "src/Hexalith.FrontComposer.Mcp/Hexalith.FrontComposer.Mcp.csproj": "Product package project bound by commit_sha and release-package-inventory.json.",
+    "src/Hexalith.FrontComposer.Schema/Hexalith.FrontComposer.Schema.csproj": "Product package project bound by commit_sha and release-package-inventory.json.",
+    "src/Hexalith.FrontComposer.Shell/Hexalith.FrontComposer.Shell.csproj": "Product package project bound by commit_sha and release-package-inventory.json.",
+    "src/Hexalith.FrontComposer.SourceTools/Hexalith.FrontComposer.SourceTools.csproj": "Product package project bound by commit_sha and release-package-inventory.json.",
+    "src/Hexalith.FrontComposer.Testing/Hexalith.FrontComposer.Testing.csproj": "Product package project bound by commit_sha and release-package-inventory.json.",
+    # CI-authoritative test projects invoked in release_prepublish.py phase_tests. Test sources
+    # are bound by commit_sha and test-results.json, not release-definition files.
+    "tests/Hexalith.FrontComposer.Cli.Tests/Hexalith.FrontComposer.Cli.Tests.csproj": "Release test project bound by commit_sha and test-results.json.",
+    "tests/Hexalith.FrontComposer.Contracts.Tests/Hexalith.FrontComposer.Contracts.Tests.csproj": "Release test project bound by commit_sha and test-results.json.",
+    "tests/Hexalith.FrontComposer.Contracts.UI.Tests/Hexalith.FrontComposer.Contracts.UI.Tests.csproj": "Release test project bound by commit_sha and test-results.json.",
+    "tests/Hexalith.FrontComposer.Mcp.Tests/Hexalith.FrontComposer.Mcp.Tests.csproj": "Release test project bound by commit_sha and test-results.json.",
+    "tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj": "Release test project bound by commit_sha and test-results.json.",
+    "tests/Hexalith.FrontComposer.SourceTools.Tests/Hexalith.FrontComposer.SourceTools.Tests.csproj": "Release test project bound by commit_sha and test-results.json.",
+    "tests/Hexalith.FrontComposer.Testing.Tests/Hexalith.FrontComposer.Testing.Tests.csproj": "Release test project bound by commit_sha and test-results.json.",
+}
+_RELEASE_PATH_TOKEN_RE = re.compile(r"(?:\./)?[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*\.[A-Za-z0-9_-]+")
+_WORKFLOW_API_REFERENCE_RE = re.compile(r"actions/workflows/([A-Za-z0-9_.-]+\.ya?ml)\b")
+_EXACT_DOTFILE_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_./-])(\.[A-Za-z0-9_-]+)(?![A-Za-z0-9_./-])")
+_JS_LOCAL_IMPORT_RE = re.compile(
+    r"""(?x)
+    (?:
+        \b(?:import|export)\s+(?:[^'"]*?\s+from\s+)?
+        | \bimport\s*\(\s*
+    )
+    (['"])(\.{1,2}/[^'"]+)\1
+    """
+)
+_RELEASE_OWNED_SCRIPT_PREFIXES: tuple[str, ...] = (
+    "eng/",
+    "scripts/",
+    "tools/",
+    ".github/workflows/",
+)
+_EXCLUSION_WILDCARD_CHARS = frozenset("*?[")
+_SELF_HELPER_PATH = "eng/release_evidence.py"
+
+
+def _normalize_repo_candidate(raw: str) -> str | None:
+    """Normalize a candidate repo-relative POSIX path, returning None if unsafe."""
+    text = raw.strip()
+    while text.startswith("./"):
+        text = text[2:]
+    if not text or "\\" in text or text.startswith("/"):
+        return None
+    if not _valid_path(text):
+        return None
+    normalized = pathlib.PurePosixPath(text).as_posix()
+    return normalized if _valid_path(normalized) else None
+
+
+def _strip_yaml_or_shell_comment(line: str) -> str:
+    """Strip YAML or shell `#` comments outside quotes when preceded by whitespace or BOL."""
+    in_single = False
+    in_double = False
+    escaped = False
+    index = 0
+    length = len(line)
+    quote_open_preceders = " \t:([={,"
+    while index < length:
+        ch = line[index]
+        if escaped:
+            escaped = False
+            index += 1
+            continue
+        if ch == "\\" and in_double:
+            escaped = True
+            index += 1
+            continue
+        if ch == "'" and not in_double:
+            if in_single:
+                if index + 1 < length and line[index + 1] == "'":
+                    # YAML single-quoted escaped apostrophe (`''`).
+                    index += 2
+                    continue
+                in_single = False
+            elif index == 0 or line[index - 1] in quote_open_preceders:
+                # Ignore mid-word apostrophes in unquoted YAML scalars (e.g. `owner's`).
+                in_single = True
+        elif ch == '"' and not in_single:
+            if in_double:
+                in_double = False
+            elif index == 0 or line[index - 1] in quote_open_preceders:
+                in_double = True
+        elif ch == "#" and not in_single and not in_double:
+            if index == 0 or line[index - 1].isspace():
+                return line[:index]
+        index += 1
+    return line
+
+
+def _strip_js_comments(source: str) -> str:
+    """Strip `//` and `/* ... */` comments outside JS string/template literals."""
+    out: list[str] = []
+    index = 0
+    length = len(source)
+    quote: str | None = None
+    escaped = False
+    while index < length:
+        ch = source[index]
+        nxt = source[index + 1] if index + 1 < length else ""
+        if quote is not None:
+            out.append(ch)
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = None
+            index += 1
+            continue
+        if ch in ("'", '"', "`"):
+            quote = ch
+            out.append(ch)
+            index += 1
+        elif ch == "/" and nxt == "/":
+            index += 2
+            while index < length and source[index] != "\n":
+                index += 1
+        elif ch == "/" and nxt == "*":
+            index += 2
+            while index + 1 < length and not (source[index] == "*" and source[index + 1] == "/"):
+                if source[index] == "\n":
+                    out.append("\n")
+                index += 1
+            index += 2
+        else:
+            out.append(ch)
+            index += 1
+    return "".join(out)
+
+
+def _extract_mjs_local_imports(root: pathlib.Path, rel_path: str) -> set[str]:
+    """Discover local relative ES module imports inside a `.mjs` or `.js` script."""
+    source = (root / rel_path).read_text(encoding="utf-8")
+    cleaned = _strip_js_comments(source)
+    cur_dir = pathlib.PurePosixPath(rel_path).parent
+    resolved_root = root.resolve()
+    found: set[str] = set()
+    for match in _JS_LOCAL_IMPORT_RE.finditer(cleaned):
+        specifier = match.group(2)
+        base_target = (root / cur_dir / specifier).resolve()
+        candidates = [base_target]
+        if base_target.suffix == "":
+            candidates.extend(
+                [
+                    base_target.with_suffix(".mjs"),
+                    base_target.with_suffix(".js"),
+                    base_target / "index.mjs",
+                    base_target / "index.js",
+                ]
+            )
+        for candidate in candidates:
+            if candidate.is_file() and candidate.is_relative_to(resolved_root):
+                rel = candidate.relative_to(resolved_root).as_posix()
+                if _valid_path(rel):
+                    found.add(rel)
+                break
+    return found
+
+
+def _python_docstring_value_ids(tree: ast.AST) -> set[int]:
+    """Return object ids of AST string constants that are module/class/function docstrings."""
+    doc_ids: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            if (
+                node.body
+                and isinstance(node.body[0], ast.Expr)
+                and isinstance(node.body[0].value, ast.Constant)
+                and isinstance(node.body[0].value.value, str)
+            ):
+                doc_ids.add(id(node.body[0].value))
+    return doc_ids
+
+
+def _resolve_python_module_candidates(
+    root: pathlib.Path,
+    current_rel: str,
+    module_name: str | None,
+    level: int,
+    imported_names: Sequence[str] = (),
+) -> set[str]:
+    """Resolve local repository `.py` files referenced by an import statement."""
+    cur_dir = pathlib.PurePosixPath(current_rel).parent
+    if level > 0:
+        # Relative import: `level == 1` is current directory, `level == 2` is parent, etc.
+        if level - 1 > len(cur_dir.parts):
+            return set()
+        base = cur_dir
+        for _ in range(level - 1):
+            base = base.parent
+        search_dirs = [base]
+    else:
+        search_dirs = [
+            cur_dir,
+            pathlib.PurePosixPath("eng"),
+            pathlib.PurePosixPath("scripts"),
+            pathlib.PurePosixPath("."),
+        ]
+
+    targets: list[tuple[str, ...]] = []
+    mod_parts = tuple(part for part in (module_name or "").split(".") if part)
+    if mod_parts:
+        targets.append(mod_parts)
+    for name in imported_names:
+        if name and name != "*":
+            targets.append((*mod_parts, name))
+
+    found: set[str] = set()
+    resolved_root = root.resolve()
+    for search_dir in search_dirs:
+        for parts in targets:
+            for suffix_parts in (
+                (*parts[:-1], f"{parts[-1]}.py"),
+                (*parts, "__init__.py"),
+            ):
+                candidate_rel = search_dir.joinpath(*suffix_parts).as_posix()
+                normalized = _normalize_repo_candidate(candidate_rel)
+                if normalized is None:
+                    continue
+                candidate_path = root / normalized
+                resolved = candidate_path.resolve()
+                if candidate_path.is_file() and resolved.is_relative_to(resolved_root):
+                    found.add(normalized)
+    return found
+
+
+def _resolve_python_local_imports(root: pathlib.Path, rel_path: str, tree: ast.AST) -> set[str]:
+    """Collect local repository `.py` files imported statically or via `import_module`."""
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                found |= _resolve_python_module_candidates(root, rel_path, alias.name, 0)
+        elif isinstance(node, ast.ImportFrom):
+            names = [alias.name for alias in node.names]
+            found |= _resolve_python_module_candidates(root, rel_path, node.module, node.level, names)
+        elif isinstance(node, ast.Call):
+            fn = node.func
+            is_import_module = (
+                (isinstance(fn, ast.Attribute) and fn.attr == "import_module")
+                or (isinstance(fn, ast.Name) and fn.id == "import_module")
+            )
+            if (
+                is_import_module
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)
+            ):
+                raw_target = node.args[0].value
+                package_arg: str | None = None
+                if len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
+                    package_arg = node.args[1].value
+                else:
+                    for kw in node.keywords:
+                        if kw.arg == "package" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                            package_arg = kw.value.value
+                            break
+                if raw_target.startswith("."):
+                    stripped = raw_target.lstrip(".")
+                    dot_level = len(raw_target) - len(stripped)
+                    if package_arg and dot_level == 1:
+                        combined = f"{package_arg}.{stripped}" if stripped else package_arg
+                        found |= _resolve_python_module_candidates(root, rel_path, combined, 0)
+                    else:
+                        found |= _resolve_python_module_candidates(root, rel_path, stripped or None, dot_level)
+                else:
+                    found |= _resolve_python_module_candidates(root, rel_path, raw_target, 0)
+    return found
+
+
+def _extract_python_code_path_candidates(root: pathlib.Path, tree: ast.AST) -> set[str]:
+    """Extract existing repo-local file paths referenced by non-docstring Python code."""
+    doc_ids = _python_docstring_value_ids(tree)
+    raw_candidates: set[str] = set()
+    const_path_bindings: dict[str, list[str]] = {}
+
+    def trailing_constant_parts(node: ast.AST, *, resolve_names: bool = True) -> list[str] | None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in doc_ids:
+            return [node.value]
+        if resolve_names and isinstance(node, ast.Name) and node.id in const_path_bindings:
+            return list(const_path_bindings[node.id])
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            right = trailing_constant_parts(node.right, resolve_names=resolve_names)
+            if right is None:
+                return None
+            left = trailing_constant_parts(node.left, resolve_names=resolve_names)
+            return (left or []) + right
+        if isinstance(node, ast.Call):
+            fn = node.func
+            fn_name = fn.id if isinstance(fn, ast.Name) else (fn.attr if isinstance(fn, ast.Attribute) else "")
+            if fn_name in {"Path", "PurePosixPath", "join"}:
+                parts: list[str] = []
+                for arg in node.args:
+                    sub = trailing_constant_parts(arg, resolve_names=resolve_names)
+                    if sub is None:
+                        # Reset so a dynamic middle segment never glues surrounding literals.
+                        parts = []
+                    else:
+                        parts.extend(sub)
+                return parts or None
+        return None
+
+    # Record simple top-level path constants (e.g. `TOOLS_DIR = Path("tools")`) so
+    # subsequent joins like `TOOLS_DIR / "new_manifest.json"` resolve accurately.
+    if isinstance(tree, ast.Module):
+        for stmt in tree.body:
+            target_name: str | None = None
+            value_node: ast.AST | None = None
+            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+                target_name = stmt.targets[0].id
+                value_node = stmt.value
+            elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.value is not None:
+                target_name = stmt.target.id
+                value_node = stmt.value
+            if target_name is not None and value_node is not None:
+                bound = trailing_constant_parts(value_node, resolve_names=True)
+                if bound:
+                    const_path_bindings[target_name] = bound
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.BinOp, ast.Call)):
+            parts = trailing_constant_parts(node, resolve_names=True)
+            if parts and len(parts) >= 2:
+                joined = "/".join(part.strip("/") for part in parts if part and part != ".")
+                if joined:
+                    raw_candidates.add(joined)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in doc_ids:
+            value = node.value.strip()
+            if value and "\n" not in value and len(value) < 240:
+                raw_candidates.add(value)
+                for token in _RELEASE_PATH_TOKEN_RE.findall(value):
+                    raw_candidates.add(token)
+        elif isinstance(node, (ast.List, ast.Tuple)):
+            if (
+                len(node.elts) >= 3
+                and all(isinstance(elt, ast.Constant) and isinstance(elt.value, str) for elt in node.elts[:3])
+                and [elt.value for elt in node.elts[:3]] == ["dotnet", "tool", "restore"]
+            ):
+                raw_candidates.add(".config/dotnet-tools.json")
+
+    found: set[str] = set()
+    resolved_root = root.resolve()
+    for raw in raw_candidates:
+        normalized = _normalize_repo_candidate(raw)
+        if normalized is None:
+            continue
+        candidate_path = root / normalized
+        resolved = candidate_path.resolve()
+        if candidate_path.is_file() and resolved.is_relative_to(resolved_root):
+            found.add(normalized)
+    return found
+
+
+def _scan_workflow_references(root: pathlib.Path, rel_path: str) -> set[str]:
+    """Scan active (non-comment) workflow YAML and shell lines for repo-local references."""
+    text = (root / rel_path).read_text(encoding="utf-8")
+    resolved_root = root.resolve()
+    found: set[str] = set()
+    for raw_line in text.splitlines():
+        line = _strip_yaml_or_shell_comment(raw_line)
+        if not line.strip():
+            continue
+        for match in _WORKFLOW_API_REFERENCE_RE.finditer(line):
+            wf = _normalize_repo_candidate(f".github/workflows/{match.group(1)}")
+            if wf is not None:
+                found.add(wf)
+        for token in _RELEASE_PATH_TOKEN_RE.findall(line):
+            normalized = _normalize_repo_candidate(token)
+            if normalized is None:
+                continue
+            target_path = root / normalized
+            resolved = target_path.resolve()
+            if target_path.is_file() and resolved.is_relative_to(resolved_root):
+                found.add(normalized)
+            elif normalized.startswith(_RELEASE_OWNED_SCRIPT_PREFIXES):
+                found.add(normalized)
+        for match in _EXACT_DOTFILE_TOKEN_RE.finditer(line):
+            normalized = _normalize_repo_candidate(match.group(1))
+            if normalized is None:
+                continue
+            target_path = root / normalized
+            resolved = target_path.resolve()
+            if target_path.is_file() and resolved.is_relative_to(resolved_root):
+                found.add(normalized)
+        if re.search(r"\bnpm\s+ci\b", line):
+            for manifest in ("package.json", "package-lock.json"):
+                if (root / manifest).is_file():
+                    found.add(manifest)
+        if re.search(r"\bnpx\s+semantic-release\b", line) and (root / ".releaserc.json").is_file():
+            found.add(".releaserc.json")
+        if re.search(r"\bdotnet\s+tool\s+restore\b", line) and (root / ".config/dotnet-tools.json").is_file():
+            found.add(".config/dotnet-tools.json")
+    return found
+
+
+def _scan_releaserc_references(root: pathlib.Path, rel_path: str) -> set[str]:
+    """Structurally parse `.releaserc.json` and collect repo-local script/config references."""
+    payload = json.loads((root / rel_path).read_text(encoding="utf-8"))
+    resolved_root = root.resolve()
+    found: set[str] = set()
+
+    def walk(value: Any) -> None:
+        if isinstance(value, dict):
+            for item in value.values():
+                walk(item)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item)
+        elif isinstance(value, str):
+            for token in _RELEASE_PATH_TOKEN_RE.findall(value):
+                normalized = _normalize_repo_candidate(token)
+                if normalized is None:
+                    continue
+                target_path = root / normalized
+                resolved = target_path.resolve()
+                if target_path.is_file() and resolved.is_relative_to(resolved_root):
+                    found.add(normalized)
+                elif normalized.startswith(_RELEASE_OWNED_SCRIPT_PREFIXES):
+                    found.add(normalized)
+
+    walk(payload)
+    return found
+
+
+def discover_release_definition_files(
+    root: pathlib.Path,
+    *,
+    entry_points: Sequence[str] = RELEASE_DEFINITION_ENTRYPOINTS,
+) -> set[str]:
+    """Discover repository-local files referenced directly or transitively by release entrypoints."""
+    entry_workflows = {
+        path for path in entry_points if path.startswith(".github/workflows/")
+    }
+    queue: list[str] = list(entry_points)
+    visited: set[str] = set()
+    discovered: set[str] = set()
+
+    while queue:
+        current = queue.pop(0)
+        if current in visited:
+            continue
+        visited.add(current)
+        discovered.add(current)
+        current_path = root / current
+        if not current_path.is_file():
+            continue
+
+        refs: set[str] = set()
+        if current in entry_workflows:
+            refs = _scan_workflow_references(root, current)
+        elif current == ".releaserc.json":
+            refs = _scan_releaserc_references(root, current)
+        elif current.endswith(".py"):
+            tree = ast.parse(current_path.read_text(encoding="utf-8"), filename=current)
+            refs = _resolve_python_local_imports(root, current, tree)
+            if current != _SELF_HELPER_PATH:
+                # Skip scanning string literals in release_evidence.py itself so the
+                # static allowlist constants cannot circularly validate themselves.
+                refs |= _extract_python_code_path_candidates(root, tree)
+        elif current.endswith((".mjs", ".js")):
+            refs = _extract_mjs_local_imports(root, current)
+
+        for ref in sorted(refs):
+            discovered.add(ref)
+            if ref in visited:
+                continue
+            if (
+                ref in entry_workflows
+                or ref == ".releaserc.json"
+                or ref.endswith((".py", ".mjs", ".js"))
+            ):
+                queue.append(ref)
+
+    return discovered
+
+
+def _is_git_tracked_regular_file(root: pathlib.Path, rel_path: str) -> tuple[bool, str | None]:
+    """Verify `rel_path` is tracked in Git (supporting root-declared submodule files)."""
+    result = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "--error-unmatch", "--", rel_path],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode == 0:
+        return True, None
+
+    parts = pathlib.PurePosixPath(rel_path).parts
+    for split_index in range(len(parts) - 1, 0, -1):
+        prefix = "/".join(parts[:split_index])
+        gitlink = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "--stage", "--", prefix],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if gitlink.returncode == 0 and gitlink.stdout.strip().startswith("160000 "):
+            subpath = "/".join(parts[split_index:])
+            sub_result = subprocess.run(
+                ["git", "-C", str(root / prefix), "ls-files", "--error-unmatch", "--", subpath],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if sub_result.returncode == 0:
+                return True, None
+            return False, f"{rel_path} is not tracked inside submodule {prefix}"
+    return False, f"{rel_path} is not tracked in Git"
+
+
+def audit_release_definition_files(
+    root: pathlib.Path,
+    *,
+    definition_files: Sequence[str] = RELEASE_DEFINITION_FILES,
+    fallback_files: Sequence[str] | None = FALLBACK_INVALIDATION_FILES,
+    entry_points: Sequence[str] = RELEASE_DEFINITION_ENTRYPOINTS,
+    exclusions: Mapping[str, str] = RELEASE_DEFINITION_EXCLUSIONS,
+    verify_git_tracked: bool = True,
+) -> dict[str, Any]:
+    """Audit `RELEASE_DEFINITION_FILES` (and optional `FALLBACK_INVALIDATION_FILES`) for drift and hygiene."""
+    diagnostics: list[str] = []
+
+    if not entry_points:
+        diagnostics.append("entry_points must not be empty")
+    for entry in entry_points:
+        if not isinstance(entry, str) or not _valid_path(entry):
+            diagnostics.append(f"invalid entry_point path: {entry!r}")
+            continue
+        target = root / entry
+        if target.is_symlink() or not target.is_file():
+            diagnostics.append(f"missing release entrypoint file on disk: {entry}")
+
+    for excluded_path, rationale in exclusions.items():
+        if any(char in excluded_path for char in _EXCLUSION_WILDCARD_CHARS):
+            diagnostics.append(f"exclusion path must not use wildcards: {excluded_path!r}")
+        elif not _valid_path(excluded_path):
+            diagnostics.append(f"exclusion path must be a normalized relative POSIX path: {excluded_path!r}")
+        if not isinstance(rationale, str) or not rationale.strip():
+            diagnostics.append(f"exclusion {excluded_path!r} must include a non-empty rationale")
+
+    if not definition_files:
+        diagnostics.append("RELEASE_DEFINITION_FILES must not be empty")
+
+    seen_definitions: set[str] = set()
+    for entry in definition_files:
+        if not isinstance(entry, str) or not _valid_path(entry) or pathlib.PurePosixPath(entry).as_posix() != entry:
+            diagnostics.append(f"RELEASE_DEFINITION_FILES entry is not a normalized forward-slash relative path: {entry!r}")
+            continue
+        if entry in seen_definitions:
+            diagnostics.append(f"duplicate RELEASE_DEFINITION_FILES entry: {entry}")
+            continue
+        seen_definitions.add(entry)
+        if entry == _SELF_HELPER_PATH:
+            diagnostics.append(
+                f"{_SELF_HELPER_PATH} must not appear in RELEASE_DEFINITION_FILES (self-version-sealed via helper_version)"
+            )
+        target = root / entry
+        if target.is_symlink():
+            diagnostics.append(f"RELEASE_DEFINITION_FILES entry must be a regular file, not a symlink: {entry}")
+        elif not target.is_file():
+            diagnostics.append(f"RELEASE_DEFINITION_FILES entry is missing on disk: {entry}")
+        elif verify_git_tracked:
+            tracked, reason = _is_git_tracked_regular_file(root, entry)
+            if not tracked:
+                diagnostics.append(f"RELEASE_DEFINITION_FILES entry is untracked: {reason}")
+
+    overlap = sorted(set(exclusions) & seen_definitions)
+    if overlap:
+        diagnostics.append(
+            "RELEASE_DEFINITION_FILES overlaps with RELEASE_DEFINITION_EXCLUSIONS: "
+            + ", ".join(overlap)
+        )
+
+    try:
+        discovered = discover_release_definition_files(root, entry_points=entry_points)
+    except (SyntaxError, json.JSONDecodeError, UnicodeDecodeError, OSError) as exc:
+        discovered = set()
+        diagnostics.append(f"failed to parse release definition source during discovery: {exc}")
+    required = discovered - set(exclusions)
+    missing_from_allowlist = sorted(required - seen_definitions)
+    if missing_from_allowlist:
+        diagnostics.append(
+            "RELEASE_DEFINITION_FILES is missing discovered release-critical path(s): "
+            + ", ".join(missing_from_allowlist)
+        )
+
+    if fallback_files is not None:
+        seen_fallback: set[str] = set()
+        for entry in fallback_files:
+            if not isinstance(entry, str) or not _valid_path(entry) or pathlib.PurePosixPath(entry).as_posix() != entry:
+                diagnostics.append(
+                    f"FALLBACK_INVALIDATION_FILES entry is not a normalized forward-slash relative path: {entry!r}"
+                )
+                continue
+            if entry in seen_fallback:
+                diagnostics.append(f"duplicate FALLBACK_INVALIDATION_FILES entry: {entry}")
+                continue
+            seen_fallback.add(entry)
+        expected_fallback = seen_definitions - set(FALLBACK_EXCLUDED_PACKAGE_CATALOG_FILES)
+        missing_fallback = sorted(expected_fallback - seen_fallback)
+        unexpected_fallback = sorted(seen_fallback - expected_fallback)
+        if missing_fallback:
+            diagnostics.append(
+                "FALLBACK_INVALIDATION_FILES is missing release-definition path(s): "
+                + ", ".join(missing_fallback)
+            )
+        if unexpected_fallback:
+            diagnostics.append(
+                "FALLBACK_INVALIDATION_FILES contains excluded or unlisted path(s): "
+                + ", ".join(unexpected_fallback)
+            )
+
+    return {
+        "ok": not diagnostics,
+        "discovered": sorted(discovered),
+        "missing_from_allowlist": missing_from_allowlist,
+        "diagnostics": diagnostics,
+    }
 
 
 def release_definition_fingerprints(root: pathlib.Path) -> dict[str, str]:

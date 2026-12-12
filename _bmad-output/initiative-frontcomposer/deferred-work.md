@@ -5272,7 +5272,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run (2026-05-17)"), 2026-08-27
 location: eng/release_evidence.py:34-40
 reason: **CR-12-4-Def3 — `RELEASE_DEFINITION_FILES` is a hardcoded list of 5 paths:** Adding a new release-critical file (e.g., signing config) requires updating Python source, fixture seal hashes, and tests. Drift between intent and implementation will erode over time. Deferred: pre-existing pattern, not introduced by this round; pick up if a new release-relevant file is added or as part of a release-governance refactor. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:34-40`.
-status: open
+status: done 2026-12-12
+resolution: Audited `.github/workflows/release.yml`, `.github/workflows/release-publish.yml`, `.github/workflows/release-evidence.yml`, `.releaserc.json`, and transitively invoked/imported scripts; added 16 missing release-critical files to `RELEASE_DEFINITION_FILES` (36 total) and reconciled `FALLBACK_INVALIDATION_FILES` (34 total, including `.github/workflows/release-publish.yml`, excluding only the two package catalogs), bumped `eng/release_evidence.py` `__version__` to `4.5.6`, added pure-stdlib transitive discovery and allowlist auditing (`discover_release_definition_files`, `audit_release_definition_files`) with narrow exact-path-only exclusions, and added completeness, hygiene, Git-tracking, and fail-closed negative-control tests in `tests/eng/test_release_evidence_v2.py` (blocking Gate 2b; `121/121` in `test_release_evidence_v2.py`, `338/338` across all 9 release-governance suites).
 
 ### DW-1462: Archived
 
