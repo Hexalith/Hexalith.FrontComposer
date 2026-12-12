@@ -3021,6 +3021,40 @@ class ReleaseEvidenceCliInputTests(unittest.TestCase):
                          (report["classification"], report["failed_phase"], report["run_id"]))
         self.assertCountEqual((self.manifest, self.output), self.root.iterdir())
 
+    def test_partial_publish_incident_tolerates_missing_malformed_and_bad_seal_manifests(self) -> None:
+        cases = (
+            ("missing", None, "manifest unreadable:"),
+            ("malformed-json", "{broken", "manifest unreadable:"),
+            ("non-object-json", "[]", "manifest is not an object"),
+            ("null-seal", json.dumps({"seal": None}), "manifest seal is not an object"),
+            ("scalar-seal", json.dumps({"seal": "corrupted"}), "manifest seal is not an object"),
+            ("list-seal", json.dumps({"seal": ["bad"]}), "manifest seal is not an object"),
+        )
+        for label, content, expected_diagnostic in cases:
+            with self.subTest(label=label):
+                self.manifest.unlink(missing_ok=True)
+                self.output.unlink(missing_ok=True)
+                if content is not None:
+                    self.manifest.write_text(content, encoding="utf-8")
+                result = self.run_cli(
+                    "partial-publish-incident",
+                    "--manifest", str(self.manifest),
+                    "--output", str(self.output),
+                    "--phase", "post-seal-verification",
+                    "--tag", "v1.2.3",
+                )
+                self.assertEqual(0, result.returncode, result.stderr)
+                payload = json.loads(self.output.read_text(encoding="utf-8"))
+                self.assertEqual("frontcomposer.partial-publish-incident.v1", payload["decision_contract"])
+                self.assertEqual("partial-publish-incident", payload["classification"])
+                self.assertEqual("post-seal-verification", payload["failed_phase"])
+                self.assertEqual("v1.2.3", payload["tag"])
+                self.assertEqual({}, payload["manifest_seal"])
+                self.assertTrue(
+                    any(expected_diagnostic in item for item in payload.get("diagnostics", [])),
+                    payload,
+                )
+
     def test_invalid_artifact_root_is_the_only_diagnostic(self) -> None:
         manifest = {"packages": [{"version": []}]}
         _write_json(self.manifest, manifest)

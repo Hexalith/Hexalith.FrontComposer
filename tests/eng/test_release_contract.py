@@ -1627,5 +1627,413 @@ class ReleasePublicationWorkflowTests(unittest.TestCase):
                 self.assertFalse((work / "summary").exists())
 
 
+@unittest.skipUnless(shutil.which("bash") and shutil.which("jq"), "workflow script requires bash and jq")
+class ReleaseEvidenceWorkflowIncidentTests(unittest.TestCase):
+    """DW-1739: guarantee a typed partial-publish incident on every post-publication verification failure."""
+
+    sha = "a" * 40
+    repo = "Hexalith/Hexalith.FrontComposer"
+    version = "1.2.3"
+    tag = "v1.2.3"
+
+    @classmethod
+    def _extract_step(cls, step_name: str) -> str:
+        lines = EVIDENCE_WORKFLOW.read_text(encoding="utf-8").splitlines()
+        step = lines.index(f"      - name: {step_name}")
+        start = lines.index("        run: |", step) + 1
+        script = []
+        for line in lines[start:]:
+            if line and not line.startswith("          "):
+                break
+            script.append(line[10:] if line.startswith("          ") else "")
+        return "\n".join(script) + "\n"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.require_release_script = cls._extract_step("Require exact immutable GitHub Release")
+        cls.download_assets_script = cls._extract_step("Download durable release assets")
+        cls.verify_manifest_script = cls._extract_step("Verify sealed manifest over downloaded bytes")
+        cls.reconcile_nuget_script = cls._extract_step("Download NuGet bytes and verify exact publication")
+        cls.verify_signatures_script = cls._extract_step("Verify NuGet.org repository signatures of served bytes")
+        cls.compose_ledger_script = cls._extract_step("Compose verification ledger record")
+
+    def _stage_eng(self, work: pathlib.Path, *, include_evidence: bool = True) -> None:
+        eng_dir = work / "eng"
+        eng_dir.mkdir(parents=True, exist_ok=True)
+        for name in (
+            "release_contract.py",
+            "release_disposition.py",
+            "dependency_graph.py",
+            "dependency_handoff.py",
+            "workflow_source_closure.py",
+        ):
+            shutil.copyfile(ROOT / "eng" / name, eng_dir / name)
+        if include_evidence:
+            shutil.copyfile(ROOT / "eng/release_evidence.py", eng_dir / "release_evidence.py")
+
+    def _run_step(
+        self,
+        work: pathlib.Path,
+        script: str,
+        *,
+        extra_bin: pathlib.Path | None = None,
+        extra_env: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        path_value = os.environ["PATH"]
+        if extra_bin is not None:
+            path_value = str(extra_bin) + os.pathsep + path_value
+        env = {
+            "PATH": path_value,
+            "GITHUB_REPOSITORY": self.repo,
+            "RELEASE_TAG": self.tag,
+            "RELEASE_VERSION": self.version,
+            "EXPECTED_SHA": self.sha,
+            "UPSTREAM_RUN_ID": "99",
+            "UPSTREAM_CONCLUSION": "success",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        if extra_env:
+            env.update(extra_env)
+        return subprocess.run(
+            ["bash", "--noprofile", "--norc", "-c", script],
+            cwd=work,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=20,
+        )
+
+    def _assert_typed_incident(
+        self,
+        work: pathlib.Path,
+        *,
+        expected_phase: str,
+        expected_contracts: set[str] | None = None,
+    ) -> dict:
+        incident_path = work / "verification-evidence/partial-publish-incident.json"
+        self.assertTrue(incident_path.is_file(), "partial-publish-incident.json must be written on failure")
+        payload = json.loads(incident_path.read_text(encoding="utf-8"))
+        self.assertIsInstance(payload, dict)
+        allowed = expected_contracts or {
+            "frontcomposer.partial-publish-incident.v1",
+            "frontcomposer.partial-publish-incident.v2",
+        }
+        self.assertIn(payload.get("decision_contract"), allowed)
+        self.assertEqual("partial-publish-incident", payload.get("classification"))
+        self.assertEqual(expected_phase, payload.get("failed_phase"))
+        self.assertEqual(self.tag, payload.get("tag"))
+        return payload
+
+    def _assert_ledger_records_incident(self, work: pathlib.Path) -> dict:
+        ledger_result = self._run_step(work, self.compose_ledger_script)
+        self.assertEqual(0, ledger_result.returncode, ledger_result.stdout + ledger_result.stderr)
+        ledger = json.loads((work / "verification-evidence/ledger-record.json").read_text(encoding="utf-8"))
+        self.assertTrue(ledger["partial_publish_incident"])
+        self.assertEqual("non-compliant", ledger["disposition"])
+        return ledger
+
+    def test_verify_manifest_failure_writes_typed_incident_and_noncompliant_ledger(self) -> None:
+        cases = (
+            ("missing-manifest", None, True),
+            ("malformed-json", "{broken", True),
+            ("non-object-json", "[]", True),
+            ("invalid-seal", json.dumps({"manifest_schema": "hexalith.release-evidence.v3", "seal": {"hash": "0" * 64}}), True),
+            ("helper-crash-fallback", "{broken", False),
+        )
+        for label, content, real_helper in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as temporary:
+                work = pathlib.Path(temporary)
+                self._stage_eng(work, include_evidence=real_helper)
+                if not real_helper:
+                    (work / "eng/release_evidence.py").write_text("import sys; sys.exit(2)\n", encoding="utf-8")
+                (work / "release-evidence").mkdir()
+                if content is not None:
+                    (work / "release-evidence/sealed-manifest.json").write_text(content, encoding="utf-8")
+
+                result = self._run_step(work, self.verify_manifest_script)
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertIn("Downloaded sealed manifest verification failed.", result.stderr)
+                expected_contracts = (
+                    {"frontcomposer.partial-publish-incident.v1"}
+                    if real_helper
+                    else {"frontcomposer.partial-publish-incident.v2"}
+                )
+                incident = self._assert_typed_incident(
+                    work,
+                    expected_phase="post-seal-verification",
+                    expected_contracts=expected_contracts,
+                )
+                if not real_helper:
+                    self.assertEqual(self.sha, incident["source_sha"])
+                ledger = self._assert_ledger_records_incident(work)
+                self.assertFalse(ledger["manifest_verified"])
+
+    def test_reconcile_nuget_json_parse_and_shape_failures_write_typed_incident(self) -> None:
+        valid_readiness = json.dumps({"classification": "ready", "publish_authorized": True})
+        valid_checksums = json.dumps({"files": []})
+        cases = (
+            ("missing-manifest", None, valid_checksums, True, "downloaded sealed manifest could not be parsed as JSON"),
+            ("malformed-manifest", "{not-json", valid_checksums, True, "downloaded sealed manifest could not be parsed as JSON"),
+            ("non-object-manifest", "[]", valid_checksums, True, "downloaded sealed manifest must be a JSON object"),
+            ("duplicate-key-manifest", '{"tag":"v1.2.3","tag":"v1.2.3"}', valid_checksums, True, "downloaded sealed manifest could not be parsed as JSON"),
+            ("malformed-checksums", json.dumps({"tag": self.tag, "commit_sha": self.sha, "packages": []}), "{bad", True, "downloaded checksum evidence could not be parsed as JSON"),
+            ("non-object-checksums", json.dumps({"tag": self.tag, "commit_sha": self.sha, "packages": []}), "null", True, "downloaded checksum evidence must be a JSON object"),
+            ("non-dict-package-row", json.dumps({"tag": self.tag, "commit_sha": self.sha, "packages": ["bad"] * 8}), valid_checksums, True, "sealed manifest package row is malformed"),
+            ("helper-crash-fallback", "{not-json", valid_checksums, False, "downloaded sealed manifest could not be parsed as JSON"),
+        )
+        for label, manifest_text, checksums_text, real_helper, expected_failure in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as temporary:
+                work = pathlib.Path(temporary)
+                self._stage_eng(work, include_evidence=real_helper)
+                if not real_helper:
+                    (work / "eng/release_evidence.py").write_text("import sys; sys.exit(2)\n", encoding="utf-8")
+                evidence = work / "release-evidence"
+                evidence.mkdir()
+                (work / "downloaded/github").mkdir(parents=True)
+                (evidence / "release-readiness.json").write_text(valid_readiness, encoding="utf-8")
+                if manifest_text is not None:
+                    (evidence / "sealed-manifest.json").write_text(manifest_text, encoding="utf-8")
+                if checksums_text is not None:
+                    (evidence / "checksums.json").write_text(checksums_text, encoding="utf-8")
+
+                result = self._run_step(work, self.reconcile_nuget_script)
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                comparison = json.loads(
+                    (work / "verification-evidence/published-byte-comparison.json").read_text(encoding="utf-8")
+                )
+                self.assertEqual("divergent", comparison["status"])
+                self.assertTrue(
+                    any(expected_failure in msg for msg in comparison["failures"]),
+                    comparison["failures"],
+                )
+                expected_contracts = (
+                    {"frontcomposer.partial-publish-incident.v1"}
+                    if real_helper
+                    else {"frontcomposer.partial-publish-incident.v2"}
+                )
+                incident = self._assert_typed_incident(
+                    work,
+                    expected_phase="post-seal-verification",
+                    expected_contracts=expected_contracts,
+                )
+                if not real_helper:
+                    self.assertEqual(self.sha, incident["source_sha"])
+                ledger = self._assert_ledger_records_incident(work)
+                self.assertFalse(ledger["published_bytes_verified"])
+
+    def test_reconcile_nuget_malformed_package_content_stdout_writes_typed_incident(self) -> None:
+        import hashlib
+
+        for label, stdout_payload, expected_failure in (
+            ("invalid-json", "{truncated", "package-content verification returned malformed JSON"),
+            ("non-object-json", "[]", "package-content verification returned non-object JSON"),
+        ):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as temporary:
+                work = pathlib.Path(temporary)
+                self._stage_eng(work)
+                # Stub package-content subcommand to exit 0 with malformed/non-object JSON stdout.
+                (work / "eng/release_contract.py").write_text(
+                    f"import sys\nprint({stdout_payload!r})\n",
+                    encoding="utf-8",
+                )
+                site_dir = work / "site-stub"
+                site_dir.mkdir()
+                (site_dir / "sitecustomize.py").write_text(
+                    "import io, urllib.request\n"
+                    "class _Resp(io.BytesIO):\n"
+                    "    def __enter__(self): return self\n"
+                    "    def __exit__(self, *args): return False\n"
+                    "urllib.request.urlopen = lambda url, timeout=60: _Resp(b'pkg-bytes')\n",
+                    encoding="utf-8",
+                )
+                (work / "nupkgs").mkdir()
+                (work / "downloaded/github").mkdir(parents=True)
+                (work / "release-evidence").mkdir()
+                pkg_bytes = b"candidate-bytes"
+                pkg_hash = hashlib.sha256(pkg_bytes).hexdigest()
+                rows = []
+                for idx in range(8):
+                    pkg_id = f"Hexalith.Pkg{idx}"
+                    filename = f"{pkg_id}.{self.version}.nupkg"
+                    (work / "nupkgs" / filename).write_bytes(pkg_bytes)
+                    (work / "downloaded/github" / filename).write_bytes(pkg_bytes)
+                    rows.append({
+                        "package_id": pkg_id,
+                        "version": self.version,
+                        "artifact_path": f"nupkgs/{filename}",
+                        "checksum": pkg_hash,
+                        "symbol_artifact": "",
+                    })
+                sbom_bytes = b"{}\n"
+                (work / "release-evidence/sbom.json").write_bytes(sbom_bytes)
+                (work / "release-evidence/release-readiness.json").write_text(
+                    json.dumps({"classification": "ready", "publish_authorized": True}),
+                    encoding="utf-8",
+                )
+                (work / "release-evidence/checksums.json").write_text(
+                    json.dumps({"files": []}),
+                    encoding="utf-8",
+                )
+                (work / "release-evidence/sealed-manifest.json").write_text(
+                    json.dumps({
+                        "tag": self.tag,
+                        "commit_sha": self.sha,
+                        "sbom_hash": hashlib.sha256(sbom_bytes).hexdigest(),
+                        "packages": rows,
+                    }),
+                    encoding="utf-8",
+                )
+
+                result = self._run_step(
+                    work,
+                    self.reconcile_nuget_script,
+                    extra_env={"PYTHONPATH": str(site_dir)},
+                )
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                comparison = json.loads(
+                    (work / "verification-evidence/published-byte-comparison.json").read_text(encoding="utf-8")
+                )
+                self.assertEqual("divergent", comparison["status"])
+                self.assertTrue(
+                    any(expected_failure in msg for msg in comparison["failures"]),
+                    comparison["failures"],
+                )
+                self._assert_typed_incident(work, expected_phase="post-seal-verification")
+                self._assert_ledger_records_incident(work)
+
+    def test_verify_repository_signatures_manifest_parse_failures_write_typed_incident(self) -> None:
+        cases = (
+            ("missing-manifest", 0, None, True),
+            ("malformed-manifest-json", 0, "{bad", True),
+            ("non-object-manifest", 0, "[]", True),
+            ("wrong-package-count", 0, json.dumps({"packages": [{"package_id": "A"}] * 7}), True),
+            ("empty-package-id", 0, json.dumps({"packages": [{"package_id": ""}] * 8}), True),
+            ("multiline-package-id", 0, json.dumps({"packages": [{"package_id": "A\nB"}] * 8}), True),
+            ("dotnet-verify-fails-with-malformed-manifest", 1, "{bad", True),
+            ("helper-crash-fallback", 0, "{bad", False),
+        )
+        for label, dotnet_exit, manifest_text, real_helper in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as temporary:
+                work = pathlib.Path(temporary)
+                self._stage_eng(work, include_evidence=real_helper)
+                if not real_helper:
+                    (work / "eng/release_evidence.py").write_text("import sys; sys.exit(2)\n", encoding="utf-8")
+                bin_dir = work / "bin"
+                bin_dir.mkdir()
+                dotnet = bin_dir / "dotnet"
+                dotnet.write_text(f"#!/usr/bin/env bash\necho 'stub verify'\nexit {dotnet_exit}\n", encoding="utf-8")
+                dotnet.chmod(0o755)
+                (work / "downloaded/nuget").mkdir(parents=True)
+                (work / "downloaded/nuget/a.nupkg").write_bytes(b"zip")
+                (work / "release-evidence").mkdir()
+                if manifest_text is not None:
+                    (work / "release-evidence/sealed-manifest.json").write_text(manifest_text, encoding="utf-8")
+
+                result = self._run_step(work, self.verify_signatures_script, extra_bin=bin_dir)
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                expected_contracts = (
+                    {"frontcomposer.partial-publish-incident.v1"}
+                    if real_helper
+                    else {"frontcomposer.partial-publish-incident.v2"}
+                )
+                incident = self._assert_typed_incident(
+                    work,
+                    expected_phase="post-seal-verification",
+                    expected_contracts=expected_contracts,
+                )
+                if not real_helper:
+                    self.assertEqual(self.sha, incident["source_sha"])
+                ledger = self._assert_ledger_records_incident(work)
+                self.assertFalse(ledger["repository_signatures_verified"])
+
+    def test_require_github_release_and_download_assets_failures_write_typed_incident(self) -> None:
+        release = {
+            "id": 10,
+            "tag_name": self.tag,
+            "draft": False,
+            "immutable": True,
+            "assets": [{"id": 1, "name": "pkg.nupkg"}],
+        }
+        annotated_sha = "b" * 40
+        cases = (
+            (
+                "tag-ref-fetch-failure",
+                {f"repos/{self.repo}/releases/tags/{self.tag}": json.dumps(release)},
+                "tag-push",
+            ),
+            (
+                "tag-ref-malformed-json",
+                {
+                    f"repos/{self.repo}/releases/tags/{self.tag}": json.dumps(release),
+                    f"repos/{self.repo}/git/ref/tags/{self.tag}": "{malformed",
+                },
+                "tag-push",
+            ),
+            (
+                "annotated-tag-fetch-failure",
+                {
+                    f"repos/{self.repo}/releases/tags/{self.tag}": json.dumps(release),
+                    f"repos/{self.repo}/git/ref/tags/{self.tag}": json.dumps({
+                        "ref": f"refs/tags/{self.tag}",
+                        "object": {"type": "tag", "sha": annotated_sha},
+                    }),
+                },
+                "tag-push",
+            ),
+            (
+                "publication-contract-rejection",
+                {
+                    f"repos/{self.repo}/releases/tags/{self.tag}": json.dumps({**release, "id": 10.5}),
+                    f"repos/{self.repo}/git/ref/tags/{self.tag}": json.dumps({
+                        "ref": f"refs/tags/{self.tag}",
+                        "object": {"type": "commit", "sha": self.sha},
+                    }),
+                },
+                "github-release",
+            ),
+        )
+        for label, responses, expected_phase in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as temporary:
+                work = pathlib.Path(temporary)
+                self._stage_eng(work)
+                bin_dir = work / "bin"
+                bin_dir.mkdir()
+                (work / "gh-responses.json").write_text(json.dumps(responses), encoding="utf-8")
+                gh = bin_dir / "gh"
+                gh.write_text(
+                    "#!/usr/bin/env python3\n"
+                    "import json, pathlib, sys\n"
+                    "data = json.loads(pathlib.Path('gh-responses.json').read_text(encoding='utf-8'))\n"
+                    "if len(sys.argv) < 3 or sys.argv[1] != 'api' or sys.argv[2] not in data:\n"
+                    "    raise SystemExit(1)\n"
+                    "sys.stdout.write(data[sys.argv[2]])\n",
+                    encoding="utf-8",
+                )
+                gh.chmod(0o755)
+                result = self._run_step(work, self.require_release_script, extra_bin=bin_dir)
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                incident = self._assert_typed_incident(
+                    work,
+                    expected_phase=expected_phase,
+                    expected_contracts={"frontcomposer.partial-publish-incident.v2"},
+                )
+                self.assertEqual(self.sha, incident["source_sha"])
+                self._assert_ledger_records_incident(work)
+
+        with self.subTest(label="gh-release-download-failure"), tempfile.TemporaryDirectory() as temporary:
+            work = pathlib.Path(temporary)
+            self._stage_eng(work)
+            bin_dir = work / "bin"
+            bin_dir.mkdir()
+            gh = bin_dir / "gh"
+            gh.write_text("#!/usr/bin/env bash\necho 'download failed' >&2\nexit 1\n", encoding="utf-8")
+            gh.chmod(0o755)
+            result = self._run_step(work, self.download_assets_script, extra_bin=bin_dir)
+            self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+            self._assert_typed_incident(work, expected_phase="github-release")
+            self._assert_ledger_records_incident(work)
+
+
 if __name__ == "__main__":
     unittest.main()

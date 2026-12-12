@@ -7304,7 +7304,8 @@ origin: migrated from legacy ledger ("Deferred from: remove-author-signing-requi
 location: .github/workflows/release-evidence.yml
 source_spec: `_bmad-output/implementation-artifacts/spec-remove-author-signing-requirement.md`
 reason: summary: Guarantee a typed partial-publication incident when downloaded manifest verification or reconciliation JSON parsing fails. evidence: `.github/workflows/release-evidence.yml` can exit during manifest verification or inline JSON parsing before its existing incident writer runs, leaving post-publication failure without the intended forensic record. Those control-flow gaps predate the signing removal.
-status: open
+status: done 2026-12-12
+resolution: Guarded every post-publication verification step in `.github/workflows/release-evidence.yml` (GitHub release/tag verification, asset download, downloaded manifest verification, NuGet reconciliation JSON parsing, and repository-signature manifest parsing) to guarantee a typed `verification-evidence/partial-publish-incident.json` with a fail-safe fallback, normalized malformed `seal` fields in `eng/release_evidence.py` (`4.5.9`), authorized the updated workflow blob in `eng/dependency-graph-policy.json`, and verified with `ReleaseEvidenceWorkflowIncidentTests`, `test_release_evidence_v2.py`, `test_workflow_source_closure.py`, and 146/146 .NET governance tests.
 
 ### DW-1740: Bound NuGet availability polling to one global deadline that reserves time to persist verification evidence.
 

@@ -341,6 +341,7 @@ jobs:
           EXPECTED_SHA: ${{ steps.disposition.outputs.candidate }}
         run: |
           set -euo pipefail
+          mkdir -p verification-evidence
           incident() {
             jq -n --arg phase "$1" --arg tag "$RELEASE_TAG" --arg sha "$EXPECTED_SHA" \
               '{decision_contract:"frontcomposer.partial-publish-incident.v2",classification:"partial-publish-incident",failed_phase:$phase,tag:$tag,source_sha:$sha}' \
@@ -359,56 +360,94 @@ jobs:
             echo "GitHub Release metadata is mutable, draft, empty, or malformed." >&2
             exit 1
           fi
-          gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG}" > verification-evidence/tag-ref.json
+          if ! gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG}" > verification-evidence/tag-ref.json; then
+            incident tag-push
+            echo "GitHub Release tag reference could not be fetched." >&2
+            exit 1
+          fi
           echo '[]' > verification-evidence/tag-objects.json
-          object_type="$(jq -er '.object.type' verification-evidence/tag-ref.json)"
-          object_sha="$(jq -er '.object.sha' verification-evidence/tag-ref.json)"
+          if ! object_type="$(jq -er '.object.type' verification-evidence/tag-ref.json)" \
+             || ! object_sha="$(jq -er '.object.sha' verification-evidence/tag-ref.json)"; then
+            incident tag-push
+            echo "GitHub Release tag reference JSON is malformed." >&2
+            exit 1
+          fi
           for _ in 1 2 3 4 5; do
             [ "$object_type" = "commit" ] && break
             if [ "$object_type" != "tag" ] || [[ ! "$object_sha" =~ ^[0-9a-f]{40}$ ]]; then
               incident tag-push
               exit 1
             fi
-            gh api "repos/${GITHUB_REPOSITORY}/git/tags/${object_sha}" > verification-evidence/tag-object.json
-            jq --slurpfile item verification-evidence/tag-object.json '. + $item' \
-              verification-evidence/tag-objects.json > verification-evidence/tag-objects.next.json
+            if ! gh api "repos/${GITHUB_REPOSITORY}/git/tags/${object_sha}" > verification-evidence/tag-object.json; then
+              incident tag-push
+              echo "GitHub Release annotated tag object could not be fetched." >&2
+              exit 1
+            fi
+            if ! jq --slurpfile item verification-evidence/tag-object.json '. + $item' \
+              verification-evidence/tag-objects.json > verification-evidence/tag-objects.next.json; then
+              incident tag-push
+              echo "GitHub Release annotated tag object JSON is malformed." >&2
+              exit 1
+            fi
             mv verification-evidence/tag-objects.next.json verification-evidence/tag-objects.json
-            object_type="$(jq -er '.object.type' verification-evidence/tag-object.json)"
-            object_sha="$(jq -er '.object.sha' verification-evidence/tag-object.json)"
+            if ! object_type="$(jq -er '.object.type' verification-evidence/tag-object.json)" \
+               || ! object_sha="$(jq -er '.object.sha' verification-evidence/tag-object.json)"; then
+              incident tag-push
+              echo "GitHub Release annotated tag target JSON is malformed." >&2
+              exit 1
+            fi
           done
           if [ "$object_type" != "commit" ] || [ "$object_sha" != "$EXPECTED_SHA" ]; then
             incident tag-push
             echo "GitHub Release tag does not resolve to the dispatched source SHA." >&2
             exit 1
           fi
-          python3 eng/release_contract.py publication \
+          if ! python3 eng/release_contract.py publication \
             --expected-sha "$EXPECTED_SHA" \
             --expected-tag "$RELEASE_TAG" \
             --release verification-evidence/github-release.json \
             --tag-ref verification-evidence/tag-ref.json \
             --tag-objects verification-evidence/tag-objects.json \
-            --require-immutable
+            --require-immutable; then
+            incident github-release
+            echo "GitHub Release publication contract verification failed." >&2
+            exit 1
+          fi
 
       - name: Download durable release assets
         if: steps.disposition.outputs.governed-attempt == 'true'
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.candidate.outputs.tag }}
+          EXPECTED_SHA: ${{ steps.disposition.outputs.candidate }}
         run: |
           set -euo pipefail
-          mkdir -p downloaded/github nupkgs release-evidence
-          gh release download "$RELEASE_TAG" --dir downloaded/github
+          mkdir -p downloaded/github nupkgs release-evidence verification-evidence
+          record_incident() {
+            if ! python3 eng/release_evidence.py partial-publish-incident \
+              --manifest "${PWD}/release-evidence/sealed-manifest.json" \
+              --output verification-evidence/partial-publish-incident.json \
+              --phase "$1" \
+              --tag "$RELEASE_TAG" \
+              || [ ! -f verification-evidence/partial-publish-incident.json ]; then
+              jq -n --arg phase "$1" --arg tag "$RELEASE_TAG" --arg sha "$EXPECTED_SHA" \
+                '{decision_contract:"frontcomposer.partial-publish-incident.v2",classification:"partial-publish-incident",failed_phase:$phase,tag:$tag,source_sha:$sha}' \
+                > verification-evidence/partial-publish-incident.json
+            fi
+          }
+          if ! gh release download "$RELEASE_TAG" --dir downloaded/github; then
+            record_incident github-release
+            echo "Failed to download durable GitHub Release assets for $RELEASE_TAG." >&2
+            exit 1
+          fi
           shopt -s nullglob
           for file in downloaded/github/*.nupkg; do cp "$file" "nupkgs/$(basename "$file")"; done
           for file in downloaded/github/*.snupkg; do cp "$file" "nupkgs/$(basename "$file")"; done
           for file in downloaded/github/*.json downloaded/github/*.txt downloaded/github/*.md; do cp "$file" "release-evidence/$(basename "$file")"; done
           for required in sealed-manifest.json release-readiness.json checksums.json package-inventory.json dependency-release-source.json release-verification.json; do
             if [ ! -f "release-evidence/$required" ]; then
-              python3 eng/release_evidence.py partial-publish-incident \
-                --manifest "${PWD}/release-evidence/sealed-manifest.json" \
-                --output verification-evidence/partial-publish-incident.json \
-                --phase github-release \
-                --tag "$RELEASE_TAG"
+              record_incident github-release
               echo "GitHub Release lacks durable evidence asset $required." >&2
               exit 1
             fi
@@ -416,12 +455,31 @@ jobs:
 
       - name: Verify sealed manifest over downloaded bytes
         if: steps.disposition.outputs.governed-attempt == 'true'
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.candidate.outputs.tag }}
+          EXPECTED_SHA: ${{ steps.disposition.outputs.candidate }}
         run: |
-          python3 eng/release_evidence.py verify-manifest \
+          set -euo pipefail
+          mkdir -p verification-evidence
+          if ! python3 eng/release_evidence.py verify-manifest \
             --manifest release-evidence/sealed-manifest.json \
             --root . \
             --graph-root . \
-            --output verification-evidence/manifest-verification.json
+            --output verification-evidence/manifest-verification.json; then
+            if ! python3 eng/release_evidence.py partial-publish-incident \
+              --manifest release-evidence/sealed-manifest.json \
+              --output verification-evidence/partial-publish-incident.json \
+              --phase post-seal-verification \
+              --tag "$RELEASE_TAG" \
+              || [ ! -f verification-evidence/partial-publish-incident.json ]; then
+              jq -n --arg phase "post-seal-verification" --arg tag "$RELEASE_TAG" --arg sha "$EXPECTED_SHA" \
+                '{decision_contract:"frontcomposer.partial-publish-incident.v2",classification:"partial-publish-incident",failed_phase:$phase,tag:$tag,source_sha:$sha}' \
+                > verification-evidence/partial-publish-incident.json
+            fi
+            echo "Downloaded sealed manifest verification failed." >&2
+            exit 1
+          fi
 
       - name: Download NuGet bytes and verify exact publication
         if: steps.disposition.outputs.governed-attempt == 'true'
@@ -443,109 +501,201 @@ jobs:
           import urllib.error
           import urllib.request
 
-          manifest = json.loads(pathlib.Path("release-evidence/sealed-manifest.json").read_text())
-          checksums = json.loads(pathlib.Path("release-evidence/checksums.json").read_text())
-          version = os.environ["RELEASE_VERSION"]
-          tag = os.environ["RELEASE_TAG"]
+          version = os.environ.get("RELEASE_VERSION", "")
+          tag = os.environ.get("RELEASE_TAG", "")
+          expected_sha = os.environ.get("EXPECTED_SHA", "")
           failures = []
           comparison = []
+          evidence_dir = pathlib.Path("verification-evidence")
+          evidence_dir.mkdir(parents=True, exist_ok=True)
           destination = pathlib.Path("downloaded/nuget")
           destination.mkdir(parents=True, exist_ok=True)
 
           def digest(path):
-              return hashlib.sha256(path.read_bytes()).hexdigest()
+              try:
+                  return hashlib.sha256(path.read_bytes()).hexdigest()
+              except OSError:
+                  return None
 
           def fail(message):
               failures.append(message)
               print(f"::error::{message}")
 
-          if manifest.get("tag") != tag or manifest.get("commit_sha") != os.environ["EXPECTED_SHA"]:
-              fail("sealed manifest tag/source does not match the authenticated release")
-          result = subprocess.run(
-              ["python3", "eng/release_disposition.py", "require-published-readiness",
-               "--readiness", "release-evidence/release-readiness.json"],
-              check=False,
-              capture_output=True,
-              text=True,
-          )
-          if result.returncode != 0:
-              fail("published release was not authorized by its sealed readiness evidence")
-          rows = manifest.get("packages")
-          if not isinstance(rows, list) or len(rows) != 8:
-              fail("sealed package count is not exactly eight")
-              rows = []
-          expected_assets = set()
-          for row in rows:
-              package_id = str(row.get("package_id", ""))
-              if row.get("version") != version:
-                  fail(f"{package_id}: version differs from release plan")
-              package_name = pathlib.PurePosixPath(str(row.get("artifact_path", ""))).name
-              expected_assets.add(package_name)
-              github_path = pathlib.Path("nupkgs") / package_name
-              if not github_path.is_file() or digest(github_path) != row.get("checksum"):
-                  fail(f"{package_id}: GitHub package asset is missing or divergent")
-                  continue
-              url = f"https://api.nuget.org/v3-flatcontainer/{package_id.lower()}/{version}/{package_id.lower()}.{version}.nupkg"
-              target = destination / package_name
-              deadline = time.monotonic() + 12 * 60
-              while True:
-                  try:
-                      with urllib.request.urlopen(url, timeout=60) as response:
-                          target.write_bytes(response.read())
-                      break
-                  except urllib.error.HTTPError as error:
-                      if error.code != 404 or time.monotonic() >= deadline:
-                          fail(f"{package_id}: NuGet package unavailable (HTTP {error.code})")
-                          break
-                      time.sleep(30)
-                  except (OSError, TimeoutError, urllib.error.URLError) as error:
-                      if time.monotonic() >= deadline:
-                          fail(f"{package_id}: NuGet package unavailable ({type(error).__name__})")
-                          break
-                      time.sleep(30)
-              if target.is_file():
-                  content_check = subprocess.run(
-                      [
-                          "python3", "eng/release_contract.py", "package-content",
-                          "--candidate", str(github_path),
-                          "--published", str(target),
-                      ],
-                      capture_output=True,
-                      text=True,
-                      check=False,
+          def reject_duplicates(pairs):
+              result = {}
+              for key, value in pairs:
+                  if key in result:
+                      raise ValueError(f"duplicate JSON member {key!r}")
+                  result[key] = value
+              return result
+
+          def reject_constant(token):
+              raise ValueError(f"non-finite JSON constant {token!r}")
+
+          def load_json_object(path, label):
+              try:
+                  raw = pathlib.Path(path).read_text(encoding="utf-8")
+                  parsed = json.loads(
+                      raw,
+                      object_pairs_hook=reject_duplicates,
+                      parse_constant=reject_constant,
                   )
-                  if content_check.returncode != 0:
-                      fail(f"{package_id}: NuGet content differs beyond the repository signature")
+              except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
+                  fail(f"{label} could not be parsed as JSON ({type(exc).__name__})")
+                  return None
+              if not isinstance(parsed, dict):
+                  fail(f"{label} must be a JSON object")
+                  return None
+              return parsed
+
+          def record_incident():
+              incident_path = evidence_dir / "partial-publish-incident.json"
+              result = subprocess.run(
+                  [
+                      "python3", "eng/release_evidence.py", "partial-publish-incident",
+                      "--manifest", "release-evidence/sealed-manifest.json",
+                      "--output", str(incident_path),
+                      "--phase", "post-seal-verification",
+                      "--tag", tag,
+                  ],
+                  check=False,
+              )
+              if result.returncode != 0 or not incident_path.is_file():
+                  fallback = {
+                      "decision_contract": "frontcomposer.partial-publish-incident.v2",
+                      "classification": "partial-publish-incident",
+                      "failed_phase": "post-seal-verification",
+                      "tag": tag,
+                      "source_sha": expected_sha,
+                  }
+                  incident_path.write_text(json.dumps(fallback, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+          try:
+              if not version or not tag or not expected_sha:
+                  fail("authenticated release coordinates are incomplete")
+              manifest = load_json_object("release-evidence/sealed-manifest.json", "downloaded sealed manifest")
+              checksums = load_json_object("release-evidence/checksums.json", "downloaded checksum evidence")
+              result = subprocess.run(
+                  ["python3", "eng/release_disposition.py", "require-published-readiness",
+                   "--readiness", "release-evidence/release-readiness.json"],
+                  check=False,
+                  capture_output=True,
+                  text=True,
+              )
+              if result.returncode != 0:
+                  fail("published release was not authorized by its sealed readiness evidence")
+              if manifest is not None:
+                  if manifest.get("tag") != tag or manifest.get("commit_sha") != expected_sha:
+                      fail("sealed manifest tag/source does not match the authenticated release")
+                  rows = manifest.get("packages")
+                  if not isinstance(rows, list) or len(rows) != 8:
+                      fail("sealed package count is not exactly eight")
+                      rows = []
+                  expected_assets = set()
+                  for row in rows:
+                      if not isinstance(row, dict):
+                          fail("sealed manifest package row is malformed")
+                          continue
+                      package_id = str(row.get("package_id", ""))
+                      if row.get("version") != version:
+                          fail(f"{package_id}: version differs from release plan")
+                      package_name = pathlib.PurePosixPath(str(row.get("artifact_path", ""))).name
+                      expected_assets.add(package_name)
+                      github_path = pathlib.Path("nupkgs") / package_name
+                      if not github_path.is_file() or digest(github_path) != row.get("checksum"):
+                          fail(f"{package_id}: GitHub package asset is missing or divergent")
+                          continue
+                      url = f"https://api.nuget.org/v3-flatcontainer/{package_id.lower()}/{version}/{package_id.lower()}.{version}.nupkg"
+                      target = destination / package_name
+                      deadline = time.monotonic() + 12 * 60
+                      while True:
+                          try:
+                              with urllib.request.urlopen(url, timeout=60) as response:
+                                  target.write_bytes(response.read())
+                              break
+                          except urllib.error.HTTPError as error:
+                              if error.code != 404 or time.monotonic() >= deadline:
+                                  fail(f"{package_id}: NuGet package unavailable (HTTP {error.code})")
+                                  break
+                              time.sleep(30)
+                          except (OSError, TimeoutError, urllib.error.URLError) as error:
+                              if time.monotonic() >= deadline:
+                                  fail(f"{package_id}: NuGet package unavailable ({type(error).__name__})")
+                                  break
+                              time.sleep(30)
+                      if target.is_file():
+                          content_check = subprocess.run(
+                              [
+                                  "python3", "eng/release_contract.py", "package-content",
+                                  "--candidate", str(github_path),
+                                  "--published", str(target),
+                              ],
+                              capture_output=True,
+                              text=True,
+                              check=False,
+                          )
+                          if content_check.returncode != 0:
+                              fail(f"{package_id}: NuGet content differs beyond the repository signature")
+                          else:
+                              try:
+                                  parsed_content = json.loads(
+                                      content_check.stdout,
+                                      object_pairs_hook=reject_duplicates,
+                                      parse_constant=reject_constant,
+                                  )
+                              except (ValueError, RecursionError):
+                                  fail(f"{package_id}: package-content verification returned malformed JSON")
+                              else:
+                                  if not isinstance(parsed_content, dict):
+                                      fail(f"{package_id}: package-content verification returned non-object JSON")
+                                  else:
+                                      comparison.append({"package_id": package_id, **parsed_content})
+                      symbol_name = pathlib.PurePosixPath(str(row.get("symbol_artifact", ""))).name
+                      if symbol_name.endswith(".snupkg"):
+                          expected_assets.add(symbol_name)
+                          symbol = pathlib.Path("nupkgs") / symbol_name
+                          if not symbol.is_file() or digest(symbol) != row.get("symbol_checksum"):
+                              fail(f"{package_id}: symbol asset is missing or divergent")
+                  try:
+                      actual_assets = {path.name for path in pathlib.Path("downloaded/github").iterdir() if path.suffix in {".nupkg", ".snupkg"}}
+                  except OSError:
+                      fail("downloaded GitHub release asset directory is missing or unreadable")
                   else:
-                      comparison.append({"package_id": package_id, **json.loads(content_check.stdout)})
-              symbol_name = pathlib.PurePosixPath(str(row.get("symbol_artifact", ""))).name
-              if symbol_name.endswith(".snupkg"):
-                  expected_assets.add(symbol_name)
-                  symbol = pathlib.Path("nupkgs") / symbol_name
-                  if not symbol.is_file() or digest(symbol) != row.get("symbol_checksum"):
-                      fail(f"{package_id}: symbol asset is missing or divergent")
-          actual_assets = {path.name for path in pathlib.Path("downloaded/github").iterdir() if path.suffix in {".nupkg", ".snupkg"}}
-          if actual_assets != expected_assets:
-              fail("GitHub package assets differ from the sealed package/symbol inventory")
-          checksum_rows = checksums.get("files") if isinstance(checksums, dict) else None
-          if not isinstance(checksum_rows, list):
-              fail("downloaded checksum evidence is malformed")
-              checksum_rows = []
-          for sealed in checksum_rows:
-              if not isinstance(sealed, dict):
-                  fail("downloaded checksum evidence contains a malformed row")
-                  continue
-              path = str(sealed.get("path", "")).replace("\\", "/")
-              local = pathlib.Path(path)
-              if not local.is_file() or digest(local) != sealed.get("sha256"):
-                  fail(f"published asset/evidence bytes differ from checksums.json: {path}")
-          sbom = pathlib.Path("release-evidence/sbom.json")
-          if not sbom.is_file() or digest(sbom) != manifest.get("sbom_hash"):
-              fail("published SBOM bytes differ from the sealed manifest")
-          payload = {"decision_contract":"frontcomposer.published-byte-comparison.v2","tag":tag,"packages":comparison,"failures":failures,"status":"verified" if not failures else "divergent"}
-          pathlib.Path("verification-evidence/published-byte-comparison.json").write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+                      if actual_assets != expected_assets:
+                          fail("GitHub package assets differ from the sealed package/symbol inventory")
+                  sbom = pathlib.Path("release-evidence/sbom.json")
+                  if not sbom.is_file() or digest(sbom) != manifest.get("sbom_hash"):
+                      fail("published SBOM bytes differ from the sealed manifest")
+              if checksums is not None:
+                  checksum_rows = checksums.get("files")
+                  if not isinstance(checksum_rows, list):
+                      fail("downloaded checksum evidence is malformed")
+                      checksum_rows = []
+                  for sealed in checksum_rows:
+                      if not isinstance(sealed, dict):
+                          fail("downloaded checksum evidence contains a malformed row")
+                          continue
+                      path = str(sealed.get("path", "")).replace("\\", "/")
+                      local = pathlib.Path(path)
+                      if not local.is_file() or digest(local) != sealed.get("sha256"):
+                          fail(f"published asset/evidence bytes differ from checksums.json: {path}")
+          except Exception as exc:
+              fail(f"unexpected reconciliation error ({type(exc).__name__})")
+          finally:
+              payload = {
+                  "decision_contract": "frontcomposer.published-byte-comparison.v2",
+                  "tag": tag,
+                  "packages": comparison,
+                  "failures": failures,
+                  "status": "verified" if not failures else "divergent",
+              }
+              (evidence_dir / "published-byte-comparison.json").write_text(
+                  json.dumps(payload, indent=2, sort_keys=True) + "\n",
+                  encoding="utf-8",
+              )
+              if failures:
+                  record_incident()
           if failures:
-              subprocess.run(["python3", "eng/release_evidence.py", "partial-publish-incident", "--manifest", "release-evidence/sealed-manifest.json", "--output", "verification-evidence/partial-publish-incident.json", "--phase", "post-seal-verification", "--tag", tag], check=False)
               sys.exit(1)
           PY
 
@@ -555,16 +705,24 @@ jobs:
         env:
           RELEASE_TAG: ${{ steps.candidate.outputs.tag }}
           RELEASE_VERSION: ${{ steps.candidate.outputs.version }}
+          EXPECTED_SHA: ${{ steps.disposition.outputs.candidate }}
         run: |
           set -euo pipefail
+          mkdir -p verification-evidence
           status=0
           dotnet nuget verify downloaded/nuget/*.nupkg --all -v normal \
             > verification-evidence/published-repository-signatures.txt 2>&1 || status=$?
-          mapfile -t package_ids < <(jq -er '.packages | if type == "array" and length == 8 then . else error("expected eight package rows") end | .[].package_id' release-evidence/sealed-manifest.json)
           signature_args=()
-          for package_id in "${package_ids[@]}"; do
-            signature_args+=(--package-id "$package_id")
-          done
+          if [ "$status" -eq 0 ]; then
+            if manifest_ids="$(jq -er '.packages | if type == "array" and length == 8 then . else error("expected eight package rows") end | .[] | if type == "object" and (.package_id | type == "string" and length > 0 and (test("[\r\n]") | not)) then .package_id else error("expected non-empty single-line package_id") end' release-evidence/sealed-manifest.json)"; then
+              mapfile -t package_ids <<< "$manifest_ids"
+              for package_id in "${package_ids[@]}"; do
+                signature_args+=(--package-id "$package_id")
+              done
+            else
+              status=$?
+            fi
+          fi
           if [ "$status" -eq 0 ]; then
             python3 eng/release_contract.py repository-signatures \
               --transcript verification-evidence/published-repository-signatures.txt \
@@ -573,11 +731,16 @@ jobs:
               --output verification-evidence/published-repository-signatures.json || status=$?
           fi
           if [ "$status" -ne 0 ]; then
-            python3 eng/release_evidence.py partial-publish-incident \
+            if ! python3 eng/release_evidence.py partial-publish-incident \
               --manifest release-evidence/sealed-manifest.json \
               --output verification-evidence/partial-publish-incident.json \
               --phase post-seal-verification \
-              --tag "$RELEASE_TAG"
+              --tag "$RELEASE_TAG" \
+              || [ ! -f verification-evidence/partial-publish-incident.json ]; then
+              jq -n --arg phase "post-seal-verification" --arg tag "$RELEASE_TAG" --arg sha "$EXPECTED_SHA" \
+                '{decision_contract:"frontcomposer.partial-publish-incident.v2",classification:"partial-publish-incident",failed_phase:$phase,tag:$tag,source_sha:$sha}' \
+                > verification-evidence/partial-publish-incident.json
+            fi
             echo "NuGet-served bytes failed independent NuGet.org repository-signature verification." >&2
             exit 1
           fi

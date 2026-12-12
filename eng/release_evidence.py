@@ -67,7 +67,8 @@ from typing import Any, NamedTuple
 # 4.5.6: expand RELEASE_DEFINITION_FILES to cover transitive release-pipeline inputs and add allowlist drift auditing (DW-1461).
 # 4.5.7: retry transient permission and Windows sharing-violation errors in write_json os.replace (DW-1488).
 # 4.5.8: handle cross-volume os.replace failures via destination-volume staging and bounded single-hop restaging (DW-1533).
-__version__ = "4.5.8"
+# 4.5.9: normalize malformed manifest seal values in partial-publish-incident records (DW-1739).
+__version__ = "4.5.9"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -5027,6 +5028,17 @@ def partial_publish_incident(args: argparse.Namespace) -> int:
     if not isinstance(manifest, dict):
         manifest_diagnostic = "manifest is not an object"
         manifest = {}
+    seal_diagnostic = ""
+    raw_seal = manifest.get("seal")
+    if raw_seal is None:
+        manifest_seal: dict[str, Any] = {}
+        if "seal" in manifest:
+            seal_diagnostic = "manifest seal is not an object"
+    elif isinstance(raw_seal, dict):
+        manifest_seal = raw_seal
+    else:
+        manifest_seal = {}
+        seal_diagnostic = "manifest seal is not an object"
     if classification == "none":
         # CR-12-4-P127 (round-6): placeholder records must be reproducible across
         # runs so semantic-release's `@semantic-release/github` asset upload sees
@@ -5055,7 +5067,7 @@ def partial_publish_incident(args: argparse.Namespace) -> int:
             "classification": classification,
             "decision_contract": "frontcomposer.partial-publish-incident.v1",
             "failed_phase": phase,
-            "manifest_seal": manifest.get("seal", {}) if isinstance(manifest, dict) else {},
+            "manifest_seal": manifest_seal,
             "next_owner_action": incident_next_action,
             "run_attempt": run_attempt_value,
             "run_id": sanitize(args.run_id),
@@ -5065,6 +5077,8 @@ def partial_publish_incident(args: argparse.Namespace) -> int:
     diagnostics: list[str] = []
     if manifest_diagnostic:
         diagnostics.append(manifest_diagnostic)
+    if seal_diagnostic:
+        diagnostics.append(seal_diagnostic)
     if classification != "none" and run_attempt_diag:
         diagnostics.append(run_attempt_diag)
     if diagnostics:
