@@ -56,7 +56,8 @@ from typing import Any, NamedTuple
 # 4.5.2: include engineering projects in the unexpected packability scan (DW-1500).
 # 4.5.3: confine downloaded checksum paths before publication reconciliation (DW-1741).
 # 4.5.4: distinguish malformed readiness evidence before publication reconciliation (DW-1785).
-__version__ = "4.5.4"
+# 4.5.5: size SBOM evidence caps from measured CycloneDX output and scan top-level sbom.json (DW-1561).
+__version__ = "4.5.5"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -343,7 +344,11 @@ BLOCKING_CHECKS = {
     "test_status": "passed",
 }
 DANGEROUS_EVIDENCE_PATTERNS = [
-    re.compile(r"(?i)bearer\s+[A-Za-z0-9._~+/=-]+"),
+    # DW-1561: require a 12+ char credential token after `Bearer` (matching the token-prefix
+    # pattern below and eng/mutation-artifact-policy.ps1) so NuGet package descriptions such
+    # as "OpenID Connect bearer token." in the CycloneDX SBOM do not false-positive once
+    # top-level release-evidence/sbom.json enters the redaction scan.
+    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{12,}"),
     re.compile(r"\b(?:sk-|gh[opsur]_|github_pat_|xox[baprs]-)[-A-Za-z0-9_]{12,}\b"),
     # CR-12-4-P177 (round-7): accept both upper- and lower-case drive letters; a Windows
     # runner producing `c:\users\runner\...` paths previously slipped past the redaction
@@ -381,16 +386,25 @@ USER_FACING_EVIDENCE_FILES = {
     "prior-release.json",
     "release-readiness.json",
     "release-verification.json",
+    "sbom.json",
     "test-results.json",
 }
-# CR-12-4-P95 (round-5): aggregate cap across all evidence files scanned by
-# `read_bounded_evidence`. Per-file cap stays at 1 MB; aggregate cap of 8 MB keeps
-# pathological evidence trees from exploding the canonical_sha256 over concatenated text.
-EVIDENCE_AGGREGATE_BYTES = 8 * 1024 * 1024
+# DW-1561 (CR-12-4-D26): size per-file and aggregate redaction-scan caps from measured
+# CycloneDX SBOM output with >= 4x margin.
+# Measured 2026-12-12 via `dotnet CycloneDX Hexalith.FrontComposer.slnx -o <tmp> -fn sbom.json -j -dpr`
+# (CycloneDX 5.5.0, spec 1.6, 51/51 solution projects, 349 packages, 315 components):
+#   sbom.json = 436,443 bytes (~426.2 KiB); 4x margin = 1,745,772 bytes (~1.66 MiB),
+#   which exceeded the prior 1 MiB per-file cap.
+# Per-file cap: 2 MiB (2,097,152 bytes; ~4.80x measured SBOM size).
+# Aggregate cap (CR-12-4-P95): 16 MiB (8x per-file cap; matches MAX_MANIFEST_BYTES)
+# accommodates a 4x-grown sbom.json alongside attestation bundles, user-facing helper
+# reports, and any nested sbom/**/*.json files while still bounding canonical_sha256 input.
+_EVIDENCE_MAX_BYTES = 2 * 1024 * 1024
+EVIDENCE_AGGREGATE_BYTES = 16 * 1024 * 1024
 
 
 def _redact_sensitive_text(text: str) -> str:
-    text = re.sub(r"(?i)bearer\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]", text)
+    text = re.sub(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{12,}", "Bearer [REDACTED]", text)
     text = re.sub(r"\b(?:sk-|gh[opsur]_|github_pat_|xox[baprs]-)[-A-Za-z0-9_]{12,}\b", "[REDACTED_TOKEN]", text)
     text = re.sub(r"\b[A-Za-z]:[\\/][^ ]+", "[LOCAL_PATH]", text)
     text = re.sub(r"(?<![\w/])/(?:home|Users|tmp|var)/[^ ]+", "[LOCAL_PATH]", text)
@@ -1973,7 +1987,6 @@ def evidence_status_file(path: pathlib.Path) -> tuple[str, list[str]]:
     return "partial", [f"{path.name}: status is missing or unknown"]
 
 
-_EVIDENCE_MAX_BYTES = 1024 * 1024
 _RELEASE_EVIDENCE_DIRECTORY = "release-evidence"
 
 
@@ -2136,11 +2149,11 @@ def read_bounded_evidence(
                     diagnostics.append(f"{child.name}: skipped oversized evidence file ({size} bytes; max {_EVIDENCE_MAX_BYTES})")
                     continue
                 # CR-12-4-P154 (round-7): the aggregate cap must count the DECODED text
-                # bytes, not the raw on-disk bytes. A 1 MB UTF-16 file read as UTF-8
-                # with `errors="replace"` expands to ~3× via U+FFFD (3 bytes per
-                # replacement char when re-encoded), so the aggregate text length could
-                # exceed the 8 MB cap by ~3× and bloat canonical_sha256 input. Read
-                # first, then measure the decoded result and re-check the aggregate cap.
+                # bytes, not the raw on-disk bytes. A UTF-16 file at `_EVIDENCE_MAX_BYTES`
+                # read as UTF-8 with `errors="replace"` expands to ~3× via U+FFFD (3 bytes
+                # per replacement char when re-encoded), so the aggregate text length could
+                # exceed `EVIDENCE_AGGREGATE_BYTES` by ~3× and bloat canonical_sha256 input.
+                # Read first, then measure the decoded result and re-check the aggregate cap.
                 decoded = child.read_text(encoding="utf-8", errors="replace")
                 decoded_size = len(decoded.encode("utf-8"))
                 if aggregate_bytes + decoded_size > EVIDENCE_AGGREGATE_BYTES:
@@ -3801,7 +3814,10 @@ def prepare_manifest(args: argparse.Namespace) -> int:
             diagnostics.append(f"dependency provenance preparation failed: {sanitize(exc)}")
     sbom_hash = args.sbom_hash
     if not sbom_hash:
-        sbom_hash = next((v for k, v in checksums_by_path.items() if k.startswith("release-evidence/sbom/")), "")
+        sbom_hash = checksums_by_path.get("release-evidence/sbom.json") or next(
+            (v for k, v in checksums_by_path.items() if k.startswith("release-evidence/sbom/")),
+            "",
+        )
     if not looks_like_sha256(sbom_hash):
         diagnostics.append("sbom checksum evidence is required before sealing the manifest")
     prepare_root = pathlib.Path(args.root) if getattr(args, "root", None) else pathlib.Path(".")

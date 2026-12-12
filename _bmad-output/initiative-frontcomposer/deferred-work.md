@@ -5908,7 +5908,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-20, round 12, Group A only)"), 2026-08-27
 location: eng/release_evidence.py
 reason: **CR-12-4-D26 → follow-up story: size SBOM evidence caps from measured CycloneDX output:** Round-12 inline review. Best-practice implementation plan: (1) trigger the first trusted `workflow_dispatch` dry-run, (2) capture `release-evidence/sbom/**/*.json` file sizes, (3) compute p99 size + 4× margin, (4) patch `_EVIDENCE_MAX_BYTES` (currently 1 MB) and `EVIDENCE_AGGREGATE_BYTES` (currently 8 MB) in `eng/release_evidence.py` accordingly, (5) add a regression governance test that asserts the cap accommodates a measured-shape SBOM. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:1054` (`_EVIDENCE_MAX_BYTES`), `:1078` (`EVIDENCE_AGGREGATE_BYTES`), `_USER_FACING_EVIDENCE_GLOBS` includes `sbom/**/*.json`.
-status: open
+status: done 2026-12-12
+resolution: Measured CycloneDX SBOM for Hexalith.FrontComposer.slnx at 436,443 bytes (CycloneDX 5.5.0, 51/51 projects, 315 components); raised _EVIDENCE_MAX_BYTES to 2 MiB (4.80x margin) and EVIDENCE_AGGREGATE_BYTES to 16 MiB (8x per-file cap), added top-level sbom.json to USER_FACING_EVIDENCE_FILES and prepare-manifest fallback, tightened the bearer regex to >=12-char tokens so Microsoft.AspNetCore.Authentication.JwtBearer's "bearer token." description does not false-positive, bumped helper version to 4.5.5, and verified with Python release suites (254/254) and Release CiGovernanceTests (121/121).
 
 ### DW-1562: Archived
 

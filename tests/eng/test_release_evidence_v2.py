@@ -3377,6 +3377,7 @@ class BoundedEvidencePathsTests(unittest.TestCase):
         files = {
             "release-readiness.json": "root readiness",
             "attestation-unavailable.md": "root fallback note",
+            "sbom.json": "top-level SBOM",
             "attestations/bundle.json": "direct attestation",
             "sbom/bom.json": "direct SBOM",
             "sbom/project/framework/bom.json": "nested SBOM",
@@ -3384,8 +3385,11 @@ class BoundedEvidencePathsTests(unittest.TestCase):
             "attestations/tooling/deeper/bundle.json": None,
             "attestations/bundle.json.backup": None,
             "attestations/bundle.JSON": None,
+            "sbom.json.backup": None,
+            "SBOM.JSON": None,
             "sbom/project/bom.txt": None,
             "other/attestations/bundle.json": None,
+            "other/sbom.json": None,
             "other/sbom/bom.json": None,
             "other/release-readiness.json": None,
             "other/attestation-unavailable.md": None,
@@ -4377,6 +4381,236 @@ class ContextClassSanitizationTests(unittest.TestCase):
             self.assertTrue(fixture_report["diagnostics"])
             for diag in fixture_report["diagnostics"]:
                 self._assert_no_control_or_escape_chars(diag)
+
+
+class SbomEvidenceCapTests(unittest.TestCase):
+    """DW-1561 (CR-12-4-D26): CycloneDX SBOM evidence caps and top-level sbom.json coverage."""
+
+    # Measured 2026-12-12 via `dotnet CycloneDX Hexalith.FrontComposer.slnx -o <tmp> -fn sbom.json -j -dpr`
+    # (CycloneDX 5.5.0, spec 1.6, 51/51 solution projects, 349 packages, 315 components).
+    MEASURED_SBOM_BYTES = 436_443
+
+    @staticmethod
+    def _build_cyclonedx_sbom(target_bytes: int) -> str:
+        components = [
+            {
+                "type": "library",
+                "bom-ref": "pkg:nuget/Microsoft.AspNetCore.Authentication.JwtBearer@11.0.0",
+                "name": "Microsoft.AspNetCore.Authentication.JwtBearer",
+                "version": "11.0.0",
+                "description": (
+                    "ASP.NET Core middleware that enables an application to receive an "
+                    "OpenID Connect bearer token."
+                ),
+                "purl": "pkg:nuget/Microsoft.AspNetCore.Authentication.JwtBearer@11.0.0",
+            }
+        ]
+        dependencies = [
+            {
+                "ref": "pkg:nuget/Microsoft.AspNetCore.Authentication.JwtBearer@11.0.0",
+                "dependsOn": [],
+            }
+        ]
+        index = 0
+        payload = json.dumps(
+            {
+                "bomFormat": "CycloneDX",
+                "specVersion": "1.6",
+                "version": 1,
+                "components": components,
+                "dependencies": dependencies,
+            },
+            indent=2,
+        )
+        while len(payload.encode("utf-8")) < target_bytes:
+            remaining = target_bytes - len(payload.encode("utf-8"))
+            # Each synthetic component + dependency entry serializes to ~620 bytes;
+            # use a conservative divisor so the payload lands just above target_bytes.
+            batch = max(1, remaining // 700)
+            for _ in range(batch):
+                ref = f"pkg:nuget/Fixture.Component.{index:04d}@1.0.0"
+                components.append({
+                    "type": "library",
+                    "bom-ref": ref,
+                    "name": f"Fixture.Component.{index:04d}",
+                    "version": "1.0.0",
+                    "description": f"Synthetic CycloneDX component {index:04d} for SBOM cap verification.",
+                    "hashes": [{"alg": "SHA-512", "content": f"{index:0128x}"}],
+                    "purl": ref,
+                })
+                dependencies.append({"ref": ref, "dependsOn": []})
+                index += 1
+            payload = json.dumps(
+                {
+                    "bomFormat": "CycloneDX",
+                    "specVersion": "1.6",
+                    "version": 1,
+                    "components": components,
+                    "dependencies": dependencies,
+                },
+                indent=2,
+            )
+        return payload
+
+    def test_sbom_caps_provide_at_least_4x_margin_over_measured_cyclonedx_output(self) -> None:
+        self.assertIn("sbom.json", HELPER.USER_FACING_EVIDENCE_FILES)
+        self.assertGreaterEqual(HELPER._EVIDENCE_MAX_BYTES, 4 * self.MEASURED_SBOM_BYTES)
+        self.assertGreaterEqual(HELPER.EVIDENCE_AGGREGATE_BYTES, 4 * HELPER._EVIDENCE_MAX_BYTES)
+        self.assertEqual(2 * 1024 * 1024, HELPER._EVIDENCE_MAX_BYTES)
+        self.assertEqual(16 * 1024 * 1024, HELPER.EVIDENCE_AGGREGATE_BYTES)
+
+    def test_measured_shape_and_4x_margin_sbom_scan_cleanly_at_top_level_and_nested_paths(self) -> None:
+        measured_sbom = self._build_cyclonedx_sbom(self.MEASURED_SBOM_BYTES)
+        four_x_sbom = self._build_cyclonedx_sbom(4 * self.MEASURED_SBOM_BYTES)
+        self.assertGreaterEqual(len(measured_sbom.encode("utf-8")), self.MEASURED_SBOM_BYTES)
+        self.assertGreaterEqual(len(four_x_sbom.encode("utf-8")), 4 * self.MEASURED_SBOM_BYTES)
+        self.assertLessEqual(len(four_x_sbom.encode("utf-8")), HELPER._EVIDENCE_MAX_BYTES)
+
+        for rel_path, content in (
+            ("sbom.json", measured_sbom),
+            ("sbom/bom.json", measured_sbom),
+            ("sbom.json", four_x_sbom),
+        ):
+            with self.subTest(rel_path=rel_path, size=len(content.encode("utf-8"))), tempfile.TemporaryDirectory() as tmp:
+                evidence_root = pathlib.Path(tmp)
+                target = evidence_root / rel_path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+
+                scanned, diagnostics = HELPER.read_bounded_evidence(evidence_root)
+
+                self.assertEqual([], diagnostics)
+                self.assertIn("Microsoft.AspNetCore.Authentication.JwtBearer", scanned)
+                self.assertFalse(HELPER.contains_dangerous_evidence(scanned))
+
+    def test_oversized_sbom_and_aggregate_cap_still_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            evidence_root = pathlib.Path(tmp)
+            sbom = evidence_root / "sbom.json"
+            sbom.write_bytes(b" " * (HELPER._EVIDENCE_MAX_BYTES + 1))
+
+            scanned, diagnostics = HELPER.read_bounded_evidence(evidence_root)
+
+            self.assertEqual("", scanned)
+            self.assertEqual(1, len(diagnostics))
+            self.assertIn("sbom.json: skipped oversized evidence file", diagnostics[0])
+            self.assertIn(f"max {HELPER._EVIDENCE_MAX_BYTES}", diagnostics[0])
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            unittest.mock.patch.object(HELPER, "_EVIDENCE_MAX_BYTES", 256),
+            unittest.mock.patch.object(HELPER, "EVIDENCE_AGGREGATE_BYTES", 400),
+        ):
+            evidence_root = pathlib.Path(tmp)
+            (evidence_root / "sbom.json").write_text('{"a":"' + ("x" * 200) + '"}', encoding="utf-8")
+            (evidence_root / "release-readiness.json").write_text('{"b":"' + ("y" * 200) + '"}', encoding="utf-8")
+
+            _, diagnostics = HELPER.read_bounded_evidence(evidence_root)
+
+            self.assertTrue(
+                any("evidence aggregate cap reached" in item for item in diagnostics),
+                diagnostics,
+            )
+
+    def test_top_level_sbom_enforces_redaction_and_preserves_bearer_secret_detection(self) -> None:
+        measured_sbom = self._build_cyclonedx_sbom(self.MEASURED_SBOM_BYTES)
+        self.assertEqual(
+            "OpenID Connect bearer token.",
+            HELPER.sanitize("OpenID Connect bearer token."),
+        )
+        self.assertEqual(
+            "Authorization: Bearer [REDACTED]",
+            HELPER.sanitize("Authorization: Bearer ghp_secretTokenValue123456"),
+        )
+        self.assertTrue(HELPER.contains_dangerous_evidence("Authorization: Bearer ghp_secretTokenValue123456"))
+        self.assertFalse(HELPER.contains_dangerous_evidence("OpenID Connect bearer token."))
+
+        def make_args(root: pathlib.Path) -> argparse.Namespace:
+            evidence = root / "release-evidence"
+            evidence.mkdir(exist_ok=True)
+            for filename in ("package-inventory.json", "release-verification.json"):
+                (evidence / filename).write_text('{"status":"valid"}', encoding="utf-8")
+            return argparse.Namespace(
+                evidence_root=str(evidence),
+                root=str(root),
+                test_status="valid",
+                inventory_status="missing",
+                paths_status="missing",
+                redaction_status="missing",
+                helper_state="missing",
+                raw_evidence="",
+                sbom_status="missing",
+                checksums_status="missing",
+                release_definition_drift=False,
+                post_seal_artifact_mutation=False,
+                test_count=1,
+                trx_present=True,
+                concurrent_same_version=False,
+                dry_run_side_effect_attempt=False,
+                recursive_submodule_command=False,
+                semantic_release_state="ready",
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            args = make_args(root)
+            (root / "release-evidence" / "sbom.json").write_text(measured_sbom, encoding="utf-8")
+            checks, diagnostics = HELPER.derive_release_checks(args, {}, {})
+            self.assertEqual("passed", checks["redaction_status"], diagnostics)
+            self.assertEqual("success", checks["helper_state"], diagnostics)
+
+        for secret in (
+            '{"bomFormat":"CycloneDX","description":"Authorization: Bearer ghp_secretTokenValue123456"}',
+            '{"bomFormat":"CycloneDX","description":"built from /home/runner/work/secret"}',
+        ):
+            with self.subTest(secret=secret), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                args = make_args(root)
+                (root / "release-evidence" / "sbom.json").write_text(secret, encoding="utf-8")
+                checks, _ = HELPER.derive_release_checks(args, {}, {})
+                self.assertEqual("unsafe", checks["redaction_status"])
+
+    def test_prepare_manifest_resolves_top_level_sbom_checksum_fallback(self) -> None:
+        for sbom_rel, expected_hash in (
+            ("release-evidence/sbom.json", "b" * 64),
+            ("release-evidence/sbom/bom.json", "c" * 64),
+            (None, "pending-sbom-hash"),
+        ):
+            with self.subTest(sbom_rel=sbom_rel), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                inventory = root / "release-evidence/package-inventory.json"
+                checksums = root / "release-evidence/checksums.json"
+                output = root / "release-evidence/pre-manifest.json"
+                diagnostics = root / "release-evidence/manifest-diagnostics.json"
+                _write_json(inventory, {"rows": []})
+                rows = [{"path": sbom_rel, "sha256": expected_hash}] if sbom_rel is not None else []
+                _write_json(checksums, {"files": rows})
+
+                result = _run(
+                    "python3",
+                    str(REPOSITORY_ROOT / "eng/release_evidence.py"),
+                    "prepare-manifest",
+                    "--inventory", str(inventory),
+                    "--checksums", str(checksums),
+                    "--output", str(output),
+                    "--diagnostics-output", str(diagnostics),
+                    "--version", "1.0.0",
+                    "--root", str(root),
+                    "--commit-sha", "a" * 40,
+                    "--tag", "v1.0.0",
+                    "--run-id", "1",
+                    "--workflow-ref", "Hexalith/Hexalith.FrontComposer/.github/workflows/release.yml@refs/heads/main",
+                    "--benchmark-summary-hash", "f" * 64,
+                    cwd=REPOSITORY_ROOT,
+                )
+
+                self.assertTrue(output.is_file(), result.stdout + result.stderr)
+                self.assertEqual(expected_hash, json.loads(output.read_text(encoding="utf-8"))["sbom_hash"])
+                diag_text = diagnostics.read_text(encoding="utf-8") if diagnostics.exists() else ""
+                if sbom_rel is not None:
+                    self.assertNotIn("sbom checksum evidence is required", diag_text)
+                else:
+                    self.assertIn("sbom checksum evidence is required", diag_text)
 
 
 if __name__ == "__main__":
