@@ -93,19 +93,234 @@ class ReleasePrepublishTests(unittest.TestCase):
         with self.assertRaises(prepublish.PhaseFailure):
             prepublish._validate_unsigned_candidates(self.root, "bundle")
 
-    def test_record_incident_preserves_the_placeholder_if_the_writer_fails(self) -> None:
-        incident = self.root / "release-evidence/partial-publish-incident.json"
+    def test_record_incident_writes_typed_fallback_and_summary_when_writer_fails(self) -> None:
+        evidence = self.root / "release-evidence"
+        incident = evidence / "partial-publish-incident.json"
         placeholder = '{"classification":"none","failed_phase":"none"}'
-        incident.write_text(placeholder, encoding="utf-8")
+        cases = (
+            ("non-zero-exit", subprocess.CompletedProcess([], 1), "incident writer failed for package-push with exit 1"),
+            ("os-error", OSError("python3 unavailable"), "incident writer failed for package-push (OSError)"),
+            ("stale-placeholder-on-exit-0", subprocess.CompletedProcess([], 0), "missing expected partial-publish-incident fields"),
+        )
+        for label, side_effect, expected_diagnostic in cases:
+            with self.subTest(case=label):
+                incident.write_text(placeholder, encoding="utf-8")
+                summary = self.root / f"step-summary-{label}.md"
+                env = {
+                    "GITHUB_RUN_ID": "99",
+                    "GITHUB_RUN_ATTEMPT": "2",
+                    "GITHUB_REF_NAME": f"v{self.version}",
+                    "GITHUB_STEP_SUMMARY": str(summary),
+                }
+                patch_kwargs = (
+                    {"side_effect": side_effect}
+                    if isinstance(side_effect, Exception)
+                    else {"return_value": side_effect}
+                )
+                with (
+                    mock.patch.dict(prepublish.os.environ, env, clear=True),
+                    mock.patch.object(prepublish.subprocess, "run", **patch_kwargs),
+                    mock.patch.object(prepublish, "log") as log,
+                ):
+                    prepublish._record_incident("package-push")
 
+                recorded = json.loads(incident.read_text(encoding="utf-8"))
+                self.assertEqual("frontcomposer.partial-publish-incident.v1", recorded["decision_contract"])
+                self.assertEqual("partial-publish-incident", recorded["classification"])
+                self.assertEqual("package-push", recorded["failed_phase"])
+                self.assertEqual({}, recorded["manifest_seal"])
+                self.assertEqual("99", recorded["run_id"])
+                self.assertEqual(2, recorded["run_attempt"])
+                self.assertEqual(f"v{self.version}", recorded["tag"])
+                self.assertTrue(recorded["timestamp_utc"])
+                self.assertIn("reconcile", recorded["next_owner_action"])
+                self.assertTrue(any(expected_diagnostic in item for item in recorded["diagnostics"]))
+                self.assertEqual([], list(evidence.glob("*.tmp")))
+
+                logged = [
+                    message.removeprefix("incident record: ")
+                    for call in log.call_args_list
+                    for phase, message in [call.args]
+                    if phase == "publish" and message.startswith("incident record: ")
+                ]
+                self.assertEqual(1, len(logged))
+                logged_record = json.loads(logged[0])
+                self.assertEqual(recorded, logged_record)
+
+                summary_text = summary.read_text(encoding="utf-8")
+                self.assertIn("### Partial-Publish Incident Recorded", summary_text)
+                self.assertIn("`package-push`", summary_text)
+                self.assertIn("`99`", summary_text)
+                self.assertIn("```json", summary_text)
+                self.assertIn('"decision_contract": "frontcomposer.partial-publish-incident.v1"', summary_text)
+
+    def test_record_incident_handles_missing_and_corrupt_sealed_manifest_end_to_end(self) -> None:
+        tools = self.root / "eng"
+        tools.mkdir(exist_ok=True)
+        shutil.copyfile(ROOT / "eng/release_evidence.py", tools / "release_evidence.py")
+        evidence = self.root / "release-evidence"
+        manifest = evidence / "sealed-manifest.json"
+        incident = evidence / "partial-publish-incident.json"
+        for label, contents in (("missing", None), ("corrupt", "{not valid json")):
+            with self.subTest(manifest=label):
+                manifest.unlink(missing_ok=True)
+                incident.unlink(missing_ok=True)
+                if contents is not None:
+                    manifest.write_text(contents, encoding="utf-8")
+                summary = self.root / f"manifest-{label}-summary.md"
+                with (
+                    mock.patch.dict(prepublish.os.environ, {
+                        "GITHUB_RUN_ID": "77",
+                        "GITHUB_RUN_ATTEMPT": "1",
+                        "GITHUB_REF_NAME": f"v{self.version}",
+                        "GITHUB_STEP_SUMMARY": str(summary),
+                    }, clear=False),
+                    mock.patch.object(prepublish, "log") as log,
+                ):
+                    prepublish._record_incident("post-seal-verification")
+
+                recorded = json.loads(incident.read_text(encoding="utf-8"))
+                self.assertEqual("frontcomposer.partial-publish-incident.v1", recorded["decision_contract"])
+                self.assertEqual("partial-publish-incident", recorded["classification"])
+                self.assertEqual("post-seal-verification", recorded["failed_phase"])
+                self.assertEqual({}, recorded["manifest_seal"])
+                self.assertTrue(any("manifest unreadable" in item for item in recorded.get("diagnostics", [])))
+                logged = [
+                    message.removeprefix("incident record: ")
+                    for call in log.call_args_list
+                    for phase, message in [call.args]
+                    if phase == "publish" and message.startswith("incident record: ")
+                ]
+                self.assertEqual(1, len(logged))
+                self.assertEqual({}, json.loads(logged[0])["manifest_seal"])
+                summary_text = summary.read_text(encoding="utf-8")
+                self.assertIn("### Partial-Publish Incident Recorded", summary_text)
+                self.assertIn("`<unverified>`", summary_text)
+
+    def test_record_incident_sanitizes_secrets_tokens_paths_and_bounds_step_summary(self) -> None:
+        evidence = self.root / "release-evidence"
+        incident = evidence / "partial-publish-incident.json"
+        summary = self.root / "sanitized-summary.md"
+        summary.write_text("Prior summary content\n", encoding="utf-8")
+        nuget_secret = "oy2fixturesecretvalue1234567890abcdef"
+        gh_secret = "ghp_fixturetoken1234567890abcdef"
+        bearer_token = "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+        dirty_record = {
+            "classification": "partial-publish-incident",
+            "decision_contract": "frontcomposer.partial-publish-incident.v1",
+            "failed_phase": "package-push",
+            "manifest_seal": {
+                "algorithm": "sha256",
+                "hash": "a" * 64,
+                "untrusted_secret": nuget_secret,
+                "nested": {"leak": "/home/runner/work/secret"},
+            },
+            "next_owner_action": "reconcile release",
+            "run_attempt": 4,
+            "run_id": "::error::42\n# Injected Heading",
+            "tag": f"v{self.version}",
+            "diagnostics": [
+                f"failed with {nuget_secret} and {gh_secret} and {bearer_token}",
+                "local path /home/runner/work/repo/file.nupkg and C:\\Users\\dev\\secret.key",
+                "https://user:supersecretpass@registry.example.com/pkg ```\n# break",
+                "x" * 2000,
+            ],
+        }
+        incident.write_text(json.dumps(dirty_record), encoding="utf-8")
         with (
-            mock.patch.object(prepublish.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)),
+            mock.patch.dict(prepublish.os.environ, {
+                "NUGET_API_KEY": nuget_secret,
+                "GITHUB_TOKEN": gh_secret,
+                "GITHUB_STEP_SUMMARY": str(summary),
+            }, clear=True),
+            mock.patch.object(prepublish.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)),
             mock.patch.object(prepublish, "log") as log,
         ):
             prepublish._record_incident("package-push")
 
-        self.assertEqual(placeholder, incident.read_text(encoding="utf-8"))
-        log.assert_called_once_with("publish", "incident writer failed for package-push with exit 1")
+        logged = [
+            message.removeprefix("incident record: ")
+            for call in log.call_args_list
+            for phase, message in [call.args]
+            if phase == "publish" and message.startswith("incident record: ")
+        ]
+        self.assertEqual(1, len(logged))
+        summary_text = summary.read_text(encoding="utf-8")
+        self.assertTrue(summary_text.startswith("Prior summary content\n\n### Partial-Publish Incident Recorded"))
+        appended = summary_text.removeprefix("Prior summary content\n\n")
+        self.assertLessEqual(len(appended), prepublish._INCIDENT_SUMMARY_MAX_CHARS)
+
+        for channel_name, channel_text in (("job-log", logged[0]), ("step-summary", appended)):
+            with self.subTest(channel=channel_name):
+                for forbidden in (
+                    nuget_secret,
+                    gh_secret,
+                    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+                    "supersecretpass",
+                    "/home/runner/work",
+                    "C:\\Users\\dev",
+                    "untrusted_secret",
+                    "\n# Injected Heading",
+                    "\n# break",
+                ):
+                    self.assertNotIn(forbidden, channel_text)
+        logged_record = json.loads(logged[0])
+        self.assertEqual({"algorithm": "sha256", "hash": "a" * 64}, logged_record["manifest_seal"])
+        self.assertTrue(logged_record["run_id"].startswith("\\::error::"))
+        self.assertEqual(2, appended.count("```"))
+
+    def test_record_incident_never_raises_when_disk_or_summary_writes_fail(self) -> None:
+        summary_dir = self.root / "summary-as-directory"
+        summary_dir.mkdir()
+        with (
+            mock.patch.dict(prepublish.os.environ, {
+                "GITHUB_RUN_ID": "55",
+                "GITHUB_RUN_ATTEMPT": "bad",
+                "GITHUB_STEP_SUMMARY": str(summary_dir),
+            }, clear=True),
+            mock.patch.object(prepublish.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)),
+            mock.patch.object(prepublish, "_atomic_write_json", side_effect=PermissionError("read-only")),
+            mock.patch.object(prepublish, "log") as log,
+        ):
+            prepublish._record_incident("symbol-push")
+
+        logged = [
+            message.removeprefix("incident record: ")
+            for call in log.call_args_list
+            for phase, message in [call.args]
+            if phase == "publish" and message.startswith("incident record: ")
+        ]
+        self.assertEqual(1, len(logged))
+        parsed = json.loads(logged[0])
+        self.assertEqual("symbol-push", parsed["failed_phase"])
+        self.assertEqual(1, parsed["run_attempt"])
+        self.assertEqual({}, parsed["manifest_seal"])
+
+    def test_publish_work_root_suppresses_external_step_summary_but_allows_scoped_summary(self) -> None:
+        args = self._publish_args()
+        args.work_root = str(self.root)
+        external_summary = pathlib.Path(tempfile.mkdtemp()) / "ci-summary.md"
+        self.addCleanup(lambda: shutil.rmtree(external_summary.parent, ignore_errors=True))
+        scoped_summary = self.root / "scoped-summary.md"
+
+        for label, summary_path, expect_written in (
+            ("external", external_summary, False),
+            ("scoped", scoped_summary, True),
+        ):
+            with self.subTest(summary=label):
+                summary_path.unlink(missing_ok=True)
+                with (
+                    mock.patch.dict(prepublish.os.environ, {
+                        "NUGET_API_KEY": "fixture-secret-key",
+                        "GITHUB_STEP_SUMMARY": str(summary_path),
+                    }, clear=True),
+                    mock.patch.object(prepublish, "run", return_value=subprocess.CompletedProcess([], 1)),
+                    mock.patch.object(prepublish.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)),
+                    mock.patch.object(prepublish, "log"),
+                    self.assertRaisesRegex(prepublish.PhaseFailure, "sealed manifest failed re-verification"),
+                ):
+                    prepublish.cmd_publish(args)
+                self.assertEqual(expect_written, summary_path.is_file())
 
     def test_verify_prepared_persists_incident_when_restored_manifest_verification_fails(self) -> None:
         tools = self.root / "eng"
@@ -124,11 +339,13 @@ class ReleasePrepublishTests(unittest.TestCase):
         )
         incident = evidence / "partial-publish-incident.json"
         incident.write_text('{"classification":"none","failed_phase":"none"}', encoding="utf-8")
+        summary = self.root / "verify-prepared-summary.md"
         with mock.patch.dict(prepublish.os.environ, {
             "GITHUB_SHA": "a" * 40,
             "GITHUB_RUN_ID": "42",
             "GITHUB_RUN_ATTEMPT": "3",
             "GITHUB_REF_NAME": f"v{self.version}",
+            "GITHUB_STEP_SUMMARY": str(summary),
         }, clear=False), mock.patch.object(prepublish, "log") as log:
             args = types.SimpleNamespace(version=self.version)
             self.assertEqual(0, prepublish.cmd_bundle(args))
@@ -157,6 +374,10 @@ class ReleasePrepublishTests(unittest.TestCase):
         self.assertEqual({"algorithm": "sha256", "hash": seal["hash"]}, logged_record["manifest_seal"])
         for field in ("classification", "failed_phase", "run_id", "run_attempt", "tag", "next_owner_action"):
             self.assertEqual(recorded[field], logged_record[field], field)
+        summary_text = summary.read_text(encoding="utf-8")
+        self.assertIn("### Partial-Publish Incident Recorded", summary_text)
+        self.assertNotIn("unvalidated", summary_text)
+        self.assertIn(seal["hash"], summary_text)
 
     def test_package_push_suppresses_automatic_symbols_but_symbol_push_does_not(self) -> None:
         package = pathlib.Path("nupkgs/Package.2.0.0.nupkg")

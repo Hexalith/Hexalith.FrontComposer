@@ -49,6 +49,7 @@ import argparse
 import datetime as _dt
 import hashlib
 import json
+import math
 import os
 import pathlib
 import re
@@ -92,6 +93,27 @@ TEST_PROJECTS = [
 ]
 
 _PATH_SANITIZER = re.compile(r"/(?:home|Users|tmp|var)/[^\s'\"]*")
+_WINDOWS_PATH_SANITIZER = re.compile(r"\b[A-Za-z]:[\\/][^\s'\"]*")
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+_LINE_BREAK_RE = re.compile(r"[\r\n\t\u2028\u2029]+")
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_SENSITIVE_TOKEN_RE = re.compile(
+    r"\b(?:sk-|gh[opsur]_|github_pat_|xox[baprs]-|oy2)[-A-Za-z0-9_]{12,}\b",
+)
+_BEARER_TOKEN_RE = re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}")
+_CREDENTIAL_URL_RE = re.compile(r"(?i)([A-Za-z][A-Za-z0-9+.-]*://[^/\s:@'\"`]+:)[^@\s'\"`]+(@)")
+_PEM_MARKER_RE = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*(?:PRIVATE KEY|CERTIFICATE)-----")
+_SECRET_ENV_NAMES = ("NUGET_API_KEY", "NUGET_SYMBOL_API_KEY", "GITHUB_TOKEN", "GH_TOKEN")
+_INCIDENT_DECISION_CONTRACT = "frontcomposer.partial-publish-incident.v1"
+_INCIDENT_NEXT_OWNER_ACTION = (
+    "release owner must reconcile NuGet packages, symbols, tags, changelog, "
+    "GitHub Release assets, and attestations before retry"
+)
+_INCIDENT_FIELD_MAX_CHARS = 512
+_INCIDENT_SUMMARY_MAX_CHARS = 8192
+_INCIDENT_MAX_COLLECTION_ITEMS = 20
+_INCIDENT_MAX_DEPTH = 4
+_WORK_ROOT_STEP_SUMMARY_BASE: pathlib.Path | None = None
 _SHA256_RE = re.compile(r"^[a-fA-F0-9]{64}$")
 
 
@@ -837,37 +859,272 @@ def cmd_verify_prepared(args: argparse.Namespace) -> int:
 # publish
 # ---------------------------------------------------------------------------
 
-def _record_incident(phase: str, base: pathlib.Path | None = None) -> None:
-    base = base or REPO_ROOT
-    incident = base / EVIDENCE_DIR / "partial-publish-incident.json"
-    result = subprocess.run(
-        ["python3", "eng/release_evidence.py", "partial-publish-incident",
-         "--manifest", str(base / EVIDENCE_DIR / "sealed-manifest.json"),
-         "--output", str(base / EVIDENCE_DIR / "partial-publish-incident.json"),
-         "--phase", phase,
-         "--classification", "partial-publish-incident"],
-        cwd=REPO_ROOT, check=False,
+def _sanitize_incident_text(text: str) -> str:
+    """Redact active secrets, token shapes, credentialed URLs, and local paths."""
+    redacted = text
+    for name in _SECRET_ENV_NAMES:
+        secret = os.environ.get(name, "")
+        if len(secret) >= 6:
+            redacted = redacted.replace(secret, "<redacted>")
+    redacted = _BEARER_TOKEN_RE.sub("Bearer <redacted>", redacted)
+    redacted = _SENSITIVE_TOKEN_RE.sub("<redacted>", redacted)
+    redacted = _CREDENTIAL_URL_RE.sub(r"\1<redacted>\2", redacted)
+    redacted = _PEM_MARKER_RE.sub("<redacted>", redacted)
+    redacted = _PATH_SANITIZER.sub("<path>", redacted)
+    redacted = _WINDOWS_PATH_SANITIZER.sub("<path>", redacted)
+    return redacted
+
+
+def _sanitize_incident_field(value: str, *, max_len: int = _INCIDENT_FIELD_MAX_CHARS) -> str:
+    cleaned = _ANSI_ESCAPE_RE.sub("", value)
+    cleaned = _LINE_BREAK_RE.sub(" ", cleaned)
+    cleaned = _CONTROL_CHAR_RE.sub("", cleaned)
+    cleaned = _sanitize_incident_text(cleaned).strip()
+    if cleaned.startswith("::"):
+        cleaned = "\\" + cleaned
+    if len(cleaned) > max_len:
+        cleaned = cleaned[:max(0, max_len - 3)] + "..."
+    return cleaned
+
+
+def _sanitize_incident_value(value: object, *, depth: int = 0) -> object:
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, str):
+        return _sanitize_incident_field(value)
+    if depth >= _INCIDENT_MAX_DEPTH:
+        return "<truncated>"
+    if isinstance(value, list):
+        return [
+            _sanitize_incident_value(item, depth=depth + 1)
+            for item in value[:_INCIDENT_MAX_COLLECTION_ITEMS]
+        ]
+    if isinstance(value, dict):
+        sanitized: dict[str, object] = {}
+        for key in list(value)[:_INCIDENT_MAX_COLLECTION_ITEMS]:
+            sanitized_key = _sanitize_incident_field(str(key), max_len=128)
+            sanitized[sanitized_key] = _sanitize_incident_value(value[key], depth=depth + 1)
+        return sanitized
+    return _sanitize_incident_field(str(value))
+
+
+def _sanitize_incident_record(record: dict) -> dict:
+    # A failed verifier has not authenticated the seal. Preserve the forensic file,
+    # but include only bounded seal identifiers in durable operator channels.
+    seal = record.get("manifest_seal")
+    digest = seal.get("hash") if isinstance(seal, dict) and seal.get("algorithm") == "sha256" else None
+    sanitized_seal = (
+        {"algorithm": "sha256", "hash": digest}
+        if isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest)
+        else {}
     )
-    if result.returncode != 0:
-        log("publish", f"incident writer failed for {phase} with exit {result.returncode}")
-        return
-    # Publisher-side durability (review BH-4): when the publish aborts here,
-    # semantic-release stops before @semantic-release/github can attach any asset and
-    # the runner is discarded — so surface the sanitized incident record in the job
-    # log, the one durable trace the domain-release run keeps. The independent
-    # verifier re-derives the divergence from published state regardless.
-    if incident.is_file():
-        record = read_json(incident)
-        # A failed verifier has not authenticated the seal. Preserve the forensic file,
-        # but include only bounded seal identifiers in the durable job log.
-        seal = record.get("manifest_seal")
-        digest = seal.get("hash") if isinstance(seal, dict) and seal.get("algorithm") == "sha256" else None
-        record["manifest_seal"] = (
-            {"algorithm": "sha256", "hash": digest}
-            if isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest)
-            else {}
+    sanitized = {
+        _sanitize_incident_field(str(key), max_len=128): _sanitize_incident_value(value, depth=1)
+        for key, value in list(record.items())[:_INCIDENT_MAX_COLLECTION_ITEMS]
+        if key != "manifest_seal"
+    }
+    sanitized["manifest_seal"] = sanitized_seal
+    return sanitized
+
+
+def _parse_run_attempt(raw: str) -> tuple[int, str | None]:
+    cleaned = raw.strip()
+    if cleaned.isdigit() and int(cleaned) >= 1:
+        return int(cleaned), None
+    return 1, f"invalid GITHUB_RUN_ATTEMPT value normalized to 1: {_sanitize_incident_field(raw, max_len=64)}"
+
+
+def _build_fallback_incident(phase: str, diagnostic: str) -> dict:
+    run_attempt, attempt_diag = _parse_run_attempt(os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
+    diagnostics = [_sanitize_incident_field(diagnostic)]
+    if attempt_diag:
+        diagnostics.append(attempt_diag)
+    normalized_phase = _sanitize_incident_field(phase.strip().lower(), max_len=64) or "unknown"
+    return {
+        "classification": "partial-publish-incident",
+        "decision_contract": _INCIDENT_DECISION_CONTRACT,
+        "diagnostics": diagnostics,
+        "failed_phase": normalized_phase,
+        "manifest_seal": {},
+        "next_owner_action": _INCIDENT_NEXT_OWNER_ACTION,
+        "run_attempt": run_attempt,
+        "run_id": _sanitize_incident_field(os.environ.get("GITHUB_RUN_ID", "local"), max_len=128) or "local",
+        "tag": _sanitize_incident_field(os.environ.get("GITHUB_REF_NAME", "local"), max_len=128) or "local",
+        "timestamp_utc": _dt.datetime.now(_dt.timezone.utc).isoformat(),
+    }
+
+
+def _atomic_write_json(target: pathlib.Path, payload: dict) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path: pathlib.Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            newline="\n",
+            dir=target.parent,
+            prefix=f".{target.name}-",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = pathlib.Path(handle.name)
+            json.dump(payload, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+        os.replace(tmp_path, target)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+
+def _markdown_inline_text(value: object, *, max_len: int = _INCIDENT_FIELD_MAX_CHARS) -> str:
+    return _sanitize_incident_field(str(value), max_len=max_len).replace("`", "'")
+
+
+def _markdown_inline_code(value: object) -> str:
+    text = _markdown_inline_text(value, max_len=200)
+    return f"`{text}`" if text else "`<none>`"
+
+
+def _format_incident_step_summary(sanitized_record: dict) -> str:
+    seal = sanitized_record.get("manifest_seal")
+    seal_hash = (
+        seal.get("hash")
+        if isinstance(seal, dict) and isinstance(seal.get("hash"), str) and seal.get("hash")
+        else "<unverified>"
+    )
+    lines = [
+        "### Partial-Publish Incident Recorded",
+        "",
+        f"- **Classification:** {_markdown_inline_code(sanitized_record.get('classification', 'partial-publish-incident'))}",
+        f"- **Failed phase:** {_markdown_inline_code(sanitized_record.get('failed_phase', 'unknown'))}",
+        f"- **Tag:** {_markdown_inline_code(sanitized_record.get('tag', 'local'))}",
+        f"- **Run:** {_markdown_inline_code(sanitized_record.get('run_id', 'local'))} "
+        f"(attempt {_markdown_inline_code(sanitized_record.get('run_attempt', 1))})",
+        f"- **Manifest seal (sha256):** {_markdown_inline_code(seal_hash)}",
+        f"- **Next owner action:** "
+        f"{_markdown_inline_text(sanitized_record.get('next_owner_action', _INCIDENT_NEXT_OWNER_ACTION))}",
+    ]
+    diagnostics = sanitized_record.get("diagnostics")
+    if isinstance(diagnostics, list) and diagnostics:
+        joined = "; ".join(
+            _markdown_inline_text(item, max_len=200)
+            for item in diagnostics[:5]
+            if item
         )
-        log("publish", f"incident record: {sanitize_paths(json.dumps(record, indent=2, sort_keys=True))}")
+        if joined:
+            lines.append(f"- **Diagnostics:** {joined}")
+    json_payload = _sanitize_incident_text(
+        json.dumps(sanitized_record, indent=2, sort_keys=True, ensure_ascii=True),
+    ).replace("```", "\\u0060\\u0060\\u0060")
+    header = "\n".join(lines) + "\n\n```json\n"
+    footer = "\n```\n"
+    budget = _INCIDENT_SUMMARY_MAX_CHARS - len(header) - len(footer)
+    if len(json_payload) > budget:
+        truncation_notice = "\n... (truncated)"
+        json_payload = json_payload[:max(0, budget - len(truncation_notice))] + truncation_notice
+    return header + json_payload + footer
+
+
+def _append_incident_step_summary(sanitized_record: dict) -> None:
+    summary_env = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+    if not summary_env:
+        return
+    summary_path = pathlib.Path(summary_env)
+    if _WORK_ROOT_STEP_SUMMARY_BASE is not None:
+        try:
+            if not summary_path.resolve().is_relative_to(_WORK_ROOT_STEP_SUMMARY_BASE.resolve()):
+                return
+        except OSError:
+            return
+    section = _format_incident_step_summary(sanitized_record)
+    try:
+        summary_path.parent.mkdir(parents=True, exist_ok=True)
+        needs_separator = summary_path.is_file() and summary_path.stat().st_size > 0
+        with summary_path.open("a", encoding="utf-8", newline="\n") as handle:
+            if needs_separator:
+                handle.write("\n")
+            handle.write(section)
+    except OSError as exc:
+        log("publish", f"step summary append failed ({type(exc).__name__})")
+
+
+def _record_incident(phase: str, base: pathlib.Path | None = None) -> None:
+    """Persist a typed partial-publish incident and publish it to durable operator channels.
+
+    When ``publish`` or ``verify-prepared`` aborts, semantic-release stops before
+    ``@semantic-release/github`` can attach any asset and the ephemeral runner is
+    discarded. To preserve publisher-side incident durability without unmasking the
+    caller's ``PhaseFailure``:
+
+    1. Invoke ``eng/release_evidence.py partial-publish-incident``; if the helper fails
+       or leaves ``partial-publish-incident.json`` absent, unreadable, or still a
+       placeholder, atomically write a schema-valid sanitized fallback incident record.
+    2. Emit the sanitized incident JSON (bounded ``manifest_seal``, redacted secrets
+       and paths) to the job log AND, when ``GITHUB_STEP_SUMMARY`` is configured,
+       append a bounded sanitized Markdown summary section.
+    """
+    try:
+        resolved_base = base or REPO_ROOT
+        incident = resolved_base / EVIDENCE_DIR / "partial-publish-incident.json"
+        expected_phase = phase.strip().lower()
+        writer_diagnostic: str | None = None
+        try:
+            result = subprocess.run(
+                ["python3", "eng/release_evidence.py", "partial-publish-incident",
+                 "--manifest", str(resolved_base / EVIDENCE_DIR / "sealed-manifest.json"),
+                 "--output", str(incident),
+                 "--phase", phase,
+                 "--classification", "partial-publish-incident"],
+                cwd=REPO_ROOT, check=False,
+            )
+            if result.returncode != 0:
+                log("publish", f"incident writer failed for {phase} with exit {result.returncode}")
+                writer_diagnostic = f"incident writer failed for {phase} with exit {result.returncode}"
+        except OSError as exc:
+            log("publish", f"incident writer failed for {phase} ({type(exc).__name__})")
+            writer_diagnostic = f"incident writer failed for {phase} ({type(exc).__name__})"
+
+        record: dict | None = None
+        if writer_diagnostic is None:
+            if not incident.is_file() or incident.is_symlink():
+                writer_diagnostic = f"incident writer exited 0 without writing {incident.name}"
+            else:
+                try:
+                    loaded = json.loads(incident.read_text(encoding="utf-8"))
+                except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+                    writer_diagnostic = f"incident record unreadable after writer exit 0 ({type(exc).__name__})"
+                else:
+                    if (
+                        isinstance(loaded, dict)
+                        and loaded.get("classification") == "partial-publish-incident"
+                        and loaded.get("failed_phase") == expected_phase
+                    ):
+                        record = loaded
+                    else:
+                        writer_diagnostic = "incident writer output missing expected partial-publish-incident fields"
+
+        if record is None:
+            record = _build_fallback_incident(
+                phase,
+                writer_diagnostic or f"incident writer unavailable for {phase}",
+            )
+            try:
+                _atomic_write_json(incident, record)
+            except OSError as exc:
+                log("publish", f"fallback incident write failed for {phase} ({type(exc).__name__})")
+
+        sanitized = _sanitize_incident_record(record)
+        rendered = _sanitize_incident_text(json.dumps(sanitized, indent=2, sort_keys=True))
+        log("publish", f"incident record: {rendered}")
+        _append_incident_step_summary(sanitized)
+    except Exception as exc:  # noqa: BLE001 — never mask the caller's fail-closed PhaseFailure.
+        log("publish", f"incident recording encountered unexpected error ({type(exc).__name__})")
 
 
 def _verify_fallback_explanation(base: pathlib.Path, phase: str) -> None:
@@ -910,7 +1167,18 @@ def cmd_publish(args: argparse.Namespace) -> int:
     # --work-root exists so the pre-push audit is runtime-testable against a staged
     # evidence set (review VG-2); production publishCmd never passes it and audits the
     # repository root exactly as before.
-    base = pathlib.Path(args.work_root).resolve() if getattr(args, "work_root", None) else REPO_ROOT
+    work_root = getattr(args, "work_root", None)
+    base = pathlib.Path(work_root).resolve() if work_root else REPO_ROOT
+    global _WORK_ROOT_STEP_SUMMARY_BASE
+    previous_summary_base = _WORK_ROOT_STEP_SUMMARY_BASE
+    _WORK_ROOT_STEP_SUMMARY_BASE = base if work_root else None
+    try:
+        return _publish_with_base(args, base)
+    finally:
+        _WORK_ROOT_STEP_SUMMARY_BASE = previous_summary_base
+
+
+def _publish_with_base(args: argparse.Namespace, base: pathlib.Path) -> int:
     api_key = os.environ.get("NUGET_API_KEY", "")
     if not api_key:
         raise PhaseFailure("publish", "NUGET_API_KEY is not available; publication fails closed")
