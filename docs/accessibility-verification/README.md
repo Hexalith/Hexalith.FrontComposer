@@ -67,15 +67,48 @@ Each pack must include:
 - Evidence manifest for screenshots, recordings, exported logs, external links, or retained artifacts
 - Machine-readable final classification summary
 
-Run the local YAML schema check from the repository root before reviewing a new or updated pack. If the root Node tooling is not installed yet, run `npm ci` first. Pass the path of the pack being reviewed.
+Run the local YAML schema check from the repository root before reviewing a new or updated pack. If the root Node tooling is not installed yet, run `npm ci` first. Pass the path of the pack being reviewed, or omit it to validate `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md`.
 
 ```bash
 node eng/validate-accessibility-evidence-pack.mjs docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md
 ```
 
-The command checks the single fenced YAML block under `## Machine-Readable Classification` and exits nonzero for invalid YAML, duplicate or non-string keys, fields that do not match the classification schema, or mismatches between the YAML classification, blockers, sign-offs, and sanitization status.
+The command checks the single fenced YAML block under `## Machine-Readable Classification` and exits nonzero for invalid YAML, duplicate or non-string keys, fields that do not match the classification schema, mismatches between the YAML classification, blockers, sign-offs, and sanitization status, or signed stakeholder entries whose `scope` or `evidence_ref` embeds a 40-character commit SHA that contradicts `release_candidate.commit`.
 
 In `## Final Release Classification`, include exactly one standalone paragraph in the form ``Final classification: `blocked` ``. Use the actual status from `final_classification`. The command compares that declaration to the YAML. It does not interpret other prose or tables, confirm that evidence references are valid, or authorize a release.
+
+### Automated staleness enforcement
+
+When auditing an evidence pack against a release candidate or running a release gate, pass staleness-enforcement flags so candidate drift or expired sign-offs fail closed instead of relying solely on the `freshness_rule` text:
+
+```bash
+# Enforce exact release-candidate commit, branch/tag, commit-date floor, and sign-off age ceiling
+node eng/validate-accessibility-evidence-pack.mjs \
+  --expected-commit "$RELEASE_CANDIDATE_SHA" \
+  --expected-branch-or-tag "$RELEASE_CANDIDATE_REF" \
+  --expected-commit-date "$RELEASE_CANDIDATE_DATE" \
+  --max-age-days 30 \
+  docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md
+
+# Or audit a pack directly against the current repository HEAD commit and committer timestamp
+node eng/validate-accessibility-evidence-pack.mjs \
+  --check-head \
+  --max-age-days 30 \
+  docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md
+```
+
+Supported staleness options:
+
+- `--expected-commit <40-hex-sha>`: validates a non-zero 40-character hexadecimal SHA (normalized case-insensitively) and fails closed if `release_candidate.commit` does not match, including when a `blocked` pack still records `commit: "unbound"`. When signed approvals exist on a drifted commit, the failure reports that those approvals must be revalidated or reset to `pending`. Mutually exclusive with `--check-head`.
+- `--check-head`: resolves the current repository `HEAD` commit SHA and committer ISO-8601 timestamp via Git (`git log -1 --format=%H%n%cI HEAD`) and enforces both the `release_candidate.commit` match and that no `signed` stakeholder approval predates `HEAD`'s committer timestamp (accounting for the UTC-12 timezone floor). Fails closed if Git or `HEAD` is unavailable. Mutually exclusive with `--expected-commit` and `--expected-commit-date`.
+- `--expected-branch-or-tag <ref>`: enforces an exact match against `release_candidate.branch_or_tag`.
+- `--expected-commit-date <YYYY-MM-DD>`: enforces that every `signed` stakeholder approval date is on or after the specified calendar date.
+- `--max-age-days <positive-int>`: enforces that every `signed` stakeholder approval date is within the specified number of calendar days of the UTC reference date (and not more than one calendar day in the future).
+- `--now <YYYY-MM-DD|ISO-8601-with-tz>`: deterministic reference date or timezone-qualified ISO-8601 timestamp for `--max-age-days` (requires `--max-age-days`).
+
+CLI validation is fail-closed: unknown flags, missing or malformed option values, duplicate flags, extra positional paths, and mutually exclusive flag combinations exit with code `2`. Schema, prose, Git `HEAD` resolution, or staleness violations exit with code `1`. Default invocation with no staleness flags remains backwards-compatible for pre-release `blocked` packs whose `release_candidate.commit` is `unbound`.
+
+This enforcement covers machine-readable candidate identity, commit-reference consistency on signed approvals, and sign-off date freshness. Row-specific environment changes (browser, OS, AT version, device, route or flow, UX baseline, or responsive tier) still require manual review during candidate refresh.
 
 ### Machine-readable stakeholder sign-offs
 

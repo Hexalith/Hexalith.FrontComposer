@@ -5,7 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { validateEvidencePack } from '../../eng/validate-accessibility-evidence-pack.mjs';
+import {
+    CliUsageError,
+    defaultPackPath,
+    parseCliArgs,
+    resolveGitHead,
+    validateEvidencePack,
+} from '../../eng/validate-accessibility-evidence-pack.mjs';
 
 const packPath = fileURLToPath(new URL('../../docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md', import.meta.url));
 const cli = fileURLToPath(new URL('../../eng/validate-accessibility-evidence-pack.mjs', import.meta.url));
@@ -218,6 +224,321 @@ test('CLI validates the real pack and fails closed without echoing invalid YAML 
         const conflict = spawnSync(process.execPath, [cli, path], { encoding: 'utf8' });
         assert.equal(conflict.status, 1);
         assert.match(conflict.stderr, /does not match YAML final_classification/u);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+function readyPack({ sha = commit, branchOrTag = 'release/v1.0.0', date = '2026-05-20', scope = 'Release readiness', evidenceRef = 'approvals/signoff.md' } = {}) {
+    const body = `evidence_pack_version: "fixture-ready.v1"
+owner_story: "test"
+final_classification: "ready"
+classification_reason: "All required gates passed."
+release_candidate:
+  branch_or_tag: "${branchOrTag}"
+  commit: "${sha}"
+  freshness_rule: "Revalidate on candidate change."
+residual_gates: []
+blockers: []
+accepted_constraints: []
+post_v1_roadmap_refs: []
+sign_off_refs:
+  - "${evidenceRef}"
+  - "${evidenceRef}"
+  - "${evidenceRef}"
+  - "${evidenceRef}"
+stakeholder_sign_offs:
+  STAKEHOLDER-PRODUCT: { role: Product, status: signed, date: "${date}", scope: "${scope}", evidence_ref: "${evidenceRef}" }
+  STAKEHOLDER-QUALITY: { role: Quality/Test, status: signed, date: "${date}", scope: "${scope}", evidence_ref: "${evidenceRef}" }
+  STAKEHOLDER-RELEASE-OWNER: { role: Release Owner, status: signed, date: "${date}", scope: "${scope}", evidence_ref: "${evidenceRef}" }
+  STAKEHOLDER-ACCESSIBILITY: { role: Accessibility/Stakeholder, status: signed, date: "${date}", scope: "${scope}", evidence_ref: "${evidenceRef}" }
+sanitization_status: "passed"
+`;
+    return markdown(body, '```', 'ready');
+}
+
+test('enforces expected commit match with case-insensitive hex normalization and rejects drift on all classifications', () => {
+    const mixedCaseSha = 'Ee'.repeat(20);
+    const otherSha = 'a'.repeat(40);
+    const ready = readyPack({ sha: commit });
+    const blockedBound = markdown();
+    const committedBlockedUnbound = readFileSync(packPath, 'utf8');
+
+    assert.doesNotThrow(() => validateEvidencePack(ready, { expectedCommit: commit }));
+    assert.doesNotThrow(() => validateEvidencePack(ready, { expectedCommit: mixedCaseSha }));
+    assert.doesNotThrow(() => validateEvidencePack(blockedBound, { expectedCommit: commit.toUpperCase() }));
+
+    assert.throws(
+        () => validateEvidencePack(ready, { expectedCommit: otherSha }),
+        /stale evidence pack: release_candidate\.commit is "e{40}", expected "a{40}" \(4 signed stakeholder sign-off\(s\) must be revalidated or reset to pending\)/u,
+    );
+    assert.throws(
+        () => validateEvidencePack(blockedBound, { expectedCommit: otherSha }),
+        /stale evidence pack: release_candidate\.commit is "e{40}", expected "a{40}"$/u,
+    );
+    assert.throws(
+        () => validateEvidencePack(committedBlockedUnbound, { expectedCommit: commit }),
+        /stale evidence pack: release_candidate\.commit is "unbound", expected "e{40}"/u,
+    );
+});
+
+test('rejects signed stakeholder scope or evidence_ref that embeds a contradicting 40-hex commit SHA without false positives on SHA-256', () => {
+    const staleSha = 'b'.repeat(40);
+    const sha256 = 'c'.repeat(64);
+
+    assert.doesNotThrow(() => validateEvidencePack(readyPack({
+        sha: commit,
+        scope: `Release readiness for ${commit.toUpperCase()}`,
+        evidenceRef: `approvals/${commit}/signoff.md`,
+    })));
+    assert.doesNotThrow(() => validateEvidencePack(readyPack({
+        sha: commit,
+        evidenceRef: `approvals/sha256-${sha256}/signoff.md`,
+    })));
+
+    assert.throws(
+        () => validateEvidencePack(readyPack({
+            sha: commit,
+            scope: `Release readiness for ${staleSha}`,
+        })),
+        /stale evidence pack: stakeholder_sign_offs\.STAKEHOLDER-PRODUCT\.scope references commit "b{40}" which contradicts release_candidate\.commit "e{40}"/u,
+    );
+    assert.throws(
+        () => validateEvidencePack(readyPack({
+            sha: commit,
+            evidenceRef: `approvals/${staleSha.toUpperCase()}/signoff.md`,
+        })),
+        /stale evidence pack: stakeholder_sign_offs\.STAKEHOLDER-PRODUCT\.evidence_ref references commit "b{40}" which contradicts release_candidate\.commit "e{40}"/u,
+    );
+});
+
+test('supports --check-head via real Git HEAD and injected resolvers and enforces committer timestamp floor', () => {
+    const head = resolveGitHead();
+    assert.match(head.commit, /^[0-9a-f]{40}$/u);
+    assert.doesNotThrow(() => validateEvidencePack(
+        readyPack({ sha: head.commit, date: head.commitTimestamp.slice(0, 10) }),
+        { checkHead: true },
+    ));
+    assert.throws(
+        () => validateEvidencePack(
+            readyPack({ sha: head.commit, date: '2020-01-01' }),
+            { checkHead: true },
+        ),
+        /predates HEAD commit timestamp/u,
+    );
+
+    assert.doesNotThrow(() => validateEvidencePack(readyPack({ sha: commit, date: '2026-05-20' }), {
+        checkHead: true,
+        resolveHead: () => commit.toUpperCase(),
+    }));
+
+    // 2026-05-20T05:00:00Z minus 12h (UTC-12) is 2026-05-19T17:00:00Z -> earliest valid calendar date is 2026-05-19.
+    assert.doesNotThrow(() => validateEvidencePack(readyPack({ sha: commit, date: '2026-05-19' }), {
+        checkHead: true,
+        resolveHead: () => ({ commit, commitTimestamp: '2026-05-20T05:00:00Z' }),
+    }));
+    assert.throws(
+        () => validateEvidencePack(readyPack({ sha: commit, date: '2026-05-18' }), {
+            checkHead: true,
+            resolveHead: () => ({ commit, commitTimestamp: '2026-05-20T05:00:00Z' }),
+        }),
+        /predates HEAD commit timestamp "2026-05-20T05:00:00Z" \(earliest valid sign-off date is "2026-05-19"\)/u,
+    );
+
+    assert.throws(
+        () => validateEvidencePack(readyPack({ sha: commit }), {
+            checkHead: true,
+            resolveHead: () => '0'.repeat(40),
+        }),
+        /Git HEAD commit must be a 40-character non-zero hexadecimal commit SHA/u,
+    );
+    assert.throws(
+        () => validateEvidencePack(readyPack({ sha: commit }), {
+            checkHead: true,
+            resolveHead: () => null,
+        }),
+        /Git HEAD resolver must return/u,
+    );
+
+    const nonRepoDir = mkdtempSync(join(tmpdir(), 'frontcomposer-no-git-'));
+    try {
+        assert.throws(
+            () => resolveGitHead(nonRepoDir),
+            /unable to resolve Git HEAD commit/u,
+        );
+    } finally {
+        rmSync(nonRepoDir, { recursive: true, force: true });
+    }
+});
+
+test('enforces expected branch/tag, expected commit date floor, and max-age-days boundaries deterministically', () => {
+    const pack = readyPack({ sha: commit, branchOrTag: 'release/v1.0.0', date: '2026-05-20' });
+
+    assert.doesNotThrow(() => validateEvidencePack(pack, {
+        expectedCommit: commit,
+        expectedBranchOrTag: 'release/v1.0.0',
+        expectedCommitDate: '2026-05-20',
+        maxAgeDays: 30,
+        now: '2026-06-19',
+    }));
+    assert.doesNotThrow(() => validateEvidencePack(pack, {
+        expectedCommitDate: '2026-05-19',
+        maxAgeDays: 30,
+        now: '2026-06-20T01:00:00+02:00', // UTC 2026-06-19T23:00:00Z -> exactly 30 days
+    }));
+    // +1 calendar day ahead is within UTC+14 timezone tolerance; +2 days fails closed.
+    assert.doesNotThrow(() => validateEvidencePack(pack, {
+        maxAgeDays: 30,
+        now: '2026-05-19T22:00:00Z',
+    }));
+
+    assert.throws(
+        () => validateEvidencePack(pack, { expectedBranchOrTag: 'release/v1.0.1' }),
+        /stale evidence pack: release_candidate\.branch_or_tag is "release\/v1\.0\.0", expected "release\/v1\.0\.1"/u,
+    );
+    assert.throws(
+        () => validateEvidencePack(pack, { expectedCommitDate: '2026-05-21' }),
+        /stale evidence pack: stakeholder_sign_offs\.STAKEHOLDER-PRODUCT\.date "2026-05-20" predates expected commit date "2026-05-21"/u,
+    );
+    assert.throws(
+        () => validateEvidencePack(pack, { maxAgeDays: 30, now: '2026-06-20' }),
+        /stale evidence pack: stakeholder_sign_offs\.STAKEHOLDER-PRODUCT\.date "2026-05-20" is 31 days old as of "2026-06-20", exceeding --max-age-days 30/u,
+    );
+    assert.throws(
+        () => validateEvidencePack(pack, { maxAgeDays: 30, now: '2026-05-18' }),
+        /stale evidence pack: stakeholder_sign_offs\.STAKEHOLDER-PRODUCT\.date "2026-05-20" is in the future relative to reference date "2026-05-18"/u,
+    );
+
+    // Blocked pack with all pending sign-offs has no dated approvals to expire; a blocked pack with a stale signed approval fails.
+    assert.doesNotThrow(() => validateEvidencePack(readFileSync(packPath, 'utf8'), { maxAgeDays: 1, now: '2030-01-01' }));
+    const blockedPartialSigned = yaml
+        .replace('status: pending, date: null, scope: test, evidence_ref: null',
+            'status: signed, date: "2026-04-01", scope: test, evidence_ref: approval.md')
+        .replace('sign_off_refs: []', 'sign_off_refs: [approval.md]');
+    assert.throws(
+        () => validateEvidencePack(markdown(blockedPartialSigned), { maxAgeDays: 30, now: '2026-05-15' }),
+        /exceeding --max-age-days 30/u,
+    );
+});
+
+test('parseCliArgs and validateEvidencePack fail closed on unknown, missing, duplicate, malformed, or conflicting options', () => {
+    const defaults = parseCliArgs([]);
+    assert.equal(defaults.help, false);
+    assert.equal(defaults.path, defaultPackPath);
+    assert.deepEqual(defaults.options, {});
+
+    const equalsForm = parseCliArgs([
+        `--expected-commit=${commit.toUpperCase()}`,
+        '--expected-branch-or-tag=release/v1.0.0',
+        '--expected-commit-date=2026-05-20',
+        '--max-age-days=14',
+        '--now=2026-05-25T12:00:00Z',
+        '--',
+        '-pack.md',
+    ]);
+    assert.equal(equalsForm.path, '-pack.md');
+    assert.equal(equalsForm.options.expectedCommit, commit);
+    assert.equal(equalsForm.options.expectedBranchOrTag, 'release/v1.0.0');
+    assert.equal(equalsForm.options.expectedCommitDate, '2026-05-20');
+    assert.equal(equalsForm.options.maxAgeDays, 14);
+    assert.equal(equalsForm.options.now, '2026-05-25T12:00:00Z');
+
+    const badArgCases = [
+        [['--unknown'], /unknown option: --unknown/u],
+        [['--expected-comit', commit], /unknown option: --expected-comit/u],
+        [['-x'], /unknown option: -x/u],
+        [['--expected-commit'], /--expected-commit requires a value/u],
+        [['--expected-commit='], /--expected-commit requires a value/u],
+        [['--expected-commit', '--check-head'], /--expected-commit requires a value/u],
+        [['--expected-branch-or-tag', '--check-head'], /--expected-branch-or-tag requires a value/u],
+        [['--expected-branch-or-tag', '   '], /--expected-branch-or-tag must be a non-empty string/u],
+        [['--expected-commit', 'not-a-sha'], /40-character non-zero hexadecimal/u],
+        [['--expected-commit', '0'.repeat(40)], /40-character non-zero hexadecimal/u],
+        [['--expected-commit', 'e'.repeat(39)], /40-character non-zero hexadecimal/u],
+        [['--expected-commit', commit, '--check-head'], /mutually exclusive/u],
+        [['--expected-commit-date', '2026-05-20', '--check-head'], /cannot be combined with --check-head/u],
+        [['--expected-commit-date', '2026-02-30'], /calendar date/u],
+        [['--max-age-days', '0'], /positive integer/u],
+        [['--max-age-days', '-5'], /positive integer/u],
+        [['--max-age-days', '3.5'], /positive integer/u],
+        [['--max-age-days', '07'], /positive integer/u],
+        [['--max-age-days', 'abc'], /positive integer/u],
+        [['--now', '2026-05-20'], /--now requires --max-age-days/u],
+        [['--max-age-days', '10', '--now', '2026-05-20T12:00:00'], /ISO-8601 timestamp with timezone/u],
+        [['--max-age-days', '10', '--now', '2026-02-29T12:00:00Z'], /calendar date/u],
+        [['--max-age-days', '10', '--now', '2026-05-20T24:00:00Z'], /ISO-8601 timestamp with timezone/u],
+        [['--max-age-days', '10', '--now', '2026-05-20T12:00:00+24:00'], /ISO-8601 timestamp with timezone/u],
+        [['--check-head=true'], /does not accept a value/u],
+        [['--help=1'], /does not accept a value/u],
+        [['--check-head', '--check-head'], /duplicate option: --check-head/u],
+        [['--expected-commit', commit, '--expected-commit', commit], /duplicate option: --expected-commit/u],
+        [['a.md', 'b.md'], /unexpected positional argument: b\.md/u],
+        [[''], /evidence pack path must be a non-empty string/u],
+    ];
+    for (const [args, pattern] of badArgCases) {
+        assert.throws(() => parseCliArgs(args), (error) => error instanceof CliUsageError && pattern.test(error.message));
+    }
+
+    assert.throws(() => validateEvidencePack(markdown(), { bogus: true }), /unknown validation option: bogus/u);
+    assert.throws(() => validateEvidencePack(markdown(), null), /validation options must be a plain object/u);
+    assert.throws(() => validateEvidencePack(markdown(), new Date()), /validation options must be a plain object/u);
+    assert.throws(() => validateEvidencePack(markdown(), { maxAgeDays: 0 }), /positive integer/u);
+    assert.throws(() => validateEvidencePack(markdown(), { now: '2026-05-20' }), /--now requires --max-age-days/u);
+});
+
+test('CLI supports default no-arg invocation, --help, staleness flags, and fail-closed exit codes', () => {
+    const noArgs = spawnSync(process.execPath, [cli], { encoding: 'utf8' });
+    assert.equal(noArgs.status, 0, noArgs.stderr);
+    assert.match(noArgs.stdout, /YAML schema and final classification are valid/u);
+
+    const help = spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8' });
+    assert.equal(help.status, 0, help.stderr);
+    assert.match(help.stdout, /--expected-commit/u);
+    assert.match(help.stdout, /--check-head/u);
+
+    const committedVsHead = spawnSync(process.execPath, [cli, '--check-head'], { encoding: 'utf8' });
+    assert.equal(committedVsHead.status, 1);
+    assert.match(committedVsHead.stderr, /stale evidence pack: release_candidate\.commit is "unbound"/u);
+
+    const badFlag = spawnSync(process.execPath, [cli, '--not-a-real-flag'], { encoding: 'utf8' });
+    assert.equal(badFlag.status, 2);
+    assert.match(badFlag.stderr, /unknown option: --not-a-real-flag/u);
+
+    const conflictFlags = spawnSync(process.execPath, [cli, '--expected-commit', commit, '--check-head'], { encoding: 'utf8' });
+    assert.equal(conflictFlags.status, 2);
+    assert.match(conflictFlags.stderr, /mutually exclusive/u);
+
+    const directory = mkdtempSync(join(tmpdir(), 'frontcomposer-a11y-staleness-'));
+    try {
+        const head = resolveGitHead();
+        const freshPath = join(directory, 'ready.md');
+        writeFileSync(freshPath, readyPack({
+            sha: head.commit,
+            branchOrTag: 'release/v1.0.0',
+            date: head.commitTimestamp.slice(0, 10),
+        }));
+
+        const passHead = spawnSync(process.execPath, [cli, '--check-head', '--expected-branch-or-tag', 'release/v1.0.0', freshPath], { encoding: 'utf8' });
+        assert.equal(passHead.status, 0, passHead.stderr);
+        assert.match(passHead.stdout, /staleness checks are valid/u);
+
+        const passExpected = spawnSync(process.execPath, [
+            cli,
+            freshPath,
+            `--expected-commit=${head.commit.toUpperCase()}`,
+            '--expected-commit-date',
+            head.commitTimestamp.slice(0, 10),
+            '--max-age-days',
+            '7',
+            '--now',
+            head.commitTimestamp,
+        ], { encoding: 'utf8' });
+        assert.equal(passExpected.status, 0, passExpected.stderr);
+        assert.match(passExpected.stdout, /staleness checks are valid/u);
+
+        const staleCommit = spawnSync(process.execPath, [cli, freshPath, '--expected-commit', 'f'.repeat(40)], { encoding: 'utf8' });
+        assert.equal(staleCommit.status, 1);
+        assert.match(staleCommit.stderr, /stale evidence pack: release_candidate\.commit/u);
     } finally {
         rmSync(directory, { recursive: true, force: true });
     }

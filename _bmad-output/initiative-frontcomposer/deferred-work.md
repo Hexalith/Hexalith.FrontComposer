@@ -5574,7 +5574,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 12-5-accessibility-and-stakeholder-acceptance-evidence-pack (2026-05-19)"), 2026-08-27
 location: docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:21
 reason: **CR-12-5-Def07 — Staleness check enforcement mechanism for evidence packs:** Edge Case Hunter EC-26 — AC32 requires revalidation when release-candidate identity or environment changes, but no automation triggers reclassification. The `freshness_rule` YAML string is a statement, not an enforcement mechanism. Pick up when the first `completed` row is bound to a real release candidate and a CI hook can detect drift. Owner: release-evidence/workflow maintainer. Evidence: `docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md:21`.
-status: open
+status: done 2026-12-12
+resolution: Extended `eng/validate-accessibility-evidence-pack.mjs` with fail-closed staleness enforcement (`--expected-commit`, `--check-head`, `--expected-branch-or-tag`, `--expected-commit-date`, `--max-age-days`, `--now`), internal commit-SHA contradiction checks on signed stakeholder sign-offs, strict CLI argument validation, documented usage in `docs/accessibility-verification/README.md`, and unit/CLI coverage in `tests/eng/validate-accessibility-evidence-pack.test.mjs`.
 
 ### DW-1509: Archived
 
