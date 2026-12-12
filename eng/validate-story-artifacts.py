@@ -9,6 +9,7 @@ import fnmatch
 import functools
 import hashlib
 import json
+import math
 import re
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from itertools import islice
 from pathlib import Path
+from typing import Any
 
 
 DEFAULT_SENTINEL_ROOTS = ("_bmad-output", "docs")
@@ -2978,8 +2980,9 @@ def run_subprocess(
     *,
     text: bool = True,
     input_bytes: bytes | None = None,
+    timeout: float | None = None,
 ) -> subprocess.CompletedProcess:
-    """The single process boundary every git invocation goes through.
+    """The single process boundary every subprocess invocation goes through.
 
     Two reasons it exists. Tests substitute this module attribute instead of patching
     the stdlib `subprocess` module process-wide, which is unsafe under a parallel
@@ -2995,8 +2998,16 @@ def run_subprocess(
             text=True,
             encoding="utf-8",
             errors="surrogateescape",
+            timeout=timeout,
         )
-    return subprocess.run(args, cwd=cwd, check=False, capture_output=True, input=input_bytes)
+    return subprocess.run(
+        args,
+        cwd=cwd,
+        check=False,
+        capture_output=True,
+        input=input_bytes,
+        timeout=timeout,
+    )
 
 
 def contains_undecodable_bytes(value: str) -> bool:
@@ -4717,6 +4728,508 @@ def mention_claims_creation(text: str, start: int) -> bool:
     for boundary in re.finditer(r"[.!?;]\s+", text[:start]):
         clause_start = boundary.end()
     return bool(CREATION_ACTION.search(text[clause_start:start]))
+
+
+REVIEW_SPRINT_STATUS_RELATIVE_PATH = Path("_bmad-output/implementation-artifacts/sprint-status.yaml")
+REVIEW_ARTIFACTS_RELATIVE_DIR = Path("_bmad-output/implementation-artifacts")
+REVIEW_VALIDATOR_RELATIVE_PATH = Path("eng/validate-story-artifacts.py")
+SAFE_REVIEW_STORY_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+REVIEW_DONE_STATUSES = frozenset({"done"})
+REVIEW_DEFAULT_TIMEOUT_SECONDS = 120.0
+_REVIEW_DEV_STATUS_HEADER = re.compile(
+    r"^(?:development_status|'development_status'|\"development_status\")[ ]*:(.*)$"
+)
+_REVIEW_UNQUOTED_KEY_ROW = re.compile(
+    r"^([A-Za-z0-9][A-Za-z0-9._-]*)[ ]*:(?:[ \t]+(.*)|[ \t]*)$"
+)
+
+
+def _is_safe_review_story_key(story_key: Any) -> bool:
+    return (
+        isinstance(story_key, str)
+        and bool(SAFE_REVIEW_STORY_KEY.fullmatch(story_key))
+        and ".." not in story_key
+    )
+
+
+def _contains_disallowed_yaml_control(text: str) -> bool:
+    return any(
+        (ord(ch) < 0x20 and ch != "\t")
+        or 0x7F <= ord(ch) <= 0x9F
+        or unicodedata.category(ch) in {"Zl", "Zp"}
+        for ch in text
+    )
+
+
+def _parse_review_yaml_scalar(raw: str) -> tuple[str | None, str | None]:
+    """Parse a single-line YAML scalar strictly, rejecting unterminated quotes and trailing junk."""
+    stripped = raw.strip(" \t")
+    if not stripped:
+        return None, "missing status value"
+    if stripped[0] == "'":
+        index = 1
+        closing_index: int | None = None
+        while index < len(stripped):
+            if stripped[index] == "'":
+                if index + 1 < len(stripped) and stripped[index + 1] == "'":
+                    index += 2
+                    continue
+                closing_index = index
+                break
+            index += 1
+        if closing_index is None:
+            return None, "unterminated single-quoted value"
+        trailing = stripped[closing_index + 1 :]
+        if trailing and not (
+            trailing[0] in {" ", "\t"}
+            and (not trailing.strip(" \t") or trailing.strip(" \t").startswith("#"))
+        ):
+            return None, "unexpected trailing content after single-quoted value"
+        return stripped[1:closing_index].replace("''", "'"), None
+    if stripped[0] == '"':
+        index = 1
+        escaped = False
+        closing_index = None
+        while index < len(stripped):
+            ch = stripped[index]
+            if escaped:
+                escaped = False
+                index += 1
+                continue
+            if ch == "\\":
+                escaped = True
+                index += 1
+                continue
+            if ch == '"':
+                closing_index = index
+                break
+            index += 1
+        if closing_index is None:
+            return None, "unterminated double-quoted value"
+        trailing = stripped[closing_index + 1 :]
+        if trailing and not (
+            trailing[0] in {" ", "\t"}
+            and (not trailing.strip(" \t") or trailing.strip(" \t").startswith("#"))
+        ):
+            return None, "unexpected trailing content after double-quoted value"
+        return unescape_double_quoted(stripped[1:closing_index]), None
+    comment_index: int | None = None
+    for index, ch in enumerate(stripped):
+        if ch == "#" and (index == 0 or stripped[index - 1] in {" ", "\t"}):
+            comment_index = index
+            break
+    value = (
+        stripped[:comment_index].strip(" \t")
+        if comment_index is not None
+        else stripped.strip(" \t")
+    )
+    if not value:
+        return None, "missing status value"
+    return value, None
+
+
+def _parse_review_yaml_key_row(content: str) -> tuple[str | None, str | None, str | None]:
+    """Parse one `key: value` row inside `development_status:`."""
+    if content.startswith(("'", '"')):
+        quote = content[0]
+        index = 1
+        escaped = False
+        closing_index: int | None = None
+        while index < len(content):
+            ch = content[index]
+            if quote == '"':
+                if escaped:
+                    escaped = False
+                    index += 1
+                    continue
+                if ch == "\\":
+                    escaped = True
+                    index += 1
+                    continue
+                if ch == '"':
+                    closing_index = index
+                    break
+            else:
+                if ch == "'":
+                    if index + 1 < len(content) and content[index + 1] == "'":
+                        index += 2
+                        continue
+                    closing_index = index
+                    break
+            index += 1
+        if closing_index is None:
+            return None, None, "unterminated quoted key"
+        inner = content[1:closing_index]
+        key = inner.replace("''", "'") if quote == "'" else unescape_double_quoted(inner)
+        rest = content[closing_index + 1 :].lstrip(" ")
+        if not rest.startswith(":"):
+            return None, None, "missing colon after quoted key"
+        after_colon = rest[1:]
+        if after_colon and after_colon[0] not in {" ", "\t"}:
+            return None, None, "missing whitespace after colon"
+        if not _is_safe_review_story_key(key):
+            return None, None, f"invalid development_status key {key!r}"
+        return key, after_colon, None
+
+    match = _REVIEW_UNQUOTED_KEY_ROW.fullmatch(content)
+    if not match:
+        return None, None, "malformed development_status row"
+    key = match.group(1)
+    if not _is_safe_review_story_key(key):
+        return None, None, f"invalid development_status key {key!r}"
+    return key, match.group(2) or "", None
+
+
+def _parse_review_sprint_status(path: Path) -> tuple[dict[str, str], list[str], str | None]:
+    """Parse `development_status` from `sprint-status.yaml` without external YAML libraries.
+
+    Returns `(statuses, validation_errors, read_error)` so callers can distinguish
+    unreadable files from malformed YAML content while failing closed on both.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return {}, [], f"sprint-status.yaml cannot be read: {exc}"
+    if "\x00" in text:
+        return {}, ["sprint-status.yaml contains NUL byte"], None
+
+    statuses: dict[str, str] = {}
+    failures: list[str] = []
+    seen_mapping = False
+    in_mapping = False
+    mapping_indent: int | None = None
+
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    for line_number, raw_line in enumerate(lines, start=1):
+        stripped = raw_line.strip(" \t")
+        if not stripped or stripped.startswith("#"):
+            continue
+        if not raw_line[0].isspace():
+            header_match = _REVIEW_DEV_STATUS_HEADER.fullmatch(raw_line)
+            if header_match:
+                if seen_mapping:
+                    failures.append(
+                        f"duplicate development_status mapping in sprint-status.yaml:{line_number}"
+                    )
+                seen_mapping = True
+                mapping_indent = None
+                remainder = header_match.group(1).strip(" \t")
+                if remainder and not remainder.startswith("#"):
+                    failures.append(
+                        "malformed development_status header in "
+                        f"sprint-status.yaml:{line_number}: expected block mapping"
+                    )
+                    in_mapping = False
+                else:
+                    in_mapping = True
+                continue
+            marker = stripped.split("#", 1)[0].strip(" \t")
+            if marker in {"---", "..."}:
+                in_mapping = False
+                continue
+            if in_mapping and (raw_line == "-" or raw_line.startswith(("- ", "-\t"))):
+                failures.append(
+                    "malformed development_status in "
+                    f"sprint-status.yaml:{line_number}: expected mapping, got sequence item"
+                )
+                in_mapping = False
+                continue
+            if ":" not in raw_line and not (
+                not in_mapping and (raw_line == "-" or raw_line.startswith(("- ", "-\t")))
+            ):
+                failures.append(
+                    f"malformed top-level YAML line in sprint-status.yaml:{line_number}: "
+                    f"{format_report_value(stripped)}"
+                )
+            in_mapping = False
+            continue
+
+        if not in_mapping:
+            continue
+
+        if _contains_disallowed_yaml_control(raw_line):
+            failures.append(
+                f"disallowed control character in sprint-status.yaml:{line_number}"
+            )
+            continue
+
+        leading_ws = raw_line[: len(raw_line) - len(raw_line.lstrip(" \t"))]
+        if "\t" in leading_ws or not leading_ws:
+            failures.append(
+                f"tab or invalid indentation in development_status at sprint-status.yaml:{line_number}"
+            )
+            continue
+        indent = len(leading_ws)
+        if mapping_indent is None:
+            mapping_indent = indent
+        elif indent != mapping_indent:
+            failures.append(
+                "inconsistent indentation in development_status at "
+                f"sprint-status.yaml:{line_number}: expected {mapping_indent} spaces, got {indent}"
+            )
+            continue
+
+        key, raw_value, key_error = _parse_review_yaml_key_row(raw_line[indent:])
+        if key_error or key is None or raw_value is None:
+            failures.append(
+                f"{key_error or 'malformed development_status row'} in "
+                f"sprint-status.yaml:{line_number}: {format_report_value(stripped)}"
+            )
+            continue
+
+        scalar, scalar_error = _parse_review_yaml_scalar(raw_value)
+        if scalar_error or scalar is None:
+            failures.append(
+                f"{scalar_error or 'invalid status value'} for key {key!r} "
+                f"in sprint-status.yaml:{line_number}"
+            )
+            continue
+
+        normalized_status = scalar.strip().lower()
+        if normalized_status == "in-review":
+            normalized_status = "review"
+        if key in statuses:
+            failures.append(
+                f"duplicate development_status key {key!r} in sprint-status.yaml:{line_number}"
+            )
+            continue
+        if normalized_status not in SPRINT_LIFECYCLE_STATUSES:
+            failures.append(
+                f"unsupported lifecycle status {normalized_status!r} for key {key!r} "
+                f"in sprint-status.yaml:{line_number}"
+            )
+            continue
+        statuses[key] = normalized_status
+
+    if not seen_mapping:
+        failures.append("sprint-status.yaml is missing development_status mapping")
+    return statuses, failures, None
+
+
+def _run_review_artifact_validation_gate(
+    root: Path,
+    story_key: str,
+    sprint_status: str,
+    *,
+    timeout_seconds: float | None,
+) -> dict[str, Any]:
+    """Run `<project_root>/eng/validate-story-artifacts.py` for a `done` story, failing closed."""
+    story_rel = (REVIEW_ARTIFACTS_RELATIVE_DIR / f"{story_key}.md").as_posix()
+    validator_rel = REVIEW_VALIDATOR_RELATIVE_PATH.as_posix()
+
+    def _fail(output: str) -> dict[str, Any]:
+        return {
+            "verified": False,
+            "reason": "artifact_validation_failed",
+            "story": story_key,
+            "sprint_status": sprint_status,
+            "source": "sprint-status.yaml",
+            "artifactValidationOutput": output,
+        }
+
+    try:
+        artifacts_dir = resolve_under_root(root, REVIEW_ARTIFACTS_RELATIVE_DIR)
+    except argparse.ArgumentTypeError as exc:
+        return _fail(str(exc))
+    if not artifacts_dir.is_dir():
+        return _fail(f"Story artifact not found: {story_rel}")
+
+    raw_story = root / story_rel
+    try:
+        resolved_story = resolve_under_root(root, raw_story)
+        resolved_story.relative_to(artifacts_dir)
+    except (argparse.ArgumentTypeError, ValueError):
+        return _fail(f"Story artifact path escapes implementation artifacts directory: {story_rel}")
+    if not resolved_story.is_file():
+        return _fail(f"Story artifact not found: {story_rel}")
+
+    raw_validator = root / REVIEW_VALIDATOR_RELATIVE_PATH
+    try:
+        resolved_validator = resolve_under_root(root, raw_validator)
+    except argparse.ArgumentTypeError:
+        return _fail(f"Story artifact validator path escapes project root: {validator_rel}")
+    if not resolved_validator.is_file():
+        return _fail(f"Story artifact validator not found: {validator_rel}")
+
+    try:
+        completed = run_subprocess(
+            [
+                sys.executable,
+                str(resolved_validator),
+                "--project-root",
+                str(root),
+                "--story",
+                story_rel,
+            ],
+            cwd=root,
+            text=True,
+            timeout=timeout_seconds,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raw_out = (
+            exc.stdout
+            if isinstance(exc.stdout, str)
+            else (exc.stdout or b"").decode("utf-8", errors="replace")
+        )
+        raw_err = (
+            exc.stderr
+            if isinstance(exc.stderr, str)
+            else (exc.stderr or b"").decode("utf-8", errors="replace")
+        )
+        partial = "\n".join(part.strip() for part in (raw_out, raw_err) if part and part.strip())
+        message = f"Story artifact validator timed out after {timeout_seconds}s"
+        return _fail(f"{message}\n{partial}" if partial else message)
+    except OSError as exc:
+        return _fail(f"Story artifact validator could not be executed: {exc}")
+
+    combined_output = "\n".join(
+        part.strip() for part in (completed.stdout, completed.stderr) if part and part.strip()
+    )
+    if completed.returncode != 0:
+        return _fail(
+            combined_output
+            or f"Story artifact validator exited with status {completed.returncode}"
+        )
+
+    return {
+        "verified": True,
+        "reason": "verified",
+        "story": story_key,
+        "sprint_status": sprint_status,
+        "source": "sprint-status.yaml",
+        "artifactValidationOutput": combined_output,
+    }
+
+
+def review_completion(
+    project_root: str | Path,
+    story_key: str,
+    *,
+    timeout_seconds: float | None = REVIEW_DEFAULT_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    """Verify whether a story review is complete and passes mechanical artifact validation.
+
+    Fails closed on invalid inputs, missing/unreadable/malformed `sprint-status.yaml`,
+    non-`done` story status, missing story/validator artifacts, and non-zero validator
+    exits or execution failures.
+    """
+    if timeout_seconds is not None and (
+        isinstance(timeout_seconds, bool)
+        or not isinstance(timeout_seconds, (int, float))
+        or not math.isfinite(timeout_seconds)
+        or timeout_seconds <= 0
+    ):
+        raise ValueError("timeout_seconds must be a finite positive number")
+
+    if not _is_safe_review_story_key(story_key):
+        return {
+            "verified": False,
+            "reason": "invalid_story_key",
+            "story": story_key if isinstance(story_key, str) else "",
+            "detail": (
+                "story_key must be a non-empty safe identifier without path separators, "
+                "'..' sequences, whitespace, or control characters"
+            ),
+        }
+
+    if not isinstance(project_root, (str, Path)) or not str(project_root).strip():
+        return {
+            "verified": False,
+            "reason": "invalid_project_root",
+            "story": story_key,
+            "detail": "project_root must be an existing directory",
+        }
+    root = Path(project_root).resolve()
+    if not root.is_dir():
+        return {
+            "verified": False,
+            "reason": "invalid_project_root",
+            "story": story_key,
+            "detail": f"project_root does not exist or is not a directory: {project_root}",
+        }
+
+    raw_sprint_path = root / REVIEW_SPRINT_STATUS_RELATIVE_PATH
+    try:
+        resolved_sprint_path = resolve_under_root(root, REVIEW_SPRINT_STATUS_RELATIVE_PATH)
+    except argparse.ArgumentTypeError as exc:
+        return {
+            "verified": False,
+            "reason": "sprint_status_unreadable",
+            "story": story_key,
+            "source": "sprint-status.yaml",
+            "detail": str(exc),
+        }
+
+    if not resolved_sprint_path.exists():
+        if raw_sprint_path.is_symlink():
+            return {
+                "verified": False,
+                "reason": "sprint_status_unreadable",
+                "story": story_key,
+                "source": "sprint-status.yaml",
+                "detail": "sprint-status.yaml is a broken symlink",
+            }
+        return {
+            "verified": False,
+            "reason": "sprint_status_missing",
+            "story": story_key,
+            "source": "sprint-status.yaml",
+            "detail": f"sprint status file not found: {REVIEW_SPRINT_STATUS_RELATIVE_PATH.as_posix()}",
+        }
+
+    if not resolved_sprint_path.is_file():
+        return {
+            "verified": False,
+            "reason": "sprint_status_unreadable",
+            "story": story_key,
+            "source": "sprint-status.yaml",
+            "detail": f"sprint status path is not a regular file: {REVIEW_SPRINT_STATUS_RELATIVE_PATH.as_posix()}",
+        }
+
+    statuses, parse_errors, read_error = _parse_review_sprint_status(resolved_sprint_path)
+    if read_error is not None:
+        return {
+            "verified": False,
+            "reason": "sprint_status_unreadable",
+            "story": story_key,
+            "source": "sprint-status.yaml",
+            "detail": read_error,
+        }
+    if parse_errors:
+        return {
+            "verified": False,
+            "reason": "sprint_status_invalid",
+            "story": story_key,
+            "source": "sprint-status.yaml",
+            "errors": parse_errors,
+            "detail": "; ".join(parse_errors),
+        }
+
+    sprint_status = statuses.get(story_key, "")
+    if not sprint_status:
+        return {
+            "verified": False,
+            "reason": "workflow_not_complete",
+            "story": story_key,
+            "sprint_status": "",
+            "source": "sprint-status.yaml",
+            "detail": f"story key {story_key!r} is absent from development_status",
+        }
+    if sprint_status not in REVIEW_DONE_STATUSES:
+        return {
+            "verified": False,
+            "reason": "workflow_not_complete",
+            "story": story_key,
+            "sprint_status": sprint_status,
+            "source": "sprint-status.yaml",
+        }
+
+    return _run_review_artifact_validation_gate(
+        root,
+        story_key,
+        sprint_status,
+        timeout_seconds=timeout_seconds,
+    )
 
 
 if __name__ == "__main__":

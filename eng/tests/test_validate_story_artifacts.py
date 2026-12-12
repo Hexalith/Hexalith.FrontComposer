@@ -18,7 +18,6 @@ from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 VALIDATOR = REPO_ROOT / "eng" / "validate-story-artifacts.py"
-STORY_AUTOMATOR_SRC = REPO_ROOT / ".agents" / "skills" / "bmad-story-automator" / "src"
 # The v6 scaffold was replaced by the ticket plan template in BMad 7.2.
 V6_BUILD_TEMPLATE_REVISION = "8ffd8657a27171fa3e2b5f13b770e9e20e49fc82"
 
@@ -4810,62 +4809,464 @@ class Story172HistoryRecoveryTests(unittest.TestCase):
                     self.assertTrue(all("reconciles_to" not in item for item in row["paths"]))
 
 
-@unittest.skipUnless(
-    (STORY_AUTOMATOR_SRC / "story_automator/core/success_verifiers.py").is_file(),
-    "bmad-story-automator skill is not installed",
-)
 class ReviewVerifierTests(unittest.TestCase):
-    def test_incomplete_review_reports_workflow_not_complete(self) -> None:
-        sys.path.insert(0, str(STORY_AUTOMATOR_SRC))
-        from story_automator.core.success_verifiers import review_completion
+    STORY_KEY = "1-1-validator-fixture"
+    STORY_REL = "_bmad-output/implementation-artifacts/1-1-validator-fixture.md"
+    SPRINT_REL = "_bmad-output/implementation-artifacts/sprint-status.yaml"
 
+    def _init_repo_with_validator(self, root: Path, *, commit_validator: bool = False) -> str:
+        baseline = init_repo(root)
+        (root / "eng").mkdir(exist_ok=True)
+        shutil.copy2(VALIDATOR, root / "eng/validate-story-artifacts.py")
+        if commit_validator:
+            git(root, "add", "eng/validate-story-artifacts.py")
+            result = git(root, "commit", "-m", "chore: add story artifact validator")
+            if result.returncode != 0:
+                raise AssertionError(result.stdout + result.stderr)
+            baseline = git(root, "rev-parse", "HEAD").stdout.strip()
+        return baseline
+
+    def test_incomplete_review_reports_workflow_not_complete(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             baseline = init_repo(root)
             write(
-                root / "_bmad-output/implementation-artifacts/sprint-status.yaml",
+                root / self.SPRINT_REL,
                 """
                 development_status:
                   1-1-validator-fixture: review
                 """,
             )
             write(
-                root / "_bmad-output/implementation-artifacts/1-1-validator-fixture.md",
+                root / self.STORY_REL,
                 story_text(baseline=baseline),
             )
 
-            result = review_completion(project_root=str(root), story_key="1-1-validator-fixture")
+            result = VALIDATOR_MODULE.review_completion(
+                project_root=str(root),
+                story_key=self.STORY_KEY,
+            )
 
             self.assertFalse(result["verified"])
             self.assertEqual(result["reason"], "workflow_not_complete")
+            self.assertEqual(result["sprint_status"], "review")
 
     def test_artifact_validation_failure_prevents_done_review_completion(self) -> None:
-        sys.path.insert(0, str(STORY_AUTOMATOR_SRC))
-        from story_automator.core.success_verifiers import review_completion
-
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            baseline = init_repo(root)
-            (root / "eng").mkdir()
-            shutil.copy2(VALIDATOR, root / "eng/validate-story-artifacts.py")
+            baseline = self._init_repo_with_validator(root)
             write(
-                root / "_bmad-output/implementation-artifacts/sprint-status.yaml",
+                root / self.SPRINT_REL,
                 """
                 development_status:
                   1-1-validator-fixture: done
                 """,
             )
             write(
-                root / "_bmad-output/implementation-artifacts/1-1-validator-fixture.md",
-                story_text(baseline=baseline),
+                root / self.STORY_REL,
+                story_text(baseline=baseline, file_list=f"- `{self.STORY_REL}`"),
             )
             write(root / "src/owned.txt", "owned\n")
 
-            result = review_completion(project_root=str(root), story_key="1-1-validator-fixture")
+            result = VALIDATOR_MODULE.review_completion(
+                project_root=str(root),
+                story_key=self.STORY_KEY,
+            )
 
             self.assertFalse(result["verified"])
             self.assertEqual(result["reason"], "artifact_validation_failed")
             self.assertIn("src/owned.txt", str(result.get("artifactValidationOutput")))
+
+    def test_empty_file_list_prevents_done_review_completion(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            baseline = self._init_repo_with_validator(root)
+            write(
+                root / self.SPRINT_REL,
+                """
+                development_status:
+                  1-1-validator-fixture: done
+                """,
+            )
+            write(root / self.STORY_REL, story_text(baseline=baseline))
+            write(root / "src/owned.txt", "owned\n")
+
+            result = VALIDATOR_MODULE.review_completion(
+                project_root=str(root),
+                story_key=self.STORY_KEY,
+            )
+
+            self.assertFalse(result["verified"])
+            self.assertEqual(result["reason"], "artifact_validation_failed")
+            self.assertIn(
+                "story File List not found or empty",
+                str(result.get("artifactValidationOutput")),
+            )
+
+    def test_done_story_with_valid_artifacts_verifies_completion(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            baseline = self._init_repo_with_validator(root, commit_validator=True)
+            write(
+                root / self.SPRINT_REL,
+                """
+                # Header comment
+                project: frontcomposer
+                development_status: # active queue
+                  # Story completed and verified
+                  1-1-validator-fixture: "done" # inline comment
+                other_section:
+                  1-1-validator-fixture: review
+                """,
+            )
+            write(root / "src/owned.txt", "owned\n")
+            write(
+                root / self.STORY_REL,
+                story_text(
+                    baseline=baseline,
+                    tasks="- [x] Create `src/owned.txt`",
+                    file_list=(
+                        f"- `{self.STORY_REL}`\n"
+                        f"- `{self.SPRINT_REL}`\n"
+                        "- `src/owned.txt`"
+                    ),
+                ).replace("Status: review", "Status: done", 1),
+            )
+
+            result = VALIDATOR_MODULE.review_completion(
+                project_root=root,
+                story_key=self.STORY_KEY,
+            )
+
+            self.assertTrue(result["verified"], result)
+            self.assertEqual(result["reason"], "verified")
+            self.assertEqual(result["sprint_status"], "done")
+            self.assertIn(
+                "Story artifact validation passed.",
+                str(result.get("artifactValidationOutput")),
+            )
+
+    def test_non_done_statuses_and_missing_story_key_report_workflow_not_complete(self) -> None:
+        cases = (
+            ("in-progress", "1-1-validator-fixture: in-progress", "in-progress"),
+            ("ready-for-dev", "1-1-validator-fixture: ready-for-dev", "ready-for-dev"),
+            ("backlog", "1-1-validator-fixture: backlog", "backlog"),
+            ("blocked", "1-1-validator-fixture: blocked", "blocked"),
+            ("in-review-alias", "1-1-validator-fixture: 'in-review' # alias", "review"),
+            ("quoted-review", '1-1-validator-fixture: "review" # waiting', "review"),
+            ("absent-key", "1-2-other-story: done", ""),
+        )
+        for label, row, expected_status in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                init_repo(root)
+                write(
+                    root / self.SPRINT_REL,
+                    f"development_status:\n  {row}\n",
+                )
+
+                result = VALIDATOR_MODULE.review_completion(
+                    project_root=str(root),
+                    story_key=self.STORY_KEY,
+                )
+
+                self.assertFalse(result["verified"])
+                self.assertEqual(result["reason"], "workflow_not_complete")
+                self.assertEqual(result["sprint_status"], expected_status)
+
+    def test_missing_sprint_status_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            init_repo(root)
+
+            result = VALIDATOR_MODULE.review_completion(
+                project_root=str(root),
+                story_key=self.STORY_KEY,
+            )
+
+            self.assertFalse(result["verified"])
+            self.assertEqual(result["reason"], "sprint_status_missing")
+
+    def test_missing_validator_script_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            baseline = init_repo(root)
+            write(
+                root / self.SPRINT_REL,
+                """
+                development_status:
+                  1-1-validator-fixture: done
+                """,
+            )
+            write(
+                root / self.STORY_REL,
+                story_text(baseline=baseline, file_list=f"- `{self.STORY_REL}`"),
+            )
+
+            result = VALIDATOR_MODULE.review_completion(
+                project_root=str(root),
+                story_key=self.STORY_KEY,
+            )
+
+            self.assertFalse(result["verified"])
+            self.assertEqual(result["reason"], "artifact_validation_failed")
+            self.assertIn(
+                "eng/validate-story-artifacts.py",
+                str(result.get("artifactValidationOutput")),
+            )
+
+    def test_missing_story_markdown_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self._init_repo_with_validator(root)
+            write(
+                root / self.SPRINT_REL,
+                """
+                development_status:
+                  1-1-validator-fixture: done
+                """,
+            )
+
+            result = VALIDATOR_MODULE.review_completion(
+                project_root=str(root),
+                story_key=self.STORY_KEY,
+            )
+
+            self.assertFalse(result["verified"])
+            self.assertEqual(result["reason"], "artifact_validation_failed")
+            self.assertIn(self.STORY_REL, str(result.get("artifactValidationOutput")))
+
+    def test_malformed_sprint_status_and_duplicate_keys_fail_closed(self) -> None:
+        malformed_cases = (
+            ("missing-section", "project: frontcomposer\n"),
+            (
+                "nested-development-status",
+                "other_section:\n  development_status:\n    1-1-validator-fixture: done\n",
+            ),
+            (
+                "inline-flow-mapping",
+                "development_status: {1-1-validator-fixture: done}\n",
+            ),
+            (
+                "duplicate-section-separated",
+                (
+                    "development_status:\n"
+                    "  1-1-validator-fixture: review\n"
+                    "other_section:\n"
+                    "  key: value\n"
+                    "development_status:\n"
+                    "  1-1-validator-fixture: done\n"
+                ),
+            ),
+            (
+                "duplicate-story-key",
+                (
+                    "development_status:\n"
+                    "  1-1-validator-fixture: review\n"
+                    "  1-1-validator-fixture: done\n"
+                ),
+            ),
+            (
+                "duplicate-quoted-and-unquoted-key",
+                (
+                    "development_status:\n"
+                    "  1-1-validator-fixture: review\n"
+                    '  "1-1-validator-fixture": done\n'
+                ),
+            ),
+            (
+                "empty-status-value",
+                "development_status:\n  1-1-validator-fixture:\n",
+            ),
+            (
+                "comment-only-status-value",
+                "development_status:\n  1-1-validator-fixture: # done\n",
+            ),
+            (
+                "unsupported-status",
+                "development_status:\n  1-1-validator-fixture: shipped\n",
+            ),
+            (
+                "unterminated-double-quote",
+                'development_status:\n  1-1-validator-fixture: "done\n',
+            ),
+            (
+                "unterminated-single-quote",
+                "development_status:\n  1-1-validator-fixture: 'done\n",
+            ),
+            (
+                "trailing-junk-after-quote",
+                'development_status:\n  1-1-validator-fixture: "done" extra\n',
+            ),
+            (
+                "tab-indentation",
+                "development_status:\n\t1-1-validator-fixture: done\n",
+            ),
+            (
+                "inconsistent-indentation",
+                (
+                    "development_status:\n"
+                    "  1-2-other: done\n"
+                    "    1-1-validator-fixture: done\n"
+                ),
+            ),
+            (
+                "missing-colon",
+                "development_status:\n  1-1-validator-fixture done\n",
+            ),
+            (
+                "sequence-under-development-status",
+                "development_status:\n- 1-1-validator-fixture: done\n",
+            ),
+            (
+                "garbled-top-level-line",
+                "development_status:\n  1-1-validator-fixture: done\nnot valid yaml\n",
+            ),
+        )
+        for label, content in malformed_cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                init_repo(root)
+                (root / self.SPRINT_REL).parent.mkdir(parents=True, exist_ok=True)
+                (root / self.SPRINT_REL).write_text(content, encoding="utf-8")
+
+                result = VALIDATOR_MODULE.review_completion(
+                    project_root=str(root),
+                    story_key=self.STORY_KEY,
+                )
+
+                self.assertFalse(result["verified"], f"{label}: {result}")
+                self.assertEqual(result["reason"], "sprint_status_invalid", f"{label}: {result}")
+
+    def test_invalid_story_key_and_path_traversal_fail_closed(self) -> None:
+        bad_keys = (
+            "",
+            "   ",
+            "../1-1-validator-fixture",
+            "sub/1-1-validator-fixture",
+            "sub\\1-1-validator-fixture",
+            "1-1..validator-fixture",
+            ".hidden",
+            "-leading-dash",
+            "1-1 validator",
+            "1-1\nvalidator",
+            "1-1\x00validator",
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            init_repo(root)
+            for bad_key in bad_keys:
+                with self.subTest(story_key=bad_key):
+                    result = VALIDATOR_MODULE.review_completion(
+                        project_root=str(root),
+                        story_key=bad_key,
+                    )
+                    self.assertFalse(result["verified"])
+                    self.assertEqual(result["reason"], "invalid_story_key")
+
+    def test_invalid_project_root_and_symlink_escapes_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            missing_root = Path(temp) / "does-not-exist"
+            result = VALIDATOR_MODULE.review_completion(
+                project_root=missing_root,
+                story_key=self.STORY_KEY,
+            )
+            self.assertFalse(result["verified"])
+            self.assertEqual(result["reason"], "invalid_project_root")
+
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as outside:
+            root = Path(temp)
+            self._init_repo_with_validator(root)
+            outside_sprint = Path(outside) / "sprint-status.yaml"
+            outside_sprint.write_text(
+                "development_status:\n  1-1-validator-fixture: done\n",
+                encoding="utf-8",
+            )
+            sprint_link = root / self.SPRINT_REL
+            sprint_link.parent.mkdir(parents=True, exist_ok=True)
+            sprint_link.symlink_to(outside_sprint)
+
+            result = VALIDATOR_MODULE.review_completion(
+                project_root=root,
+                story_key=self.STORY_KEY,
+            )
+            self.assertFalse(result["verified"])
+            self.assertEqual(result["reason"], "sprint_status_unreadable")
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            baseline = self._init_repo_with_validator(root, commit_validator=True)
+            write(
+                root / self.SPRINT_REL,
+                "development_status:\n  1-1-validator-fixture: done\n",
+            )
+            escaped_story = root / "escaped.md"
+            write(escaped_story, story_text(baseline=baseline, file_list="- `escaped.md`"))
+            (root / self.STORY_REL).symlink_to(escaped_story)
+
+            result = VALIDATOR_MODULE.review_completion(
+                project_root=root,
+                story_key=self.STORY_KEY,
+            )
+            self.assertFalse(result["verified"])
+            self.assertEqual(result["reason"], "artifact_validation_failed")
+            self.assertIn("escapes", str(result.get("artifactValidationOutput")))
+
+    def test_validator_timeout_and_exec_error_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            baseline = self._init_repo_with_validator(root, commit_validator=True)
+            write(
+                root / self.SPRINT_REL,
+                "development_status:\n  1-1-validator-fixture: done\n",
+            )
+            write(
+                root / self.STORY_REL,
+                story_text(baseline=baseline, file_list=f"- `{self.STORY_REL}`"),
+            )
+
+            with mock.patch.object(
+                VALIDATOR_MODULE,
+                "run_subprocess",
+                side_effect=subprocess.TimeoutExpired(
+                    cmd=["python3", "validate-story-artifacts.py"],
+                    timeout=5.0,
+                    output="partial stdout",
+                ),
+            ):
+                timeout_result = VALIDATOR_MODULE.review_completion(
+                    project_root=root,
+                    story_key=self.STORY_KEY,
+                    timeout_seconds=5.0,
+                )
+
+            self.assertFalse(timeout_result["verified"])
+            self.assertEqual(timeout_result["reason"], "artifact_validation_failed")
+            self.assertIn("timed out", str(timeout_result.get("artifactValidationOutput")))
+            self.assertIn("partial stdout", str(timeout_result.get("artifactValidationOutput")))
+
+            with mock.patch.object(
+                VALIDATOR_MODULE,
+                "run_subprocess",
+                side_effect=OSError("exec failed"),
+            ):
+                os_error_result = VALIDATOR_MODULE.review_completion(
+                    project_root=root,
+                    story_key=self.STORY_KEY,
+                )
+
+            self.assertFalse(os_error_result["verified"])
+            self.assertEqual(os_error_result["reason"], "artifact_validation_failed")
+            self.assertIn("exec failed", str(os_error_result.get("artifactValidationOutput")))
+
+            for bad_timeout in (0, -1, True, float("nan"), float("inf")):
+                with self.subTest(timeout_seconds=bad_timeout):
+                    with self.assertRaises(ValueError):
+                        VALIDATOR_MODULE.review_completion(
+                            project_root=root,
+                            story_key=self.STORY_KEY,
+                            timeout_seconds=bad_timeout,
+                        )
 
 
 class PathMentionRejectionTests(unittest.TestCase):
