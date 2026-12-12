@@ -1042,6 +1042,43 @@ public sealed class CiGovernanceTests {
     }
 
     [Fact]
+    public void QualityWorkflow_PinsBlockingDotnetToolsManifestSecurityAudit() {
+        // DW-1584: GitHub's dependency graph does not review `.config/dotnet-tools.json`, so
+        // quality.yml must keep a blocking Gate 2b step that runs both the validator unit suite
+        // and the live NuGet VulnerabilityInfo audit (including bundled tool dependencies).
+        string root = RepositoryRoot();
+        string quality = StripYamlComments(File.ReadAllText(Path.Combine(root, ".github/workflows/quality.yml")));
+        string buildJob = ExtractJobBlock(quality, "build-and-test");
+        buildJob.ShouldNotBeNullOrEmpty();
+
+        const string stepName = "Gate 2b: Local .NET tool manifest security audit";
+        Regex.Count(quality, Regex.Escape(stepName), RegexOptions.CultureInvariant)
+            .ShouldBe(1, "the local .NET tool manifest security audit step must exist exactly once.");
+
+        string auditStep = ExtractNamedStep(buildJob, stepName);
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(auditStep).ShouldBeFalse();
+        auditStep.ShouldNotContain("if:");
+        auditStep.ShouldNotContain("|| true");
+        auditStep.ShouldNotContain("set +e");
+        auditStep.ShouldContain("set -euo pipefail");
+        auditStep.ShouldContain("python3 -m unittest tests/eng/test_check_dotnet_tools_security.py");
+        auditStep.ShouldContain("python3 eng/check_dotnet_tools_security.py --manifest .config/dotnet-tools.json --audit");
+        auditStep.ShouldNotContain("--manifest-only");
+        auditStep.ShouldNotContain("--no-bundled-deps");
+
+        buildJob.IndexOf("- name: Restore local .NET tools", StringComparison.Ordinal)
+            .ShouldBeLessThan(buildJob.IndexOf(stepName, StringComparison.Ordinal));
+
+        ProcessResult offlineCheck = RunPython(root, [
+            "eng/check_dotnet_tools_security.py",
+            "--manifest", ".config/dotnet-tools.json",
+            "--manifest-only",
+        ]);
+        offlineCheck.ExitCode.ShouldBe(0, offlineCheck.Error);
+        offlineCheck.Output.ShouldContain("PASSED");
+    }
+
+    [Fact]
     public void CiWorkflow_DelegatesToReusableDomainCiWithConsumerValidation() {
         // REL-2 code-review P3 (2026-07-13): AC2/AC6 — the primary CI job must delegate to the shared
         // reusable domain-ci.yml with FrontComposer's trait-clean unit-test-projects and

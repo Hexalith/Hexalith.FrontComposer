@@ -242,6 +242,16 @@ jobs:
       - name: 'Gate 2b: AppHost Memories dependency modes'
         run: python3 -m unittest discover -s tests/eng -p test_apphost_dependency_modes.py -v
 
+      # DW-1584: GitHub's dependency graph does not review `.config/dotnet-tools.json`.
+      # Enforce fail-closed manifest pinning and live NuGet VulnerabilityInfo auditing
+      # for repository-local .NET tools and their active bundled runtime dependencies.
+      - name: 'Gate 2b: Local .NET tool manifest security audit'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest tests/eng/test_check_dotnet_tools_security.py
+          python3 eng/check_dotnet_tools_security.py --manifest .config/dotnet-tools.json --audit
+
       # Gate 2c: File-based consumer pacts for the FrontComposer/EventStore REST boundary.
       # This lane intentionally uses explicit root-declared submodule initialization above and
       # does not run recursive nested submodule initialization.

@@ -6072,7 +6072,8 @@ origin: migrated from legacy ledger ("Deferred from: actions-29110799882-enable-
 location: dotnet-tools.json
 source_spec: `_bmad-output/implementation-artifacts/spec-actions-29110799882-enable-dependency-graph.md`
 reason: summary: Add dependency-security coverage for repository-local .NET tool manifests. evidence: Dependency review returned zero changes for PR #52 even though `.config/dotnet-tools.json` upgraded dotnet-stryker, so the current graph does not review that manifest type.
-status: open
+status: done 2026-12-12
+resolution: Added fail-closed manifest-integrity and live NuGet v3 VulnerabilityInfo security validator (`eng/check_dotnet_tools_security.py`) covering both pinned `.config/dotnet-tools.json` tools and their active TFM bundled `*.deps.json` dependencies (with isolated temp restore fallback, HTTPS-only redirect enforcement, and bounded gzip decompression), wired it plus its 20-test unit suite (`tests/eng/test_check_dotnet_tools_security.py`) into a blocking Gate 2b step in `.github/workflows/quality.yml`, pinned the gate in `CiGovernanceTests.QualityWorkflow_PinsBlockingDotnetToolsManifestSecurityAudit` (re-sealing the CA1707 inventory to 3807), and verified live audit green on `docfx@2.81.0` + `dotnet-stryker@5.1.0` (117 bundled deps, 0 vulnerabilities) alongside 42/42 Python tests and 184/184 C# governance tests.
 
 ### DW-1585: Pin the reusable dependency-review workflow to an immutable Hexalith.Builds commit.
 
