@@ -170,6 +170,40 @@ class ReleaseTimestampParsingTests(unittest.TestCase):
             HELPER.parse_expiry("2026-05-19T12:00:00"),
         )
 
+    def test_parse_expiry_preserves_fractional_seconds_across_timezones_and_rejects_leap_seconds(self) -> None:
+        for value, expected in (
+            (
+                "2026-12-12T18:00:00.123456Z",
+                dt.datetime(2026, 12, 12, 18, 0, 0, 123456, tzinfo=dt.timezone.utc),
+            ),
+            (
+                "2026-12-12T18:00:00.5+00:00",
+                dt.datetime(2026, 12, 12, 18, 0, 0, 500000, tzinfo=dt.timezone.utc),
+            ),
+            (
+                "2026-12-12T20:00:00.250000+02:00",
+                dt.datetime(2026, 12, 12, 18, 0, 0, 250000, tzinfo=dt.timezone.utc),
+            ),
+            (
+                "2026-12-12T13:00:00.999999-05:00",
+                dt.datetime(2026, 12, 12, 18, 0, 0, 999999, tzinfo=dt.timezone.utc),
+            ),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual((expected, None), HELPER.parse_expiry(value))
+
+        for leap_value in ("2026-12-31T23:59:60Z", "2026-12-31T23:59:60.500000+00:00"):
+            with self.subTest(leap_value=leap_value):
+                self.assertEqual(
+                    (None, f"expires_at must be a timezone-aware ISO-8601 datetime; actual={HELPER.sanitize(leap_value)}"),
+                    HELPER.parse_expiry(leap_value),
+                )
+
+        self.assertEqual(
+            (None, "expires_at must include a timezone offset or Z suffix"),
+            HELPER.parse_expiry("2026-12-12T18:00:00.123456"),
+        )
+
 
 class ReleaseEvidenceV2Tests(unittest.TestCase):
     def setUp(self) -> None:
@@ -2782,13 +2816,15 @@ class ReleaseEvidenceCliInputTests(unittest.TestCase):
         fallback = self.fallback_record()
         earlier = now - dt.timedelta(days=1)
         oldest = now - dt.timedelta(days=365)
-        next_instant = now + dt.timedelta(microseconds=1)
+        drift_margin = HELPER._FALLBACK_EXPIRY_CLOCK_DRIFT_MARGIN
+        next_safe_instant = now + drift_margin + dt.timedelta(microseconds=1)
         with unittest.mock.patch.object(HELPER.dt, "datetime", wraps=dt.datetime) as clock:
             clock.now.return_value = now
             for approved_at, expiry, diagnostic in (
                 (earlier, earlier, "must be before expires_at"),
                 (earlier, now, "fallback expired on"),
-                (oldest, next_instant, "approved_at is 365+ days old"),
+                (earlier, now + drift_margin, "within sub-second clock-drift margin"),
+                (oldest, next_safe_instant, "approved_at is 365+ days old"),
             ):
                 with self.subTest(approved_at=approved_at, expiry=expiry):
                     complete, reason = HELPER.fallback_complete({
@@ -2799,9 +2835,187 @@ class ReleaseEvidenceCliInputTests(unittest.TestCase):
 
             self.assertEqual((True, None), HELPER.fallback_complete({
                 **fallback,
-                "approved_at": (oldest + dt.timedelta(microseconds=1)).isoformat(),
-                "expires_at": next_instant.isoformat(),
+                "approved_at": (oldest + drift_margin + dt.timedelta(microseconds=1)).isoformat(),
+                "expires_at": next_safe_instant.isoformat(),
             }))
+
+    def test_fallback_expiry_subsecond_clock_drift_boundary_fails_closed(self) -> None:
+        now = dt.datetime(2026, 12, 12, 17, 59, 59, 500_000, tzinfo=dt.timezone.utc)
+        approved_at = (now - dt.timedelta(hours=1)).isoformat()
+        fallback = self.fallback_record()
+        fallback["approved_at"] = approved_at
+
+        # Exact expiry and past expiry report the direct expiration diagnostic.
+        for delta in (dt.timedelta(microseconds=-1), dt.timedelta(0)):
+            expiry = now + delta
+            with self.subTest(case="expired", delta=delta):
+                complete, reason = HELPER.fallback_complete(
+                    {**fallback, "expires_at": expiry.isoformat()},
+                    now=now,
+                )
+                self.assertFalse(complete)
+                self.assertEqual(f"fallback expired on {expiry.isoformat()}", reason)
+
+        # Every instant within (0, 1s] of runner UTC fails closed with the drift-margin diagnostic.
+        for delta in (
+            dt.timedelta(microseconds=1),
+            dt.timedelta(milliseconds=500),
+            dt.timedelta(microseconds=999_999),
+            dt.timedelta(seconds=1),
+        ):
+            expiry = now + delta
+            with self.subTest(case="within-drift-margin", delta=delta):
+                complete, reason = HELPER.fallback_complete(
+                    {**fallback, "expires_at": expiry.isoformat()},
+                    now=now,
+                )
+                self.assertFalse(complete)
+                self.assertEqual(
+                    f"fallback expired on {expiry.isoformat()} (within sub-second clock-drift margin of {now.isoformat()})",
+                    reason,
+                )
+
+        # Instants strictly beyond the 1-second margin succeed.
+        for delta in (
+            dt.timedelta(seconds=1, microseconds=1),
+            dt.timedelta(seconds=2),
+        ):
+            expiry = now + delta
+            with self.subTest(case="outside-drift-margin", delta=delta):
+                self.assertEqual(
+                    (True, None),
+                    HELPER.fallback_complete({**fallback, "expires_at": expiry.isoformat()}, now=now),
+                )
+
+        # Fractional-second ISO-8601 values with Z and non-UTC offsets convert accurately to UTC.
+        for offset in (
+            dt.timezone.utc,
+            dt.timezone(dt.timedelta(hours=2)),
+            dt.timezone(dt.timedelta(hours=-5)),
+        ):
+            at_margin = (now + dt.timedelta(seconds=1)).astimezone(offset)
+            at_margin_text = at_margin.isoformat().replace("+00:00", "Z") if offset == dt.timezone.utc else at_margin.isoformat()
+            past_margin = (now + dt.timedelta(seconds=1, microseconds=1)).astimezone(offset)
+            past_margin_text = past_margin.isoformat().replace("+00:00", "Z") if offset == dt.timezone.utc else past_margin.isoformat()
+            with self.subTest(offset=offset):
+                complete, reason = HELPER.fallback_complete(
+                    {**fallback, "expires_at": at_margin_text},
+                    now=now,
+                )
+                self.assertFalse(complete)
+                self.assertIn("within sub-second clock-drift margin", reason or "")
+                self.assertEqual(
+                    (True, None),
+                    HELPER.fallback_complete({**fallback, "expires_at": past_margin_text}, now=now),
+                )
+
+        # Non-UTC injected `now` normalizes to UTC for both comparison and diagnostics.
+        now_plus_two = now.astimezone(dt.timezone(dt.timedelta(hours=2)))
+        complete, reason = HELPER.fallback_complete(
+            {**fallback, "expires_at": "2026-12-12T18:00:00Z"},
+            now=now_plus_two,
+        )
+        self.assertFalse(complete)
+        self.assertEqual(
+            f"fallback expired on 2026-12-12T18:00:00+00:00 (within sub-second clock-drift margin of {now.isoformat()})",
+            reason,
+        )
+
+        # CR-12-4-Def102: approved_at == expires_at still fires BEFORE expiry / drift-margin checks.
+        complete, reason = HELPER.fallback_complete(
+            {**fallback, "approved_at": "2026-12-12T18:00:00Z", "expires_at": "2026-12-12T18:00:00Z"},
+            now=now,
+        )
+        self.assertFalse(complete)
+        self.assertEqual(
+            "approved_at (2026-12-12T18:00:00+00:00) must be before expires_at (2026-12-12T18:00:00+00:00)",
+            reason,
+        )
+
+        # Ahead-of-clock approval within 5-min tolerance still fails closed inside expiry drift margin without advisory.
+        complete, reason = HELPER.fallback_complete(
+            {
+                **fallback,
+                "approved_at": (now + dt.timedelta(milliseconds=200)).isoformat(),
+                "expires_at": (now + dt.timedelta(milliseconds=500)).isoformat(),
+            },
+            now=now,
+        )
+        self.assertFalse(complete)
+        self.assertIn("within sub-second clock-drift margin", reason or "")
+
+        # Upper datetime boundary does not raise OverflowError when checking the drift margin.
+        near_max_now = dt.datetime(9999, 12, 31, 23, 59, 59, 500_000, tzinfo=dt.timezone.utc)
+        complete, reason = HELPER.fallback_complete(
+            {
+                **fallback,
+                "approved_at": (near_max_now - dt.timedelta(hours=1)).isoformat(),
+                "expires_at": "9999-12-31T23:59:59.999999Z",
+            },
+            now=near_max_now,
+        )
+        self.assertFalse(complete)
+        self.assertIn("within sub-second clock-drift margin", reason or "")
+
+        # Naive or null-offset `now` is rejected explicitly.
+        with self.assertRaisesRegex(ValueError, "now must be timezone-aware"):
+            HELPER.fallback_complete(fallback, now=dt.datetime(2026, 12, 12, 18, 0, 0))
+
+        class NullOffsetTz(dt.tzinfo):
+            def utcoffset(self, dt_value: dt.datetime | None) -> dt.timedelta | None:
+                return None
+
+            def dst(self, dt_value: dt.datetime | None) -> dt.timedelta | None:
+                return None
+
+            def tzname(self, dt_value: dt.datetime | None) -> str | None:
+                return None
+
+        with self.assertRaisesRegex(ValueError, "now must be timezone-aware"):
+            HELPER.fallback_complete(fallback, now=dt.datetime(2026, 12, 12, 18, 0, 0, tzinfo=NullOffsetTz()))
+
+    def test_classify_release_payload_blocks_fallback_within_subsecond_drift_margin(self) -> None:
+        fixtures = HELPER.read_json(REPOSITORY_ROOT / "tests/ci-governance/fixtures/release-readiness-cases.json")
+        approved = next(case["override"] for case in fixtures["cases"] if case["name"] == "approved-fallback")
+        evidence = HELPER.deep_merge(fixtures["base_evidence"], approved)
+        expiry = dt.datetime(2026, 12, 31, 23, 59, 59, tzinfo=dt.timezone.utc)
+        evidence["attestation"]["fallback"]["approved_at"] = (expiry - dt.timedelta(days=1)).isoformat()
+        evidence["attestation"]["fallback"]["expires_at"] = "2026-12-31T23:59:59Z"
+
+        blocked = HELPER.classify_release_payload(
+            evidence,
+            self.root,
+            verify_drift=False,
+            now=expiry - dt.timedelta(milliseconds=500),
+        )
+        self.assertEqual("blocked", blocked["classification"])
+        self.assertIs(False, blocked["publish_authorized"])
+        self.assertEqual([], blocked["grouped_reasons"]["fallback"])
+        self.assertEqual(
+            [
+                "fallback expired on 2026-12-31T23:59:59+00:00 "
+                "(within sub-second clock-drift margin of 2026-12-31T23:59:58.500000+00:00)"
+            ],
+            blocked["grouped_reasons"]["blocking"],
+        )
+
+        accepted = HELPER.classify_release_payload(
+            evidence,
+            self.root,
+            verify_drift=False,
+            now=expiry - dt.timedelta(seconds=1, microseconds=1),
+        )
+        self.assertEqual("fallback-approved", accepted["classification"])
+        self.assertIs(True, accepted["publish_authorized"])
+        self.assertEqual([], accepted["grouped_reasons"]["blocking"])
+
+        with self.assertRaisesRegex(ValueError, "now must be timezone-aware"):
+            HELPER.classify_release_payload(
+                evidence,
+                self.root,
+                verify_drift=False,
+                now=dt.datetime(2026, 12, 31, 23, 59, 58),
+            )
 
     @staticmethod
     def fallback_record(*, evidence: str = "approval.md") -> dict[str, str]:

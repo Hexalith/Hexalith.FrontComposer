@@ -68,7 +68,8 @@ from typing import Any, NamedTuple
 # 4.5.7: retry transient permission and Windows sharing-violation errors in write_json os.replace (DW-1488).
 # 4.5.8: handle cross-volume os.replace failures via destination-volume staging and bounded single-hop restaging (DW-1533).
 # 4.5.9: normalize malformed manifest seal values in partial-publish-incident records (DW-1739).
-__version__ = "4.5.9"
+# 4.5.10: guard fallback expires_at boundary against sub-second runner-UTC clock drift (DW-1494).
+__version__ = "4.5.10"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -107,6 +108,7 @@ _CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _CONTEXT_CLASS_UNSAFE_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _FALLBACK_APPROVAL_WINDOW = dt.timedelta(days=365)
 _FALLBACK_APPROVAL_FUTURE_TOLERANCE = dt.timedelta(minutes=5)
+_FALLBACK_EXPIRY_CLOCK_DRIFT_MARGIN = dt.timedelta(seconds=1)
 _FALLBACK_APPROVAL_SKEW_NOTE = (
     "fallback approved_at is ahead of the release clock and was accepted within the five-minute tolerance"
 )
@@ -1644,6 +1646,18 @@ def _is_iso_date_only(text: str) -> bool:
     return False
 
 
+def _normalize_utc_now(now: dt.datetime) -> dt.datetime:
+    """Validate and convert an injected clock instant to UTC."""
+    if not isinstance(now, dt.datetime):
+        raise TypeError("now must be a timezone-aware datetime")
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now must be timezone-aware")
+    try:
+        return now.astimezone(dt.timezone.utc)
+    except OverflowError as exc:
+        raise ValueError("now is out of range when converted to UTC") from exc
+
+
 def parse_expiry(value: Any) -> tuple[dt.datetime | None, str | None]:
     """Parse a timezone-aware ISO-8601 datetime into a UTC datetime.
 
@@ -1660,11 +1674,11 @@ def parse_expiry(value: Any) -> tuple[dt.datetime | None, str | None]:
     if _is_iso_date_only(text):
         return None, "expires_at must be a timezone-aware ISO-8601 datetime; date-only values are interpreted ambiguously across release-owner time zones"
     try:
-        normalized = text.replace("Z", "+00:00")
+        normalized = f"{text[:-1]}+00:00" if text.endswith("Z") else text
         parsed = dt.datetime.fromisoformat(normalized)
     except ValueError:
         return None, f"expires_at must be a timezone-aware ISO-8601 datetime; actual={sanitize(value)}"
-    if parsed.tzinfo is None:
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
         return None, "expires_at must include a timezone offset or Z suffix"
     try:
         return parsed.astimezone(dt.timezone.utc), None
@@ -1685,10 +1699,11 @@ def parse_release_timestamp(value: Any, field: str, *, now: dt.datetime) -> tupl
     if _is_iso_date_only(text):
         return None, f"{field} must be a timezone-aware ISO-8601 datetime; date-only values are ambiguous"
     try:
-        parsed = dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+        normalized = f"{text[:-1]}+00:00" if text.endswith("Z") else text
+        parsed = dt.datetime.fromisoformat(normalized)
     except ValueError:
         return None, f"{field} must be a timezone-aware ISO-8601 datetime; actual={sanitize(value)}"
-    if parsed.tzinfo is None:
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
         return None, f"{field} must include a timezone offset or Z suffix"
     try:
         parsed_utc = parsed.astimezone(dt.timezone.utc)
@@ -3489,6 +3504,7 @@ def fallback_complete(
     dependency_graph_digest: str | None = None,
     dependency_policy_sha256: str | None = None,
     workflow_definition_digest: str | None = None,
+    now: dt.datetime | None = None,
 ) -> tuple[bool, str | None]:
     """Validate fallback completeness. Returns (complete, reason-or-None).
 
@@ -3524,8 +3540,8 @@ def fallback_complete(
     expiry, expiry_diagnostic = parse_expiry(fallback["expires_at"])
     if expiry is None:
         return False, expiry_diagnostic
-    now = dt.datetime.now(dt.timezone.utc)
-    approved_at, approved_at_diagnostic = parse_release_timestamp(fallback["approved_at"], "approved_at", now=now)
+    current_now = dt.datetime.now(dt.timezone.utc) if now is None else _normalize_utc_now(now)
+    approved_at, approved_at_diagnostic = parse_release_timestamp(fallback["approved_at"], "approved_at", now=current_now)
     if approved_at is None:
         return False, approved_at_diagnostic
     # CR-12-4-P243 (round-10, BH-F21/EC-6): the parser rejects future-skewed
@@ -3542,9 +3558,16 @@ def fallback_complete(
         return False, f"approved_at ({approved_at.isoformat()}) must be before expires_at ({expiry.isoformat()})"
     # CR-12-4-P152 (round-7): full-datetime comparison so a sub-day TZ offset cannot
     # silently shift expiry by a calendar day.
-    if expiry <= now:
+    if expiry <= current_now:
         return False, f"fallback expired on {expiry.isoformat()}"
-    approval_age = now - approved_at
+    # CR-12-4-Def51 / DW-1494: fail closed within the sub-second runner-UTC clock-drift
+    # margin so an `expires_at` boundary cannot race NTP jitter across runners.
+    if expiry - current_now <= _FALLBACK_EXPIRY_CLOCK_DRIFT_MARGIN:
+        return (
+            False,
+            f"fallback expired on {expiry.isoformat()} (within sub-second clock-drift margin of {current_now.isoformat()})",
+        )
+    approval_age = current_now - approved_at
     # CR-12-4-P259 (round-11, blind+edge): use `>=` so an approval at exactly
     # 365 days, 0 microseconds old is rejected. The prior `>` allowed the exact
     # boundary, contradicting the comment claim of strict 365-day enforcement.
@@ -3658,7 +3681,9 @@ def classify_release_payload(
     verify_drift: bool = True,
     evidence_root: pathlib.Path | None = None,
     attestation_scan_diagnostics: list[str] | None = None,
+    now: dt.datetime | None = None,
 ) -> dict[str, Any]:
+    resolved_now = None if now is None else _normalize_utc_now(now)
     section_diagnostics: list[str] = []
     # CR-12-4-P235 (round-10, EC-2): guard against non-dict top-level evidence. P223
     # guarded only the `manifest` sub-section; an evidence file with `[]`, `null`, or
@@ -3964,6 +3989,7 @@ def classify_release_payload(
                 dependency_graph_digest=dependency_graph_digest,
                 dependency_policy_sha256=dependency_policy_sha256,
                 workflow_definition_digest=workflow_definition_digest,
+                now=resolved_now,
             )
             if complete:
                 fallback_reasons.append("GitHub artifact attestation unavailable; approved unsupported-attestation fallback is in force")

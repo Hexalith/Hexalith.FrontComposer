@@ -5494,7 +5494,8 @@ resolution: Reconciled as already implemented: `validate_repository_signature_tr
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 8 verification (2026-05-19)"), 2026-08-27
 location: eng/release_evidence.py:1225-1226
 reason: **CR-12-4-Def51 — Sub-second clock drift between runner UTC and fallback `expires_at` boundary:** P152 keeps the parsed datetime for comparison; sub-second drift remains theoretical. Pick up only if a sub-second-boundary incident is logged. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:1225-1226`.
-status: open
+status: done 2026-12-12
+resolution: Added fail-closed 1-second sub-second clock-drift guard (`_FALLBACK_EXPIRY_CLOCK_DRIFT_MARGIN`) and injectable UTC-normalized `now` parameter to `fallback_complete` and `classify_release_payload` in `eng/release_evidence.py` (bumped to `4.5.10`), preserved `CR-12-4-Def102` ordering precedence and fractional-second/timezone UTC parsing, and added boundary/classification tests in `tests/eng/test_release_evidence_v2.py` (509 Python tests `OK (skipped=2)`, 146/146 .NET governance tests passed). Plan: `_bmad-output/initiative-frontcomposer/plan-dw-1494-guard-fallback-expiry-clock-drift.md`.
 
 ### DW-1495: Archived
 
