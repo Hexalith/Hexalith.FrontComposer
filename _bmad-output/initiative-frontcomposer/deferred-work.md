@@ -5835,7 +5835,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-19, round 10)"), 2026-08-27
 location: tests/Hexalith.FrontComposer.Shell.Tests/Governance/CiGovernanceTests.cs:1945
 reason: **CR-12-4-Def90 — CiGovernanceTests workflow regex assertion is over-strict and brittle to YAML reformatting:** Blind Hunter BH-F19 — a flow-style `on:` block or reordered top-level keys would fail-match without exercising security behavior. Pick up alongside structural YAML-parse assertions (paired with P222 follow-ups). Owner: governance-tests maintainer. Evidence: `tests/Hexalith.FrontComposer.Shell.Tests/Governance/CiGovernanceTests.cs:1945`.
-status: open
+status: done 2026-12-12
+resolution: Added pure-C# structural YAML parser and workflow DOM helpers (`WorkflowYamlNodeKind`, `WorkflowYamlNode`, `WorkflowYamlParser`, `WorkflowYamlDocument`) under `tests/Hexalith.FrontComposer.Shell.Tests/Governance/`, replaced `ExtractOnBlock`, `ExtractJobPermissionsBlock`, and brittle trigger/job/strategy slicing assertions in `CiGovernanceTests.cs` with structural YAML assertions (preserving or strengthening every fail-closed check), and added regression coverage in `WorkflowYamlDocumentTests.cs` (all 13 repo workflows, flow collections, reordered keys, comments/quoted keys/block scalars, CRLF/BOM, and negative fail-closed cases); verified 249/249 Release governance tests and CA1707 seal.
 
 ### DW-1550: Archived
 

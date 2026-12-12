@@ -102,10 +102,13 @@ public sealed class CiGovernanceTests {
 
         WorkflowContinueOnErrorMatcher.MayContinueOnError(workflow).ShouldBeFalse();
 
-        string onBlock = ExtractOnBlock(workflow);
-        onBlock.ShouldContain("pull_request:");
-        onBlock.ShouldContain("push:");
-        onBlock.ShouldContain("branches: [main]");
+        WorkflowYamlDocument doc = WorkflowYamlDocument.Parse(workflow);
+        doc.HasTrigger("pull_request").ShouldBeTrue("commitlint.yml must run on pull requests.");
+        doc.HasTrigger("push").ShouldBeTrue("commitlint.yml must run on pushes to main.");
+        doc.TriggerCoversBranch("pull_request", "main").ShouldBeTrue(
+            "commitlint.yml pull_request trigger must cover branch main.");
+        doc.TriggerCoversBranch("push", "main").ShouldBeTrue(
+            "commitlint.yml push trigger must cover branch main.");
     }
 
     [Fact]
@@ -157,10 +160,10 @@ public sealed class CiGovernanceTests {
         string root = RepositoryRoot();
         string workflow = File.ReadAllText(Path.Combine(root, ".github/workflows/quality.yml"));
 
-        string buildJob = workflow[workflow.IndexOf("  build-and-test:", StringComparison.Ordinal)..];
-        string buildJobHeader = buildJob[..buildJob.IndexOf("    steps:", StringComparison.Ordinal)];
+        WorkflowYamlDocument doc = WorkflowYamlDocument.Parse(workflow);
+        WorkflowYamlNode buildJob = doc.GetRequiredJob("build-and-test");
 
-        WorkflowContinueOnErrorMatcher.MayContinueOnError(buildJobHeader).ShouldBeFalse();
+        WorkflowYamlDocument.MayContinueOnError(buildJob).ShouldBeFalse();
         workflow.ShouldContain("Gate 2b: Infrastructure governance and telemetry contracts");
         workflow.ShouldContain("Category=Governance");
         workflow.ShouldContain("--results-directory ./TestResults/governance --report-xunit-trx");
@@ -220,42 +223,42 @@ public sealed class CiGovernanceTests {
     [Fact]
     public void StoryArtifactValidatorGate_IsBlockingAndExact() {
         string root = RepositoryRoot();
-        string quality = StripYamlComments(File.ReadAllText(Path.Combine(root, ".github/workflows/quality.yml")));
-        int jobStart = quality.IndexOf("  build-and-test:", StringComparison.Ordinal);
-        jobStart.ShouldBeGreaterThanOrEqualTo(0);
-        int jobEnd = quality.IndexOf("\n  accessibility-visual:", jobStart, StringComparison.Ordinal);
-        jobEnd.ShouldBeGreaterThan(jobStart);
-        string blockingJob = quality[jobStart..jobEnd];
-        int stepsStart = blockingJob.IndexOf("\n    steps:", StringComparison.Ordinal);
-        stepsStart.ShouldBeGreaterThanOrEqualTo(0);
-        string jobContract = blockingJob[..stepsStart];
-        WorkflowContinueOnErrorMatcher.MayContinueOnError(jobContract).ShouldBeFalse();
-        jobContract.ShouldNotContain("if:");
-        string blockingStep = ExtractNamedStep(blockingJob, "Gate 2b: Story artifact validator tests");
-        Regex.Count(
-                blockingStep,
-                @"^[ \t]*run:[ \t]*python3 -m unittest eng\.tests\.test_validate_story_artifacts[ \t]*\r?$",
-                RegexOptions.Multiline | RegexOptions.CultureInvariant)
-            .ShouldBe(1, "the blocking validator command must remain exact and unwrapped.");
-        WorkflowContinueOnErrorMatcher.MayContinueOnError(blockingStep).ShouldBeFalse();
-        blockingStep.ShouldNotContain("if:");
-        blockingStep.ShouldNotContain("|| true");
-        blockingStep.ShouldNotContain("set +e");
-        Regex.Count(quality, "Gate 2b: Story artifact validator tests", RegexOptions.CultureInvariant)
-            .ShouldBe(1, "the authoritative validator test step must not be shadowed by an advisory duplicate.");
+        string rawQuality = File.ReadAllText(Path.Combine(root, ".github/workflows/quality.yml"));
+        WorkflowYamlDocument doc = WorkflowYamlDocument.Parse(rawQuality);
+        WorkflowYamlNode blockingJob = doc.GetRequiredJob("build-and-test");
+        WorkflowYamlDocument.MayContinueOnError(blockingJob).ShouldBeFalse();
+        blockingJob.TryGetProperty("if", out _).ShouldBeFalse("build-and-test job must not be conditionally skipped.");
+
+        IReadOnlyList<WorkflowYamlNode> matchingSteps = doc.FindNamedStepsAcrossWorkflow(
+            "Gate 2b: Story artifact validator tests");
+        matchingSteps.Count.ShouldBe(
+            1,
+            "the authoritative validator test step must not be shadowed by an advisory duplicate.");
+
+        IReadOnlyList<WorkflowYamlNode> jobSteps = doc.FindNamedSteps(
+            "build-and-test",
+            "Gate 2b: Story artifact validator tests");
+        jobSteps.Count.ShouldBe(1);
+        WorkflowYamlNode blockingStep = jobSteps[0];
+        blockingStep.TryGetScalar("run", out string? runScript).ShouldBeTrue(
+            "the blocking validator step must define a scalar run command.");
+        runScript!.Trim().ShouldBe(
+            "python3 -m unittest eng.tests.test_validate_story_artifacts",
+            "the blocking validator command must remain exact and unwrapped.");
+        WorkflowYamlDocument.MayContinueOnError(blockingStep).ShouldBeFalse();
+        blockingStep.TryGetProperty("if", out _).ShouldBeFalse();
+        runScript.ShouldNotContain("|| true");
+        runScript.ShouldNotContain("set +e");
 
         // "Blocking" was never actually pinned: every assertion above constrains the job
         // and the step, but none required the workflow to run on a pull request at all.
         // Dropping the trigger would leave this fact green while the gate stopped gating.
-        int triggerStart = quality.IndexOf("\non:", StringComparison.Ordinal);
-        triggerStart.ShouldBeGreaterThanOrEqualTo(0, "quality.yml must declare workflow triggers.");
-        int triggerEnd = quality.IndexOf("\nconcurrency:", triggerStart, StringComparison.Ordinal);
-        triggerEnd.ShouldBeGreaterThan(triggerStart, "quality.yml must keep its concurrency block after the triggers.");
-        string triggers = quality[triggerStart..triggerEnd];
         // Without `pull_request` Gate 2b never blocks a merge; without `push` it never
         // covers the merged head.
-        triggers.ShouldContain("pull_request:");
-        triggers.ShouldContain("push:");
+        doc.HasTrigger("pull_request").ShouldBeTrue("quality.yml must declare a pull_request trigger.");
+        doc.HasTrigger("push").ShouldBeTrue("quality.yml must declare a push trigger.");
+        doc.TriggerCoversBranch("pull_request", "main").ShouldBeTrue("quality.yml pull_request trigger must cover main.");
+        doc.TriggerCoversBranch("push", "main").ShouldBeTrue("quality.yml push trigger must cover main.");
     }
 
     [Fact]
@@ -509,60 +512,106 @@ public sealed class CiGovernanceTests {
 
     [Fact]
     public void QualityWorkflow_RunsAllPinnedBrowsersOnLinux() {
-        string quality = StripYamlComments(File.ReadAllText(Path.Combine(RepositoryRoot(), ".github/workflows/quality.yml")))
-            .Replace("\r\n", "\n", StringComparison.Ordinal);
-        int start = quality.IndexOf("  browser-regressions-linux:", StringComparison.Ordinal);
-        start.ShouldBeGreaterThanOrEqualTo(0);
-        int end = quality.IndexOf("  epic9-live-acceptance:", start, StringComparison.Ordinal);
-        end.ShouldBeGreaterThan(start);
-        string job = quality[start..end];
-        int steps = job.IndexOf("    steps:", StringComparison.Ordinal);
-        steps.ShouldBeGreaterThan(0);
-        string header = job[..steps];
-        header.ShouldContain("runs-on: ubuntu-latest");
-        header.ShouldContain("timeout-minutes: 45");
-        Regex.IsMatch(header, @"^[ \t]*if[ \t]*:", RegexOptions.Multiline).ShouldBeFalse();
-        Regex.Count(header, @"^    strategy:", RegexOptions.Multiline).ShouldBe(1);
-        Match strategy = Regex.Match(header, @"^    strategy:\n(?<body>(?: {6,}[^\n]*\n)+)", RegexOptions.Multiline);
-        strategy.Success.ShouldBeTrue("all three engines must run in separate matrix jobs");
-        strategy.Groups["body"].Value.ShouldBe(
-            "      fail-fast: false\n      matrix:\n        engine: [chromium, firefox, webkit]\n",
-            "the explicit engine matrix must not omit an engine or add include/exclude overrides");
-        job.ShouldNotContain("include:");
-        job.ShouldNotContain("exclude:");
-        job.ShouldContain("submodules: false");
-        job.ShouldContain("git -c submodule.recurse=false submodule update --init references/Hexalith.Builds");
-        job.ShouldNotContain("--recursive");
-        WorkflowContinueOnErrorMatcher.MayContinueOnError(job).ShouldBeFalse();
-        ExtractNamedStep(job, "Install pinned Playwright workspace").ShouldContain("npm ci");
+        string rawQuality = File.ReadAllText(Path.Combine(RepositoryRoot(), ".github/workflows/quality.yml"));
+        WorkflowYamlDocument doc = WorkflowYamlDocument.Parse(rawQuality);
+        WorkflowYamlNode job = doc.GetRequiredJob("browser-regressions-linux");
+
+        job.TryGetScalar("runs-on", out string? runsOn).ShouldBeTrue();
+        runsOn.ShouldBe("ubuntu-latest");
+        job.TryGetScalar("timeout-minutes", out string? timeoutMinutes).ShouldBeTrue();
+        timeoutMinutes.ShouldBe("45");
+        job.TryGetProperty("if", out _).ShouldBeFalse("browser-regressions-linux job must run unconditionally");
+        WorkflowYamlDocument.MayContinueOnError(job).ShouldBeFalse();
+
+        doc.TryGetJobStrategy("browser-regressions-linux", out WorkflowYamlNode strategy)
+            .ShouldBeTrue("all three engines must run in separate matrix jobs");
+        strategy.MappingEntries.Keys.Order(StringComparer.Ordinal).ShouldBe(
+            ["fail-fast", "matrix"],
+            ignoreOrder: false,
+            customMessage: "the browser strategy must keep fail-fast and matrix without unexpected overrides");
+        WorkflowYamlNode failFast = strategy.GetRequiredProperty("fail-fast");
+        failFast.Kind.ShouldBe(WorkflowYamlNodeKind.Scalar);
+        failFast.IsPlainScalar.ShouldBeTrue();
+        failFast.ScalarValue.ShouldBe("false");
+
+        WorkflowYamlNode matrix = strategy.GetRequiredProperty("matrix");
+        matrix.Kind.ShouldBe(WorkflowYamlNodeKind.Mapping);
+        matrix.MappingEntries.Keys.Order(StringComparer.Ordinal).ShouldBe(
+            ["engine"],
+            ignoreOrder: false,
+            customMessage: "the explicit engine matrix must not omit an engine or add include/exclude overrides");
+        matrix.GetRequiredProperty("engine").GetSequenceScalars().ShouldBe(
+            ["chromium", "firefox", "webkit"],
+            ignoreOrder: false,
+            customMessage: "the explicit engine matrix must not omit an engine or add include/exclude overrides");
+
+        job.ContainsMappingKeyRecursive("include").ShouldBeFalse();
+        job.ContainsMappingKeyRecursive("exclude").ShouldBeFalse();
+
+        IReadOnlyList<WorkflowYamlNode> steps = doc.GetJobSteps("browser-regressions-linux");
+        steps.ShouldNotBeEmpty();
+        foreach (WorkflowYamlNode step in steps) {
+            WorkflowYamlDocument.MayContinueOnError(step).ShouldBeFalse();
+            if (step.TryGetScalar("run", out string? stepRun) && stepRun is not null) {
+                stepRun.ShouldNotContain("--recursive");
+            }
+        }
+
+        WorkflowYamlNode checkoutStep = steps.Single(static step =>
+            step.TryGetScalar("uses", out string? uses)
+            && uses is not null
+            && uses.StartsWith("actions/checkout@", StringComparison.Ordinal));
+        checkoutStep.GetRequiredProperty("with").GetRequiredScalar("submodules").ShouldBe("false");
+
+        doc.FindNamedSteps("browser-regressions-linux", "Initialize root build submodule").Single()
+            .GetRequiredScalar("run")
+            .ShouldContain("git -c submodule.recurse=false submodule update --init references/Hexalith.Builds");
+        doc.FindNamedSteps("browser-regressions-linux", "Install pinned Playwright workspace").Single()
+            .GetRequiredScalar("run").ShouldContain("npm ci");
         // Some specs launch another engine explicitly, so each job still installs every pinned browser.
-        ExtractNamedStep(job, "Install all pinned Playwright browsers").ShouldContain("npx playwright install --with-deps chromium firefox webkit");
-        ExtractNamedStep(job, "Build Counter browser host").ShouldContain("dotnet build samples/Counter/Counter.Web/Counter.Web.csproj --configuration Release -m:1");
-        ExtractNamedStep(job, "Build CLI browser fixture").ShouldContain("dotnet build src/Hexalith.FrontComposer.Cli/Hexalith.FrontComposer.Cli.csproj --configuration Release -m:1");
-        ExtractNamedStep(job, "Build Debug Counter diagnostic host").ShouldContain("--configuration Debug --disable-build-servers -m:1");
-        ExtractNamedStep(job, "Run browser launch and scroll regressions").ShouldContain("node --test scripts/owned-process.test.mjs scripts/expand-in-row.test.mjs scripts/run-epic9-live-proof.test.mjs");
-        ExtractNamedStep(job, "Typecheck browser regressions").ShouldContain("npm run typecheck");
-        ExtractNamedStep(job, "Test accessibility evidence attempt validation").ShouldContain("node --test scripts/a11y-state-evidence.test.mjs");
-        const string evidenceRunId = "FC_A11Y_EVIDENCE_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-linux-${{ matrix.engine }}";
-        string run = ExtractNamedStep(job, "Run all specs for selected browser engine");
-        run.ShouldContain(evidenceRunId);
-        run[run.IndexOf("        run:", StringComparison.Ordinal)..].Trim()
-            .ShouldBe("run: npx playwright test --project=${{ matrix.engine }} --workers 2");
-        run.ShouldNotContain("--grep");
-        run.ShouldNotContain("--shard");
-        Regex.IsMatch(run, @"^[ \t]*if[ \t]*:", RegexOptions.Multiline).ShouldBeFalse();
-        string evidence = ExtractNamedStep(job, "Validate selected Linux accessibility engine and run");
-        evidence.ShouldContain("if: always()");
-        evidence.ShouldContain(evidenceRunId);
-        evidence.ShouldContain("FC_A11Y_EVIDENCE_ENGINE: ${{ matrix.engine }}");
-        evidence[evidence.IndexOf("        run:", StringComparison.Ordinal)..].Trim()
-            .ShouldBe("run: npm run validate:a11y-artifacts");
-        ExtractNamedStep(job, "Validate Linux visual governance").ShouldContain("npm run validate:visual-governance");
-        string upload = ExtractNamedStep(job, "Upload Linux browser results");
-        upload.ShouldContain("if: always()");
-        upload.ShouldContain("name: browser-regressions-linux-results-${{ matrix.engine }}-${{ github.run_attempt }}");
-        upload.ShouldNotContain("overwrite:");
-        upload.ShouldContain("if-no-files-found: error");
+        doc.FindNamedSteps("browser-regressions-linux", "Install all pinned Playwright browsers").Single()
+            .GetRequiredScalar("run").ShouldContain("npx playwright install --with-deps chromium firefox webkit");
+        doc.FindNamedSteps("browser-regressions-linux", "Build Counter browser host").Single()
+            .GetRequiredScalar("run").ShouldContain("dotnet build samples/Counter/Counter.Web/Counter.Web.csproj --configuration Release -m:1");
+        doc.FindNamedSteps("browser-regressions-linux", "Build CLI browser fixture").Single()
+            .GetRequiredScalar("run").ShouldContain("dotnet build src/Hexalith.FrontComposer.Cli/Hexalith.FrontComposer.Cli.csproj --configuration Release -m:1");
+        doc.FindNamedSteps("browser-regressions-linux", "Build Debug Counter diagnostic host").Single()
+            .GetRequiredScalar("run").ShouldContain("--configuration Debug --disable-build-servers -m:1");
+        doc.FindNamedSteps("browser-regressions-linux", "Run browser launch and scroll regressions").Single()
+            .GetRequiredScalar("run").ShouldContain("node --test scripts/owned-process.test.mjs scripts/expand-in-row.test.mjs scripts/run-epic9-live-proof.test.mjs");
+        doc.FindNamedSteps("browser-regressions-linux", "Typecheck browser regressions").Single()
+            .GetRequiredScalar("run").ShouldContain("npm run typecheck");
+        doc.FindNamedSteps("browser-regressions-linux", "Test accessibility evidence attempt validation").Single()
+            .GetRequiredScalar("run").ShouldContain("node --test scripts/a11y-state-evidence.test.mjs");
+
+        const string evidenceRunId = "${{ github.run_id }}-${{ github.run_attempt }}-linux-${{ matrix.engine }}";
+        WorkflowYamlNode runStep = doc.FindNamedSteps("browser-regressions-linux", "Run all specs for selected browser engine").Single();
+        runStep.GetRequiredProperty("env").GetRequiredScalar("FC_A11Y_EVIDENCE_RUN_ID").ShouldBe(evidenceRunId);
+        string runCommand = runStep.GetRequiredScalar("run");
+        runCommand.Trim().ShouldBe("npx playwright test --project=${{ matrix.engine }} --workers 2");
+        runCommand.ShouldNotContain("--grep");
+        runCommand.ShouldNotContain("--shard");
+        runStep.TryGetProperty("if", out _).ShouldBeFalse();
+
+        WorkflowYamlNode evidenceStep = doc.FindNamedSteps("browser-regressions-linux", "Validate selected Linux accessibility engine and run").Single();
+        evidenceStep.GetRequiredScalar("if").ShouldBe("always()");
+        WorkflowYamlNode evidenceEnv = evidenceStep.GetRequiredProperty("env");
+        evidenceEnv.GetRequiredScalar("FC_A11Y_EVIDENCE_RUN_ID").ShouldBe(evidenceRunId);
+        evidenceEnv.GetRequiredScalar("FC_A11Y_EVIDENCE_ENGINE").ShouldBe("${{ matrix.engine }}");
+        evidenceStep.GetRequiredScalar("run").Trim().ShouldBe("npm run validate:a11y-artifacts");
+
+        doc.FindNamedSteps("browser-regressions-linux", "Validate Linux visual governance").Single()
+            .GetRequiredScalar("run").ShouldContain("npm run validate:visual-governance");
+
+        WorkflowYamlNode uploadStep = doc.FindNamedSteps("browser-regressions-linux", "Upload Linux browser results").Single();
+        uploadStep.TryGetScalar("if", out string? uploadIf).ShouldBeTrue();
+        uploadIf.ShouldBe("always()");
+        WorkflowYamlNode uploadWith = uploadStep.GetRequiredProperty("with");
+        uploadWith.TryGetScalar("name", out string? uploadName).ShouldBeTrue();
+        uploadName.ShouldBe("browser-regressions-linux-results-${{ matrix.engine }}-${{ github.run_attempt }}");
+        uploadWith.TryGetProperty("overwrite", out _).ShouldBeFalse();
+        uploadWith.TryGetScalar("if-no-files-found", out string? ifNoFiles).ShouldBeTrue();
+        ifNoFiles.ShouldBe("error");
     }
 
     [Fact]
@@ -640,29 +689,19 @@ public sealed class CiGovernanceTests {
         // Windows MAX_PATH (2026-08-05): accessibility-visual must initialize only
         // references/Hexalith.Builds — never EventStore evidence trees or a bare/full submodule init.
         string root = RepositoryRoot();
-        string quality = StripYamlComments(File.ReadAllText(Path.Combine(root, ".github/workflows/quality.yml")));
-        int a11yJobStart = quality.LastIndexOf("  accessibility-visual:", StringComparison.Ordinal);
-        a11yJobStart.ShouldBeGreaterThanOrEqualTo(0);
-        int a11yJobBodyStart = a11yJobStart + "  accessibility-visual:".Length;
-        Match nextJob = Regex.Match(
-            quality[a11yJobBodyStart..],
-            @"^  [A-Za-z][\w-]*:",
-            RegexOptions.Multiline | RegexOptions.CultureInvariant);
-        int a11yJobEnd = nextJob.Success
-            ? a11yJobBodyStart + nextJob.Index
-            : quality.Length;
-        string a11yJob = quality[a11yJobStart..a11yJobEnd];
-        WorkflowContinueOnErrorMatcher.MayContinueOnError(a11yJob).ShouldBeFalse();
-
+        string rawQuality = File.ReadAllText(Path.Combine(root, ".github/workflows/quality.yml"));
+        WorkflowYamlDocument qualityDoc = WorkflowYamlDocument.Parse(rawQuality);
+        WorkflowYamlNode a11yJobNode = qualityDoc.GetRequiredJob("accessibility-visual");
+        WorkflowYamlDocument.MayContinueOnError(a11yJobNode).ShouldBeFalse();
         // Follow-up review (2026-09-02): a job-level `if:` skips every step below while each
         // step-scoped assertion still passes, so the job header itself must stay unconditional.
-        int a11yStepsIndex = a11yJob.IndexOf("\n    steps:", StringComparison.Ordinal);
-        a11yStepsIndex.ShouldBeGreaterThan(0);
-        Regex.IsMatch(
-                a11yJob[..a11yStepsIndex],
-                @"^[ \t]*if[ \t]*:",
-                RegexOptions.Multiline | RegexOptions.CultureInvariant)
+        a11yJobNode.TryGetProperty("if", out _)
             .ShouldBeFalse("the accessibility-visual job must not be conditionally skipped");
+
+        string quality = StripYamlComments(rawQuality);
+        string a11yJob = ExtractJobBlock(quality, "accessibility-visual");
+        a11yJob.ShouldNotBeNullOrEmpty();
+        WorkflowContinueOnErrorMatcher.MayContinueOnError(a11yJob).ShouldBeFalse();
 
         quality.ShouldContain("accessibility-visual:");
         quality.ShouldContain("npm run validate:visual-governance");
@@ -1993,9 +2032,10 @@ public sealed class CiGovernanceTests {
     public void NightlyBenchmarkWorkflow_UsesEmbeddedPromptContractAndReadOnlyEvidence() {
         string root = RepositoryRoot();
         string workflow = File.ReadAllText(Path.Combine(root, ".github/workflows/nightly.yml"));
+        WorkflowYamlDocument workflowDoc = WorkflowYamlDocument.Parse(workflow);
 
-        workflow.ShouldContain("schedule:");
-        workflow.ShouldContain("workflow_dispatch:");
+        workflowDoc.HasTrigger("schedule").ShouldBeTrue();
+        workflowDoc.HasTrigger("workflow_dispatch").ShouldBeTrue();
         workflow.ShouldContain("contents: read");
         workflow.ShouldContain("submodules: false");
         workflow.ShouldContain("Initialize build submodules");
@@ -2453,9 +2493,12 @@ public sealed class CiGovernanceTests {
         domainCiPins.Cast<Match>().ShouldAllBe(match => match.Groups["sha"].Value.Length == 40);
         // The local reusable job needs OIDC and release write permissions; the caller
         // must grant them too because reusable permissions cannot be elevated.
-        string releasePermissions = ExtractJobPermissionsBlock(workflow, "release");
-        releasePermissions.ShouldMatch(@"(?m)^      actions: read\r?$");
-        releasePermissions.ShouldMatch(@"(?m)^      id-token: write\r?$");
+        WorkflowYamlDocument releaseDoc = WorkflowYamlDocument.Parse(workflow);
+        releaseDoc.TryGetJobPermissions("release", out WorkflowYamlNode releasePermissions).ShouldBeTrue();
+        releasePermissions.TryGetScalar("actions", out string? releaseActionsPerm).ShouldBeTrue();
+        releaseActionsPerm.ShouldBe("read");
+        releasePermissions.TryGetScalar("id-token", out string? releaseIdTokenPerm).ShouldBeTrue();
+        releaseIdTokenPerm.ShouldBe("write");
         publisher.ShouldContain("environment: production");
         publisher.ShouldContain("solution: Hexalith.FrontComposer.slnx");
         publisher.ShouldContain("expected-package-count: '8'");
@@ -2463,13 +2506,16 @@ public sealed class CiGovernanceTests {
         publisher.ShouldContain("user: ${{ vars.NUGET_USER }}");
         publisher.ShouldContain("NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}");
         publisher.ShouldNotContain("secrets.NUGET_API_KEY");
-        releasePermissions.ShouldMatch(@"(?m)^      contents: write\r?$");
-        releasePermissions.ShouldMatch(@"(?m)^      issues: write\r?$");
-        releasePermissions.ShouldMatch(@"(?m)^      pull-requests: write\r?$");
+        releasePermissions.TryGetScalar("contents", out string? releaseContentsPerm).ShouldBeTrue();
+        releaseContentsPerm.ShouldBe("write");
+        releasePermissions.TryGetScalar("issues", out string? releaseIssuesPerm).ShouldBeTrue();
+        releaseIssuesPerm.ShouldBe("write");
+        releasePermissions.TryGetScalar("pull-requests", out string? releasePullRequestsPerm).ShouldBeTrue();
+        releasePullRequestsPerm.ShouldBe("write");
         workflow.ShouldNotContain("submodules: recursive");
 
         workflow.ShouldNotContain("attest-build-provenance");
-        workflow.ShouldContain("workflow_dispatch:");
+        releaseDoc.HasTrigger("workflow_dispatch").ShouldBeTrue();
 
         // REL-3 (2026-07-18): semantic-release delegates prepare/publish to the repository-owned
         // exact-artifact orchestrator (eng/release_prepublish.py) — pack-once, fail-closed FR24
@@ -3282,8 +3328,9 @@ public sealed class CiGovernanceTests {
         string root = RepositoryRoot();
         string workflow = File.ReadAllText(Path.Combine(root, ".github/workflows/release.yml"));
         string releaseConfig = File.ReadAllText(Path.Combine(root, ".releaserc.json"));
+        WorkflowYamlDocument doc = WorkflowYamlDocument.Parse(workflow);
 
-        workflow.ShouldContain("workflow_dispatch:");
+        doc.HasTrigger("workflow_dispatch").ShouldBeTrue("release.yml must be manually dispatched.");
         workflow.ShouldContain("DISPATCH_REF");
         workflow.ShouldContain("refs/heads/main");
         workflow.ShouldContain("release_contract.py select-ci");
@@ -3301,10 +3348,13 @@ public sealed class CiGovernanceTests {
         workflow.ShouldContain("AD-15 cannot soft-succeed after publication when AD-13 CI handoff is unavailable");
         File.ReadAllText(Path.Combine(root, "eng/release_contract.py")).ShouldContain("conclusion");
         workflow.ShouldContain("environment: production");
-        workflow.ShouldContain("group: release-production");
-        workflow.ShouldContain("cancel-in-progress: false");
-        ExtractOnBlock(workflow).ShouldNotContain("push:");
-        ExtractOnBlock(workflow).ShouldNotContain("workflow_run:");
+        WorkflowYamlNode releaseConcurrency = doc.Root.GetRequiredProperty("concurrency");
+        releaseConcurrency.TryGetScalar("group", out string? concurrencyGroup).ShouldBeTrue();
+        concurrencyGroup.ShouldBe("release-production");
+        releaseConcurrency.TryGetScalar("cancel-in-progress", out string? cancelInProgress).ShouldBeTrue();
+        cancelInProgress.ShouldBe("false");
+        doc.HasTrigger("push").ShouldBeFalse("release.yml must not trigger on push.");
+        doc.HasTrigger("workflow_run").ShouldBeFalse("release.yml must not trigger on workflow_run.");
         workflow.ShouldNotContain("HEXALITH_RELEASE_PUBLISH_ENABLED");
 
         releaseConfig.ShouldContain("\"branches\": [\"main\"]");
@@ -3447,9 +3497,10 @@ public sealed class CiGovernanceTests {
         string releaseConfig = File.ReadAllText(Path.Combine(root, ".releaserc.json"));
         string executable = StripYamlComments(workflow);
 
-        workflow.ShouldContain("workflow_run:");
-        workflow.ShouldContain("workflows: [Release]");
-        workflow.ShouldContain("types: [completed]");
+        WorkflowYamlDocument workflowDoc = WorkflowYamlDocument.Parse(workflow);
+        workflowDoc.TryGetTriggerConfig("workflow_run", out WorkflowYamlNode workflowRunConfig).ShouldBeTrue();
+        workflowRunConfig.GetRequiredProperty("workflows").GetSequenceScalars().ShouldContain("Release");
+        workflowRunConfig.GetRequiredProperty("types").GetSequenceScalars().ShouldContain("completed");
         executable.ShouldNotContain("github.event.workflow_run.conclusion == 'success'");
         workflow.ShouldContain("release_disposition.py classify");
         workflow.ShouldContain("ref: ${{ steps.disposition.outputs.candidate }}");
@@ -4148,27 +4199,29 @@ public sealed class CiGovernanceTests {
         string root = RepositoryRoot();
         string flaky = File.ReadAllText(Path.Combine(root, ".github/workflows/flaky-test-governance.yml"));
         string flakyExecutable = StripYamlComments(flaky);
-        string flakyOnBlock = ExtractOnBlock(flakyExecutable);
+        WorkflowYamlDocument flakyDoc = WorkflowYamlDocument.Parse(flaky);
         string nightly = File.ReadAllText(Path.Combine(root, ".github/workflows/quarantine-governance-nightly.yml"));
+        WorkflowYamlDocument nightlyDoc = WorkflowYamlDocument.Parse(nightly);
         string script = File.ReadAllText(Path.Combine(root, ".github/scripts/ci_governance.py"));
 
         // DW-1790: automatic workflow_run execution stays disabled until CI produces
         // validated mixed pass/fail flake-evidence artifacts; manual workflow_dispatch
         // remains available with the same trusted write controls.
-        flakyOnBlock.ShouldNotContain("workflow_run:");
+        flakyDoc.HasTrigger("workflow_run").ShouldBeFalse();
         flakyExecutable.ShouldNotContain("workflow_run:");
         flakyExecutable.ShouldNotContain("github.event.workflow_run");
         flakyExecutable.ShouldNotContain("github.event_name == 'workflow_run'");
-        flakyOnBlock.ShouldContain("workflow_dispatch:");
-        flakyOnBlock.ShouldContain("evidence:");
+        flakyDoc.HasTrigger("workflow_dispatch").ShouldBeTrue();
+        flakyDoc.TryGetTriggerConfig("workflow_dispatch", out WorkflowYamlNode flakyDispatchConfig).ShouldBeTrue();
+        flakyDispatchConfig.GetRequiredProperty("inputs").TryGetProperty("evidence", out _).ShouldBeTrue();
         flakyExecutable.ShouldContain("if: github.event_name == 'workflow_dispatch'");
         flakyExecutable.ShouldContain("Evaluate flaky-test evidence");
         flakyExecutable.ShouldContain("no-evidence.md");
         flakyExecutable.ShouldContain("Upload flaky governance artifacts");
         flakyExecutable.ShouldContain("group: flaky-test-governance-${{ github.run_id }}");
         flakyExecutable.ShouldContain("cancel-in-progress: false");
-        nightly.ShouldContain("schedule:");
-        nightly.ShouldContain("workflow_dispatch:");
+        nightlyDoc.HasTrigger("schedule").ShouldBeTrue();
+        nightlyDoc.HasTrigger("workflow_dispatch").ShouldBeTrue();
         flakyExecutable.ShouldContain("actions: read");
         flakyExecutable.ShouldContain("contents: write");
         flakyExecutable.ShouldContain("issues: write");
@@ -4570,15 +4623,16 @@ public sealed class CiGovernanceTests {
         // F24 — only the workflow `on:` trigger block can skip governance via path filters.
         // Forbidding any "paths:" substring across the entire workflow false-fires on legitimate
         // step inputs (e.g., `actions/upload-artifact paths:`). Restrict the assertion to the
-        // top-level on: block.
+        // parsed top-level `on:` trigger structure (DW-1549).
         string root = RepositoryRoot();
         string workflow = File.ReadAllText(Path.Combine(root, ".github/workflows/ci.yml"));
-        string onBlock = ExtractOnBlock(workflow);
+        WorkflowYamlDocument doc = WorkflowYamlDocument.Parse(workflow);
 
-        onBlock.ShouldNotContain("paths-ignore:");
-        Regex onPathsRegex = new(@"^\s*paths\s*:", RegexOptions.Multiline);
-        onPathsRegex.IsMatch(onBlock).ShouldBeFalse(
-            $"the on: trigger block must not use a paths: filter (D16). Found:{Environment.NewLine}{onBlock}");
+        doc.GetTriggerNames().ShouldNotBeEmpty("ci.yml must declare workflow triggers.");
+        doc.HasOnMappingKey("paths-ignore").ShouldBeFalse(
+            "the on: trigger block must not use a paths-ignore: filter (D16).");
+        doc.HasOnMappingKey("paths").ShouldBeFalse(
+            "the on: trigger block must not use a paths: filter (D16).");
     }
 
     // ----------------------------------------------------------------------------
@@ -4592,21 +4646,6 @@ public sealed class CiGovernanceTests {
     // design, so the only safe placement for quarantined-but-governance-adjacent
     // tests is outside the Governance class.
     // ----------------------------------------------------------------------------
-
-    private static string ExtractOnBlock(string workflow) {
-        // Pull from `^on:` (or `^on:\n`) up to the next top-level YAML key (any line starting
-        // with a non-whitespace character followed by ':'). YAML alias `'on':` also tolerated.
-        Match onMatch = Regex.Match(workflow, @"^on\s*:[ \t]*\r?\n", RegexOptions.Multiline);
-        if (!onMatch.Success) {
-            // Top-level on: either is missing or written on one line.
-            int singleLineOn = workflow.IndexOf("on:", StringComparison.Ordinal);
-            return singleLineOn < 0 ? string.Empty : workflow[singleLineOn..];
-        }
-
-        int start = onMatch.Index + onMatch.Length;
-        Match nextTopLevel = Regex.Match(workflow[start..], @"^[A-Za-z][\w-]*\s*:", RegexOptions.Multiline);
-        return nextTopLevel.Success ? workflow.Substring(start, nextTopLevel.Index) : workflow[start..];
-    }
 
     internal static string ExtractNamedStep(string workflow, string name) {
         string quotedNeedle = $"- name: '{name}'";
@@ -4654,60 +4693,6 @@ public sealed class CiGovernanceTests {
         return next.Success
             ? workflow.Substring(start, jobNeedle.Length + next.Index - 1)
             : workflow[start..];
-    }
-
-    internal static string ExtractJobPermissionsBlock(string workflow, string jobId) {
-        // F4 (Story 12.4 test review): return the contents of the named job's `permissions:`
-        // block — distinct from the workflow-level permissions at column 0. Job headers are
-        // two-space indented (`  release:`); the job's `permissions:` key is four-space
-        // indented; permission entries are six-space indented. The block ends at the first
-        // line whose indent drops below six spaces (typically `    steps:` or another
-        // four-space-indented job-level key). Returns empty string if the job is absent or
-        // declares no permissions.
-        string jobNeedle = $"  {jobId}:";
-        int jobIdx = workflow.IndexOf(jobNeedle, StringComparison.Ordinal);
-        if (jobIdx < 0) {
-            return string.Empty;
-        }
-
-        // Constrain the search to the job's own body — stop at the next two-space-indented
-        // top-level job header so we never read into a sibling job.
-        int jobBodyEnd = workflow.Length;
-        Match nextJob = Regex.Match(workflow[(jobIdx + jobNeedle.Length)..], @"^  [A-Za-z][\w-]*:", RegexOptions.Multiline);
-        if (nextJob.Success) {
-            jobBodyEnd = jobIdx + jobNeedle.Length + nextJob.Index;
-        }
-
-        int permIdx = workflow.IndexOf("\n    permissions:", jobIdx, StringComparison.Ordinal);
-        if (permIdx < 0 || permIdx >= jobBodyEnd) {
-            return string.Empty;
-        }
-
-        int lineEnd = workflow.IndexOf('\n', permIdx + 1);
-        if (lineEnd < 0 || lineEnd >= jobBodyEnd) {
-            return string.Empty;
-        }
-
-        int start = lineEnd + 1;
-        int cursor = start;
-        while (cursor < jobBodyEnd) {
-            int next = workflow.IndexOf('\n', cursor);
-            if (next < 0 || next > jobBodyEnd) {
-                next = jobBodyEnd;
-            }
-
-            string line = workflow[cursor..next];
-            // Allow blank lines inside the permissions block, but stop on the first
-            // non-blank line that does not start with six spaces (the permission-entry indent).
-            string trimmed = line.TrimEnd('\r');
-            if (trimmed.Length > 0 && !trimmed.StartsWith("      ", StringComparison.Ordinal)) {
-                break;
-            }
-
-            cursor = next < jobBodyEnd ? next + 1 : jobBodyEnd;
-        }
-
-        return workflow[start..cursor];
     }
 
     [Fact]
