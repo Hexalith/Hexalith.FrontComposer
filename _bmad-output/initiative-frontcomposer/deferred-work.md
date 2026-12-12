@@ -8050,7 +8050,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enf
 location: test-validate-module.py
 source_spec: `_bmad-output/implementation-artifacts/spec-bump-latest-hexalith-nuget-packages-2.md`
 reason: summary: Run the shipped module-builder validator tests in a blocking CI lane. evidence: The post-baseline validator has focused tests, but the normal CI workflows do not invoke `test-validate-module.py`, so a regression in its final pass/fail calculation can ship while repository gates remain green.
-status: open
+status: done 2026-12-12
+resolution: Added unconditional, non-continuing Gate 2b step `'Gate 2b: Module-builder validator tests'` to `jobs.build-and-test` in `.github/workflows/quality.yml` (`shell: bash`, `set -euo pipefail`) enforcing `.agents/` vs `.agent/` parity via `diff -u`, running both tracked `test-validate-module.py` suites (21/21 tests each, stdlib-only), and executing the pure-stdlib structural YAML governance suite `tests/eng/test_module_builder_validator_gate.py` (5/5 tests including fail-closed negative controls).
 
 ### DW-1846: Archived
 

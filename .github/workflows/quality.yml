@@ -252,6 +252,19 @@ jobs:
           python3 -m unittest tests/eng/test_check_dotnet_tools_security.py
           python3 eng/check_dotnet_tools_security.py --manifest .config/dotnet-tools.json --audit
 
+      # DW-1845: Run the shipped bmad-module-builder validator tests in a blocking Gate 2b lane
+      # and enforce parity between the tracked `.agents/` and `.agent/` copies so regressions or
+      # mirror drift cannot ship while repository gates remain green.
+      - name: 'Gate 2b: Module-builder validator tests'
+        shell: bash
+        run: |
+          set -euo pipefail
+          diff -u .agents/skills/bmad-module-builder/scripts/validate-module.py .agent/skills/bmad-module-builder/scripts/validate-module.py
+          diff -u .agents/skills/bmad-module-builder/scripts/tests/test-validate-module.py .agent/skills/bmad-module-builder/scripts/tests/test-validate-module.py
+          python3 .agents/skills/bmad-module-builder/scripts/tests/test-validate-module.py
+          python3 .agent/skills/bmad-module-builder/scripts/tests/test-validate-module.py
+          python3 -m unittest tests/eng/test_module_builder_validator_gate.py
+
       # Gate 2c: File-based consumer pacts for the FrontComposer/EventStore REST boundary.
       # This lane intentionally uses explicit root-declared submodule initialization above and
       # does not run recursive nested submodule initialization.
