@@ -7,20 +7,23 @@ import argparse
 import ast
 import copy
 import datetime as dt
+import errno
 import hashlib
 import html
 import importlib
 import json
+import math
 import os
 import pathlib
 import re
 import secrets
 import subprocess
 import sys
+import time
 import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple
 
 
@@ -60,7 +63,8 @@ from typing import Any, NamedTuple
 # 4.5.4: distinguish malformed readiness evidence before publication reconciliation (DW-1785).
 # 4.5.5: size SBOM evidence caps from measured CycloneDX output and scan top-level sbom.json (DW-1561).
 # 4.5.6: expand RELEASE_DEFINITION_FILES to cover transitive release-pipeline inputs and add allowlist drift auditing (DW-1461).
-__version__ = "4.5.6"
+# 4.5.7: retry transient permission and Windows sharing-violation errors in write_json os.replace (DW-1488).
+__version__ = "4.5.7"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -533,6 +537,79 @@ def read_json(path: str | pathlib.Path) -> Any:
         raise SystemExit(f"invalid JSON evidence {path}: {exc}") from exc
 
 
+_REPLACE_MAX_ATTEMPTS = 5
+_REPLACE_BASE_DELAY_SECONDS = 0.05
+_WINDOWS_TRANSIENT_REPLACE_WINERRORS = frozenset({
+    5,   # ERROR_ACCESS_DENIED
+    32,  # ERROR_SHARING_VIOLATION
+    33,  # ERROR_LOCK_VIOLATION
+})
+_NON_TRANSIENT_REPLACE_ERRNOS = frozenset(
+    code
+    for code in (
+        getattr(errno, "ENOENT", None),
+        getattr(errno, "EISDIR", None),
+        getattr(errno, "ENOTDIR", None),
+        getattr(errno, "EEXIST", None),
+        getattr(errno, "ENOSPC", None),
+        getattr(errno, "EXDEV", None),
+        getattr(errno, "EINVAL", None),
+        getattr(errno, "EROFS", None),
+        getattr(errno, "ENAMETOOLONG", None),
+    )
+    if code is not None
+)
+
+
+def _is_transient_replace_error(exc: OSError) -> bool:
+    """Return True only for transient access/sharing/lock errors on os.replace."""
+    winerror = getattr(exc, "winerror", None)
+    if isinstance(winerror, int) and not isinstance(winerror, bool):
+        return winerror in _WINDOWS_TRANSIENT_REPLACE_WINERRORS
+    if exc.errno in _NON_TRANSIENT_REPLACE_ERRNOS:
+        return False
+    if isinstance(exc, PermissionError):
+        return True
+    return exc.errno == errno.EACCES
+
+
+def _replace_file_with_retry(
+    source: pathlib.Path,
+    destination: pathlib.Path,
+    *,
+    max_attempts: int = _REPLACE_MAX_ATTEMPTS,
+    base_delay_seconds: float = _REPLACE_BASE_DELAY_SECONDS,
+    sleep: Callable[[float], Any] | None = None,
+) -> None:
+    """Atomically replace ``destination`` with ``source``, retrying transient access/sharing errors."""
+    if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
+        raise ValueError(f"max_attempts must be an integer >= 1 (got {max_attempts!r})")
+    if (
+        isinstance(base_delay_seconds, bool)
+        or not isinstance(base_delay_seconds, (int, float))
+        or not math.isfinite(base_delay_seconds)
+        or base_delay_seconds < 0
+    ):
+        raise ValueError(
+            f"base_delay_seconds must be a finite number >= 0 (got {base_delay_seconds!r})"
+        )
+    sleep_fn = time.sleep if sleep is None else sleep
+    if not callable(sleep_fn):
+        raise ValueError("sleep must be callable")
+    delay = float(base_delay_seconds)
+    for attempt in range(max_attempts):
+        try:
+            os.replace(source, destination)
+            return
+        except OSError as exc:
+            if attempt + 1 >= max_attempts or not _is_transient_replace_error(exc):
+                raise
+            sleep_fn(delay)
+            next_delay = delay * 2
+            if math.isfinite(next_delay):
+                delay = next_delay
+
+
 def write_json(path: str | pathlib.Path, payload: Any, *, replace_existing: bool = True) -> None:
     """Stage a complete report and publish it atomically on the destination filesystem."""
     output = pathlib.Path(path)
@@ -543,7 +620,7 @@ def write_json(path: str | pathlib.Path, payload: Any, *, replace_existing: bool
         with stream:
             stream.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
         if replace_existing:
-            os.replace(staged_report, output)
+            _replace_file_with_retry(staged_report, output)
         else:
             os.link(staged_report, output)
     finally:

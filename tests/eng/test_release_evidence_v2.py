@@ -7,6 +7,7 @@ import argparse
 import concurrent.futures
 import copy
 import datetime as dt
+import errno
 import hashlib
 import importlib.util
 import json
@@ -3167,6 +3168,291 @@ class ReleaseEvidenceJsonOutputTests(unittest.TestCase):
 
             self.assertEqual(original, output.read_bytes())
             self.assertEqual([output], list(root.iterdir()))
+
+    @staticmethod
+    def _make_winerror_oserror(winerror: int, message: str, *, base: type[OSError] = OSError) -> OSError:
+        class SimulatedWinError(base):  # type: ignore[valid-type, misc]
+            pass
+
+        exc = SimulatedWinError(message)
+        exc.winerror = winerror
+        return exc
+
+    def test_write_json_first_attempt_success_skips_sleep_and_leaves_no_staging_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            output = root / "report.json"
+            sleeps: list[float] = []
+            with unittest.mock.patch.object(HELPER.time, "sleep", side_effect=sleeps.append):
+                HELPER.write_json(output, {"status": "ok", "count": 1})
+
+            self.assertEqual([], sleeps)
+            self.assertEqual({"count": 1, "status": "ok"}, json.loads(output.read_text(encoding="utf-8")))
+            self.assertEqual([output], list(root.iterdir()))
+
+    def test_write_json_retries_transient_permission_error_and_recovers(self) -> None:
+        cases = (
+            ("attempt-2", 1, [0.05]),
+            ("attempt-3", 2, [0.05, 0.1]),
+            ("final-attempt", HELPER._REPLACE_MAX_ATTEMPTS - 1, [0.05, 0.1, 0.2, 0.4]),
+        )
+        for label, transient_failures, expected_sleeps in cases:
+            with self.subTest(case=label):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = pathlib.Path(temporary)
+                    output = root / "report.json"
+                    _write_json(output, {"prior": "value"})
+                    real_replace = HELPER.os.replace
+                    attempts = 0
+                    sleeps: list[float] = []
+
+                    def flaky_replace(source, destination):
+                        nonlocal attempts
+                        attempts += 1
+                        if attempts <= transient_failures:
+                            raise PermissionError(errno.EACCES, "antivirus scan hold")
+                        real_replace(source, destination)
+
+                    with (
+                        unittest.mock.patch.object(HELPER.os, "replace", side_effect=flaky_replace),
+                        unittest.mock.patch.object(HELPER.time, "sleep", side_effect=sleeps.append),
+                    ):
+                        HELPER.write_json(output, {"recovered": label})
+
+                    self.assertEqual(transient_failures + 1, attempts)
+                    self.assertEqual(expected_sleeps, sleeps)
+                    self.assertEqual({"recovered": label}, json.loads(output.read_text(encoding="utf-8")))
+                    self.assertEqual([output], list(root.iterdir()))
+
+    def test_write_json_retries_windows_sharing_and_lock_violations(self) -> None:
+        for winerror in (5, 32, 33):
+            with self.subTest(winerror=winerror):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = pathlib.Path(temporary)
+                    output = root / "report.json"
+                    real_replace = HELPER.os.replace
+                    attempts = 0
+                    sleeps: list[float] = []
+
+                    def flaky_replace(source, destination):
+                        nonlocal attempts
+                        attempts += 1
+                        if attempts <= 2:
+                            raise self._make_winerror_oserror(winerror, f"transient winerror {winerror}")
+                        real_replace(source, destination)
+
+                    with (
+                        unittest.mock.patch.object(HELPER.os, "replace", side_effect=flaky_replace),
+                        unittest.mock.patch.object(HELPER.time, "sleep", side_effect=sleeps.append),
+                    ):
+                        HELPER.write_json(output, {"winerror": winerror})
+
+                    self.assertEqual(3, attempts)
+                    self.assertEqual([0.05, 0.1], sleeps)
+                    self.assertEqual({"winerror": winerror}, json.loads(output.read_text(encoding="utf-8")))
+                    self.assertEqual([output], list(root.iterdir()))
+
+    def test_write_json_exhausted_retries_reraises_last_error_and_preserves_existing_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            output = root / "report.json"
+            _write_json(output, {"prior": "immutable"})
+            original = output.read_bytes()
+            errors = [
+                PermissionError(errno.EACCES, f"locked attempt {index}")
+                for index in range(1, HELPER._REPLACE_MAX_ATTEMPTS + 1)
+            ]
+            sleeps: list[float] = []
+
+            with (
+                unittest.mock.patch.object(HELPER.os, "replace", side_effect=errors) as mock_replace,
+                unittest.mock.patch.object(HELPER.time, "sleep", side_effect=sleeps.append),
+            ):
+                with self.assertRaises(PermissionError) as caught:
+                    HELPER.write_json(output, {"new": "should-not-land"})
+
+            self.assertIs(errors[-1], caught.exception)
+            self.assertEqual(HELPER._REPLACE_MAX_ATTEMPTS, mock_replace.call_count)
+            self.assertEqual([0.05, 0.1, 0.2, 0.4], sleeps)
+            self.assertEqual(original, output.read_bytes())
+            self.assertEqual([output], list(root.iterdir()))
+
+    def test_write_json_non_transient_os_errors_fail_immediately_without_retry(self) -> None:
+        cases = (
+            ("ENOSPC", OSError(errno.ENOSPC, "no space left on device")),
+            ("EXDEV", OSError(errno.EXDEV, "invalid cross-device link")),
+            ("EINVAL", OSError(errno.EINVAL, "invalid argument")),
+            ("IsADirectoryError", IsADirectoryError(errno.EISDIR, "is a directory")),
+            ("FileNotFoundError", FileNotFoundError(errno.ENOENT, "missing path")),
+            ("NotADirectoryError", NotADirectoryError(errno.ENOTDIR, "not a directory")),
+            ("FileExistsError", FileExistsError(errno.EEXIST, "already exists")),
+            ("winerror-17-EXDEV", self._make_winerror_oserror(17, "ERROR_NOT_SAME_DEVICE")),
+            ("winerror-112-ENOSPC", self._make_winerror_oserror(112, "ERROR_DISK_FULL")),
+            (
+                "winerror-19-write-protect",
+                self._make_winerror_oserror(19, "ERROR_WRITE_PROTECT", base=PermissionError),
+            ),
+        )
+        for label, exc in cases:
+            with self.subTest(error=label):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = pathlib.Path(temporary)
+                    output = root / "report.json"
+                    _write_json(output, {"prior": label})
+                    original = output.read_bytes()
+                    sleeps: list[float] = []
+
+                    with (
+                        unittest.mock.patch.object(HELPER.os, "replace", side_effect=exc) as mock_replace,
+                        unittest.mock.patch.object(HELPER.time, "sleep", side_effect=sleeps.append),
+                    ):
+                        with self.assertRaises(type(exc)) as caught:
+                            HELPER.write_json(output, {"new": "must-not-write"})
+
+                    self.assertIs(exc, caught.exception)
+                    self.assertEqual(1, mock_replace.call_count)
+                    self.assertEqual([], sleeps)
+                    self.assertEqual(original, output.read_bytes())
+                    self.assertEqual([output], list(root.iterdir()))
+
+    def test_write_json_replace_existing_false_preserves_file_without_replace_or_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            output = root / "report.json"
+            _write_json(output, {"prior": "keep"})
+            original = output.read_bytes()
+            sleeps: list[float] = []
+
+            with (
+                unittest.mock.patch.object(HELPER.os, "replace") as mock_replace,
+                unittest.mock.patch.object(HELPER.time, "sleep", side_effect=sleeps.append),
+            ):
+                with self.assertRaises(FileExistsError):
+                    HELPER.write_json(output, {"new": "reject"}, replace_existing=False)
+
+            mock_replace.assert_not_called()
+            self.assertEqual([], sleeps)
+            self.assertEqual(original, output.read_bytes())
+            self.assertEqual([output], list(root.iterdir()))
+
+            fresh = root / "fresh.json"
+            HELPER.write_json(fresh, {"created": True}, replace_existing=False)
+            self.assertEqual({"created": True}, json.loads(fresh.read_text(encoding="utf-8")))
+            self.assertEqual(sorted([output, fresh]), sorted(root.iterdir()))
+
+    def test_replace_file_with_retry_validates_parameters_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            source = root / "src.tmp"
+            destination = root / "dst.json"
+            source.write_text("{}\n", encoding="utf-8")
+
+            invalid_calls = (
+                {"max_attempts": 0},
+                {"max_attempts": -2},
+                {"max_attempts": True},
+                {"max_attempts": False},
+                {"max_attempts": 1.5},
+                {"max_attempts": "5"},
+                {"base_delay_seconds": -0.01},
+                {"base_delay_seconds": float("nan")},
+                {"base_delay_seconds": float("inf")},
+                {"base_delay_seconds": float("-inf")},
+                {"base_delay_seconds": True},
+                {"base_delay_seconds": "0.05"},
+                {"sleep": 123},
+            )
+            for kwargs in invalid_calls:
+                with self.subTest(kwargs=kwargs):
+                    with unittest.mock.patch.object(HELPER.os, "replace") as mock_replace:
+                        with self.assertRaises(ValueError):
+                            HELPER._replace_file_with_retry(source, destination, **kwargs)
+                    mock_replace.assert_not_called()
+
+            # Valid boundary: max_attempts=1 fails immediately on transient error without sleeping.
+            sleeps: list[float] = []
+            with unittest.mock.patch.object(HELPER.os, "replace", side_effect=PermissionError("locked")) as mock_replace:
+                with self.assertRaises(PermissionError):
+                    HELPER._replace_file_with_retry(
+                        source,
+                        destination,
+                        max_attempts=1,
+                        base_delay_seconds=0,
+                        sleep=sleeps.append,
+                    )
+            self.assertEqual(1, mock_replace.call_count)
+            self.assertEqual([], sleeps)
+
+            # Valid boundary: zero delay still retries bounded times via injected sleep.
+            real_replace = HELPER.os.replace
+            calls = 0
+
+            def fail_once(src, dst):
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    raise PermissionError("brief lock")
+                real_replace(src, dst)
+
+            with unittest.mock.patch.object(HELPER.os, "replace", side_effect=fail_once):
+                HELPER._replace_file_with_retry(
+                    source,
+                    destination,
+                    max_attempts=2,
+                    base_delay_seconds=0,
+                    sleep=sleeps.append,
+                )
+            self.assertEqual(2, calls)
+            self.assertEqual([0.0], sleeps)
+            self.assertTrue(destination.is_file())
+            self.assertFalse(source.exists())
+
+            # Large base_delay_seconds stays finite across doubling instead of overflowing to inf.
+            huge_sleeps: list[float] = []
+            with unittest.mock.patch.object(HELPER.os, "replace", side_effect=PermissionError("locked")):
+                with self.assertRaises(PermissionError):
+                    HELPER._replace_file_with_retry(
+                        destination,
+                        source,
+                        max_attempts=3,
+                        base_delay_seconds=1e308,
+                        sleep=huge_sleeps.append,
+                    )
+            self.assertEqual([1e308, 1e308], huge_sleeps)
+
+    def test_is_transient_replace_error_classification(self) -> None:
+        class BareEaccesError(OSError):
+            pass
+
+        eacces_custom = BareEaccesError("sharing lock")
+        eacces_custom.errno = errno.EACCES
+
+        bool_winerror = OSError("bool winerror")
+        bool_winerror.winerror = True  # type: ignore[attr-defined]
+
+        self.assertTrue(HELPER._is_transient_replace_error(PermissionError("blocked")))
+        self.assertTrue(HELPER._is_transient_replace_error(PermissionError(errno.EACCES, "denied")))
+        self.assertTrue(HELPER._is_transient_replace_error(eacces_custom))
+        self.assertTrue(HELPER._is_transient_replace_error(self._make_winerror_oserror(5, "ERROR_ACCESS_DENIED")))
+        self.assertTrue(HELPER._is_transient_replace_error(self._make_winerror_oserror(32, "ERROR_SHARING_VIOLATION")))
+        self.assertTrue(HELPER._is_transient_replace_error(self._make_winerror_oserror(33, "ERROR_LOCK_VIOLATION")))
+
+        self.assertFalse(HELPER._is_transient_replace_error(OSError("generic io failure")))
+        self.assertFalse(HELPER._is_transient_replace_error(bool_winerror))
+        self.assertFalse(HELPER._is_transient_replace_error(OSError(errno.EXDEV, "cross-device")))
+        self.assertFalse(HELPER._is_transient_replace_error(OSError(errno.ENOSPC, "disk full")))
+        self.assertFalse(HELPER._is_transient_replace_error(OSError(errno.EINVAL, "invalid")))
+        self.assertFalse(HELPER._is_transient_replace_error(PermissionError(errno.EXDEV, "misconstructed")))
+        self.assertFalse(HELPER._is_transient_replace_error(FileNotFoundError("missing")))
+        self.assertFalse(HELPER._is_transient_replace_error(IsADirectoryError("dir")))
+        self.assertFalse(HELPER._is_transient_replace_error(NotADirectoryError("not dir")))
+        self.assertFalse(HELPER._is_transient_replace_error(FileExistsError("exists")))
+        self.assertFalse(HELPER._is_transient_replace_error(self._make_winerror_oserror(17, "ERROR_NOT_SAME_DEVICE")))
+        self.assertFalse(
+            HELPER._is_transient_replace_error(
+                self._make_winerror_oserror(19, "ERROR_WRITE_PROTECT", base=PermissionError)
+            )
+        )
 
 
 class BuildsExecutionInventoryExclusionTests(unittest.TestCase):

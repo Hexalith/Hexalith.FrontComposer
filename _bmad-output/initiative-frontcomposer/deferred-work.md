@@ -5445,7 +5445,8 @@ archived: 2026-12-04
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 8 verification (2026-05-19)"), 2026-08-27
 location: eng/release_evidence.py:732-747
 reason: **CR-12-4-Def45 — `os.replace` retry loop missing for Windows antivirus / open-handle interference:** Windows runner support is not in scope (CI runs on Ubuntu). Pick up if Windows runners are added. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:732-747`.
-status: open
+status: done 2026-12-12
+resolution: Added pure-stdlib `_is_transient_replace_error` and `_replace_file_with_retry` helpers in `eng/release_evidence.py` (5 attempts, exponential backoff `0.05s, 0.1s, 0.2s, 0.4s`, fail-closed parameter validation) wired into `write_json(..., replace_existing=True)` for transient `PermissionError` / `EACCES` and Windows `winerror` `{5, 32, 33}` while failing immediately with zero retries on non-transient `OSError`s (including `EXDEV` tracked separately under DW-1533) and preserving `replace_existing=False` (`os.link`) and `finally:` temp-file cleanup; bumped `eng/release_evidence.py` `__version__` to `4.5.7` and added 8 unit test methods in `tests/eng/test_release_evidence_v2.py` (`129/129` in `test_release_evidence_v2.py`, `346/346` across all 9 release-governance suites).
 
 ### DW-1489: Archived
 
