@@ -1322,7 +1322,8 @@ archived: 2026-11-29
 origin: migrated from legacy ledger ("Deferred from: code review of 8-3-two-call-lifecycle-and-agent-command-semantics D2 follow-up (2026-05-03)"), 2026-08-27
 location: FrontComposerMcpLifecycleTracker.cs:193-204
 reason: **DF8.3-D2-5 — `EnforceCapacity` drains `_insertionOrder` past already-terminal entries (wasted no-op work)** [`Invocation/FrontComposerMcpLifecycleTracker.cs:193-204`] — Algorithm is correct (the bound `MaxRetainedTerminalLifecycleEntries=1000` enforces the active+retained ceiling). A small refactor — re-enqueue active entries that survive the eviction loop or maintain a dedicated active-only queue — would tighten ordering invariants. **Owner:** v1.x ordering-invariant hardening. Sources: blind+edge. Reconciliation: Row: DW-0136; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.7 EventStore/release-governance follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.7 EventStore/release-governance follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Mcp/Invocation/FrontComposerMcpLifecycleStore.cs` maintains a dedicated `LinkedList<LifecycleEntry> _activeOrder` and removes entries upon terminalization so capacity enforcement no longer scans terminal entries.
 
 ### DW-868: Archived
 
@@ -4397,7 +4398,8 @@ decision: 2026-08-27 Implement change — Implement the behavior requested by DW
 origin: migrated from legacy ledger ("Deferred from: code review of 8-4-projection-rendering-for-agents re-review (2026-05-04)"), 2026-08-27
 location: src/Hexalith.FrontComposer.Mcp/Invocation/FrontComposerMcpProjectionReader.cs
 reason: `BuildRenderRequestAsync` reflectively iterates `IEnumerable` results without honoring `cancellationToken`. **Owner:** cancellation completeness. [`src/Hexalith.FrontComposer.Mcp/Invocation/FrontComposerMcpProjectionReader.cs` `BuildRenderRequestAsync`] Reconciliation: Row: DW-0600; Final classification 2026-05-14: accepted-constraint; Decision owner: Story 11.2 diagnostic/docs governance owner; Likelihood: low; Impact: low to medium; Release risk: non-blocking for v1 with documented trigger; Downstream impact: agent/adopter behavior remains stable for v1; Evidence: Story 11.5 D11/DN9/DN14/DN15 notes, row-scoped matrix, and Story 12.2 release-owner summary; Expiry/revalidation trigger: public MCP category/key changes, descriptor-registry mutability, build-time corpus signing/baseline materialization, or a consumer parsing diagnostic polish strings as contract input; Release-note requirement: required only if public machine keys/categories or corpus/fingerprint publication semantics change; Regression guard: Story11_5ResolutionTests, AggregateManifestIntegrityTests, SchemaNegotiationPrecedenceMatrixTests, AuthContextAccessorTests, and diagnostic docs governance tests as applicable; Previous owner was Story 11.5.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Mcp/Invocation/FrontComposerMcpProjectionReader.cs` checks `cancellationToken.IsCancellationRequested` before and after each `IEnumerator.MoveNext()` step and returns `ValueTask.FromCanceled`.
 
 ### DW-1332: Archived
 
@@ -4591,7 +4593,8 @@ resolution: Added a static constructor on `SchemaMigrationDeltaAnalyzer` invokin
 origin: migrated from legacy ledger ("Deferred from: code review of 8-6a-schema-negotiation-runtime-gate Chunk 1 re-review (2026-05-06)"), 2026-08-27
 location: src/Hexalith.FrontComposer.Schema/Diagnostics/SchemaMigrationDeltaAnalyzer.cs:51-52
 reason: Magic numbers `MaxDeltaCount = 25` / `MaxPathLength = 256` lack docs — these govern protocol-bound behavior; linkage to test vectors and downstream telemetry-field caps lives only in story commentary. **Owner:** XML docs + reference to canonical-test-vector matrix. [`src/Hexalith.FrontComposer.Schema/Diagnostics/SchemaMigrationDeltaAnalyzer.cs:51-52`] Reconciliation: Row: DW-0626; Final classification 2026-05-14: resolved; Decision owner: Story 12.2 release certification; Evidence: Story 11.5 source/tests and Story 12.2 MCP validation (`dotnet test tests/Hexalith.FrontComposer.Mcp.Tests/Hexalith.FrontComposer.Mcp.Tests.csproj --configuration Release`, 291 passed); Negative cases covered: negotiation rejection, hidden/unknown precedence, tenant-gated admission, schema/fingerprint mismatch, descriptor stripping, redaction, culture-invariant public categories, memoized deterministic retry, and zero side effects before admission; Downstream impact: MCP v1 contract evidence closed; Release-note requirement: none unless public machine keys change; Regression guard: focused MCP tests named in Story 11.5 Dev Agent Record; Previous owner was Story 11.5.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Schema/Diagnostics/SchemaMigrationDeltaAnalyzer.cs` documents `_maxDeltaCount = 25` and `_maxPathLength = 256` (up to 259 with `...`) in API remarks and pins them in `SchemaMigrationDeltaTruncationTests`.
 
 ### DW-1358: `Result(...)` hardcodes single `"HFC-SCHEMA-DELTA"` diagnostic id and one docs URL for all outcomes — `Exact`, `UnsupportedAlgorithm`, `Breaking`, `MissingMigrationGuide` all carry the same id and link. Owner: per-decision diagnostic-id taxonomy or category-suffixed link. [`src/Hexalith.FrontComposer.Schema/Diagnostics/SchemaMigrationDeltaAnalyzer.cs:320-326`] Reconciliation: Row: DW-0627; Final classification 2026-05-14: resolved; Decision owner: Story 12.2 release certification; Evidence: Story 11.5 source/tests and Story 12.2 MCP validation (`dotnet test tests/Hexalith.FrontComposer.Mcp.Tests/Hexalith.FrontComposer.Mcp.Tests.csproj --configuration Release`, 291 passed); Negative cases covered: negotiation rejection, hidden/unknown precedence, tenant-gated admission, schema/fingerprint mismatch, descriptor stripping, redaction, culture-invariant public categories, memoized deterministic retry, and zero side effects before admission; Downstream impact: MCP v1 contract evidence closed; Release-note requirement: none unless public machine keys change; Regression guard: focused MCP tests named in Story 11.5 Dev Agent Record; Previous owner was Story 11.5.
 
@@ -4634,7 +4637,8 @@ resolution: Tightened `SchemaBaselineProvenance` in `src/Hexalith.FrontComposer.
 origin: migrated from legacy ledger ("Deferred from: code review of 8-6a-schema-negotiation-runtime-gate Chunk 1 re-review (2026-05-06)"), 2026-08-27
 location: src/Hexalith.FrontComposer.Schema/Diagnostics/SchemaMigrationDeltaAnalyzer.cs:110
 reason: Removed-field iteration unused sort + `BoundsKeyPrefixes` declared as `HashSet` for prefix scan — `oldFields.Keys.OrderBy(...)` is wasted work since deltas are re-sorted at the end; `BoundsKeyPrefixes` is iterated foreach but typed as `HashSet<string>` — should be `string[]`. Pure-style/perf, no correctness impact. **Owner:** style sweep. [`src/Hexalith.FrontComposer.Schema/Diagnostics/SchemaMigrationDeltaAnalyzer.cs:110,250`] Reconciliation: Row: DW-0632; Final classification 2026-05-14: resolved; Decision owner: Story 12.2 release certification; Evidence: Story 11.5 source/tests and Story 12.2 MCP validation (`dotnet test tests/Hexalith.FrontComposer.Mcp.Tests/Hexalith.FrontComposer.Mcp.Tests.csproj --configuration Release`, 291 passed); Negative cases covered: negotiation rejection, hidden/unknown precedence, tenant-gated admission, schema/fingerprint mismatch, descriptor stripping, redaction, culture-invariant public categories, memoized deterministic retry, and zero side effects before admission; Downstream impact: MCP v1 contract evidence closed; Release-note requirement: none unless public machine keys change; Regression guard: focused MCP tests named in Story 11.5 Dev Agent Record; Previous owner was Story 11.5.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Schema/Diagnostics/SchemaMigrationDeltaAnalyzer.cs` declares `private static readonly string[] _boundsKeyPrefixes = ["bounds."];` and iterates removed keys without an unused eager `.OrderBy(...)` sort.
 
 ### DW-1364: AC8 corpus-runtime-aggregate has no production caller (C2)
 
@@ -4872,7 +4876,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of story-11-2-diagnostic-registry-and-documentation-governance-follow-ups — pass 2 (2026-05-11)"), 2026-08-27
 location: tests/.../DiagnosticRegistryTests.cs:612-621
 reason: `RegistryValidator_CrossPackageRangeException_NegativeControl` is a documented tautology — real negative control requires a positive bypass (out-of-range id listed in exception array) plus a non-HFC1601 cross-package row not in the exception array. Reconciliation: Row: DW-0664; Split to Story 11.2 diagnostic registry negative-control follow-up 2026-05-13; Disposition: split-to-named-story; Reason: registry validator negative control is diagnostic governance; Residual release-gate risk: low.; Related: Story 11.2 follow-up; Evidence: `tests/.../DiagnosticRegistryTests.cs:612-621`. (blind)
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `tests/Hexalith.FrontComposer.SourceTools.Tests/Diagnostics/DiagnosticRegistryTests.cs` (`RegistryValidator_CrossPackageRangeException_NegativeControl`) exercises both a positive approved cross-package exception (`HFC1998`) and unapproved cross-package/package-mismatch/out-of-range negative controls (`HFC1999`).
 
 ### DW-1402: Archived
 
@@ -5006,7 +5011,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 11-6-shell-ux-accessibility-and-sample-coverage-follow-ups (2026-05-13)"), 2026-08-27
 location: FcDevModeToggleButton.razor.cs
 reason: **W3 — AC18 `FcDevModeToggleButton.razor.css` missing forced-colors and reduced-motion guards:** No `@media (forced-colors: active)` block to restore FluentIcon visibility in High Contrast mode; no `@media (prefers-reduced-motion: reduce)` guard. Accepted per D16 (representative evidence only). Owner: UX accessibility roadmap.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Shell/Components/DevMode/FcDevModeToggleButton.razor.css` implements both `@media (forced-colors: active)` (system colors + icon fill + Highlight focus outline) and `@media (prefers-reduced-motion: reduce)` guards.
 decision: 2026-09-05 Add media guards — Add Fluent-token-compatible forced-colors and reduced-motion rules plus computed-style regression coverage.
 decision: 2026-09-05 Add media guards — Add Fluent-token-compatible forced-colors and reduced-motion rules plus computed-style regression coverage.
 
@@ -5207,7 +5213,8 @@ resolution: Document distinct reasons for all 142 historical splits, cross-check
 origin: migrated from legacy ledger ("Deferred from: code review of 12-3-eventstore-pending-command-provider-release-gate (2026-05-15)"), 2026-08-27
 location: AuthContextAccessor
 reason: **W7 — Identical `negative cases covered` evidence text on unrelated `resolved` rows:** Same paragraph reused as the evidence for DW-0071 (`AuthContextAccessor` parser coverage), DW-0082, DW-0087, DW-0634–0641, despite each row having distinct concerns. Story 12.2 reclassification scope. Owner: Story 12.2.1 follow-up.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `_bmad-output/initiative-frontcomposer/tickets/epic-adopters-launch-an-operations-ready-domain-shell/legacy-evidence/story-12-2-resolved-mcp-evidence.md` replaces the shared boilerplate paragraph with distinct row-specific evidence entries for `DW-0071`, `DW-0082`, `DW-0087`, and `DW-0634` through `DW-0641`.
 
 ### DW-1452: `accepted-with-risk` vocabulary collision (62 rows) not surfaced in the reconciliation summary: Strict-vocabulary count `accepted-with-risk=62` folds into the `accepted-constraint=147` bucket without a documented mapping in the bucket table; AC10's mutually-exclusive outcome requirement is blurred by the vocabulary collision. Pre-existing ledger vocabulary issue inherited by Story 12.3. Owner: disposition-vocabulary cleanup follow-up (separate story).
 
@@ -5418,7 +5425,8 @@ archived: 2026-12-04
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 8 verification (2026-05-19)"), 2026-08-27
 location: eng/release_evidence.py:559-570
 reason: **CR-12-4-Def41 — Re-pack workflow emitting same package id twice records first match only:** `parse_signing_verification` `finditer`/break on first match. No production re-pack flow exists. Pick up if build pipeline supports re-pack. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:559-570`.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `parse_signing_verification` was retired and replaced by `validate_repository_signature_transcript` in `eng/release_contract.py`, which raises `ContractError` on duplicate package IDs.
 
 ### DW-1485: Version regex accepts malformed `1..0.0`/`1.` strings: `(\d[0-9A-Za-z.+\-]*)` pattern accepts trailing/leading dots. NuGet rejects such versions upstream, so this is forensic-output cosmetics only. Pick up if a build-time version forgery scenario is added to threat model. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:569`.
 
@@ -5478,7 +5486,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 8 verification (2026-05-19)"), 2026-08-27
 location: eng/release_evidence.py:566-579
 reason: **CR-12-4-Def50 — Case-mismatched package ids between inventory and `dotnet nuget verify` output:** NuGet normalizes id casing upstream, so this is theoretical. Pick up if a casing-mismatch incident is logged. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:566-579`.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `validate_repository_signature_transcript` in `eng/release_contract.py` normalizes package IDs case-insensitively with `.casefold()` / `.lower()`.
 
 ### DW-1494: Sub-second clock drift between runner UTC and fallback `expires_at` boundary: P152 keeps the parsed datetime for comparison; sub-second drift remains theoretical. Pick up only if a sub-second-boundary incident is logged. Owner: release-evidence helper maintainer. Evidence: `eng/release_evidence.py:1225-1226`.
 
@@ -6305,7 +6314,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/MigrationDiagnosticSidecarReader.cs:34-43
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Surface syntactically valid migration sidecars whose root has the wrong shape. evidence: A JSON object without a `diagnostics` array resolves to an empty entry sequence rather than the sentinel used for malformed/unreadable sidecars (`src/Hexalith.FrontComposer.Cli/MigrationDiagnosticSidecarReader.cs:34-43,74-83`). The synthetic-only sidecar reader behavior predates the split.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Cli/MigrationDiagnosticSidecarReader.cs` calls `AddSentinel` when a syntactically valid JSON sidecar has a non-object root or lacks a `diagnostics` `JsonValueKind.Array`.
 
 ### DW-1616: Fail closed when `.gitmodules` exists but cannot be read.
 
@@ -6313,7 +6323,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/SubmoduleBoundaryReader.cs:19-33
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Fail closed when `.gitmodules` exists but cannot be read. evidence: `SubmoduleBoundaryReader.Read` returns an empty boundary set on `IOException` or `UnauthorizedAccessException`, allowing apply-time safety checks to proceed without known submodule roots (`src/Hexalith.FrontComposer.Cli/SubmoduleBoundaryReader.cs:19-33`). This explicit fail-open policy predates Story 11.17a.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Cli/SubmoduleBoundaryReader.cs` returns `null` on `IOException` / `UnauthorizedAccessException` when `.gitmodules` cannot be inspected or read, and `MigrationPlanner` / `MigrationApplier` fail closed (`SubmoduleBoundaryFailureTests`).
 
 ### DW-1617: Parse `.gitmodules` section and key names case-insensitively.
 
@@ -6321,7 +6332,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/SubmoduleBoundaryReader.cs:35-45
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Parse `.gitmodules` section and key names case-insensitively. evidence: Section and `path` recognition use `StringComparison.Ordinal` even though Git configuration names are case-insensitive, so legal case variants can evade boundary detection (`src/Hexalith.FrontComposer.Cli/SubmoduleBoundaryReader.cs:35-45`). This parser behavior predates the split.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Cli/SubmoduleBoundaryReader.cs` matches `[submodule` section headers and `path` keys using `StringComparison.OrdinalIgnoreCase` (`SubmoduleBoundaryCasingTests`).
 
 ### DW-1618: Include source encoding and BOM state in apply-time drift detection.
 
@@ -6329,7 +6341,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/MigrationPlanner.cs:266-267
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Include source encoding and BOM state in apply-time drift detection. evidence: Planning and apply compare SHA-256 over decoded UTF-8 text only, then write with the planning-time encoding; an encoding-only change between phases can therefore be silently reverted (`src/Hexalith.FrontComposer.Cli/MigrationPlanner.cs:266-267`; `MigrationApplier.cs:21-35`). The story requires preserving the existing encoding/write behavior.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Cli/MigrationApplier.cs` compares both `Encoding.CodePage` and `GetPreamble().SequenceEqual(...)` between plan and apply (`MigrationEncodingDriftTests`).
 
 ### DW-1619: Preserve source-file metadata when replacing a migrated file.
 
@@ -6348,7 +6361,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/SourceFile.cs:8-17
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Recheck the 16 MiB limit after reading concurrently changing source files. evidence: `SourceFile.ReadAsync` checks `FileInfo.Length` before `ReadAllBytesAsync` but does not bound or recheck the returned byte array, so a concurrently growing file can exceed the advertised cap (`src/Hexalith.FrontComposer.Cli/SourceFile.cs:8-17`). The race predates the split.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Cli/SourceFile.cs` streams up to `MaxSupportedBytes + 1` via `ReadAtLeastAsync` and throws `IOException` if a concurrently growing file exceeds 16 MiB (`SourceFileTests`).
 
 ### DW-1621: Represent terminal-newline state accurately in informational unified diffs.
 
@@ -6356,7 +6370,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/UnifiedDiff.cs:205-206
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Represent terminal-newline state accurately in informational unified diffs. evidence: `UnifiedDiff.SplitLines` maps a terminal newline to an extra empty element and cannot emit the conventional missing-final-newline marker (`src/Hexalith.FrontComposer.Cli/UnifiedDiff.cs:205-206`). Diffs are documented as informational rather than patch-applicable, and the behavior predates Story 11.17a.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Cli/UnifiedDiff.cs` preserves line terminators in `SplitLines` and emits `\ No newline at end of file` accurately (`UnifiedDiffFinalNewlineTests`).
 
 ### DW-1622: Retain the configured trailing context at end-of-file in unified-diff hunks.
 
@@ -6364,7 +6379,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/UnifiedDiff.cs:81-90
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Retain the configured trailing context at end-of-file in unified-diff hunks. evidence: `ComputeHunks` decrements `hunkEnd` for up to `context` equal lines, removing rather than retaining the intended trailing context when the hunk reaches EOF (`src/Hexalith.FrontComposer.Cli/UnifiedDiff.cs:81-90`). The behavior predates the mechanical split.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Cli/UnifiedDiff.cs` computes `hunkEnd = Math.Min(nextChange, changeEnd + context)` to retain configured trailing context at end-of-file (`UnifiedDiffTrailingContextTests`).
 
 ### DW-1623: Preserve specific manual-only sidecar findings when a code action is unsupported.
 
@@ -6372,7 +6388,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/MigrationPlanner.cs:104-121
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Preserve specific manual-only sidecar findings when a code action is unsupported. evidence: `MigrationPlanner` builds sidecar-derived `fileEntries`, but the `unsupportedOperation` branch adds one generic entry and continues without appending those specific manual-only findings (`src/Hexalith.FrontComposer.Cli/MigrationPlanner.cs:104-121,174-179`). The behavior predates Story 11.17a.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Cli/MigrationPlanner.cs` appends `fileEntries` via `entries.AddRange(fileEntries)` on `unsupportedOperation` (`MigrationPlannerUnsupportedActionTests`).
 
 ### DW-1624: Archived
 
@@ -6435,7 +6452,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/ProjectDocumentLoader.cs:14-16
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Report malformed, missing, and unauthorized project-load failures instead of returning unchanged or crashing. evidence: XML and I/O failures return an empty document set that later produces an `unchanged` entry, while `UnauthorizedAccessException` is not caught (`src/Hexalith.FrontComposer.Cli/ProjectDocumentLoader.cs:14-16,48-57`; `MigrationPlanner.cs:246-257`). This behavior predates Story 11.17a.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Cli/ProjectDocumentLoader.cs` catches `XmlException`, `IOException`, and `UnauthorizedAccessException` and returns a `ProjectDocumentSet` carrying the sanitized failure message for `MigrationPlanner` (`MigrationProjectLoadFailureTests`).
 
 ### DW-1632: Convert project source-enumeration I/O and access failures into controlled planning failures.
 
@@ -6443,7 +6461,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/ProjectDocumentLoader.cs:114-134
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Convert project source-enumeration I/O and access failures into controlled planning failures. evidence: `Directory.EnumerateFiles` is returned lazily and materialized by `AddRange` outside an I/O/access guard, so an inaccessible subtree aborts migration rather than producing a failed entry (`src/Hexalith.FrontComposer.Cli/ProjectDocumentLoader.cs:114-134`). The behavior predates the split.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Cli/ProjectDocumentLoader.cs` wraps source-file enumeration in `try/catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)` and returns a controlled failure (`MigrationSourceEnumerationFailureTests`).
 
 ### DW-1633: Archived
 
@@ -6472,7 +6491,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/MigrationApplier.cs:7-14
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Refresh submodule boundaries immediately before each migration write. evidence: Apply snapshots `.gitmodules` once before iterating edits; a newly added or changed submodule boundary during the run is not reflected in later `WriteSafetyPolicy` checks (`src/Hexalith.FrontComposer.Cli/MigrationApplier.cs:7-14`). Canonical target drift is rechecked, but manifest drift remains pre-existing.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Cli/MigrationApplier.cs` refreshes `.gitmodules` via `SubmoduleBoundaryReader.Read` before each edit, after async source read, and inside the `TryWriteAsync` `canReplace` callback.
 
 ### DW-1637: Archived
 
@@ -6487,7 +6507,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/UnifiedDiff.cs:12-13
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Escape multiline filenames before emitting unified-diff headers. evidence: `UnifiedDiff.Create` writes the raw project-relative path into `---`/`+++` headers, and later multiline sanitation intentionally preserves newlines, allowing a legal Unix filename to inject extra diff header/body lines (`src/Hexalith.FrontComposer.Cli/UnifiedDiff.cs:12-13`; `OutputSanitizer.cs:6-31`). The behavior predates the split.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Cli/UnifiedDiff.cs` passes file paths through `OutputSanitizer.SanitizeDiffHeader` before emitting unified-diff headers (`UnifiedDiffFileHeaderTests`).
 
 ### DW-1639: Keep per-entry and aggregate migration diff budgets hard after adding truncation suffixes.
 
@@ -6495,7 +6516,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-cli-pa
 location: src/Hexalith.FrontComposer.Cli/MigrationJson.cs:45-53
 source_spec: `_bmad-output/implementation-artifacts/11-17-cli-package-split.md`
 reason: summary: Keep per-entry and aggregate migration diff budgets hard after adding truncation suffixes. evidence: `SanitizeMultiLine` may append a truncation suffix beyond the supplied maximum; `MigrationJson` then subtracts the expanded length only after rendering, so an entry and aggregate can exceed the documented caps (`src/Hexalith.FrontComposer.Cli/MigrationJson.cs:45-53`; `OutputSanitizer.cs:8-31`). The behavior predates Story 11.17a.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Cli/OutputSanitizer.cs` (`AppendTruncationMarker`) shrinks truncated previews so `outputLength + marker.Length <= maxLength`, keeping `MigrationJson` per-entry and aggregate diff budgets strictly hard (`OutputSanitizerTests`).
 
 ### DW-1640: Archived
 
@@ -6517,7 +6539,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: src/Hexalith.FrontComposer.Mcp/Skills/GeneratedBoundedContextValidator.cs:35-41
 source_spec: `_bmad-output/implementation-artifacts/11-17-mcp-runtime-split-and-benchmark-relocation.md`
 reason: summary: Replace filename/text marker heuristics with structural validation for commands, projections, registration, validators, and tests. evidence: Comments, string literals, and empty files with expected names can satisfy marker checks in `src/Hexalith.FrontComposer.Mcp/Skills/GeneratedBoundedContextValidator.cs:35-41`; the declaration body is unchanged from the story baseline.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Mcp/Skills/GeneratedBoundedContextValidator.cs` validates commands, projections, registrations, validators, and tests structurally via Roslyn `CSharpSyntaxTree.ParseText`.
 
 ### DW-1643: Replace the COMPILE_ERROR sentinel with real generated-code compilation evidence.
 
@@ -6534,7 +6557,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: src/Hexalith.FrontComposer.Mcp/Skills/GeneratedBoundedContextValidator.cs:127-190
 source_spec: `_bmad-output/implementation-artifacts/11-17-mcp-runtime-split-and-benchmark-relocation.md`
 reason: summary: Parse and validate the full MSBuild shape instead of regex-missing SDK, PackageReference, and ProjectReference forms. evidence: The regexes at `src/Hexalith.FrontComposer.Mcp/Skills/GeneratedBoundedContextValidator.cs:127-190` miss project SDK attributes, single-quoted/child-element package references, and absolute/property-based project references; the validator body predates the split.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Mcp/Skills/GeneratedBoundedContextValidator.cs` parses full MSBuild XML with `DtdProcessing.Prohibit` and `XmlResolver = null`, validating `Sdk`, denied elements, `PackageReference`, and `ProjectReference` targets.
 
 ### DW-1645: Detect tenant/user spoofing across record parameters, nullable/custom types, and additional declaration forms.
 
@@ -6542,7 +6566,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: src/Hexalith.FrontComposer.Mcp/Skills/GeneratedBoundedContextValidator.cs:110-164
 source_spec: `_bmad-output/implementation-artifacts/11-17-mcp-runtime-split-and-benchmark-relocation.md`
 reason: summary: Detect tenant/user spoofing across record parameters, nullable/custom types, and additional declaration forms. evidence: `CommandClassRegex` and `SpoofedTenantUserFieldRegex` at `src/Hexalith.FrontComposer.Mcp/Skills/GeneratedBoundedContextValidator.cs:110-164` recognize a bounded class/member subset and are unchanged from the baseline aggregate.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Mcp/Skills/GeneratedBoundedContextValidator.cs` inspects Roslyn AST across record declarations, primary constructor parameters, properties, fields, partial types, and aliases for spoofed `TenantId`/`UserId` members.
 
 ### DW-1646: Accept the public root-relative obj generated-output path while still rejecting objective-substring false positives.
 
@@ -6550,7 +6575,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: src/Hexalith.FrontComposer.Mcp/Skills/GeneratedBoundedContextValidator.cs:44-48
 source_spec: `_bmad-output/implementation-artifacts/11-17-mcp-runtime-split-and-benchmark-relocation.md`
 reason: summary: Accept the public root-relative obj generated-output path while still rejecting objective-substring false positives. evidence: The `/obj/` checks at `src/Hexalith.FrontComposer.Mcp/Skills/GeneratedBoundedContextValidator.cs:44-48,101-107` reject a path beginning `obj/`, while the maintained generated-output contract is root-relative; this behavior predates the split.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Mcp/Skills/GeneratedBoundedContextValidator.cs` (`IsUnderObjDirectory`) accepts root-relative `obj/` generated paths with traversal normalization while rejecting non-`obj` prefixes such as `objective/`.
 
 ### DW-1647: Make offline scoring observe each prompt's ExpectedShape rather than only generic structural categories.
 
@@ -6567,7 +6593,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusSnippetValidator.cs:102-119
 source_spec: `_bmad-output/implementation-artifacts/11-17-mcp-runtime-split-and-benchmark-relocation.md`
 reason: summary: Validate non-attribute framework type references in fenced C# snippets. evidence: Despite its XML summary, `SkillCorpusSnippetValidator` only iterates `AttributeSyntax` at `src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusSnippetValidator.cs:102-119`; the declaration body predates this story.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusSnippetValidator.cs` validates non-attribute framework type references across `QualifiedNameSyntax` and `AliasQualifiedNameSyntax` nodes in fenced C# snippets.
 
 ### DW-1649: Archived
 
@@ -6589,7 +6616,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusAggregateManifestBuilder.cs:25-27
 source_spec: `_bmad-output/implementation-artifacts/11-17-mcp-runtime-split-and-benchmark-relocation.md`
 reason: summary: Select the aggregate corpus version semantically and ordinally rather than with default string Max. evidence: `SkillCorpusAggregateManifestBuilder.Build` uses default string `Max` at `src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusAggregateManifestBuilder.cs:25-27`, which misorders multi-digit semantic versions and can be culture-sensitive.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusAggregateManifestBuilder.cs` selects the aggregate corpus version via `SelectCorpusVersion` using semantic version comparison (`CompareSemanticVersions`) with ordinal tie-breaking.
 
 ### DW-1652: Resolve real paths before enforcing sample and benchmark-evidence root containment.
 
@@ -6597,7 +6625,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusReferenceValidator.cs:31-45
 source_spec: `_bmad-output/implementation-artifacts/11-17-mcp-runtime-split-and-benchmark-relocation.md`
 reason: summary: Resolve real paths before enforcing sample and benchmark-evidence root containment. evidence: Both `src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusReferenceValidator.cs:31-45` and `tests/Hexalith.FrontComposer.Shell.Tests.Bench/Skills/SkillBenchmarkEvidencePath.cs:12-21` compare lexical full paths without resolving symlink targets; both bodies predate relocation.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusReferenceValidator.cs` (`ResolveUnderRoot`, `LinkResolutionLimit = 64`) resolves real symlink targets before enforcing root containment, and `tests/Hexalith.FrontComposer.Shell.Tests.Bench/Skills/SkillBenchmarkEvidencePath.cs` delegates to it.
 
 ### DW-1653: Archived
 
@@ -6619,7 +6648,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: tests/Hexalith.FrontComposer.Shell.Tests.Bench/Skills/SkillBenchmarkArtifactWriter.cs:32-61
 source_spec: `_bmad-output/implementation-artifacts/11-17-mcp-runtime-split-and-benchmark-relocation.md`
 reason: summary: Sanitize all serialized benchmark artifact string fields, not only SanitizedDiagnostics. evidence: `SkillBenchmarkArtifactWriter.TryBuildArtifact` validates diagnostics and metadata presence before serializing the full result at `tests/Hexalith.FrontComposer.Shell.Tests.Bench/Skills/SkillBenchmarkArtifactWriter.cs:32-61`; other caller-controlled string fields are not passed through the sanitizer.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `tests/Hexalith.FrontComposer.Shell.Tests.Bench/Skills/SkillBenchmarkArtifactWriter.cs` validates and sanitizes all serialized benchmark artifact metadata string fields via `LooksLikeLocalPathRegex` and `SkillBenchmarkSummarySanitizer.SanitizeArtifactMetadata`.
 
 ### DW-1656: Archived
 
@@ -6655,7 +6685,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: src/Hexalith.FrontComposer.Mcp/Skills/GeneratedBoundedContextValidator.cs:110-167
 source_spec: `_bmad-output/implementation-artifacts/11-17-mcp-runtime-split-and-benchmark-relocation.md`
 reason: summary: Convert generated-validator regex timeouts into fail-closed diagnostics. evidence: `GeneratedBoundedContextValidator.Validate` invokes bounded regular expressions without catching `RegexMatchTimeoutException` (`src/Hexalith.FrontComposer.Mcp/Skills/GeneratedBoundedContextValidator.cs:110-167`), so adversarial generated input can throw instead of returning a structured validation result. The declaration body is unchanged from baseline commit `5718f85b`.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Mcp/Skills/GeneratedBoundedContextValidator.cs` catches `RegexMatchTimeoutException` and converts it into a structured fail-closed `GeneratedCodeFailureCategory.Unknown` diagnostic.
 
 ### DW-1661: Archived
 
@@ -6670,7 +6701,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusLoader.cs:33-36
 source_spec: `_bmad-output/implementation-artifacts/11-17-mcp-runtime-split-and-benchmark-relocation.md`
 reason: summary: Preserve dots in embedded skill-corpus filenames during logical-name reconstruction. evidence: `SkillCorpusLoader.ToPath` changes every dot before the final extension into `/` (`src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusLoader.cs:33-36`), so a valid name such as `foo.v1.md` is reported as `foo/v1.md`. The loader body is unchanged from the aggregate baseline.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusLoader.cs` reconstructs embedded skill-corpus filenames from `SkillResourcePrefix` logical names, preserving literal dots in filenames.
 
 ### DW-1663: Recognize tilde-fenced Markdown while parsing skill-corpus section markers.
 
@@ -6678,7 +6710,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusParser.cs:292-303
 source_spec: `_bmad-output/implementation-artifacts/11-17-mcp-runtime-split-and-benchmark-relocation.md`
 reason: summary: Recognize tilde-fenced Markdown while parsing skill-corpus section markers. evidence: `ExtractAgentReference` tracks only triple-backtick fences (`src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusParser.cs:292-303`); section-marker examples inside valid `~~~` fences can be interpreted as live boundaries. The parser body predates Story 11.17c.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Mcp/Skills/MarkdownCodeFence.cs` and `SkillCorpusParser.cs` recognize both backtick and tilde (`~`) Markdown fences.
 
 ### DW-1664: Reject unterminated fenced C# snippets instead of silently skipping validation.
 
@@ -6686,7 +6719,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusSnippetValidator.cs:60-84
 source_spec: `_bmad-output/implementation-artifacts/11-17-mcp-runtime-split-and-benchmark-relocation.md`
 reason: summary: Reject unterminated fenced C# snippets instead of silently skipping validation. evidence: `ExtractCSharpFences` yields a snippet only after a closing fence (`src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusSnippetValidator.cs:60-84`), so an unterminated C# fence receives no `BrokenSnippet` diagnostic. The validator body is mechanically preserved from the baseline.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Mcp/Skills/SkillCorpusSnippetValidator.cs` emits `SkillCorpusDiagnosticCategory.BrokenSnippet` for unterminated fenced C# snippets.
 
 ### DW-1665: Archived
 
@@ -6745,7 +6779,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-mcp-ru
 location: n/a
 source_spec: `_bmad-output/implementation-artifacts/rel-3-enforce-fr24-pre-publish-and-reconcile-releases.md`
 reason: summary: Deleted-tag blind spot residual in independent verification when both the tag and the GitHub release are removed after a partial publish. evidence: The verifier's `gh release list` orphan probe (added by REL-3 review) only covers surviving releases; with the tag and release both deleted there is no recoverable version to probe nuget.org for, so a partially published version could evade post-publication verification entirely.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `.github/workflows/release.yml` uploads the run-bound `release-candidate-${{ github.run_id }}-${{ github.run_attempt }}` artifact (`release-evidence/**`, including `prepared-candidate.json` written by `eng/release_prepublish.py prepare`) prior to publication, and `.github/workflows/release-evidence.yml` verifies against `prepared-candidate.json` to emit `partial-publish-incident.json` even when both tag and GitHub Release are deleted.
 decision: 2026-08-27 Implement change — Implement the behavior requested by DW-1672, update affected contracts and consumers, and add focused regression evidence.
 
 ### DW-1673: Pre-existing `*.yml`-only glob in `Workflows_UseRootLevelSubmodulesOnly` misses `.yaml` workflow files.
@@ -6785,7 +6820,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-
 location: src/Hexalith.FrontComposer.Shell/Services/ExpandInRowJSModule.cs:61-87
 source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
 reason: summary: Serialize `ExpandInRowJSModule` initialization and disposal so teardown cannot race a new import or invoke a module after it has been disposed. evidence: `DisposeAsync` snapshots and clears `_moduleTask` under `_importGate`, then releases the gate before awaiting it (`src/Hexalith.FrontComposer.Shell/Services/ExpandInRowJSModule.cs:61-87`). A concurrent `InitializeAsync` can install and invoke a second module after that snapshot, leaving it undisposed or using it while the scoped service is tearing down. The body is byte-for-byte pre-existing in baseline bundle `IExpandInRowJSModule.cs` at commit `0a84e818`.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Shell/Services/ExpandInRowJSModule.cs` serializes import admission, active invocations, and disposal through `_lifetimeGate`, `_disposeTask`, `_activeInvocations`, and `_invocationsDrained`.
 
 ### DW-1678: Treat prerender-time `InvalidOperationException` consistently when an in-flight expand-in-row module import is awaited during disposal.
 
@@ -6793,7 +6829,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-
 location: src/Hexalith.FrontComposer.Shell/Services/ExpandInRowJSModule.cs:21-27
 source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
 reason: summary: Treat prerender-time `InvalidOperationException` consistently when an in-flight expand-in-row module import is awaited during disposal. evidence: `InitializeAsync` explicitly treats `InvalidOperationException` from the import as benign prerender unavailability, but `DisposeAsync` awaits the same cached task without that catch (`src/Hexalith.FrontComposer.Shell/Services/ExpandInRowJSModule.cs:21-27,72-84`). A disposal race can therefore surface an exception that the initialization path defines as benign. The behavior predates the mechanical split.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Shell/Services/ExpandInRowJSModule.cs` (`DisposeModuleAsync`) catches `InvalidOperationException` when awaiting an in-flight prerender module import during disposal.
 
 ### DW-1679: Keep expand-in-row JS module disposal best-effort when `IJSObjectReference.DisposeAsync` is canceled.
 
@@ -6801,7 +6838,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-
 location: src/Hexalith.FrontComposer.Shell/Services/ExpandInRowJSModule.cs:72-95
 source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
 reason: summary: Keep expand-in-row JS module disposal best-effort when `IJSObjectReference.DisposeAsync` is canceled. evidence: The import-await portion of `DisposeAsync` catches `OperationCanceledException`, but the subsequent module disposal catches only `JSDisconnectedException` and `JSException` (`src/Hexalith.FrontComposer.Shell/Services/ExpandInRowJSModule.cs:72-95`). A cancellation from JS disposal can fault circuit teardown despite the method's best-effort policy. The behavior is unchanged from the baseline bundle.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Shell/Services/ExpandInRowJSModule.cs` (`DisposeModuleAsync`) catches `OperationCanceledException` around `await module.DisposeAsync()` to keep teardown best-effort.
 
 ### DW-1680: Supply snapshot time through the action/effect boundary instead of reading the wall clock in virtualization reducers.
 
@@ -6809,7 +6847,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-
 location: src/Hexalith.FrontComposer.Shell/State/DataGridNavigation/VirtualizationViewStateReducers.cs:26-35
 source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
 reason: summary: Supply snapshot time through the action/effect boundary instead of reading the wall clock in virtualization reducers. evidence: `VirtualizationViewStateReducers` is documented as pure, but both on-demand snapshot branches set `CapturedAt` with `DateTimeOffset.UtcNow` (`src/Hexalith.FrontComposer.Shell/State/DataGridNavigation/VirtualizationViewStateReducers.cs:26-35,96-105`). Identical state/action inputs can therefore produce unequal snapshots and different persisted/eviction timestamps. The declaration body is unchanged from baseline `LoadedPageReducers.cs` at commit `0a84e818`; Story 11.17d requires body preservation.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Shell/State/DataGridNavigation/VirtualizationViewStateReducers.cs` supplies `capturedAt: action.CapturedAt` in both on-demand snapshot branches with no `DateTimeOffset.UtcNow` calls.
 
 ### DW-1681: Preserve required pending-command metadata invariants across record cloning.
 
@@ -6817,7 +6856,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-
 location: src/Hexalith.FrontComposer.Shell/State/PendingCommands/PendingCommandRegistration.cs:13-41
 source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
 reason: summary: Preserve required pending-command metadata invariants across record cloning. evidence: `PendingCommandRegistration` validates `CorrelationId`, `MessageId`, and `CommandTypeName` only in its constructor while exposing public `init` properties (`src/Hexalith.FrontComposer.Shell/State/PendingCommands/PendingCommandRegistration.cs:13-41`). A caller can clone a valid instance with whitespace metadata; `PendingCommandStateService.Register` revalidates the two ULIDs but not `CommandTypeName`, allowing a blank command identity into the pending-command entry. The behavior predates the mechanical split.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Shell/State/PendingCommands/PendingCommandRegistration.cs` validates `CorrelationId`, `MessageId`, and `CommandTypeName` via `ArgumentException.ThrowIfNullOrWhiteSpace` inside `init` accessors so record `with`-cloning preserves required metadata invariants.
 
 ### DW-1682: Archived
 
@@ -6832,7 +6872,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-
 location: tests/Hexalith.FrontComposer.Shell.Tests/Architecture/AuthBoundaryTests.cs:121-123
 source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
 reason: summary: Match per-file token-literal exemptions by exact relative path rather than filename suffix. evidence: `AuthBridge_DoesNotWriteTokensToFrameworkStorage` authorizes literals when a source path merely ends with an exempt filename (`tests/Hexalith.FrontComposer.Shell.Tests/Architecture/AuthBoundaryTests.cs:121-123`), so a differently named file such as `EvilFrontComposerGatewayAuthorizationHandler.cs` can inherit the exemption. The suffix matcher predates Story 11.17d; this story only retargeted the existing entry after the mechanical split.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `tests/Hexalith.FrontComposer.Shell.Tests/Architecture/AuthBoundaryTests.cs` matches per-file `TokenLiteralExemptions` by exact normalized repository-relative path with regression test `TokenLiteralExemptionsRequireExactPathAndLiteral`.
 
 ### DW-1684: Archived
 
@@ -6886,7 +6927,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-
 location: .g.cs
 source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
 reason: summary: `IsGeneratedPath` excludes source files by `.g.cs`/`.g.i.cs`/`.generated.cs`/`.designer.cs`/`.AssemblyInfo.cs`/`.AssemblyAttributes.cs` filename suffix, so a handwritten multi-type file given one of those suffixes would be dropped from the census and bypass the one-declaration-per-file guard entirely. evidence: `ShellTypeOrganizationGovernanceTests.IsGeneratedPath` skips by extension alone (plus bin/obj path checks), across all six suffixes listed above. Hardening option: restrict suffix-based skipping to files under obj/ or bearing a real generator header. Requires a pathological, convention-violating naming choice to exploit; low real risk. Reopen trigger: a handwritten generated-suffixed file is introduced under src/Hexalith.FrontComposer.Shell.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `tests/Hexalith.FrontComposer.Shell.Tests/Architecture/ShellTypeOrganizationGovernanceTests.cs` (`HandwrittenSourceWithGeneratedSuffixEntersCensus`) ensures handwritten `.g.cs`/`.generated.cs` files are included in the source census.
 
 ### DW-1691: Archived
 
@@ -6925,7 +6967,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-18-fail-c
 location: src/Hexalith.FrontComposer.Shell/Infrastructure/Telemetry/FrontComposerSecurityLog.cs
 source_spec: `_bmad-output/implementation-artifacts/11-18-fail-closed-security-log-sites.md`
 reason: summary: `Reason` is baked into the message template for `AuthorizationMissingPolicyFailed`/`AuthorizationHandlerFailed` (e.g. `Reason=MissingPolicy`) instead of exposed as a structured `{Reason}` placeholder like sibling events (`AuthorizationBlocked`, `AuthorizationTenantContextFailed`, `DispatchBlocked`), so structured-log queries filtering on a `Reason` field will not match those two events. evidence: `src/Hexalith.FrontComposer.Shell/Infrastructure/Telemetry/FrontComposerSecurityLog.cs` (rev 3356ae7e, diff lines ~958-974). No test asserts per-event structured state keys, so the asymmetry is unverified; the two events remain distinguishable by unique EventId/EventName, so observability impact is minor. Reopen trigger: a structured `Reason` dimension is standardized across the security-log family, or a log query is found to miss these events.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Shell/Infrastructure/Telemetry/FrontComposerSecurityLog.cs` exposes `Reason={Reason}` as a structured `string reason` parameter on both `LogAuthorizationMissingPolicyFailed` and `LogAuthorizationHandlerFailed`.
 
 ### DW-1696: Archived
 
@@ -6955,7 +6998,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-18-warnin
 location: src/Hexalith.FrontComposer.Shell/Services/Customization/CustomizationContractValidationGate.cs:101-107
 source_spec: `_bmad-output/implementation-artifacts/11-18-warning-and-above-log-sites.md`
 reason: summary: Prevent generic-host startup exception logging from exposing raw customization identifiers. evidence: `CustomizationContractValidationGate.StartAsync` emits a digested generated event and then throws `InvalidOperationException(final)` with raw projection, field, role, and component values (`src/Hexalith.FrontComposer.Shell/Services/Customization/CustomizationContractValidationGate.cs:101-107`). The raw exception behavior predates this logging-only migration and needs an owning startup-contract decision because changing it affects adopter-facing fail-closed diagnostics.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Shell/Services/Customization/CustomizationContractValidationGate.cs` strips raw projection, field, role, and component identifiers from its logged and thrown `InvalidOperationException` message, retaining only framework diagnostic IDs, level, decision, versions, and docs URLs.
 decision: 2026-08-27 Implement requested change — Implement the behavior requested by DW-1699, update affected contracts and consumers, and add focused regression evidence.
 
 ### DW-1700: Make the unwrapped-identifier governance guard follow data flow rather than argument syntax or reserved parameter names.
@@ -6964,7 +7008,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-18-warnin
 location: tests/Hexalith.FrontComposer.Shell.Tests/Architecture/SecurityLoggingGovernanceTests.cs:686-735
 source_spec: `_bmad-output/implementation-artifacts/11-18-fail-closed-security-log-sites.md`
 reason: summary: Make the unwrapped-identifier governance guard follow data flow rather than argument syntax or reserved parameter names. evidence: `FindUnwrappedIdentifierArguments` examines direct identifier arguments only and exempts `diagnosticId` and `exceptionType` by name, so a raw sensitive value wrapped in `Trim()`, interpolation, a local, or a renamed parameter can evade it (`tests/Hexalith.FrontComposer.Shell.Tests/Architecture/SecurityLoggingGovernanceTests.cs:686-735`). Git provenance assigns this guard to the later Story 11.18a review commit `78705260`, not Story 11.18b.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `tests/Hexalith.FrontComposer.Shell.Tests/Architecture/SecurityLoggingGovernanceTests.cs` delegates unwrapped-identifier verification to Roslyn data-flow analyzer `tests/Hexalith.FrontComposer.Shell.Tests/Architecture/GeneratedLogArgumentFlow.cs`.
 
 ### DW-1701: Archived
 
@@ -7197,7 +7242,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-19-doc-co
 location: GetEditorConfigSection
 source_spec: `_bmad-output/implementation-artifacts/11-19-doc-comment-enforcement-realignment.md`
 reason: summary: `GetEditorConfigSection` uses first `IndexOf` and would miss a later section that re-disables CS1591 for the same freeze header. evidence: `Cs1591DocumentationPolicyTests.GetEditorConfigSection`. Reopen trigger: last-match or multi-section conflict assertion is added.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `tests/Hexalith.FrontComposer.Contracts.Tests/Architecture/Cs1591DocumentationPolicyTests.cs` parses repeated `.editorconfig` sections using last-match precedence (`ContractsDocumentationPolicy_RepeatedFreezeSection_UsesLastSeverityAssignment`).
 
 ### DW-1733: Root-owned NoWarn scan aborts the whole loop if one `.props`/`.targets`/`.csproj` fails XML parse.
 
@@ -7205,7 +7251,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-19-doc-co
 location: ContractsDocumentationPolicy_RootOwnedNoWarnEntries_ExcludeCs1591
 source_spec: `_bmad-output/implementation-artifacts/11-19-doc-comment-enforcement-realignment.md`
 reason: summary: Root-owned NoWarn scan aborts the whole loop if one `.props`/`.targets`/`.csproj` fails XML parse. evidence: `ContractsDocumentationPolicy_RootOwnedNoWarnEntries_ExcludeCs1591` `XDocument.Load` without per-file catch. Reopen trigger: per-file fail-closed assert continues the scan.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `tests/Hexalith.FrontComposer.Contracts.Tests/Architecture/Cs1591DocumentationPolicyTests.cs` isolates malformed XML exceptions per file and continues scanning (`ContractsDocumentationPolicyReportsMalformedXmlAndOtherViolations`).
 
 ### DW-1734: Synthetic CS1591 positive/negative compile proves only `net10.0`, not `netstandard2.0`.
 
@@ -7213,7 +7260,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-19-doc-co
 location: net10.0
 source_spec: `_bmad-output/implementation-artifacts/11-19-doc-comment-enforcement-realignment.md`
 reason: summary: Synthetic CS1591 positive/negative compile proves only `net10.0`, not `netstandard2.0`. evidence: `ContractsDocumentationPolicy_SyntheticBuilds_EnforceEveryScopeOnly` project TFM. Reopen trigger: dual-TFM synthetic build or documented rationale that EditorConfig+compiler behavior is TFM-identical for CS1591.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `tests/Hexalith.FrontComposer.Contracts.Tests/Architecture/Cs1591DocumentationPolicyTests.cs` exercises synthetic CS1591 positive/negative compilation against both `net11.0` and `netstandard2.0` (`[InlineData("netstandard2.0")]`).
 
 ### DW-1735: Baseline-scoped review diff of `sprint-status.yaml` absorbs unrelated story/REL status churn (including rel-1 `superseded`→`backlog` and REL-AI-1 freeze-control text that disagrees with `rel-4: review`).
 
@@ -7229,7 +7277,8 @@ origin: migrated from legacy ledger ("Deferred from: spec-actions-30825852424-fi
 location: .github/workflows/release-evidence.yml
 source_spec: `_bmad-output/implementation-artifacts/spec-actions-30825852424-fix-cicd.md`
 reason: summary: The pre-existing governed release-tag resolver accepts the authenticated candidate as any parent of a tagged commit instead of only the documented first parent. evidence: `.github/workflows/release-evidence.yml` `Resolve release tag` scans all parents despite its semantic-release first-parent contract, so an unrelated merge parent can select a tag. The new no-attempt probe was corrected in this story; changing the established governed verifier is outside this frozen-run repair.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `.github/workflows/release-evidence.yml` retired the legacy `Resolve release tag` step and authenticates `prepared-candidate.json` while peeling the tag directly to `EXPECTED_SHA`.
 
 ### DW-1737: Retire or translate the obsolete legacy `--ci-handoff` prepare-manifest route so it cannot emit v3 with v2 provenance.
 
@@ -7354,7 +7403,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 11-19-localization-and-identifier-alignment.md (2026-08-07)"), 2026-08-27
 location: HomeCardPendingAriaLabelTemplate
 reason: Fixed plural wording for AggregateCount == 1 in `HomeCardPendingAriaLabelTemplate` (EN/FR) — same known singular/plural gap as sibling home resources; ICU deferred historically (e.g. Story 9-5 note on `HomeActionQueueSubtitleTemplate`).
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `src/Hexalith.FrontComposer.Shell/Components/Home/FcHomeCard.razor` uses `HomeCardSinglePendingAriaLabelTemplate` (present in `FcShellResources.resx` and `FcShellResources.fr.resx`) when `AggregateCount == 1`.
 
 ### DW-1753: No governance against new production call sites reintroducing obsolete `HFC2106_ThemeHydrationEmpty` (warnings-only obsolete alias) — hardening beyond AC4/AC5; compatibility tests only assert the alias still exists.
 
@@ -7435,7 +7485,8 @@ origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recom
 location: RunDotnetAsync
 source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
 reason: summary: `RunDotnetAsync` concatenates stdout and stderr before `JsonNode.Parse`, so any MSBuild banner or NuGet line turns the effective-build-graph check into an opaque JSON parse exception. evidence: Reviewed at the `-getProperty` call site; parse the captured stdout alone and report non-JSON output explicitly.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `tests/Hexalith.FrontComposer.Shell.Tests/Governance/AnalyzerPolicyGovernanceTests.cs` captures stdout and stderr separately via `RunDotnetWithSeparateOutputAsync`, parses stdout only, and reports non-JSON output explicitly.
 
 ### DW-1763: The effective Contracts `NoWarn` assertion pins exact membership and order, which is brittle against SDK- and package-inherited entries.
 
@@ -7443,7 +7494,8 @@ origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recom
 location: NoWarn
 source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
 reason: summary: The effective Contracts `NoWarn` assertion pins exact membership and order, which is brittle against SDK- and package-inherited entries. evidence: `ShouldBe([...], ignoreOrder: false)` on an *effective* imported property, while the story's own Dev Notes acknowledge inherited entries such as 1701/1702 and CA2255 exist.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `tests/Hexalith.FrontComposer.Shell.Tests/Governance/AnalyzerPolicyGovernanceTests.cs` checks Contracts `NoWarn` via order-independent set containment (`requiredNoWarn.Except(effectiveNoWarn, ...)`).
 
 ### DW-1764: Archived
 
@@ -7484,7 +7536,8 @@ origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recom
 location: RepositoryRoot()
 source_spec: `_bmad-output/implementation-artifacts/11-20-recommended-analyzer-policy-and-exception-ledger.md`
 reason: summary: `RepositoryRoot()` is duplicated a fifth time instead of reusing the `internal static` helper deliberately exposed on `CiGovernanceTests`. evidence: `CiGovernanceTests.RepositoryRoot()` is `internal static`; `AppHostNuGetAuditPolicyTests`, `FluentConformanceTests`, `InfrastructureGovernanceTests` and now `AnalyzerPolicyGovernanceTests` each carry a private copy of the same slnx walk.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `AppHostNuGetAuditPolicyTests`, `FluentConformanceTests`, `InfrastructureGovernanceTests`, and `AnalyzerPolicyGovernanceTests` all reuse `CiGovernanceTests.RepositoryRoot()`.
 
 ### DW-1769: Archived
 
@@ -7520,7 +7573,8 @@ origin: migrated from legacy ledger ("Deferred from: build review of 11-20-recom
 location: LifecycleStateService.cs:80
 source_spec: `_bmad-output/implementation-artifacts/11-21-recommended-analyzer-product-and-generator-burndown.md`
 reason: summary: `ObjectDisposedException.ObjectName` and message changed from the short type name to the namespace-qualified name at five disposal sites, and two `ThrowIf` styles were introduced for the same fix. evidence: `ObjectDisposedException.ThrowIf` uses `Type.FullName`, replacing `new ObjectDisposedException(nameof(X))`. Sites: `LifecycleStateService.cs:80,167`, `ProjectionSubscriptionService.cs:684`, `NewItemIndicatorStateService.cs:237`, `ReconnectionReconciliationCoordinator.cs:239`, `FrontComposerMcpLifecycleStore.cs:294` — the last passes `this` while the others pass `typeof(T)`. No test asserts either the old or the new name.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: short `nameof(...)` `ObjectDisposedException` names are restored at `LifecycleStateService.cs`, `ProjectionSubscriptionService.cs`, `ReconnectionReconciliationCoordinator.cs`, and `FrontComposerMcpLifecycleStore.cs`, and `NewItemIndicatorStateService.cs` guards `_disposed` without `ObjectDisposedException.ThrowIf`.
 decision: 2026-09-06 Restore short type names — Restore nameof-style short ObjectName values at every affected guard through one consistent pattern and add exact contract tests.
 decision: 2026-09-06 Restore short type names — Restore nameof-style short ObjectName values at every affected guard through one consistent pattern and add exact contract tests.
 
@@ -8037,7 +8091,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-6-enf
 location: n/a
 source_spec: `_bmad-output/implementation-artifacts/spec-bump-latest-hexalith-nuget-packages-2.md`
 reason: summary: Exercise both shell skip-link activation paths with a browser-level focus assertion. evidence: The post-baseline shell handlers prevent native navigation and delegate focus to JavaScript, while the existing accessibility tests assert only href, id, and tabindex markup; a no-op handler or helper would leave those tests green.
-status: open
+status: done 2026-12-12
+resolution: Reconciled as already implemented: `tests/e2e/specs/route-skip-links.spec.ts` exercises both `Skip to navigation` (`#fc-nav`) and `Skip to content` (`#fc-main-content`) activation paths with browser-level Playwright `toBeFocused()` assertions.
 
 ### DW-1843: Archived
 
