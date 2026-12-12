@@ -2392,5 +2392,172 @@ class ReleaseEvidenceWorkflowIncidentTests(unittest.TestCase):
             self._assert_ledger_records_incident(work)
 
 
+DEPENDENCY_REVIEW_WORKFLOW = ROOT / ".github" / "workflows" / "dependency-review.yml"
+_DEPENDENCY_REVIEW_USES_LINE_RE = re.compile(r"^\s*(?:-\s*)?uses\s*:\s*(?P<value>.+?)\s*$")
+_DEPENDENCY_REVIEW_PINNED_RE = re.compile(
+    r"^Hexalith/Hexalith\.Builds/\.github/workflows/dependency-review\.yml@(?P<sha>[0-9a-f]{40})$"
+)
+_BUILDS_REF_RE = re.compile(r"Hexalith/Hexalith\.Builds/[^\s'\",}\]]+")
+_LS_TREE_BLOB_RE = re.compile(r"^100644 blob [0-9a-f]{40}\t\.github/workflows/dependency-review\.yml$")
+
+
+def _extract_dependency_review_pinned_sha(workflow_text: str) -> str:
+    """Validate that dependency-review.yml pins its Hexalith.Builds reusable workflow to a 40-hex commit SHA."""
+    uses_values: list[str] = []
+    builds_refs: list[str] = []
+    for raw_line in workflow_text.splitlines():
+        stripped = raw_line.lstrip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        code_part = re.split(r"\s+#", raw_line, maxsplit=1)[0]
+        builds_refs.extend(_BUILDS_REF_RE.findall(code_part))
+        match = _DEPENDENCY_REVIEW_USES_LINE_RE.match(code_part)
+        if match is not None:
+            value = match.group("value").strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+                value = value[1:-1]
+            uses_values.append(value)
+    if len(uses_values) != 1:
+        raise AssertionError(
+            f"dependency-review.yml must declare exactly one uses: entry; found {uses_values!r}"
+        )
+    pin_match = _DEPENDENCY_REVIEW_PINNED_RE.fullmatch(uses_values[0])
+    if pin_match is None:
+        raise AssertionError(
+            "dependency-review.yml must pin Hexalith/Hexalith.Builds/.github/workflows/dependency-review.yml "
+            f"to a lowercase 40-hex commit SHA (never @main or a mutable ref); found {uses_values[0]!r}"
+        )
+    if builds_refs != uses_values:
+        raise AssertionError(
+            f"dependency-review.yml contains unexpected Hexalith.Builds references: {builds_refs!r}"
+        )
+    sha = pin_match.group("sha")
+    if sha == "0" * 40:
+        raise AssertionError("dependency-review.yml must not use the all-zero commit SHA")
+    return sha
+
+
+class DependencyReviewWorkflowPinTests(unittest.TestCase):
+    """DW-1585: Ensure dependency-review.yml pins its Hexalith.Builds reusable workflow immutably."""
+
+    def test_checked_in_dependency_review_workflow_pins_immutable_builds_commit(self) -> None:
+        text = DEPENDENCY_REVIEW_WORKFLOW.read_text(encoding="utf-8")
+        pinned_sha = _extract_dependency_review_pinned_sha(text)
+
+        builds_submodule = ROOT / "references" / "Hexalith.Builds"
+        if not (builds_submodule / ".git").exists():
+            return
+
+        commit_check = subprocess.run(
+            ["git", "-C", str(builds_submodule), "cat-file", "-e", f"{pinned_sha}^{{commit}}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if commit_check.returncode != 0:
+            shallow = subprocess.run(
+                ["git", "-C", str(builds_submodule), "rev-parse", "--is-shallow-repository"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if shallow.returncode == 0 and shallow.stdout.strip() == "true":
+                # Shallow submodule checkouts (e.g., --depth 1 after a future catalog-only Builds advance)
+                # only hold the current submodule HEAD commit; skip object-store verification in that case.
+                return
+            self.fail(
+                f"Pinned Hexalith.Builds commit {pinned_sha} does not exist in {builds_submodule}: "
+                f"{commit_check.stderr.strip()}"
+            )
+
+        ls_tree = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(builds_submodule),
+                "ls-tree",
+                pinned_sha,
+                ".github/workflows/dependency-review.yml",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(0, ls_tree.returncode, ls_tree.stderr)
+        self.assertRegex(
+            ls_tree.stdout.strip(),
+            _LS_TREE_BLOB_RE,
+            "Pinned Hexalith.Builds commit must contain .github/workflows/dependency-review.yml as a regular blob.",
+        )
+
+        target = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(builds_submodule),
+                "show",
+                f"{pinned_sha}:.github/workflows/dependency-review.yml",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(0, target.returncode, target.stderr)
+        self.assertIn("workflow_call:", target.stdout)
+
+    def test_dependency_review_pin_validator_rejects_mutable_and_malformed_refs(self) -> None:
+        base = (
+            "name: Dependency Review\n"
+            "on:\n"
+            "  pull_request:\n"
+            "    branches: [main]\n"
+            "jobs:\n"
+            "  dependency-review:\n"
+            "    uses: {uses}\n"
+        )
+        invalid_uses = [
+            "Hexalith/Hexalith.Builds/.github/workflows/dependency-review.yml@main",
+            "Hexalith/Hexalith.Builds/.github/workflows/dependency-review.yml@v6.15.2",
+            "Hexalith/Hexalith.Builds/.github/workflows/dependency-review.yml@e4c75d97",
+            "Hexalith/Hexalith.Builds/.github/workflows/dependency-review.yml@" + "A" * 40,
+            "Hexalith/Hexalith.Builds/.github/workflows/dependency-review.yml@" + "0" * 40,
+            "Hexalith/Hexalith.Builds/.github/workflows/dependency-review.yml@${{ inputs.ref }}",
+            "Hexalith/Hexalith.Builds/.github/workflows/other.yml@" + "a" * 40,
+        ]
+        for uses in invalid_uses:
+            with self.subTest(uses=uses):
+                with self.assertRaises(AssertionError):
+                    _extract_dependency_review_pinned_sha(base.format(uses=uses))
+
+        with self.subTest(case="missing-uses"):
+            with self.assertRaises(AssertionError):
+                _extract_dependency_review_pinned_sha("name: Dependency Review\njobs:\n  dependency-review: {}\n")
+
+        with self.subTest(case="duplicate-uses"):
+            duplicate = (
+                base.format(uses="Hexalith/Hexalith.Builds/.github/workflows/dependency-review.yml@" + "a" * 40)
+                + "  second:\n"
+                + "    uses: Hexalith/Hexalith.Builds/.github/workflows/dependency-review.yml@main\n"
+            )
+            with self.assertRaises(AssertionError):
+                _extract_dependency_review_pinned_sha(duplicate)
+
+        with self.subTest(case="flow-style-mutable-ref"):
+            flow_style = (
+                base.format(uses="Hexalith/Hexalith.Builds/.github/workflows/dependency-review.yml@" + "a" * 40)
+                + "  second: { uses: Hexalith/Hexalith.Builds/.github/workflows/dependency-review.yml@main }\n"
+            )
+            with self.assertRaises(AssertionError):
+                _extract_dependency_review_pinned_sha(flow_style)
+
+        valid_with_comment = (
+            "jobs:\n"
+            "  dependency-review:\n"
+            "    # Never use @main here\n"
+            "    uses: Hexalith/Hexalith.Builds/.github/workflows/dependency-review.yml@" + "a" * 40 + " # pinned\n"
+        )
+        self.assertEqual("a" * 40, _extract_dependency_review_pinned_sha(valid_with_comment))
+
+
 if __name__ == "__main__":
     unittest.main()

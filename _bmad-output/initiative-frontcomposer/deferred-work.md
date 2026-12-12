@@ -6097,7 +6097,8 @@ origin: migrated from legacy ledger ("Deferred from: actions-29110799882-enable-
 location: .github/workflows/dependency-review.yml
 source_spec: `_bmad-output/implementation-artifacts/spec-actions-29110799882-enable-dependency-graph.md`
 reason: summary: Pin the reusable dependency-review workflow to an immutable Hexalith.Builds commit. evidence: `.github/workflows/dependency-review.yml` currently references `Hexalith/Hexalith.Builds/.github/workflows/dependency-review.yml@main`, allowing the reviewed implementation to change between runs.
-status: open
+status: done 2026-12-12
+resolution: Pinned `.github/workflows/dependency-review.yml` to immutable `Hexalith.Builds` commit `e4c75d97deb0a22ea277dcffe4712f65ba62aad0` (matching the sealed `references/Hexalith.Builds` gitlink; blob `a48412e2f16858dc2fecde19ff1a201b5f5a03cf`, byte-identical to `360a2b9c4e96809365a7de785be9a68152d5ac28` and `7d2019adf4591a2c320a9288f76fc5f0f6905f65`), added `DependencyReviewWorkflowPinTests` to `tests/eng/test_release_contract.py` (enforcing lowercase 40-hex commit pinning, rejecting mutable/flow-style refs, and verifying the target `workflow_call` blob in `references/Hexalith.Builds`), recorded `_bmad-output/initiative-frontcomposer/plan-dw-1585-pin-dependency-review-workflow.md`, and verified `actionlint` (0 errors), 7 `tests/eng/` Python suites (506 tests, 0 failures, 2 pre-existing skips; `test_release_contract.py` 54/54), `dependency_graph.py validate` (`ok: true`, 76 edges), and prebuilt `.NET` governance tests (`ReleaseModelGovernanceTests`, `Story124RedPhaseDefTests`, `CiGovernanceTests`: 146/146).
 
 ### DW-1586: Archived
 
