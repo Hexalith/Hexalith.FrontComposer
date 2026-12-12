@@ -3361,6 +3361,9 @@ class ReleaseEvidenceJsonOutputTests(unittest.TestCase):
                 {"base_delay_seconds": True},
                 {"base_delay_seconds": "0.05"},
                 {"sleep": 123},
+                {"allow_cross_device_fallback": 1},
+                {"allow_cross_device_fallback": "yes"},
+                {"allow_cross_device_fallback": None},
             )
             for kwargs in invalid_calls:
                 with self.subTest(kwargs=kwargs):
@@ -3453,6 +3456,424 @@ class ReleaseEvidenceJsonOutputTests(unittest.TestCase):
                 self._make_winerror_oserror(19, "ERROR_WRITE_PROTECT", base=PermissionError)
             )
         )
+
+    def test_is_cross_device_replace_error_classification(self) -> None:
+        bool_winerror_true = OSError("bool winerror true")
+        bool_winerror_true.winerror = True  # type: ignore[attr-defined]
+        bool_winerror_false = OSError("bool winerror false")
+        bool_winerror_false.winerror = False  # type: ignore[attr-defined]
+
+        disk_full_with_exdev_errno = self._make_winerror_oserror(112, "ERROR_DISK_FULL")
+        disk_full_with_exdev_errno.errno = errno.EXDEV
+
+        positives = (
+            ("EXDEV", OSError(errno.EXDEV, "invalid cross-device link")),
+            ("PermissionError-EXDEV", PermissionError(errno.EXDEV, "misconstructed")),
+            ("winerror-17", self._make_winerror_oserror(17, "ERROR_NOT_SAME_DEVICE")),
+            (
+                "PermissionError-winerror-17",
+                self._make_winerror_oserror(17, "ERROR_NOT_SAME_DEVICE", base=PermissionError),
+            ),
+        )
+        for label, exc in positives:
+            with self.subTest(positive=label):
+                self.assertTrue(HELPER._is_cross_device_replace_error(exc))
+                self.assertFalse(HELPER._is_transient_replace_error(exc))
+
+        negatives = (
+            ("PermissionError-EACCES", PermissionError(errno.EACCES, "denied")),
+            ("ENOSPC", OSError(errno.ENOSPC, "disk full")),
+            ("generic", OSError("generic io failure")),
+            ("winerror-5", self._make_winerror_oserror(5, "ERROR_ACCESS_DENIED")),
+            ("winerror-32", self._make_winerror_oserror(32, "ERROR_SHARING_VIOLATION")),
+            ("winerror-33", self._make_winerror_oserror(33, "ERROR_LOCK_VIOLATION")),
+            ("winerror-112", self._make_winerror_oserror(112, "ERROR_DISK_FULL")),
+            ("winerror-112-with-exdev-errno", disk_full_with_exdev_errno),
+            ("bool-winerror-true", bool_winerror_true),
+            ("bool-winerror-false", bool_winerror_false),
+            ("FileNotFoundError", FileNotFoundError("missing")),
+            ("IsADirectoryError", IsADirectoryError("dir")),
+            ("FileExistsError", FileExistsError("exists")),
+        )
+        for label, exc in negatives:
+            with self.subTest(negative=label):
+                self.assertFalse(HELPER._is_cross_device_replace_error(exc))
+
+    def test_replace_file_with_retry_recovers_cross_volume_exdev_and_winerror_17(self) -> None:
+        cases = (
+            ("EXDEV", OSError(errno.EXDEV, "invalid cross-device link")),
+            ("winerror-17", self._make_winerror_oserror(17, "ERROR_NOT_SAME_DEVICE")),
+        )
+        # Multi-chunk UTF-8 payload (> 128 KiB) to exercise chunked binary copyfileobj integrity.
+        payload_bytes = (
+            json.dumps({"marker": "cross-volume-ok", "blob": "é" * 80000}, indent=2, sort_keys=True) + "\n"
+        ).encode("utf-8")
+
+        for label, cross_device_exc in cases:
+            with self.subTest(error=label):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = pathlib.Path(temporary)
+                    src_dir = root / "vol-a"
+                    dst_dir = root / "vol-b"
+                    src_dir.mkdir()
+                    dst_dir.mkdir()
+                    source = src_dir / "staged.tmp"
+                    destination = dst_dir / "report.json"
+                    source.write_bytes(payload_bytes)
+                    _write_json(destination, {"prior": "old"})
+
+                    real_replace = HELPER.os.replace
+                    real_fsync = HELPER.os.fsync
+                    replace_calls: list[tuple[pathlib.Path, pathlib.Path]] = []
+                    fsync_calls = 0
+                    sleeps: list[float] = []
+
+                    def simulated_cross_volume_replace(src, dst):
+                        src_path = pathlib.Path(src)
+                        dst_path = pathlib.Path(dst)
+                        replace_calls.append((src_path, dst_path))
+                        if src_path.parent.resolve() != dst_path.parent.resolve():
+                            raise cross_device_exc
+                        real_replace(src_path, dst_path)
+
+                    def spy_fsync(fd: int) -> None:
+                        nonlocal fsync_calls
+                        fsync_calls += 1
+                        real_fsync(fd)
+
+                    with (
+                        unittest.mock.patch.object(
+                            HELPER.os, "replace", side_effect=simulated_cross_volume_replace
+                        ),
+                        unittest.mock.patch.object(HELPER.os, "fsync", side_effect=spy_fsync),
+                    ):
+                        HELPER._replace_file_with_retry(source, destination, sleep=sleeps.append)
+
+                    self.assertEqual(2, len(replace_calls))
+                    self.assertEqual(source, replace_calls[0][0])
+                    self.assertEqual(dst_dir.resolve(), replace_calls[1][0].parent)
+                    self.assertEqual(destination, replace_calls[1][1])
+                    self.assertEqual(1, fsync_calls)
+                    self.assertEqual([], sleeps)
+                    self.assertEqual(payload_bytes, destination.read_bytes())
+                    self.assertEqual([], list(src_dir.iterdir()))
+                    self.assertEqual([destination], list(dst_dir.iterdir()))
+
+    def test_replace_file_with_retry_cross_volume_restage_retries_transient_destination_error(self) -> None:
+        cases = (
+            ("EXDEV", OSError(errno.EXDEV, "invalid cross-device link")),
+            ("winerror-17", self._make_winerror_oserror(17, "ERROR_NOT_SAME_DEVICE")),
+        )
+        for label, cross_device_exc in cases:
+            with self.subTest(error=label):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = pathlib.Path(temporary)
+                    src_dir = root / "vol-a"
+                    dst_dir = root / "vol-b"
+                    src_dir.mkdir()
+                    dst_dir.mkdir()
+                    source = src_dir / "staged.tmp"
+                    destination = dst_dir / "report.json"
+                    expected = b'{"recovered": "after-cross-volume-and-lock"}\n'
+                    source.write_bytes(expected)
+                    _write_json(destination, {"prior": "old"})
+
+                    real_replace = HELPER.os.replace
+                    dest_attempts = 0
+                    sleeps: list[float] = []
+
+                    def cross_volume_then_transient(src, dst):
+                        nonlocal dest_attempts
+                        src_path = pathlib.Path(src)
+                        dst_path = pathlib.Path(dst)
+                        if src_path.parent.resolve() != dst_path.parent.resolve():
+                            raise cross_device_exc
+                        dest_attempts += 1
+                        if dest_attempts == 1:
+                            raise PermissionError(errno.EACCES, "antivirus scan hold")
+                        if dest_attempts == 2:
+                            raise self._make_winerror_oserror(32, "ERROR_SHARING_VIOLATION")
+                        real_replace(src_path, dst_path)
+
+                    with unittest.mock.patch.object(
+                        HELPER.os, "replace", side_effect=cross_volume_then_transient
+                    ):
+                        HELPER._replace_file_with_retry(source, destination, sleep=sleeps.append)
+
+                    self.assertEqual(3, dest_attempts)
+                    self.assertEqual([0.05, 0.1], sleeps)
+                    self.assertEqual(expected, destination.read_bytes())
+                    self.assertEqual([], list(src_dir.iterdir()))
+                    self.assertEqual([destination], list(dst_dir.iterdir()))
+
+    def test_replace_file_with_retry_unresolvable_exdev_fails_closed_without_recursion_or_corruption(
+        self,
+    ) -> None:
+        cases = (
+            ("EXDEV", OSError(errno.EXDEV, "invalid cross-device link")),
+            ("winerror-17", self._make_winerror_oserror(17, "ERROR_NOT_SAME_DEVICE")),
+        )
+        for label, cross_device_exc in cases:
+            with self.subTest(case=f"same-parent-{label}"):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = pathlib.Path(temporary)
+                    source = root / "staged.tmp"
+                    destination = root / "report.json"
+                    source.write_bytes(b'{"new": true}\n')
+                    _write_json(destination, {"prior": "immutable"})
+                    original = destination.read_bytes()
+                    sleeps: list[float] = []
+
+                    with unittest.mock.patch.object(
+                        HELPER.os, "replace", side_effect=cross_device_exc
+                    ) as mock_replace:
+                        with self.assertRaises(type(cross_device_exc)) as caught:
+                            HELPER._replace_file_with_retry(source, destination, sleep=sleeps.append)
+
+                    self.assertIs(cross_device_exc, caught.exception)
+                    self.assertEqual(1, mock_replace.call_count)
+                    self.assertEqual([], sleeps)
+                    self.assertEqual(original, destination.read_bytes())
+                    self.assertEqual(sorted([source, destination]), sorted(root.iterdir()))
+
+            with self.subTest(case=f"bind-mount-still-exdev-after-restage-{label}"):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = pathlib.Path(temporary)
+                    src_dir = root / "vol-a"
+                    dst_dir = root / "vol-b"
+                    src_dir.mkdir()
+                    dst_dir.mkdir()
+                    source = src_dir / "staged.tmp"
+                    destination = dst_dir / "report.json"
+                    source.write_bytes(b'{"new": true}\n')
+                    _write_json(destination, {"prior": "immutable"})
+                    original = destination.read_bytes()
+                    sleeps: list[float] = []
+
+                    with unittest.mock.patch.object(
+                        HELPER.os, "replace", side_effect=cross_device_exc
+                    ) as mock_replace:
+                        with self.assertRaises(type(cross_device_exc)) as caught:
+                            HELPER._replace_file_with_retry(source, destination, sleep=sleeps.append)
+
+                    self.assertIs(cross_device_exc, caught.exception)
+                    self.assertEqual(2, mock_replace.call_count)
+                    self.assertEqual([], sleeps)
+                    self.assertEqual(original, destination.read_bytes())
+                    self.assertEqual([source], list(src_dir.iterdir()))
+                    self.assertEqual([destination], list(dst_dir.iterdir()))
+
+            with self.subTest(case=f"fallback-disabled-{label}"):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = pathlib.Path(temporary)
+                    src_dir = root / "vol-a"
+                    dst_dir = root / "vol-b"
+                    src_dir.mkdir()
+                    dst_dir.mkdir()
+                    source = src_dir / "staged.tmp"
+                    destination = dst_dir / "report.json"
+                    source.write_bytes(b'{"new": true}\n')
+                    _write_json(destination, {"prior": "immutable"})
+                    original = destination.read_bytes()
+                    sleeps: list[float] = []
+
+                    with unittest.mock.patch.object(
+                        HELPER.os, "replace", side_effect=cross_device_exc
+                    ) as mock_replace:
+                        with self.assertRaises(type(cross_device_exc)) as caught:
+                            HELPER._replace_file_with_retry(
+                                source,
+                                destination,
+                                sleep=sleeps.append,
+                                allow_cross_device_fallback=False,
+                            )
+
+                    self.assertIs(cross_device_exc, caught.exception)
+                    self.assertEqual(1, mock_replace.call_count)
+                    self.assertEqual([], sleeps)
+                    self.assertEqual(original, destination.read_bytes())
+                    self.assertEqual([source], list(src_dir.iterdir()))
+                    self.assertEqual([destination], list(dst_dir.iterdir()))
+
+        with self.subTest(case="copy-enospc-cleans-restaged-temp-file"):
+            with tempfile.TemporaryDirectory() as temporary:
+                root = pathlib.Path(temporary)
+                src_dir = root / "vol-a"
+                dst_dir = root / "vol-b"
+                src_dir.mkdir()
+                dst_dir.mkdir()
+                source = src_dir / "staged.tmp"
+                destination = dst_dir / "report.json"
+                source.write_bytes(b'{"new": true}\n')
+                _write_json(destination, {"prior": "immutable"})
+                original = destination.read_bytes()
+                sleeps: list[float] = []
+                enospc = OSError(errno.ENOSPC, "no space left on destination volume")
+
+                with (
+                    unittest.mock.patch.object(
+                        HELPER.os, "replace", side_effect=OSError(errno.EXDEV, "cross-device")
+                    ),
+                    unittest.mock.patch.object(HELPER.shutil, "copyfileobj", side_effect=enospc),
+                ):
+                    with self.assertRaises(OSError) as caught:
+                        HELPER._replace_file_with_retry(source, destination, sleep=sleeps.append)
+
+                self.assertIs(enospc, caught.exception)
+                self.assertEqual([], sleeps)
+                self.assertEqual(original, destination.read_bytes())
+                self.assertEqual([source], list(src_dir.iterdir()))
+                self.assertEqual([destination], list(dst_dir.iterdir()))
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "requires symlink support")
+    def test_cross_volume_restage_and_write_json_symlink_safety(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            outside_dir = root / "outside"
+            src_dir = root / "vol-a"
+            dst_dir = root / "vol-b"
+            outside_dir.mkdir()
+            src_dir.mkdir()
+            dst_dir.mkdir()
+
+            protected = outside_dir / "protected.json"
+            protected_bytes = b'{"secret": "must-not-change"}\n'
+            protected.write_bytes(protected_bytes)
+
+            # 1. Cross-volume restage replaces a symlink at destination without modifying its target.
+            dst_symlink = dst_dir / "report.json"
+            try:
+                dst_symlink.symlink_to(protected)
+            except OSError as exc:
+                self.skipTest(f"symlink creation unavailable: {exc}")
+
+            source = src_dir / "staged.tmp"
+            replacement_bytes = b'{"replaced": true}\n'
+            source.write_bytes(replacement_bytes)
+            real_replace = HELPER.os.replace
+            sleeps: list[float] = []
+
+            def cross_volume_replace(src, dst):
+                src_path = pathlib.Path(src)
+                dst_path = pathlib.Path(dst)
+                if src_path.parent.resolve() != dst_path.parent.resolve():
+                    raise OSError(errno.EXDEV, "cross-device")
+                real_replace(src_path, dst_path)
+
+            with unittest.mock.patch.object(HELPER.os, "replace", side_effect=cross_volume_replace):
+                HELPER._replace_file_with_retry(source, dst_symlink, sleep=sleeps.append)
+
+            self.assertEqual([], sleeps)
+            self.assertEqual(protected_bytes, protected.read_bytes())
+            self.assertFalse(dst_symlink.is_symlink())
+            self.assertEqual(replacement_bytes, dst_symlink.read_bytes())
+            self.assertEqual([], list(src_dir.iterdir()))
+            self.assertEqual([dst_symlink], list(dst_dir.iterdir()))
+            self.assertEqual([protected], list(outside_dir.iterdir()))
+
+            # 2. Cross-volume restage refuses to dereference a symlink source.
+            src_symlink = src_dir / "link.tmp"
+            src_symlink.symlink_to(protected)
+            exdev = OSError(errno.EXDEV, "cross-device")
+            with unittest.mock.patch.object(HELPER.os, "replace", side_effect=exdev) as mock_replace:
+                with self.assertRaises(OSError) as caught:
+                    HELPER._replace_file_with_retry(src_symlink, dst_symlink, sleep=sleeps.append)
+            self.assertIs(exdev, caught.exception)
+            self.assertEqual(1, mock_replace.call_count)
+            self.assertEqual(replacement_bytes, dst_symlink.read_bytes())
+            self.assertEqual([dst_symlink], list(dst_dir.iterdir()))
+            src_symlink.unlink()
+
+            # 3. write_json through a symlinked parent stages on the resolved parent directory
+            #    while keeping the exact target path (for both replace_existing=True and False).
+            real_target_dir = root / "real-target"
+            real_target_dir.mkdir()
+            linked_parent = root / "linked-parent"
+            linked_parent.symlink_to(real_target_dir, target_is_directory=True)
+            linked_output = linked_parent / "report.json"
+
+            seen_replace: list[tuple[pathlib.Path, pathlib.Path]] = []
+
+            def spy_replace(src, dst):
+                seen_replace.append((pathlib.Path(src), pathlib.Path(dst)))
+                real_replace(src, dst)
+
+            with unittest.mock.patch.object(HELPER.os, "replace", side_effect=spy_replace):
+                HELPER.write_json(linked_output, {"via": "symlink-parent"})
+
+            self.assertEqual(1, len(seen_replace))
+            self.assertEqual(real_target_dir.resolve(), seen_replace[0][0].parent)
+            self.assertEqual(linked_output, seen_replace[0][1])
+            self.assertEqual(
+                {"via": "symlink-parent"},
+                json.loads((real_target_dir / "report.json").read_text(encoding="utf-8")),
+            )
+            self.assertEqual([real_target_dir / "report.json"], list(real_target_dir.iterdir()))
+
+            # replace_existing=False refuses to overwrite existing file through symlinked parent.
+            prior_bytes = (real_target_dir / "report.json").read_bytes()
+            with self.assertRaises(FileExistsError):
+                HELPER.write_json(linked_output, {"via": "should-fail"}, replace_existing=False)
+            self.assertEqual(prior_bytes, (real_target_dir / "report.json").read_bytes())
+            self.assertEqual([real_target_dir / "report.json"], list(real_target_dir.iterdir()))
+
+            # replace_existing=False stages on resolved parent for os.link on fresh file.
+            linked_fresh = linked_parent / "fresh.json"
+            real_link = HELPER.os.link
+            seen_link: list[tuple[pathlib.Path, pathlib.Path]] = []
+
+            def spy_link(src, dst):
+                seen_link.append((pathlib.Path(src), pathlib.Path(dst)))
+                real_link(src, dst)
+
+            with unittest.mock.patch.object(HELPER.os, "link", side_effect=spy_link):
+                HELPER.write_json(linked_fresh, {"created": "via-link"}, replace_existing=False)
+
+            self.assertEqual(1, len(seen_link))
+            self.assertEqual(real_target_dir.resolve(), seen_link[0][0].parent)
+            self.assertEqual(linked_fresh, seen_link[0][1])
+            self.assertEqual(
+                {"created": "via-link"},
+                json.loads((real_target_dir / "fresh.json").read_text(encoding="utf-8")),
+            )
+            self.assertEqual(
+                sorted([real_target_dir / "report.json", real_target_dir / "fresh.json"]),
+                sorted(real_target_dir.iterdir()),
+            )
+
+            # replace_existing=False refuses to follow or overwrite a symlink at destination
+            # (both live and dangling symlinks).
+            target_symlink = linked_parent / "existing-link.json"
+            (real_target_dir / "existing-link.json").symlink_to(protected)
+            with self.assertRaises(FileExistsError):
+                HELPER.write_json(target_symlink, {"via": "symlink-reject"}, replace_existing=False)
+            self.assertEqual(protected_bytes, protected.read_bytes())
+            self.assertTrue((real_target_dir / "existing-link.json").is_symlink())
+
+            dangling_symlink = linked_parent / "dangling-link.json"
+            (real_target_dir / "dangling-link.json").symlink_to(outside_dir / "does-not-exist.json")
+            with self.assertRaises(FileExistsError):
+                HELPER.write_json(dangling_symlink, {"via": "dangling-reject"}, replace_existing=False)
+            self.assertTrue((real_target_dir / "dangling-link.json").is_symlink())
+            self.assertFalse((outside_dir / "does-not-exist.json").exists())
+
+            # replace_existing=True replaces a symlink at destination without modifying its target.
+            HELPER.write_json(target_symlink, {"via": "replace-symlink"})
+            self.assertEqual(protected_bytes, protected.read_bytes())
+            self.assertFalse((real_target_dir / "existing-link.json").is_symlink())
+            self.assertEqual(
+                {"via": "replace-symlink"},
+                json.loads((real_target_dir / "existing-link.json").read_text(encoding="utf-8")),
+            )
+            self.assertEqual(
+                sorted([
+                    real_target_dir / "dangling-link.json",
+                    real_target_dir / "existing-link.json",
+                    real_target_dir / "fresh.json",
+                    real_target_dir / "report.json",
+                ]),
+                sorted(real_target_dir.iterdir()),
+            )
 
 
 class BuildsExecutionInventoryExclusionTests(unittest.TestCase):

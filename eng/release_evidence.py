@@ -17,6 +17,8 @@ import os
 import pathlib
 import re
 import secrets
+import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -64,7 +66,8 @@ from typing import Any, NamedTuple
 # 4.5.5: size SBOM evidence caps from measured CycloneDX output and scan top-level sbom.json (DW-1561).
 # 4.5.6: expand RELEASE_DEFINITION_FILES to cover transitive release-pipeline inputs and add allowlist drift auditing (DW-1461).
 # 4.5.7: retry transient permission and Windows sharing-violation errors in write_json os.replace (DW-1488).
-__version__ = "4.5.7"
+# 4.5.8: handle cross-volume os.replace failures via destination-volume staging and bounded single-hop restaging (DW-1533).
+__version__ = "4.5.8"
 
 # CR-12-4-P257 (round-11, blind): assert at module load that `__version__` is a
 # non-empty semver string. Without this guard, an operator typo (`__version__ = ""`)
@@ -539,6 +542,7 @@ def read_json(path: str | pathlib.Path) -> Any:
 
 _REPLACE_MAX_ATTEMPTS = 5
 _REPLACE_BASE_DELAY_SECONDS = 0.05
+_WINDOWS_CROSS_DEVICE_WINERROR = 17  # ERROR_NOT_SAME_DEVICE
 _WINDOWS_TRANSIENT_REPLACE_WINERRORS = frozenset({
     5,   # ERROR_ACCESS_DENIED
     32,  # ERROR_SHARING_VIOLATION
@@ -573,6 +577,59 @@ def _is_transient_replace_error(exc: OSError) -> bool:
     return exc.errno == errno.EACCES
 
 
+def _is_cross_device_replace_error(exc: OSError) -> bool:
+    """Return True only for cross-volume/cross-device errors on os.replace (EXDEV / winerror 17)."""
+    winerror = getattr(exc, "winerror", None)
+    if isinstance(winerror, int) and not isinstance(winerror, bool):
+        return winerror == _WINDOWS_CROSS_DEVICE_WINERROR
+    exdev = getattr(errno, "EXDEV", None)
+    return (
+        exdev is not None
+        and isinstance(exc.errno, int)
+        and not isinstance(exc.errno, bool)
+        and exc.errno == exdev
+    )
+
+
+def _replace_across_devices(
+    source: pathlib.Path,
+    destination: pathlib.Path,
+    *,
+    original_error: OSError,
+    max_attempts: int,
+    base_delay_seconds: float,
+    sleep: Callable[[float], Any],
+) -> None:
+    """Restage a regular file onto destination's resolved parent directory for a bounded single-hop replace."""
+    source_dir = source.parent.resolve()
+    destination_dir = destination.parent.resolve()
+    if source_dir == destination_dir:
+        raise original_error
+    if not stat.S_ISREG(source.lstat().st_mode):
+        raise original_error
+    restaged = destination_dir / f".release-evidence-{secrets.token_hex(16)}.tmp"
+    replaced = False
+    try:
+        with source.open("rb") as src_stream:
+            with restaged.open("xb") as dst_stream:
+                shutil.copyfileobj(src_stream, dst_stream)
+                dst_stream.flush()
+                os.fsync(dst_stream.fileno())
+        _replace_file_with_retry(
+            restaged,
+            destination,
+            max_attempts=max_attempts,
+            base_delay_seconds=base_delay_seconds,
+            sleep=sleep,
+            allow_cross_device_fallback=False,
+        )
+        replaced = True
+    finally:
+        restaged.unlink(missing_ok=True)
+        if replaced:
+            source.unlink(missing_ok=True)
+
+
 def _replace_file_with_retry(
     source: pathlib.Path,
     destination: pathlib.Path,
@@ -580,8 +637,10 @@ def _replace_file_with_retry(
     max_attempts: int = _REPLACE_MAX_ATTEMPTS,
     base_delay_seconds: float = _REPLACE_BASE_DELAY_SECONDS,
     sleep: Callable[[float], Any] | None = None,
+    allow_cross_device_fallback: bool = True,
 ) -> None:
-    """Atomically replace ``destination`` with ``source``, retrying transient access/sharing errors."""
+    """Atomically replace ``destination`` with ``source``, retrying transient access/sharing errors
+    and performing at most one destination-volume restage on cross-device errors."""
     if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
         raise ValueError(f"max_attempts must be an integer >= 1 (got {max_attempts!r})")
     if (
@@ -593,15 +652,31 @@ def _replace_file_with_retry(
         raise ValueError(
             f"base_delay_seconds must be a finite number >= 0 (got {base_delay_seconds!r})"
         )
+    if not isinstance(allow_cross_device_fallback, bool):
+        raise ValueError(
+            f"allow_cross_device_fallback must be a bool (got {allow_cross_device_fallback!r})"
+        )
     sleep_fn = time.sleep if sleep is None else sleep
     if not callable(sleep_fn):
         raise ValueError("sleep must be callable")
+    source_path = pathlib.Path(source)
+    destination_path = pathlib.Path(destination)
     delay = float(base_delay_seconds)
     for attempt in range(max_attempts):
         try:
-            os.replace(source, destination)
+            os.replace(source_path, destination_path)
             return
         except OSError as exc:
+            if allow_cross_device_fallback and _is_cross_device_replace_error(exc):
+                _replace_across_devices(
+                    source_path,
+                    destination_path,
+                    original_error=exc,
+                    max_attempts=max_attempts,
+                    base_delay_seconds=base_delay_seconds,
+                    sleep=sleep_fn,
+                )
+                return
             if attempt + 1 >= max_attempts or not _is_transient_replace_error(exc):
                 raise
             sleep_fn(delay)
@@ -614,7 +689,8 @@ def write_json(path: str | pathlib.Path, payload: Any, *, replace_existing: bool
     """Stage a complete report and publish it atomically on the destination filesystem."""
     output = pathlib.Path(path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    staged_report = output.parent / f".release-evidence-{secrets.token_hex(16)}.tmp"
+    staging_dir = output.parent.resolve()
+    staged_report = staging_dir / f".release-evidence-{secrets.token_hex(16)}.tmp"
     stream = staged_report.open("x", encoding="utf-8")
     try:
         with stream:

@@ -5739,7 +5739,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run.md (2026-05-19, round 9)"), 2026-08-27
 location: eng/release_evidence.py:276
 reason: **CR-12-4-Def74 — `os.replace` cross-volume failure on Windows agents:** Edge Case Hunter EC-9 — CI is Linux per Def45. Pick up if Windows runner support is added. Owner: release-evidence maintainer. Evidence: `eng/release_evidence.py:276`.
-status: open
+status: done 2026-12-12
+resolution: Hardened `write_json` and `_replace_file_with_retry` in `eng/release_evidence.py` against cross-volume `errno.EXDEV` and Windows `ERROR_NOT_SAME_DEVICE` (`winerror == 17`) failures by staging `write_json` temp files in `output.parent.resolve()` while keeping `output` as the exact target path (for both `replace_existing=True` and `replace_existing=False` `os.link`) and adding pure-stdlib `_is_cross_device_replace_error` and `_replace_across_devices` for a bounded single-hop destination-volume restage (`shutil.copyfileobj` + `flush()` + `os.fsync()`, inheriting DW-1488's transient access/sharing retry backoff, refusing non-regular/symlink sources, and failing closed without recursion or destination corruption on same-parent/bind-mount `EXDEV`); bumped `eng/release_evidence.py` `__version__` to `4.5.8` and added 5 unit test methods plus parameter-validation subtests in `tests/eng/test_release_evidence_v2.py` (`134/134` in `test_release_evidence_v2.py`, `351/351` across all 9 release-governance suites).
 
 ### DW-1534: Archived
 
