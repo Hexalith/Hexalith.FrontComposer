@@ -26,7 +26,7 @@ Create one dated log per release branch or package-promotion candidate. Do not r
 
 Use the per-status matrix to determine which additional fields are required for each row. The full matrix lives in [`manual-log-template.md`](./manual-log-template.md). Summary:
 
-- `completed` requires Evidence id (`evidence_id`); Date; Tester; the template’s `environment` mapping (OS, browser and version, AT and version, with both AT values set to `null` only for real-device checks without AT); Specimen route or flow; UX baseline or responsive tier; Result (Pass / Fail); Issue links (when Result=Fail); Approval reference; Sanitization status; Evidence attachment paths or links. The tester for a manual AT or device `completed` row must be a human; AI-agent identifiers are valid as `Prepared by` on a pack but never as the tester of a manual `completed` row.
+- `completed` requires Evidence id (`evidence_id`); Date; Tester; the template’s `environment` mapping (OS, browser and version, AT and version, with both AT values set to `null` only for real-device checks without AT); Specimen route or flow; UX baseline or responsive tier; Result (Pass / Fail); Issue links (when Result=Fail); Approval reference; Sanitization status; Evidence attachment paths or links (must satisfy the [trusted evidence reference and link-rot rules](#trusted-evidence-references-and-link-rot-verification)). The tester for a manual AT or device `completed` row must be a human; AI-agent identifiers are valid as `Prepared by` on a pack but never as the tester of a manual `completed` row.
 - `not performed` requires Owner; Release impact; Reason; Next action; Reopen event or revalidation trigger.
 - `blocked` requires Owner; Release impact; Blocker ref; Decision needed; Reopen event or revalidation trigger.
 - `accepted v1 constraint` requires Owner; Release impact; Downstream consumer impact; Adopter communication need; Evidence reference; Expiry or revalidation trigger; Reopen event; Approval references for the four canonical roles (Product, Quality/Test, Accessibility/Stakeholder, Release Owner).
@@ -73,9 +73,76 @@ Run the local YAML schema check from the repository root before reviewing a new 
 node eng/validate-accessibility-evidence-pack.mjs docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md
 ```
 
-The command checks the single fenced YAML block under `## Machine-Readable Classification` and exits nonzero for invalid YAML, duplicate or non-string keys, fields that do not match the classification schema, mismatches between the YAML classification, blockers, sign-offs, and sanitization status, or signed stakeholder entries whose `scope` or `evidence_ref` embeds a 40-character commit SHA that contradicts `release_candidate.commit`.
+The command checks the single fenced YAML block under `## Machine-Readable Classification` and exits nonzero for invalid YAML, duplicate or non-string keys, fields that do not match the classification schema, mismatches between the YAML classification, blockers, sign-offs, and sanitization status, signed stakeholder entries whose `scope` or `evidence_ref` embeds a 40-character commit SHA that contradicts `release_candidate.commit`, or evidence references in `stakeholder_sign_offs.*.evidence_ref` or `## Evidence Manifest` that violate the trusted-origin, immutability, or repository-relative path rules below.
 
-In `## Final Release Classification`, include exactly one standalone paragraph in the form ``Final classification: `blocked` ``. Use the actual status from `final_classification`. The command compares that declaration to the YAML. It does not interpret other prose or tables, confirm that evidence references are valid, or authorize a release.
+In `## Final Release Classification`, include exactly one standalone paragraph in the form ``Final classification: `blocked` ``. Use the actual status from `final_classification`. The command compares that declaration to the YAML and enforces trusted-reference syntax on `stakeholder_sign_offs.*.evidence_ref` and `## Evidence Manifest`. Pass `--check-links` (and `--check-remote-links` when probing external GitHub URLs at a release gate) to detect missing files or rotted external URLs. The validator does not interpret other prose tables or authorize a release.
+
+### Trusted evidence references and link-rot verification
+
+Every evidence attachment path, stakeholder `evidence_ref`, and `## Evidence Manifest` reference must be either a **normalized repository-relative path** or a **trusted immutable external GitHub URL** under `https://github.com/Hexalith/Hexalith.FrontComposer/`. Unverified third-party links and mutable URLs are rejected fail-closed.
+
+#### Trusted external origins and immutability rules
+
+External evidence links must satisfy all of the following rules:
+
+- **HTTPS and strict host/repository allowlist:** Must use `https://` on `github.com` targeting `Hexalith/Hexalith.FrontComposer` only (`https://github.com/Hexalith/Hexalith.FrontComposer/...`). Insecure `http://`, local `file://`, `ftp://`, `javascript:`, `data:`, protocol-relative `//`, other GitHub repositories, third-party file hosts, pastebins, personal drives, and URL shorteners are forbidden.
+- **No credentials, explicit ports, query strings, or malformed encoding:** Must not contain embedded credentials or userinfo (`user:pass@` or `@` in authority), explicit ports (`:443`, `:8443`), backslashes (`\`), whitespace or control characters, trailing slashes, duplicate slashes (`//`), dot-segment or percent-encoded traversal (`.`, `..`, `%2e%2e`, `%2f`, `%5c`), or query parameters (`?token=...`, `?sig=...`, etc., which risk secret leaks and non-canonical references). Optional safe anchors matching `#[A-Za-z0-9._-]+` (for example `#issuecomment-123456`, `#pullrequestreview-123456`, or `#L10-L20`) are allowed.
+- **Canonical immutable path shapes only:** Only the following paths under `https://github.com/Hexalith/Hexalith.FrontComposer/` are permitted:
+  - `/actions/runs/<id>` (and optionally `/attempts/<n>`, `/jobs/<n>`, or `/artifacts/<n>`, with positive integer IDs)
+  - `/releases/tag/<tag>` (never mutable `/releases/latest`)
+  - `/commit/<40-hex-sha>` (non-zero 40-character hexadecimal commit SHA)
+  - `/blob/<40-hex-sha>/<repo-file-path>` (non-zero 40-character hexadecimal commit SHA; mutable branch or tag URLs such as `/blob/main/...` or `/tree/main/...` are rejected)
+  - `/pull/<n>` (and optionally `/commits/<40-hex-sha>`)
+  - `/issues/<n>`
+  - `/discussions/<n>`
+
+#### Repository-relative path rules
+
+Internal evidence references must be normalized POSIX repository-relative file paths:
+
+- Use forward slashes (`/`) only; no leading `/` (no absolute paths), no trailing `/` (no bare directory references), no backslashes (`\`), no `file://` URIs, no Windows drive letters (`C:\...`, `C:/...`), no colons (`:`), no whitespace or control characters, no query strings (`?...`), and no `.`, `..`, empty (`//`), or percent-encoded traversal segments.
+- Optional safe anchors (`#[A-Za-z0-9._-]+`) are permitted and stripped before checking file existence on disk.
+- When link-rot checking is active (`--check-links`), every referenced repository-relative path must resolve to an existing regular file inside the repository root without escaping the root through symlinks.
+
+#### Link-rot detection and release-gate verification procedure
+
+Run automated link-rot checks before promoting a release candidate or refreshing an evidence pack:
+
+```bash
+# 1. Always-on policy + local repository-relative file existence check (deterministic, offline-safe)
+node eng/validate-accessibility-evidence-pack.mjs \
+  --check-links \
+  docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md
+
+# 2. Optional custom repository root for out-of-tree or worktree verification
+node eng/validate-accessibility-evidence-pack.mjs \
+  --check-links \
+  --repo-root . \
+  docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md
+
+# 3. Release/revalidation gate: verify both repo-relative files and live HTTP reachability of trusted external GitHub URLs
+GITHUB_TOKEN="$GITHUB_TOKEN" node eng/validate-accessibility-evidence-pack.mjs \
+  --check-links \
+  --check-remote-links \
+  docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md
+```
+
+Supported link-rot options:
+
+- `--check-links`: verifies that every repository-relative path referenced in `stakeholder_sign_offs.*.evidence_ref` (when `signed`) and `## Evidence Manifest` exists as a regular file inside the repository root (without symlink escape).
+- `--repo-root <dir>`: overrides the repository root directory used by `--check-links` (requires `--check-links`; defaults to the repository root).
+- `--check-remote-links`: after validating trusted-origin and immutability rules, probes each unique external `https://github.com/Hexalith/Hexalith.FrontComposer/...` URL with HTTP `HEAD` (falling back to `GET` on HTTP `405`/`501`), sending `Authorization: Bearer $GITHUB_TOKEN` (or `GH_TOKEN`) when set. Fails closed on HTTP `404`/`410` (rotted or retired artifact), `401`/`403` (missing authentication), `5xx`, timeouts, or any redirect that leaves `https://github.com/Hexalith/Hexalith.FrontComposer/`.
+
+When investigating a flagged external URL or running a manual release-gate audit without Node, confirm immutability and reachability via GitHub CLI or `curl`:
+
+```bash
+gh run view <run-id> --repo Hexalith/Hexalith.FrontComposer
+gh release view <tag> --repo Hexalith/Hexalith.FrontComposer
+gh pr view <number> --repo Hexalith/Hexalith.FrontComposer
+curl -fsSI "https://github.com/Hexalith/Hexalith.FrontComposer/commit/<40-hex-sha>"
+```
+
+**Link-rot remediation rule:** If an external GitHub artifact is retired or deleted (HTTP `404`/`410`), or a repository-relative evidence file is moved or removed, the affected gate cannot remain `completed` or `signed`. Either commit a sanitized replacement artifact in the repository and update the manifest, record a revalidated immutable trusted GitHub reference, or reclassify the pack to `blocked` until replacement evidence is captured.
 
 ### Automated staleness enforcement
 

@@ -1,15 +1,21 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CORE_SCHEMA, load, types } from 'js-yaml';
 import { marked } from 'marked';
 
+export const defaultRepoRoot = fileURLToPath(new URL('..', import.meta.url));
 export const defaultPackPath = fileURLToPath(
     new URL('../docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md', import.meta.url),
 );
+export const trustedGitHubHost = 'github.com';
+export const trustedGitHubOwner = 'Hexalith';
+export const trustedGitHubRepo = 'Hexalith.FrontComposer';
 
 const classificationHeading = 'Machine-Readable Classification';
 const finalClassificationHeading = 'Final Release Classification';
+const evidenceManifestHeading = 'Evidence Manifest';
 // Recognize unquoted dates as a different type, but do not enable YAML merge keys.
 const packSchema = CORE_SCHEMA.extend({ implicit: [types.timestamp] });
 const classifications = ['ready', 'blocked', 'ready-with-accepted-constraints'];
@@ -18,6 +24,15 @@ const msPerDay = 86_400_000;
 const maxNegativeTimezoneOffsetMs = 12 * 60 * 60 * 1000;
 const embeddedCommitPattern = /(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])/giu;
 const isoTimestampPattern = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/u;
+const positiveNumericIdPattern = /^[1-9]\d*$/u;
+const safeReleaseTagPattern = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/u;
+const safeFragmentPattern = /^#[A-Za-z0-9._-]+$/u;
+const controlOrWhitespacePattern = /[\s\u0000-\u001F\u007F]/u;
+const windowsDrivePathPattern = /^[A-Za-z]:/u;
+const uriSchemePattern = /^([A-Za-z][A-Za-z0-9+.-]*):/u;
+const rawUrlInProsePattern = /(?:https?|ftp|file|javascript|data|mailto|ssh):[^\s`<>)\]"']+/giu;
+const hasRawUrlSchemePattern = /(?:https?|ftp|file|javascript|data|mailto|ssh):/iu;
+const manifestRefHeaderPattern = /^(?:path|evidence\s+path|evidence\s+ref|path\s+or\s+(?:immutable\s+)?ref|artifact\s+(?:path|link|ref))$/iu;
 const supportedOptionKeys = new Set([
     'expectedCommit',
     'checkHead',
@@ -27,6 +42,9 @@ const supportedOptionKeys = new Set([
     'expectedCommitDate',
     'maxAgeDays',
     'now',
+    'checkLinks',
+    'repoRoot',
+    'checkRemoteLinks',
 ]);
 const roles = {
     'STAKEHOLDER-PRODUCT': 'Product',
@@ -45,16 +63,246 @@ const usageText = [
     '  --expected-commit-date <YYYY-MM-DD>   Require signed stakeholder sign-offs on or after this calendar date.',
     '  --max-age-days <positive-int>         Require signed stakeholder sign-offs within this many days of --now (or today UTC).',
     '  --now <YYYY-MM-DD|ISO-8601-with-tz>   Reference date/timestamp for --max-age-days.',
+    '  --check-links                         Verify all referenced repository-relative evidence files exist on disk.',
+    '  --repo-root <dir>                     Repository root directory for --check-links (defaults to repository root).',
+    '  --check-remote-links                  Probe trusted external HTTPS evidence URLs for HTTP link rot (uses GITHUB_TOKEN if set).',
     '  -h, --help                            Show this usage message.',
 ].join('\n');
 
 export class CliUsageError extends Error {}
 
+function isNonZeroCommitSha(value) {
+    return typeof value === 'string' && /^[0-9a-f]{40}$/iu.test(value) && /[1-9a-f]/iu.test(value);
+}
+
 function normalizeCommitSha(value, label, ErrorType = Error) {
-    if (typeof value !== 'string' || !/^[0-9a-f]{40}$/iu.test(value) || !/[1-9a-f]/iu.test(value)) {
+    if (!isNonZeroCommitSha(value)) {
         throw new ErrorType(`${label} must be a 40-character non-zero hexadecimal commit SHA`);
     }
     return value.toLowerCase();
+}
+
+function validateSafeFragment(fragment, label) {
+    if (!safeFragmentPattern.test(fragment)) {
+        throw new Error(`${label} has invalid fragment "${fragment}" (only #[A-Za-z0-9._-]+ anchors are allowed)`);
+    }
+}
+
+function validatePathSegments(segments, label, allowPercentEncoding = true) {
+    if (segments.length === 0) {
+        throw new Error(`${label} must contain at least one path segment`);
+    }
+    for (const segment of segments) {
+        if (!segment || segment === '.' || segment === '..') {
+            throw new Error(`${label} must not contain empty segments or "." / ".." traversal`);
+        }
+        if (segment.includes('%')) {
+            if (!allowPercentEncoding) {
+                throw new Error(`${label} must not contain percent-encoded characters in canonical path segment "${segment}"`);
+            }
+            let current = segment;
+            for (let pass = 0; pass < 2; pass++) {
+                if (/%[^0-9a-f]|%.?$/iu.test(current)) {
+                    throw new Error(`${label} contains malformed percent-encoding in segment "${segment}"`);
+                }
+                let decoded;
+                try {
+                    decoded = decodeURIComponent(current);
+                } catch {
+                    throw new Error(`${label} contains malformed percent-encoding in segment "${segment}"`);
+                }
+                if (decoded === '.' || decoded === '..'
+                    || decoded.includes('/') || decoded.includes('\\')
+                    || /[\u0000-\u001F\u007F]/u.test(decoded)) {
+                    throw new Error(`${label} must not contain encoded traversal, path separators, or control characters in segment "${segment}"`);
+                }
+                if (decoded === current) break;
+                if (pass > 0 || decoded.includes('%')) {
+                    throw new Error(`${label} must not contain nested percent-encoding in segment "${segment}"`);
+                }
+                current = decoded;
+            }
+        }
+    }
+}
+
+function validateTrustedExternalUrl(value, label) {
+    if (!/^https:\/\/[^/?#]/iu.test(value)) {
+        throw new Error(`${label} must be a well-formed https:// URL`);
+    }
+    const withoutScheme = value.slice('https://'.length);
+    const authorityEndMatch = /[/?#]/u.exec(withoutScheme);
+    const authorityEnd = authorityEndMatch ? authorityEndMatch.index : withoutScheme.length;
+    const rawAuthority = withoutScheme.slice(0, authorityEnd);
+    const remainder = withoutScheme.slice(authorityEnd);
+
+    if (rawAuthority.includes('@')) {
+        throw new Error(`${label} must not contain embedded credentials or userinfo`);
+    }
+    if (rawAuthority.includes(':')) {
+        throw new Error(`${label} must not specify an explicit port`);
+    }
+
+    let parsed;
+    try {
+        parsed = new URL(value);
+    } catch {
+        throw new Error(`${label} is not a valid URL`);
+    }
+    if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '' || parsed.port !== '') {
+        throw new Error(`${label} must be an https:// URL without credentials or explicit ports`);
+    }
+    const normalizedAuthority = rawAuthority.toLowerCase();
+    if (parsed.hostname !== trustedGitHubHost || normalizedAuthority !== trustedGitHubHost) {
+        throw new Error(
+            `${label} uses untrusted host "${rawAuthority}" (only https://${trustedGitHubHost}/${trustedGitHubOwner}/${trustedGitHubRepo}/ is allowed)`,
+        );
+    }
+
+    if (remainder.includes('?') || parsed.search !== '') {
+        throw new Error(`${label} must not contain query parameters (prevents token leaks and non-canonical links)`);
+    }
+
+    const hashIndex = remainder.indexOf('#');
+    const rawPath = hashIndex >= 0 ? remainder.slice(0, hashIndex) : remainder;
+    const rawFragment = hashIndex >= 0 ? remainder.slice(hashIndex) : '';
+    if (rawFragment) {
+        validateSafeFragment(rawFragment, label);
+    }
+
+    if (!rawPath.startsWith('/') || rawPath.length <= 1) {
+        throw new Error(`${label} must reference a canonical immutable path under https://${trustedGitHubHost}/${trustedGitHubOwner}/${trustedGitHubRepo}/`);
+    }
+    if (rawPath.endsWith('/')) {
+        throw new Error(`${label} must not end with a trailing slash`);
+    }
+
+    const segments = rawPath.slice(1).split('/');
+    validatePathSegments(segments, label, true);
+
+    if (segments.length < 3
+        || segments[0].toLowerCase() !== trustedGitHubOwner.toLowerCase()
+        || segments[1].toLowerCase() !== trustedGitHubRepo.toLowerCase()) {
+        const repoLabel = segments.length >= 2 ? `${segments[0]}/${segments[1]}` : rawPath;
+        throw new Error(
+            `${label} must reference repository https://${trustedGitHubHost}/${trustedGitHubOwner}/${trustedGitHubRepo}/ (untrusted repository "${repoLabel}")`,
+        );
+    }
+
+    const rest = segments.slice(2);
+    const kind = rest[0];
+    let validShape = false;
+
+    if (kind === 'actions' && rest[1] === 'runs') {
+        if (rest.length === 3 && positiveNumericIdPattern.test(rest[2])) {
+            validShape = true;
+        } else if (rest.length === 5
+            && positiveNumericIdPattern.test(rest[2])
+            && ['attempts', 'jobs', 'artifacts'].includes(rest[3])
+            && positiveNumericIdPattern.test(rest[4])) {
+            validShape = true;
+        }
+    } else if (kind === 'releases' && rest[1] === 'tag') {
+        if (rest.length === 3 && safeReleaseTagPattern.test(rest[2]) && !rest[2].includes('%')) {
+            validShape = true;
+        }
+    } else if (kind === 'commit') {
+        if (rest.length === 2 && isNonZeroCommitSha(rest[1])) {
+            validShape = true;
+        } else {
+            throw new Error(`${label} uses an invalid commit SHA "${rest[1] ?? ''}" in /commit/ URL (pin a 40-character non-zero hexadecimal SHA)`);
+        }
+    } else if (kind === 'blob') {
+        if (rest.length < 3) {
+            throw new Error(`${label} must include both a 40-character commit SHA and file path in /blob/ URL`);
+        }
+        if (!isNonZeroCommitSha(rest[1])) {
+            throw new Error(`${label} uses a mutable or invalid ref "${rest[1]}" in /blob/ URL (pin a 40-character non-zero hexadecimal commit SHA)`);
+        }
+        validShape = true;
+    } else if (kind === 'tree') {
+        throw new Error(`${label} uses a mutable /tree/ URL (use /commit/<40-hex-sha> or /blob/<40-hex-sha>/<path>)`);
+    } else if (kind === 'pull') {
+        if (rest.length === 2 && positiveNumericIdPattern.test(rest[1])) {
+            validShape = true;
+        } else if (rest.length === 4 && positiveNumericIdPattern.test(rest[1]) && rest[2] === 'commits' && isNonZeroCommitSha(rest[3])) {
+            validShape = true;
+        }
+    } else if (kind === 'issues' || kind === 'discussions') {
+        if (rest.length === 2 && positiveNumericIdPattern.test(rest[1])) {
+            validShape = true;
+        }
+    }
+
+    if (!validShape) {
+        throw new Error(
+            `${label} must use an immutable canonical GitHub path (/actions/runs/<id>, /releases/tag/<tag>, /commit/<40-hex>, /blob/<40-hex>/<path>, /pull/<n>, /issues/<n>, or /discussions/<n>)`,
+        );
+    }
+
+    const fetchUrl = `https://${trustedGitHubHost}${rawPath}`;
+    return { kind: 'external-url', raw: value, fetchUrl, normalizedUrl: `${fetchUrl}${rawFragment}` };
+}
+
+/** Validates a single accessibility evidence reference against trusted external origin and safe repo-relative path rules. */
+export function validateEvidenceReference(value, label = 'evidence_ref') {
+    if (typeof value !== 'string' || !value.trim()) {
+        throw new Error(`${label} must be a non-empty string`);
+    }
+    if (controlOrWhitespacePattern.test(value)) {
+        throw new Error(`${label} must not contain whitespace or control characters`);
+    }
+    if (value.includes('\\')) {
+        throw new Error(`${label} must not contain backslashes`);
+    }
+    if (value.startsWith('//')) {
+        throw new Error(`${label} must not be a protocol-relative URL or absolute path`);
+    }
+    if (value.startsWith('/')) {
+        throw new Error(`${label} must be a normalized repository-relative path, not an absolute path`);
+    }
+
+    const schemeMatch = uriSchemePattern.exec(value);
+    if (schemeMatch) {
+        const scheme = schemeMatch[1].toLowerCase();
+        if (scheme === 'https') {
+            return validateTrustedExternalUrl(value, label);
+        }
+        if (scheme === 'http') {
+            throw new Error(`${label} must use HTTPS (insecure http:// URLs are not allowed)`);
+        }
+        if (scheme === 'file') {
+            throw new Error(`${label} must not use local file:// URIs`);
+        }
+        if (windowsDrivePathPattern.test(value) && scheme.length === 1) {
+            throw new Error(`${label} must be a normalized repository-relative path, not a local Windows path`);
+        }
+        throw new Error(`${label} uses unsupported URI scheme "${scheme}:" (only trusted https:// URLs or repository-relative paths are allowed)`);
+    }
+
+    if (value.includes(':')) {
+        throw new Error(`${label} must not contain ":" in a repository-relative path`);
+    }
+    if (value.includes('?')) {
+        throw new Error(`${label} must not contain query parameters`);
+    }
+
+    const hashIndex = value.indexOf('#');
+    const rawPath = hashIndex >= 0 ? value.slice(0, hashIndex) : value;
+    const rawFragment = hashIndex >= 0 ? value.slice(hashIndex) : '';
+    if (rawFragment) {
+        validateSafeFragment(rawFragment, label);
+    }
+    if (!rawPath) {
+        throw new Error(`${label} must include a repository-relative file path`);
+    }
+    if (rawPath.endsWith('/')) {
+        throw new Error(`${label} must reference a file path, not a directory (trailing "/" is not allowed)`);
+    }
+
+    const segments = rawPath.split('/');
+    validatePathSegments(segments, label, true);
+    return { kind: 'repo-path', raw: value, relativePath: rawPath };
 }
 
 function parseCalendarDate(value, label, ErrorType = Error) {
@@ -206,6 +454,24 @@ function normalizeValidationOptions(options) {
     if (options.now !== undefined) {
         normalized.now = parseReferenceDate(options.now, '--now');
     }
+    if (options.checkLinks !== undefined) {
+        if (typeof options.checkLinks !== 'boolean') {
+            throw new Error('checkLinks option must be a boolean');
+        }
+        normalized.checkLinks = options.checkLinks;
+    }
+    if (options.repoRoot !== undefined) {
+        if (typeof options.repoRoot !== 'string' || !options.repoRoot.trim()) {
+            throw new Error('--repo-root must be a non-empty string');
+        }
+        normalized.repoRoot = options.repoRoot;
+    }
+    if (options.checkRemoteLinks !== undefined) {
+        if (typeof options.checkRemoteLinks !== 'boolean') {
+            throw new Error('checkRemoteLinks option must be a boolean');
+        }
+        normalized.checkRemoteLinks = options.checkRemoteLinks;
+    }
 
     if (normalized.expectedCommit !== undefined && normalized.checkHead) {
         throw new Error('--expected-commit and --check-head are mutually exclusive');
@@ -215,6 +481,9 @@ function normalizeValidationOptions(options) {
     }
     if (normalized.now !== undefined && normalized.maxAgeDays === undefined) {
         throw new Error('--now requires --max-age-days');
+    }
+    if (normalized.repoRoot !== undefined && !normalized.checkLinks) {
+        throw new Error('--repo-root requires --check-links');
     }
     return normalized;
 }
@@ -233,6 +502,7 @@ export function parseCliArgs(argv) {
         '--expected-commit-date',
         '--max-age-days',
         '--now',
+        '--repo-root',
     ]);
 
     const markSeen = (name) => {
@@ -279,6 +549,22 @@ export function parseCliArgs(argv) {
             options.checkHead = true;
             continue;
         }
+        if (name === '--check-links') {
+            if (inlineValue !== undefined) {
+                throw new CliUsageError('--check-links does not accept a value');
+            }
+            markSeen('--check-links');
+            options.checkLinks = true;
+            continue;
+        }
+        if (name === '--check-remote-links') {
+            if (inlineValue !== undefined) {
+                throw new CliUsageError('--check-remote-links does not accept a value');
+            }
+            markSeen('--check-remote-links');
+            options.checkRemoteLinks = true;
+            continue;
+        }
         if (!valueOptions.has(name)) {
             throw new CliUsageError(`unknown option: ${name}`);
         }
@@ -287,7 +573,9 @@ export function parseCliArgs(argv) {
         let value = inlineValue;
         if (value === undefined) {
             const next = argv[index + 1];
-            if (next === undefined || next.startsWith('--') || (name === '--expected-branch-or-tag' && next.startsWith('-'))) {
+            if (next === undefined
+                || next.startsWith('--')
+                || ((name === '--expected-branch-or-tag' || name === '--repo-root') && next.startsWith('-'))) {
                 throw new CliUsageError(`${name} requires a value`);
             }
             value = next;
@@ -310,6 +598,11 @@ export function parseCliArgs(argv) {
         } else if (name === '--now') {
             parseReferenceDate(value, '--now', CliUsageError);
             options.now = value;
+        } else if (name === '--repo-root') {
+            if (!value.trim()) {
+                throw new CliUsageError('--repo-root must be a non-empty string');
+            }
+            options.repoRoot = value;
         }
     }
 
@@ -321,6 +614,9 @@ export function parseCliArgs(argv) {
     }
     if (options.now !== undefined && options.maxAgeDays === undefined) {
         throw new CliUsageError('--now requires --max-age-days');
+    }
+    if (options.repoRoot !== undefined && !options.checkLinks) {
+        throw new CliUsageError('--repo-root requires --check-links');
     }
 
     return { help, path: path ?? defaultPackPath, options };
@@ -540,7 +836,302 @@ function validateStaleness(pack, signedEntries, options) {
     }
 }
 
-/** Validates the YAML summary, final classification declaration, and optional staleness constraints. */
+function collectInlineTokens(tokens, collected) {
+    if (!Array.isArray(tokens)) return;
+    for (const token of tokens) {
+        if (token.type === 'link') {
+            if (typeof token.href === 'string') {
+                collected.links.push(token.href);
+            }
+            continue;
+        }
+        if (token.type === 'codespan') {
+            collected.codespans.push(token.text);
+            continue;
+        }
+        if (token.type === 'html') {
+            if (!token.raw.startsWith('<!--')) {
+                collected.htmlFragments.push(token.raw);
+            }
+            continue;
+        }
+        if (token.type === 'text' || token.type === 'escape') {
+            if (Array.isArray(token.tokens) && token.tokens.length) {
+                collectInlineTokens(token.tokens, collected);
+            } else if (typeof token.text === 'string') {
+                collected.rawTexts.push(token.text);
+            }
+            continue;
+        }
+        if (Array.isArray(token.tokens) && token.tokens.length) {
+            collectInlineTokens(token.tokens, collected);
+        }
+    }
+}
+
+function extractUrlsFromHtml(html) {
+    const urls = [];
+    for (const match of html.matchAll(/\b(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/giu)) {
+        const value = (match[1] ?? match[2] ?? match[3] ?? '').trim();
+        if (value) urls.push(value);
+    }
+    for (const [raw] of html.matchAll(rawUrlInProsePattern)) {
+        const cleaned = raw.replace(/[.,;:]+$/u, '');
+        if (cleaned && !urls.includes(cleaned)) {
+            urls.push(cleaned);
+        }
+    }
+    return urls;
+}
+
+function extractRawUrlsFromText(input) {
+    const urls = [];
+    for (const [raw] of input.matchAll(rawUrlInProsePattern)) {
+        const cleaned = raw.replace(/[.,;:]+$/u, '');
+        if (cleaned) urls.push(cleaned);
+    }
+    return urls;
+}
+
+function validateEvidenceManifest(tokens, evidenceReferences) {
+    const matches = [];
+    for (const [index, token] of tokens.entries()) {
+        if (token.type === 'heading' && token.depth === 2 && token.text === evidenceManifestHeading) {
+            matches.push(index);
+        }
+    }
+    if (matches.length === 0) return;
+    if (matches.length > 1) {
+        throw new Error(`expected at most one ## ${evidenceManifestHeading} section`);
+    }
+
+    const start = matches[0] + 1;
+    const end = tokens.findIndex((token, index) => index >= start && token.type === 'heading' && token.depth <= 2);
+    const section = tokens.slice(start, end === -1 ? tokens.length : end);
+    const tables = section.filter(token => token.type === 'table');
+
+    for (const [tableIndex, table] of tables.entries()) {
+        const refColumns = new Set();
+        for (const [colIndex, headerCell] of table.header.entries()) {
+            const normalizedHeader = headerCell.text.trim().toLowerCase().replace(/\s+/gu, ' ');
+            if (manifestRefHeaderPattern.test(normalizedHeader)) {
+                refColumns.add(colIndex);
+            }
+        }
+        if (refColumns.size === 0) {
+            throw new Error(`Evidence Manifest table #${tableIndex + 1} must include a "Path or immutable ref" column`);
+        }
+
+        for (const [rowIndex, row] of table.rows.entries()) {
+            const artifactId = row[0]?.text?.trim() || `row ${rowIndex + 1}`;
+            for (const [colIndex, cell] of row.entries()) {
+                const headerName = table.header[colIndex]?.text?.trim() || `column ${colIndex + 1}`;
+                const cellLabel = `Evidence Manifest (${artifactId}) ${headerName}`;
+                const collected = { links: [], codespans: [], rawTexts: [], htmlFragments: [] };
+                collectInlineTokens(cell.tokens, collected);
+                const htmlUrls = collected.htmlFragments.flatMap(extractUrlsFromHtml);
+                const rawTextUrls = collected.rawTexts.flatMap(extractRawUrlsFromText);
+
+                if (refColumns.has(colIndex)) {
+                    const candidates = [];
+                    if (collected.links.length > 0 || htmlUrls.length > 0) {
+                        candidates.push(...collected.links, ...htmlUrls, ...rawTextUrls);
+                        for (const code of collected.codespans) {
+                            if (hasRawUrlSchemePattern.test(code) || code.includes('/') || code.includes('\\') || code.includes('..')) {
+                                candidates.push(code);
+                            }
+                        }
+                    } else if (collected.codespans.length > 0) {
+                        candidates.push(...collected.codespans, ...rawTextUrls);
+                    } else {
+                        const plain = cell.text.trim();
+                        if (!plain) {
+                            throw new Error(`${cellLabel} must be a non-empty evidence reference`);
+                        }
+                        candidates.push(plain);
+                    }
+
+                    for (const candidate of candidates) {
+                        const validated = validateEvidenceReference(candidate, cellLabel);
+                        evidenceReferences.push({ label: cellLabel, ...validated });
+                    }
+                } else {
+                    const proseCandidates = [
+                        ...collected.links,
+                        ...htmlUrls,
+                        ...rawTextUrls,
+                        ...collected.codespans.flatMap(extractRawUrlsFromText),
+                    ];
+                    for (const candidate of proseCandidates) {
+                        const validated = validateEvidenceReference(candidate, cellLabel);
+                        evidenceReferences.push({ label: cellLabel, ...validated });
+                    }
+                }
+            }
+        }
+    }
+}
+
+function validateRepoRelativePaths(evidenceReferences, repoRoot) {
+    const resolvedRoot = resolve(repoRoot);
+    let realRoot;
+    try {
+        if (!existsSync(resolvedRoot) || !statSync(resolvedRoot).isDirectory()) {
+            throw new Error(`--repo-root "${repoRoot}" does not exist or is not a directory`);
+        }
+        realRoot = realpathSync(resolvedRoot);
+    } catch (error) {
+        if (error.message.startsWith('--repo-root')) throw error;
+        throw new Error(`--repo-root "${repoRoot}" is not accessible: ${error.message}`);
+    }
+
+    for (const ref of evidenceReferences) {
+        if (ref.kind !== 'repo-path') continue;
+        const candidatePath = resolve(realRoot, ref.relativePath);
+        const rel = relative(realRoot, candidatePath);
+        if (!rel || rel === '..' || rel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) || isAbsolute(rel)) {
+            throw new Error(`link rot check failed: ${ref.label} ("${ref.raw}") resolves outside repository root`);
+        }
+        if (!existsSync(candidatePath)) {
+            throw new Error(`link rot detected: ${ref.label} ("${ref.raw}") does not exist in repository root "${repoRoot}"`);
+        }
+        let realTarget;
+        let stats;
+        try {
+            realTarget = realpathSync(candidatePath);
+            stats = statSync(realTarget);
+        } catch (error) {
+            throw new Error(`link rot detected: ${ref.label} ("${ref.raw}") cannot be inspected: ${error.message}`);
+        }
+        const realRel = relative(realRoot, realTarget);
+        if (!realRel || realRel === '..' || realRel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) || isAbsolute(realRel)) {
+            throw new Error(`link rot check failed: ${ref.label} ("${ref.raw}") symlink resolves outside repository root`);
+        }
+        if (!stats.isFile()) {
+            throw new Error(`link rot detected: ${ref.label} ("${ref.raw}") must reference a regular file, not a directory`);
+        }
+    }
+}
+
+/** Probes validated trusted external HTTPS evidence URLs fail-closed for HTTP link rot. */
+export async function verifyExternalEvidenceLinks(references, options = {}) {
+    if (!Array.isArray(references)) {
+        throw new Error('references must be an array');
+    }
+    const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+    if (typeof fetchImpl !== 'function') {
+        throw new Error('HTTP fetch implementation is unavailable for remote link-rot verification');
+    }
+    const timeoutMs = options.timeoutMs ?? 10_000;
+    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) {
+        throw new Error('timeoutMs must be a positive integer');
+    }
+    const maxRedirects = options.maxRedirects ?? 3;
+    if (!Number.isSafeInteger(maxRedirects) || maxRedirects < 0) {
+        throw new Error('maxRedirects must be a non-negative integer');
+    }
+    const token = options.token ?? (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || undefined);
+
+    const grouped = new Map();
+    for (const item of references) {
+        let label = 'evidence_ref';
+        let validated;
+        if (typeof item === 'string') {
+            validated = validateEvidenceReference(item, label);
+        } else if (item && typeof item === 'object' && typeof item.raw === 'string') {
+            label = typeof item.label === 'string' && item.label.trim() ? item.label : label;
+            validated = validateEvidenceReference(item.raw, label);
+        } else {
+            throw new Error('each reference in verifyExternalEvidenceLinks must be a string or { label, raw } object');
+        }
+        if (validated.kind !== 'external-url') continue;
+        const labels = grouped.get(validated.fetchUrl) ?? [];
+        if (!labels.includes(label)) labels.push(label);
+        grouped.set(validated.fetchUrl, labels);
+    }
+
+    for (const [initialUrl, labels] of grouped.entries()) {
+        const labelText = labels.join(', ');
+        let currentUrl = initialUrl;
+        let response;
+
+        for (let redirectCount = 0; redirectCount <= maxRedirects; redirectCount++) {
+            const headers = {
+                Accept: 'text/html, application/json;q=0.9, */*;q=0.1',
+                'User-Agent': 'Hexalith.FrontComposer-EvidencePackValidator',
+            };
+            if (token && currentUrl.startsWith(`https://${trustedGitHubHost}/`)) {
+                headers.Authorization = `Bearer ${token}`;
+            }
+
+            const probe = async (method) => {
+                try {
+                    return await fetchImpl(currentUrl, {
+                        method,
+                        headers,
+                        redirect: 'manual',
+                        signal: AbortSignal.timeout(timeoutMs),
+                    });
+                } catch (error) {
+                    throw new Error(`link rot verification failed: ${labelText} ("${currentUrl}") request error: ${error.message}`);
+                }
+            };
+
+            response = await probe('HEAD');
+            if (response.status === 405 || response.status === 501) {
+                await response.body?.cancel?.().catch(() => {});
+                response = await probe('GET');
+            }
+
+            if (response.status >= 300 && response.status < 400) {
+                const location = response.headers?.get?.('location');
+                await response.body?.cancel?.().catch(() => {});
+                if (!location) {
+                    throw new Error(`link rot verification failed: ${labelText} ("${currentUrl}") returned HTTP ${response.status} without Location header`);
+                }
+                if (redirectCount === maxRedirects) {
+                    throw new Error(`link rot verification failed: ${labelText} ("${initialUrl}") exceeded ${maxRedirects} redirects`);
+                }
+                let nextUrl;
+                try {
+                    nextUrl = new URL(location, currentUrl).toString();
+                } catch {
+                    throw new Error(`link rot verification failed: ${labelText} ("${currentUrl}") returned invalid redirect Location "${location}"`);
+                }
+                let validatedRedirect;
+                try {
+                    validatedRedirect = validateTrustedExternalUrl(nextUrl, `${labelText} redirect target`);
+                } catch (error) {
+                    const authHint = /^https:\/\/github\.com\/login(?:[/?#]|$)/iu.test(nextUrl)
+                        ? ' (set GITHUB_TOKEN if repository authentication is required)'
+                        : '';
+                    throw new Error(
+                        `link rot verification failed: ${labelText} ("${currentUrl}") redirected to untrusted or non-canonical URL "${nextUrl}": ${error.message}${authHint}`,
+                    );
+                }
+                currentUrl = validatedRedirect.fetchUrl;
+                continue;
+            }
+            break;
+        }
+
+        await response.body?.cancel?.().catch(() => {});
+        if (response.status >= 200 && response.status < 300) {
+            continue;
+        }
+        if (response.status === 404 || response.status === 410) {
+            throw new Error(`link rot detected: ${labelText} ("${currentUrl}") returned HTTP ${response.status}`);
+        }
+        if (response.status === 401 || response.status === 403) {
+            throw new Error(
+                `link rot verification blocked: ${labelText} ("${currentUrl}") returned HTTP ${response.status} (set GITHUB_TOKEN if repository authentication is required)`,
+            );
+        }
+        throw new Error(`link rot verification failed: ${labelText} ("${currentUrl}") returned unexpected HTTP ${response.status}`);
+    }
+}
+
+/** Validates the YAML summary, final classification declaration, trusted evidence references, and optional staleness/link-rot constraints. */
 export function validateEvidencePack(markdown, options = undefined) {
     const normalizedOptions = normalizeValidationOptions(options);
     const tokens = marked.lexer(markdown);
@@ -581,6 +1172,7 @@ export function validateEvidencePack(markdown, options = undefined) {
     mapping(pack.stakeholder_sign_offs, 'stakeholder_sign_offs', Object.keys(roles));
     const signedRefs = [];
     const signedEntries = [];
+    const evidenceReferences = [];
     for (const [gate, role] of Object.entries(roles)) {
         const signOff = pack.stakeholder_sign_offs[gate];
         const path = `stakeholder_sign_offs.${gate}`;
@@ -596,6 +1188,8 @@ export function validateEvidencePack(markdown, options = undefined) {
             if (!isCommit) throw new Error(`${path} requires an immutable release_candidate.commit when signed`);
             const parsedDate = parseCalendarDate(signOff.date, `${path}.date`);
             text(signOff.evidence_ref, `${path}.evidence_ref`);
+            const validatedRef = validateEvidenceReference(signOff.evidence_ref, `${path}.evidence_ref`);
+            evidenceReferences.push({ label: `${path}.evidence_ref`, ...validatedRef });
             for (const field of ['scope', 'evidence_ref']) {
                 for (const [embedded] of signOff[field].matchAll(embeddedCommitPattern)) {
                     const normalized = embedded.toLowerCase();
@@ -626,7 +1220,12 @@ export function validateEvidencePack(markdown, options = undefined) {
         throw new Error('non-blocked classification requires sanitization_status to be passed');
     }
     validateProseFinalClassification(tokens, pack.final_classification);
+    validateEvidenceManifest(tokens, evidenceReferences);
     validateStaleness(pack, signedEntries, normalizedOptions);
+    if (normalizedOptions.checkLinks) {
+        validateRepoRelativePaths(evidenceReferences, normalizedOptions.repoRoot ?? defaultRepoRoot);
+    }
+    return { evidenceReferences };
 }
 
 if (import.meta.main) {
@@ -643,11 +1242,30 @@ if (import.meta.main) {
         console.log(usageText);
     } else if (parsed) {
         try {
-            validateEvidencePack(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(parsed.path)), parsed.options);
-            const hasStalenessChecks = Object.keys(parsed.options).length > 0;
-            console.log(hasStalenessChecks
-                ? 'Accessibility evidence pack YAML schema, final classification, and staleness checks are valid.'
-                : 'Accessibility evidence pack YAML schema and final classification are valid.');
+            const { evidenceReferences } = validateEvidencePack(
+                new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(parsed.path)),
+                parsed.options,
+            );
+            if (parsed.options.checkRemoteLinks) {
+                await verifyExternalEvidenceLinks(evidenceReferences);
+            }
+            const hasStalenessChecks = Boolean(
+                parsed.options.expectedCommit
+                || parsed.options.checkHead
+                || parsed.options.expectedBranchOrTag
+                || parsed.options.expectedCommitDate
+                || parsed.options.maxAgeDays,
+            );
+            const hasLinkChecks = Boolean(parsed.options.checkLinks || parsed.options.checkRemoteLinks);
+            if (hasStalenessChecks && hasLinkChecks) {
+                console.log('Accessibility evidence pack YAML schema, final classification, staleness, and link-rot checks are valid.');
+            } else if (hasStalenessChecks) {
+                console.log('Accessibility evidence pack YAML schema, final classification, and staleness checks are valid.');
+            } else if (hasLinkChecks) {
+                console.log('Accessibility evidence pack YAML schema, final classification, and link-rot checks are valid.');
+            } else {
+                console.log('Accessibility evidence pack YAML schema and final classification are valid.');
+            }
         } catch (error) {
             console.error(`Accessibility evidence pack validation failed: ${error.message}`);
             process.exitCode = 1;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -11,6 +11,8 @@ import {
     parseCliArgs,
     resolveGitHead,
     validateEvidencePack,
+    validateEvidenceReference,
+    verifyExternalEvidenceLinks,
 } from '../../eng/validate-accessibility-evidence-pack.mjs';
 
 const packPath = fileURLToPath(new URL('../../docs/accessibility-verification/release-candidate-2026-05-15-evidence-pack.md', import.meta.url));
@@ -541,5 +543,429 @@ test('CLI supports default no-arg invocation, --help, staleness flags, and fail-
         assert.match(staleCommit.stderr, /stale evidence pack: release_candidate\.commit/u);
     } finally {
         rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+function manifestSection(rows) {
+    return [
+        '## Evidence Manifest',
+        '',
+        '| Artifact id | Artifact type | Source | Path or immutable ref | Retention owner | Checksum or immutable ref | Sanitization result | Approved exceptions |',
+        '| --- | --- | --- | --- | --- | --- | --- | --- |',
+        ...rows,
+        '',
+    ].join('\n');
+}
+
+test('accepts trusted immutable GitHub URLs and normalized repo-relative paths in sign-offs and manifests', () => {
+    const validExternalUrls = [
+        'https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/12345',
+        'https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/12345/attempts/2',
+        'https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/12345/jobs/67890',
+        'https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/12345/artifacts/999',
+        'https://github.com/Hexalith/Hexalith.FrontComposer/releases/tag/v1.0.0',
+        'https://github.com/Hexalith/Hexalith.FrontComposer/releases/tag/v1.0.0-rc.1+build.4',
+        `https://github.com/Hexalith/Hexalith.FrontComposer/commit/${commit}`,
+        `https://github.com/Hexalith/Hexalith.FrontComposer/blob/${commit}/docs/accessibility-verification/README.md`,
+        `https://github.com/Hexalith/Hexalith.FrontComposer/blob/${commit}/docs/accessibility-verification/README.md#L10-L20`,
+        'https://github.com/Hexalith/Hexalith.FrontComposer/pull/42',
+        'https://github.com/Hexalith/Hexalith.FrontComposer/pull/42#pullrequestreview-123456',
+        `https://github.com/Hexalith/Hexalith.FrontComposer/pull/42/commits/${commit}`,
+        'https://github.com/Hexalith/Hexalith.FrontComposer/issues/42',
+        'https://github.com/Hexalith/Hexalith.FrontComposer/issues/42#issuecomment-789',
+        'https://github.com/Hexalith/Hexalith.FrontComposer/discussions/42#discussioncomment-321',
+        'https://GITHUB.COM/hexalith/hexalith.frontcomposer/pull/42',
+        'HTTPS://GITHUB.COM/Hexalith/Hexalith.FrontComposer/pull/42',
+    ];
+
+    for (const url of validExternalUrls) {
+        const result = validateEvidenceReference(url, 'evidence_ref');
+        assert.equal(result.kind, 'external-url');
+        assert.doesNotThrow(() => validateEvidencePack(readyPack({ sha: commit, evidenceRef: url })));
+    }
+
+    const validRepoPaths = [
+        'docs/accessibility-verification/README.md',
+        'docs/accessibility-verification/README.md#trusted-evidence-references-and-link-rot-verification',
+        'approvals/signoff.md',
+        `approvals/${commit}/signoff.md`,
+    ];
+
+    for (const repoPath of validRepoPaths) {
+        const result = validateEvidenceReference(repoPath, 'evidence_ref');
+        assert.equal(result.kind, 'repo-path');
+        assert.doesNotThrow(() => validateEvidencePack(readyPack({ sha: commit, evidenceRef: repoPath })));
+    }
+
+    const packWithManifest = `${readyPack({
+        sha: commit,
+        evidenceRef: 'https://github.com/Hexalith/Hexalith.FrontComposer/pull/42#pullrequestreview-123',
+    })}\n${manifestSection([
+        '| EV-1 | Markdown | Story 12.5 | `docs/accessibility-verification/README.md` | Release Owner | Git SHA | Passed | None |',
+        `| EV-2 | CI Run | GitHub Actions | [Run 12345](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/12345) | Quality | SHA-256 | Passed | None |`,
+        `| EV-3 | Blob | GitHub | https://github.com/Hexalith/Hexalith.FrontComposer/blob/${commit}/docs/accessibility-verification/manual-log-template.md | Release Owner | Git SHA | Passed | None |`,
+    ])}`;
+
+    const validated = validateEvidencePack(packWithManifest);
+    assert.equal(validated.evidenceReferences.length, 7);
+});
+
+test('rejects untrusted domains, wrong repos, insecure schemes, credentials, mutable refs, query leaks, and path traversal', () => {
+    const rejectedCases = [
+        ['https://example.com/evidence.md', /untrusted host/u],
+        ['https://pastebin.com/raw/abc123', /untrusted host/u],
+        ['https://bit.ly/frontcomposer-a11y', /untrusted host/u],
+        ['https://raw.githubusercontent.com/Hexalith/Hexalith.FrontComposer/main/README.md', /untrusted host/u],
+        ['https://gist.github.com/Hexalith/12345', /untrusted host/u],
+        ['https://github.com.evil.com/Hexalith/Hexalith.FrontComposer/pull/42', /untrusted host/u],
+        ['https://github.com./Hexalith/Hexalith.FrontComposer/pull/42', /untrusted host/u],
+        ['https://github.com/other/repo/pull/42', /untrusted repository "other\/repo"/u],
+        ['https://github.com/Hexalith/Hexalith.EventStore/pull/42', /untrusted repository/u],
+        ['http://github.com/Hexalith/Hexalith.FrontComposer/pull/42', /must use HTTPS/u],
+        ['HTTP://github.com/Hexalith/Hexalith.FrontComposer/pull/42', /must use HTTPS/u],
+        ['https://user:pass@github.com/Hexalith/Hexalith.FrontComposer/pull/42', /embedded credentials/u],
+        ['https://token@github.com/Hexalith/Hexalith.FrontComposer/pull/42', /embedded credentials/u],
+        ['https://@github.com/Hexalith/Hexalith.FrontComposer/pull/42', /embedded credentials/u],
+        ['https://github.com:443/Hexalith/Hexalith.FrontComposer/pull/42', /explicit port/u],
+        ['https://github.com:8443/Hexalith/Hexalith.FrontComposer/pull/42', /explicit port/u],
+        ['https://github.com/Hexalith/Hexalith.FrontComposer/blob/main/docs/accessibility-verification/README.md', /mutable or invalid ref "main"/u],
+        ['https://github.com/Hexalith/Hexalith.FrontComposer/blob/v1.0.0/docs/accessibility-verification/README.md', /mutable or invalid ref "v1\.0\.0"/u],
+        ['https://github.com/Hexalith/Hexalith.FrontComposer/blob/abc1234/docs/README.md', /mutable or invalid ref "abc1234"/u],
+        [`https://github.com/Hexalith/Hexalith.FrontComposer/blob/${'0'.repeat(40)}/docs/README.md`, /mutable or invalid ref/u],
+        [`https://github.com/Hexalith/Hexalith.FrontComposer/commit/${'0'.repeat(40)}`, /invalid commit SHA/u],
+        ['https://github.com/Hexalith/Hexalith.FrontComposer/tree/main/docs', /mutable \/tree\/ URL/u],
+        [`https://github.com/Hexalith/Hexalith.FrontComposer/tree/${commit}/docs`, /mutable \/tree\/ URL/u],
+        ['https://github.com/Hexalith/Hexalith.FrontComposer/releases/latest', /immutable canonical GitHub path/u],
+        ['https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/0', /immutable canonical GitHub path/u],
+        ['https://github.com/Hexalith/Hexalith.FrontComposer/pull/0', /immutable canonical GitHub path/u],
+        ['https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/12345?token=ghp_secret', /query parameters/u],
+        ['https://github.com/Hexalith/Hexalith.FrontComposer/pull/42?', /query parameters/u],
+        ['https://github.com/Hexalith/Hexalith.FrontComposer/pull/42#access_token=secret', /invalid fragment/u],
+        ['https://github.com/Hexalith/Hexalith.FrontComposer/pull/42#', /invalid fragment/u],
+        ['https://github.com/Hexalith/Hexalith.FrontComposer/pull/42/', /trailing slash/u],
+        ['https:/github.com/Hexalith/Hexalith.FrontComposer/pull/42', /well-formed https:\/\/ URL/u],
+        ['https:///github.com/Hexalith/Hexalith.FrontComposer/pull/42', /well-formed https:\/\/ URL/u],
+        ['https://github.com\\Hexalith\\Hexalith.FrontComposer\\pull\\42', /backslashes/u],
+        ['https://github.com/Hexalith/Hexalith.FrontComposer/blob/main/../../pull/42', /traversal/u],
+        [`https://github.com/Hexalith/Hexalith.FrontComposer/blob/${commit}/docs/%2e%2e/secret.md`, /encoded traversal/u],
+        [`https://github.com/Hexalith/Hexalith.FrontComposer/blob/${commit}/docs/%252e%252e/secret.md`, /nested percent-encoding/u],
+        [`https://github.com/Hexalith/Hexalith.FrontComposer/blob/${commit}/docs/%2525252e%2525252e/secret.md`, /nested percent-encoding/u],
+        [`https://github.com/Hexalith/Hexalith.FrontComposer/blob/${commit}/docs/%2f/a.md`, /encoded traversal/u],
+        ['file:///etc/passwd', /local file:\/\/ URIs/u],
+        ['file://localhost/tmp/evidence.md', /local file:\/\/ URIs/u],
+        ['ftp://github.com/Hexalith/Hexalith.FrontComposer/pull/42', /unsupported URI scheme/u],
+        ['javascript:alert(1)', /unsupported URI scheme/u],
+        ['data:text/plain;base64,QQ==', /unsupported URI scheme/u],
+        ['//github.com/Hexalith/Hexalith.FrontComposer/pull/42', /protocol-relative/u],
+        ['/etc/passwd', /not an absolute path/u],
+        ['/docs/accessibility-verification/README.md', /not an absolute path/u],
+        ['C:\\Users\\dev\\evidence.md', /backslashes/u],
+        ['C:/Users/dev/evidence.md', /local Windows path/u],
+        ['\\\\server\\share\\evidence.md', /backslashes/u],
+        ['docs\\accessibility-verification\\README.md', /backslashes/u],
+        ['../secret.md', /traversal/u],
+        ['./approvals/signoff.md', /traversal/u],
+        ['docs/../README.md', /traversal/u],
+        ['docs//README.md', /empty segments/u],
+        ['docs/%2e%2e/secret.md', /encoded traversal/u],
+        ['docs/%252e%252e/secret.md', /nested percent-encoding/u],
+        ['docs/%2525252e%2525252e/secret.md', /nested percent-encoding/u],
+        ['docs/%2fsecret.md', /encoded traversal/u],
+        ['docs/%5csecret.md', /encoded traversal/u],
+        ['approvals/signoff.md?token=secret', /query parameters/u],
+        ['approvals/signoff.md#token=secret', /invalid fragment/u],
+        ['docs/accessibility-verification/', /not a directory/u],
+        ['docs/my file.md', /whitespace/u],
+        [' docs/README.md', /whitespace/u],
+    ];
+
+    for (const [badRef, pattern] of rejectedCases) {
+        assert.throws(
+            () => validateEvidenceReference(badRef, 'evidence_ref'),
+            pattern,
+            `expected validateEvidenceReference to reject "${badRef}"`,
+        );
+        if (!badRef.includes('\n')) {
+            assert.throws(
+                () => validateEvidencePack(readyPack({ sha: commit, evidenceRef: badRef.replaceAll('\\', '\\\\') })),
+                pattern,
+                `expected validateEvidencePack to reject sign-off evidence_ref "${badRef}"`,
+            );
+        }
+    }
+});
+
+test('validates Evidence Manifest table references, links, and raw HTML fail-closed', () => {
+    const base = markdown();
+
+    assert.throws(
+        () => validateEvidencePack(`${base}\n${manifestSection([
+            '| EV-BAD | External | Audit | [report](https://example.com/report.html) | Owner | SHA | Passed | None |',
+        ])}`),
+        /Evidence Manifest \(EV-BAD\) Path or immutable ref uses untrusted host/u,
+    );
+
+    assert.throws(
+        () => validateEvidencePack(`${base}\n${manifestSection([
+            '| EV-MUTABLE | External | Audit | `https://github.com/Hexalith/Hexalith.FrontComposer/blob/main/README.md` | Owner | SHA | Passed | None |',
+        ])}`),
+        /mutable or invalid ref "main"/u,
+    );
+
+    assert.throws(
+        () => validateEvidencePack(`${base}\n${manifestSection([
+            '| EV-HTML | External | Audit | <a href="https://pastebin.com/raw/xyz">link</a> | Owner | SHA | Passed | None |',
+        ])}`),
+        /untrusted host/u,
+    );
+
+    assert.throws(
+        () => validateEvidencePack(`${base}\n${manifestSection([
+            '| EV-PROSE | Markdown | [bad source](https://evil.example/src) | `docs/accessibility-verification/README.md` | Owner | SHA | Passed | None |',
+        ])}`),
+        /Evidence Manifest \(EV-PROSE\) Source uses untrusted host/u,
+    );
+
+    assert.throws(
+        () => validateEvidencePack(`${base}\n${manifestSection([
+            '| EV-EMPTY | Markdown | Audit |  | Owner | SHA | Passed | None |',
+        ])}`),
+        /must be a non-empty evidence reference/u,
+    );
+
+    assert.throws(
+        () => validateEvidencePack(`${base}\n${manifestSection([
+            '| EV-1 | Markdown | Audit | `docs/accessibility-verification/README.md` | Owner | SHA | Passed | None |',
+        ])}\n${manifestSection([
+            '| EV-2 | Markdown | Audit | `docs/accessibility-verification/README.md` | Owner | SHA | Passed | None |',
+        ])}`),
+        /expected at most one ## Evidence Manifest section/u,
+    );
+
+    assert.throws(
+        () => validateEvidencePack(`${base}\n## Evidence Manifest\n\n| Artifact id | Notes |\n| --- | --- |\n| EV-1 | hello |\n`),
+        /must include a "Path or immutable ref" column/u,
+    );
+});
+
+test('enforces repository-relative file existence and rejects missing files, directories, and symlink escapes under --check-links', () => {
+    assert.doesNotThrow(() => validateEvidencePack(readFileSync(packPath, 'utf8'), { checkLinks: true }));
+
+    const sandbox = mkdtempSync(join(tmpdir(), 'frontcomposer-a11y-links-'));
+    const outsideDir = mkdtempSync(join(tmpdir(), 'frontcomposer-a11y-outside-'));
+    try {
+        mkdirSync(join(sandbox, 'approvals'), { recursive: true });
+        writeFileSync(join(sandbox, 'approvals', 'signoff.md'), '# Signed\n');
+        writeFileSync(join(outsideDir, 'secret.md'), '# Outside\n');
+        symlinkSync(join(outsideDir, 'secret.md'), join(sandbox, 'approvals', 'escaped.md'));
+
+        assert.doesNotThrow(() => validateEvidencePack(
+            readyPack({ sha: commit, evidenceRef: 'approvals/signoff.md#approval' }),
+            { checkLinks: true, repoRoot: sandbox },
+        ));
+
+        assert.throws(
+            () => validateEvidencePack(
+                readyPack({ sha: commit, evidenceRef: 'approvals/missing.md' }),
+                { checkLinks: true, repoRoot: sandbox },
+            ),
+            /link rot detected: stakeholder_sign_offs\.STAKEHOLDER-PRODUCT\.evidence_ref \("approvals\/missing\.md"\) does not exist/u,
+        );
+
+        assert.throws(
+            () => validateEvidencePack(
+                readyPack({ sha: commit, evidenceRef: 'approvals' }),
+                { checkLinks: true, repoRoot: sandbox },
+            ),
+            /must reference a regular file, not a directory/u,
+        );
+
+        assert.throws(
+            () => validateEvidencePack(
+                readyPack({ sha: commit, evidenceRef: 'approvals/escaped.md' }),
+                { checkLinks: true, repoRoot: sandbox },
+            ),
+            /symlink resolves outside repository root/u,
+        );
+
+        const missingManifestPack = `${markdown()}\n${manifestSection([
+            '| EV-MISSING | Markdown | Audit | `approvals/deleted.md` | Owner | SHA | Passed | None |',
+        ])}`;
+        assert.throws(
+            () => validateEvidencePack(missingManifestPack, { checkLinks: true, repoRoot: sandbox }),
+            /link rot detected: Evidence Manifest \(EV-MISSING\) Path or immutable ref \("approvals\/deleted\.md"\) does not exist/u,
+        );
+
+        assert.throws(
+            () => validateEvidencePack(markdown(), { checkLinks: true, repoRoot: join(sandbox, 'no-such-dir') }),
+            /--repo-root .* does not exist or is not a directory/u,
+        );
+    } finally {
+        rmSync(sandbox, { recursive: true, force: true });
+        rmSync(outsideDir, { recursive: true, force: true });
+    }
+});
+
+test('verifyExternalEvidenceLinks detects 404/410 rot, handles 405 GET fallback, validates redirects, and never fetches untrusted hosts', async () => {
+    const trustedRun = 'https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/12345';
+    const trustedPr = 'https://github.com/Hexalith/Hexalith.FrontComposer/pull/42#pullrequestreview-1';
+    const trustedIssue = 'https://github.com/Hexalith/Hexalith.FrontComposer/issues/42';
+
+    // Deduplicates, attaches token on github.com, and falls back from HEAD 405 to GET 200.
+    const seenRequests = [];
+    await assert.doesNotReject(() => verifyExternalEvidenceLinks(
+        [
+            { label: 'STAKEHOLDER-PRODUCT', raw: trustedRun },
+            { label: 'STAKEHOLDER-QUALITY', raw: trustedRun },
+            { label: 'STAKEHOLDER-RELEASE-OWNER', raw: trustedPr },
+            { label: 'LOCAL', raw: 'docs/accessibility-verification/README.md' },
+        ],
+        {
+            token: 'test-token',
+            fetchImpl: async (url, init) => {
+                seenRequests.push({ url, method: init.method, auth: init.headers.Authorization });
+                if (url === trustedRun && init.method === 'HEAD') {
+                    return { status: 405, headers: new Headers() };
+                }
+                if (url === 'https://github.com/Hexalith/Hexalith.FrontComposer/pull/42') {
+                    return { status: 302, headers: new Headers({ location: trustedIssue }) };
+                }
+                return { status: 200, headers: new Headers() };
+            },
+        },
+    ));
+    assert.deepEqual(
+        seenRequests.map(r => `${r.method} ${r.url}`),
+        [
+            `HEAD ${trustedRun}`,
+            `GET ${trustedRun}`,
+            'HEAD https://github.com/Hexalith/Hexalith.FrontComposer/pull/42',
+            `HEAD ${trustedIssue}`,
+        ],
+    );
+    assert.ok(seenRequests.every(r => r.auth === 'Bearer test-token'));
+
+    // Rejects 404 and 410 as link rot.
+    for (const status of [404, 410]) {
+        await assert.rejects(
+            () => verifyExternalEvidenceLinks([trustedRun], {
+                fetchImpl: async () => ({ status, headers: new Headers() }),
+            }),
+            new RegExp(`link rot detected: .* returned HTTP ${status}`, 'u'),
+        );
+    }
+
+    // Rejects 401/403 as blocked verification.
+    await assert.rejects(
+        () => verifyExternalEvidenceLinks([trustedRun], {
+            fetchImpl: async () => ({ status: 403, headers: new Headers() }),
+        }),
+        /link rot verification blocked: .* HTTP 403/u,
+    );
+
+    // Rejects redirect to untrusted domain or insecure http://.
+    await assert.rejects(
+        () => verifyExternalEvidenceLinks([trustedRun], {
+            fetchImpl: async () => ({ status: 302, headers: new Headers({ location: 'https://evil.example/steal' }) }),
+        }),
+        /redirected to untrusted or non-canonical URL/u,
+    );
+    await assert.rejects(
+        () => verifyExternalEvidenceLinks([trustedRun], {
+            fetchImpl: async () => ({ status: 301, headers: new Headers({ location: 'http://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/12345' }) }),
+        }),
+        /redirected to untrusted or non-canonical URL/u,
+    );
+    await assert.rejects(
+        () => verifyExternalEvidenceLinks([trustedRun], {
+            fetchImpl: async () => ({ status: 302, headers: new Headers({ location: 'https://github.com/login?return_to=%2FHexalith' }) }),
+        }),
+        /set GITHUB_TOKEN if repository authentication is required/u,
+    );
+    await assert.rejects(
+        () => verifyExternalEvidenceLinks([123], {
+            fetchImpl: async () => ({ status: 200, headers: new Headers() }),
+        }),
+        /must be a string or \{ label, raw \} object/u,
+    );
+
+    // Rejects untrusted URL before ever calling fetchImpl.
+    let called = false;
+    await assert.rejects(
+        () => verifyExternalEvidenceLinks(['https://example.com/evil'], {
+            fetchImpl: async () => {
+                called = true;
+                return { status: 200, headers: new Headers() };
+            },
+        }),
+        /untrusted host/u,
+    );
+    assert.equal(called, false);
+});
+
+test('CLI supports --check-links, --repo-root, and --check-remote-links fail-closed', () => {
+    const parsed = parseCliArgs(['--check-links', '--repo-root=/tmp/repo', '--check-remote-links', 'pack.md']);
+    assert.equal(parsed.options.checkLinks, true);
+    assert.equal(parsed.options.repoRoot, '/tmp/repo');
+    assert.equal(parsed.options.checkRemoteLinks, true);
+    assert.equal(parsed.path, 'pack.md');
+
+    const badCases = [
+        [['--repo-root', '.'], /--repo-root requires --check-links/u],
+        [['--check-links=true'], /--check-links does not accept a value/u],
+        [['--check-remote-links=true'], /--check-remote-links does not accept a value/u],
+        [['--check-links', '--check-links'], /duplicate option: --check-links/u],
+        [['--check-links', '--repo-root'], /--repo-root requires a value/u],
+        [['--check-links', '--repo-root', '   '], /--repo-root must be a non-empty string/u],
+    ];
+    for (const [args, pattern] of badCases) {
+        assert.throws(() => parseCliArgs(args), (error) => error instanceof CliUsageError && pattern.test(error.message));
+    }
+
+    assert.throws(() => validateEvidencePack(markdown(), { repoRoot: '.' }), /--repo-root requires --check-links/u);
+
+    const committedLinks = spawnSync(process.execPath, [cli, '--check-links'], { encoding: 'utf8' });
+    assert.equal(committedLinks.status, 0, committedLinks.stderr);
+    assert.match(committedLinks.stdout, /link-rot checks are valid/u);
+
+    const badRepoRootFlag = spawnSync(process.execPath, [cli, '--repo-root', '.'], { encoding: 'utf8' });
+    assert.equal(badRepoRootFlag.status, 2);
+    assert.match(badRepoRootFlag.stderr, /--repo-root requires --check-links/u);
+
+    const sandbox = mkdtempSync(join(tmpdir(), 'frontcomposer-a11y-cli-links-'));
+    try {
+        mkdirSync(join(sandbox, 'approvals'), { recursive: true });
+        writeFileSync(join(sandbox, 'approvals', 'signoff.md'), '# Approval\n');
+        const validPackFile = join(sandbox, 'pack.md');
+        writeFileSync(validPackFile, readyPack({ sha: commit, evidenceRef: 'approvals/signoff.md' }));
+
+        const passLinks = spawnSync(process.execPath, [cli, '--check-links', '--repo-root', sandbox, validPackFile], { encoding: 'utf8' });
+        assert.equal(passLinks.status, 0, passLinks.stderr);
+        assert.match(passLinks.stdout, /link-rot checks are valid/u);
+
+        const missingPackFile = join(sandbox, 'missing-pack.md');
+        writeFileSync(missingPackFile, readyPack({ sha: commit, evidenceRef: 'approvals/missing.md' }));
+        const failLinks = spawnSync(process.execPath, [cli, '--check-links', '--repo-root', sandbox, missingPackFile], { encoding: 'utf8' });
+        assert.equal(failLinks.status, 1);
+        assert.match(failLinks.stderr, /link rot detected/u);
+    } finally {
+        rmSync(sandbox, { recursive: true, force: true });
+    }
+});
+
+test('README and manual log template document trusted-domain, immutability, and link-rot rules without altering YAML example count', () => {
+    const readme = readFileSync(new URL('../../docs/accessibility-verification/README.md', import.meta.url), 'utf8');
+    const template = readFileSync(new URL('../../docs/accessibility-verification/manual-log-template.md', import.meta.url), 'utf8');
+
+    const yamlBlocks = [...readme.matchAll(/^```yaml\r?\n([\s\S]*?)^```$/gmu)];
+    assert.equal(yamlBlocks.length, 2);
+
+    for (const [name, content] of [['README.md', readme], ['manual-log-template.md', template]]) {
+        assert.match(content, /https:\/\/github\.com\/Hexalith\/Hexalith\.FrontComposer\//u, `${name} must document trusted GitHub repo allowlist`);
+        assert.match(content, /\/blob\/main\//u, `${name} must document mutable /blob/main/ rejection`);
+        assert.match(content, /\/tree\/main\//u, `${name} must document mutable /tree/main/ rejection`);
+        assert.match(content, /--check-links/u, `${name} must document --check-links`);
+        assert.match(content, /--check-remote-links/u, `${name} must document --check-remote-links`);
+        assert.match(content, /link-rot/iu, `${name} must document link-rot verification/remediation`);
     }
 });

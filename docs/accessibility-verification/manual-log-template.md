@@ -41,7 +41,7 @@ Use this matrix to identify which fields are required for the canonical status s
 - Reviewer or sign-off owner:
 - Approval references (list one per required approver; for `completed` the reviewer/sign-off owner; for `accepted v1 constraint` the four canonical roles Product, Quality/Test, Accessibility/Stakeholder, and Release Owner):
 - Sanitization status:
-- Evidence attachment paths or links:
+- Evidence attachment paths or links (must be a normalized repository-relative file path or an immutable `https://github.com/Hexalith/Hexalith.FrontComposer/...` URL; see [Trusted Evidence References and Link-Rot Policy](#trusted-evidence-references-and-link-rot-policy)):
 
 ## Date and environment
 
@@ -79,10 +79,18 @@ If any approval recorded in this log is provided through a delegate or proxy, th
 
 - Delegating principal (the canonical role being represented):
 - Delegate or proxy identity:
-- Delegation authority (auditable reference proving the delegation was granted):
+- Delegation authority (auditable reference proving the delegation was granted; must satisfy the [Trusted Evidence References and Link-Rot Policy](#trusted-evidence-references-and-link-rot-policy)):
 - Delegation scope (specific approvals or gates covered):
 - Delegation expiration:
 - Approving role:
+
+## Trusted Evidence References and Link-Rot Policy
+
+Every evidence path, approval reference, delegation authority link, and Evidence Manifest entry must satisfy the normative rules in [`README.md`](./README.md#trusted-evidence-references-and-link-rot-verification):
+
+- **Trusted external URLs (allowlisted & immutable only):** HTTPS only on `https://github.com/Hexalith/Hexalith.FrontComposer/` using canonical immutable paths (`/actions/runs/<id>`, `/releases/tag/<tag>`, `/commit/<40-hex>`, `/blob/<40-hex>/<path>`, `/pull/<n>`, `/issues/<n>`, or `/discussions/<n>`, with optional `#[A-Za-z0-9._-]+` anchors). Never record `http://`, untrusted third-party domains, URL shorteners, embedded credentials (`user:pass@`), explicit ports, query strings (`?token=...`), backslashes, trailing slashes, traversal (`..`), or mutable branch/tag links such as `/blob/main/...`, `/tree/main/...`, or `/releases/latest`.
+- **Repository-relative paths:** Normalized POSIX paths only (forward slashes, no leading `/`, no trailing `/`, no `..` or `.` traversal, no `file://` URIs, no Windows drive paths, no query strings). Targets must exist as regular files inside the repository root.
+- **Link-rot verification:** Before release promotion or candidate revalidation, run `node eng/validate-accessibility-evidence-pack.mjs --check-links <pack.md>` (and add `--check-remote-links` when verifying live GitHub URLs). Any missing repository file or retired external URL (HTTP `404`/`410`) invalidates the affected `completed`/`signed` gate until replacement sanitized evidence is recorded or the pack is reclassified to `blocked`.
 
 ## Notes
 
