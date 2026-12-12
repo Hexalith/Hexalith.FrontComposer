@@ -605,3 +605,24 @@ selection/AD-12 activation remain required. The existing Builds audit still
 reports 19 stale-evidence errors, and its broader catalog guard retains 462
 pre-existing Platform assertions; neither is treated as a passing release gate.
 GOV-1 remains in progress with its upstream, owner and conformance gates open.
+
+## Owner-tree `no_minver` check scope
+
+When an owner profile enables `owner_checks.no_minver` (such as
+`parties-catalog-v1`), `eng/dependency_graph.py` inspects the owner's selected
+committed tree (never the working tree) and fails closed if:
+
+- Root `Directory.Build.props` is absent or is not a regular committed blob.
+- Any owner-committed regular blob ending in `.csproj`, `.props`, or `.targets`
+  (case-insensitive) cannot be read, is a symlink/non-regular blob, or contains
+  malformed XML.
+- Any scanned file declares a `PackageReference` or `GlobalPackageReference`
+  whose `Include` or `Update` attribute (case-insensitive, semicolon-delimited,
+  including MSBuild percent-escaped package IDs and unnamespaced or legacy
+  `http://schemas.microsoft.com/developer/msbuild/2003` XML namespaces) matches
+  `MinVer`.
+- Root `Directory.Build.props` retains any `MinVer*` configuration property
+  (case-insensitive). Unrelated feature properties such as `MinVersion` in
+  other project/props files and explicit `Remove="MinVer"` items remain allowed.
+- Submodule gitlink entries (`160000 commit`) are strictly excluded from the
+  owner-tree enumeration and are never read as owner MSBuild files.

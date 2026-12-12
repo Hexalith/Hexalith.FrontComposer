@@ -7118,7 +7118,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-17-shell-
 location: Directory.Build.props
 source_spec: `_bmad-output/implementation-artifacts/11-17-shell-bundle-split.md`
 reason: summary: `no_minver` never scans `.csproj`/other props for MinVer PackageReference — only `Directory.Build.props` is inspected. evidence: `eng/dependency_graph.py` `no_minver` owner check. Broader than the fail-closed-when-absent patch applied in group 3. Reopen trigger: MinVer PackageReference scanning is extended beyond `Directory.Build.props`, or the policy documents the Directory.Build.props-only guarantee.
-status: open
+status: done 2026-12-12
+resolution: Extended and hardened `no_minver` in `eng/dependency_graph.py` (`assert_no_minver_in_tracked_files`, `assert_no_minver`, `_msbuild_local_name`, `read_blob(..., require_regular_blob=True)`, and `_tree_entry` with `--literal-pathspecs -z`) to scan root `Directory.Build.props` (failing closed when absent) and every regular owner-committed `.csproj`, `.props`, and `.targets` blob while excluding submodule gitlinks, rejecting `PackageReference`/`GlobalPackageReference` `Include` and `Update` references (case-insensitive, semicolon-delimited, percent-escaped, unnamespaced or legacy MSBuild 2003 XML namespaces) and root `MinVer*` properties, and failing closed on symlinks or malformed XML; documented the contract in `eng/dependency-governance.md` and verified with `225/225` passing tests in `tests/eng/test_dependency_graph.py` (`2` skipped) and live `python3 eng/dependency_graph.py --root . validate --commit "$(git rev-parse HEAD)"` (`"ok": true`, `76` edges, `9` selectors).
 
 ### DW-1723: Archived
 

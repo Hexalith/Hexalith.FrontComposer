@@ -1357,6 +1357,229 @@ class SemanticEvaluationTests(unittest.TestCase):
                 self.assertIn(f"{fx.identity('Owner')}@{owner_commit}:{path}", str(ctx.exception))
                 self.assertIn("release versioning is owned by semantic-release, not MinVer", str(ctx.exception))
 
+    def test_no_minver_rejects_update_attribute_namespaces_and_case_variants(self) -> None:
+        forbidden_cases = (
+            (
+                "package-reference-update",
+                b'<Project><ItemGroup><PackageReference Update="MinVer" /></ItemGroup></Project>',
+                "release versioning is owned by semantic-release, not MinVer",
+            ),
+            (
+                "global-package-reference-update-list",
+                b'<Project><ItemGroup><GlobalPackageReference Update="Other; minver ;Another" /></ItemGroup></Project>',
+                "release versioning is owned by semantic-release, not MinVer",
+            ),
+            (
+                "lowercase-include-attribute",
+                b'<Project><ItemGroup><packagereference include="minver" /></ItemGroup></Project>',
+                "release versioning is owned by semantic-release, not MinVer",
+            ),
+            (
+                "lowercase-update-attribute",
+                b'<Project><ItemGroup><packagereference update="Other;MinVer" /></ItemGroup></Project>',
+                "release versioning is owned by semantic-release, not MinVer",
+            ),
+            (
+                "nested-legacy-msbuild-namespace",
+                (
+                    b'<Project><ItemGroup xmlns="http://schemas.microsoft.com/developer/msbuild/2003">'
+                    b'<PackageReference Update="MinVer" /></ItemGroup></Project>'
+                ),
+                "release versioning is owned by semantic-release, not MinVer",
+            ),
+            (
+                "prefixed-legacy-msbuild-namespace",
+                (
+                    b'<msb:Project xmlns:msb="http://schemas.microsoft.com/developer/msbuild/2003">'
+                    b'<msb:ItemGroup><msb:PackageReference Include="MinVer" /></msb:ItemGroup></msb:Project>'
+                ),
+                "release versioning is owned by semantic-release, not MinVer",
+            ),
+            (
+                "lowercase-minver-config-property",
+                b'<Project><PropertyGroup><minvertagprefix>v</minvertagprefix></PropertyGroup></Project>',
+                "must not retain MinVer configuration after semantic-release ownership",
+            ),
+            (
+                "legacy-namespace-minver-config-property",
+                (
+                    b'<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">'
+                    b'<PropertyGroup><MinVerVerbosity>minimal</MinVerVerbosity></PropertyGroup></Project>'
+                ),
+                "must not retain MinVer configuration after semantic-release ownership",
+            ),
+        )
+        for name, xml_bytes, expected_error in forbidden_cases:
+            with self.subTest(case=name):
+                root_xml = dg.parse_project_xml(xml_bytes, "test")
+                with self.assertRaisesRegex(dg.GraphError, expected_error):
+                    dg.assert_no_minver(root_xml, "test")
+
+        allowed_cases = (
+            (
+                "remove-and-distinct-package",
+                b'<Project><ItemGroup><PackageReference Remove="MinVer" />'
+                b'<PackageReference Include="MinVer.Tools" /></ItemGroup></Project>',
+            ),
+            (
+                "foreign-xml-namespace",
+                b'<Project><ProjectExtensions><Vendor xmlns="http://vendor.example/ns">'
+                b'<PackageReference Include="MinVer" /><MinVerCustom>1</MinVerCustom>'
+                b'</Vendor></ProjectExtensions></Project>',
+            ),
+        )
+        for name, xml_bytes in allowed_cases:
+            with self.subTest(case=name):
+                dg.assert_no_minver(dg.parse_project_xml(xml_bytes, "test"), "test")
+
+    def test_no_minver_rejects_root_and_nested_update_and_config_at_selected_commit(self) -> None:
+        cases = (
+            (
+                "Directory.Build.props",
+                '<Project><ItemGroup><PackageReference Include="MinVer" /></ItemGroup></Project>',
+                "release versioning is owned by semantic-release, not MinVer",
+            ),
+            (
+                "Directory.Build.props",
+                '<Project><PropertyGroup><minvertagprefix>v</minvertagprefix></PropertyGroup></Project>',
+                "must not retain MinVer configuration after semantic-release ownership",
+            ),
+            (
+                "src/App.csproj",
+                '<Project><ItemGroup><PackageReference Update="Other;minver" /></ItemGroup></Project>',
+                "release versioning is owned by semantic-release, not MinVer",
+            ),
+            (
+                "eng/Shared.props",
+                '<Project><ItemGroup><GlobalPackageReference Update="MinVer" /></ItemGroup></Project>',
+                "release versioning is owned by semantic-release, not MinVer",
+            ),
+            (
+                "eng/Shared.targets",
+                '<Project><ItemGroup xmlns="http://schemas.microsoft.com/developer/msbuild/2003">'
+                '<PackageReference Update="Other;MinVer" /></ItemGroup></Project>',
+                "release versioning is owned by semantic-release, not MinVer",
+            ),
+        )
+        for path, content, expected_error in cases:
+            with self.subTest(path=path, expected=expected_error), tempfile.TemporaryDirectory(dir=self.tmp_path) as directory:
+                fx = GraphFixture(pathlib.Path(directory))
+                root = fx.add_repo("Root")
+                owner, _ = self._build(fx, "Owner", self._catalog_at("1.0.0"), "no-minver-profile", {
+                    "owner_checks": {"no_minver": True},
+                    "selected_catalog_required_properties": {},
+                    "selected_catalog_required_packages": {},
+                })
+                owner.write_text("Directory.Build.props", "<Project />")
+                owner.write_text(path, content)
+                owner_commit = owner.commit()
+                fx.link("Root", "references/Owner", "Owner", owner_commit)
+                root_commit = root.commit()
+
+                envelope = dg.collect_graph(root.root, fx.identity("Root"), root_commit, fx.policy)
+                with self.assertRaises(dg.GraphError) as ctx:
+                    dg.evaluate_semantics(root.root, fx.policy, envelope)
+                self.assertIn(f"{fx.identity('Owner')}@{owner_commit}:{path}", str(ctx.exception))
+                self.assertIn(expected_error, str(ctx.exception))
+
+    def test_no_minver_malformed_xml_and_symlink_fail_closed(self) -> None:
+        malformed_paths = (
+            "Directory.Build.props",
+            "src/Broken.csproj",
+            "eng/Broken.props",
+            "eng/Broken.targets",
+        )
+        for path in malformed_paths:
+            with self.subTest(malformed=path), tempfile.TemporaryDirectory(dir=self.tmp_path) as directory:
+                fx = GraphFixture(pathlib.Path(directory))
+                root = fx.add_repo("Root")
+                owner, _ = self._build(fx, "Owner", self._catalog_at("1.0.0"), "no-minver-profile", {
+                    "owner_checks": {"no_minver": True},
+                    "selected_catalog_required_properties": {},
+                    "selected_catalog_required_packages": {},
+                })
+                owner.write_text("Directory.Build.props", "<Project />")
+                owner.write_text(path, "<Project><ItemGroup>")
+                owner_commit = owner.commit()
+                fx.link("Root", "references/Owner", "Owner", owner_commit)
+                root_commit = root.commit()
+
+                envelope = dg.collect_graph(root.root, fx.identity("Root"), root_commit, fx.policy)
+                with self.assertRaises(dg.GraphError) as ctx:
+                    dg.evaluate_semantics(root.root, fx.policy, envelope)
+                self.assertIn(f"{fx.identity('Owner')}@{owner_commit}:{path}", str(ctx.exception))
+                self.assertIn("malformed XML", str(ctx.exception))
+
+        with self.subTest(case="symlink-msbuild-file"), tempfile.TemporaryDirectory(dir=self.tmp_path) as directory:
+            fx = GraphFixture(pathlib.Path(directory))
+            root = fx.add_repo("Root")
+            owner, _ = self._build(fx, "Owner", self._catalog_at("1.0.0"), "no-minver-profile", {
+                "owner_checks": {"no_minver": True},
+                "selected_catalog_required_properties": {},
+                "selected_catalog_required_packages": {},
+            })
+            owner.write_text("Directory.Build.props", "<Project />")
+            seed_commit = owner.commit("seed")
+            link_blob = _run(["rev-parse", f"{seed_commit}:Directory.Build.props"], owner.root).decode().strip()
+            _run(["update-index", "--add", "--cacheinfo", f"120000,{link_blob},src/Link.csproj"], owner.root)
+            owner_commit = owner.commit()
+            fx.link("Root", "references/Owner", "Owner", owner_commit)
+            root_commit = root.commit()
+
+            envelope = dg.collect_graph(root.root, fx.identity("Root"), root_commit, fx.policy)
+            with self.assertRaises(dg.GraphError) as ctx:
+                dg.evaluate_semantics(root.root, fx.policy, envelope)
+            self.assertIn(f"{fx.identity('Owner')}@{owner_commit}:src/Link.csproj", str(ctx.exception))
+            self.assertIn("must be a regular committed blob", str(ctx.exception))
+
+    def test_no_minver_excludes_submodule_gitlinks_and_passes_clean_owner_tree(self) -> None:
+        fx = GraphFixture(self.tmp_path)
+        root = fx.add_repo("Root")
+        sub = fx.add_repo("SubWithMinVer")
+        sub.write_text(
+            "Directory.Build.props",
+            '<Project><PropertyGroup><MinVerTagPrefix>v</MinVerTagPrefix></PropertyGroup></Project>',
+        )
+        sub.write_text(
+            "src/Sub.csproj",
+            '<Project><ItemGroup><PackageReference Include="MinVer" /></ItemGroup></Project>',
+        )
+        sub_commit = sub.commit()
+
+        owner, _ = self._build(fx, "Owner", self._catalog_at("1.0.0"), "no-minver-profile", {
+            "owner_checks": {"no_minver": True},
+            "selected_catalog_required_properties": {},
+            "selected_catalog_required_packages": {},
+        })
+        owner.write_text("Directory.Build.props", "<Project />")
+        owner.write_text(
+            "src/App.csproj",
+            '<Project><ItemGroup><PackageReference Include="Other.Package" />'
+            '<PackageReference Remove="MinVer" /></ItemGroup></Project>',
+        )
+        owner.write_text(
+            "eng/Shared.props",
+            '<Project><PropertyGroup><MinVersion>1</MinVersion></PropertyGroup></Project>',
+        )
+        owner.write_text(
+            "eng/Shared.targets",
+            '<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003"><Target Name="Build" /></Project>',
+        )
+        fx.link("Owner", "references/SubWithMinVer", "SubWithMinVer", sub_commit)
+        owner.add_submodule("SubWithMinVerProps", "references/SubWithMinVer.props", fx.url("SubWithMinVer"), sub_commit)
+        owner_commit = owner.commit()
+        # Even if the submodule path is materialized on disk with MinVer references,
+        # the owner-tree scan reads only owner-committed blobs and ignores gitlinks.
+        materialized = owner.root / "references" / "SubWithMinVer" / "src" / "Sub.csproj"
+        materialized.parent.mkdir(parents=True, exist_ok=True)
+        materialized.write_text('<Project><ItemGroup><PackageReference Include="MinVer" /></ItemGroup></Project>', encoding="utf-8")
+        fx.link("Root", "references/Owner", "Owner", owner_commit)
+        root_commit = root.commit()
+
+        envelope = dg.collect_graph(root.root, fx.identity("Root"), root_commit, fx.policy)
+        result = dg.evaluate_semantics(root.root, fx.policy, envelope)
+        self.assertGreaterEqual(result["selectors_validated"], 1)
+
     def test_no_inline_versions_in_tracked_files_fails(self) -> None:
         fx = GraphFixture(self.tmp_path)
         root = fx.add_repo("Root")

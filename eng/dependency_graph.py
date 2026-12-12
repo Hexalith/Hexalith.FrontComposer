@@ -194,12 +194,15 @@ def require_commit(value: str, context: str) -> str:
 
 def _tree_entry(local_path: Path, commit: str, path: str) -> tuple[str, str, str] | None:
     """Return (mode, type, sha) for an exact path at commit, or None if absent."""
-    out = _git_ok(["ls-tree", commit, "--", path], local_path)
-    line = out.decode("utf-8").strip()
-    if not line:
+    out = _git_ok(["--literal-pathspecs", "ls-tree", "-z", commit, "--", path], local_path)
+    records = [record for record in out.split(b"\x00") if record]
+    if len(records) != 1:
         return None
-    meta, _, entry_path = line.partition("\t")
-    mode, obj_type, sha = meta.split()
+    meta, sep, entry_path_bytes = records[0].partition(b"\t")
+    if not sep:
+        return None
+    mode, obj_type, sha = meta.decode("ascii").split()
+    entry_path = entry_path_bytes.decode("utf-8")
     if entry_path != path:
         return None
     return mode, obj_type, sha
@@ -209,13 +212,25 @@ def _blob_size(local_path: Path, blob_sha: str) -> int:
     return int(_git_ok(["cat-file", "-s", blob_sha], local_path).decode("ascii").strip())
 
 
-def read_blob(local_path: Path, commit: str, path: str, max_bytes: int, context: str) -> bytes | None:
+def read_blob(
+    local_path: Path,
+    commit: str,
+    path: str,
+    max_bytes: int,
+    context: str,
+    *,
+    require_regular_blob: bool = False,
+) -> bytes | None:
     entry = _tree_entry(local_path, commit, path)
     if entry is None:
         return None
-    _mode, obj_type, sha = entry
+    mode, obj_type, sha = entry
     if obj_type != "blob":
         raise GraphError(f"{context}: {path} at {commit} is a {obj_type}, not a blob")
+    if require_regular_blob and mode not in {"100644", "100755"}:
+        raise GraphError(
+            f"{context}: {path} at {commit} must be a regular committed blob, found {mode} {obj_type}"
+        )
     size = _blob_size(local_path, sha)
     if size > max_bytes:
         raise GraphError(f"{context}: {path} at {commit} is {size} bytes, exceeds the {max_bytes}-byte ceiling")
@@ -2566,6 +2581,20 @@ def assert_override_not_enabled(root: ET.Element, context: str) -> None:
             raise GraphError(f"{context}: CentralPackageVersionOverrideEnabled must not be enabled")
 
 
+_MSBUILD_2003_NAMESPACE = "{http://schemas.microsoft.com/developer/msbuild/2003}"
+
+
+def _msbuild_local_name(tag: Any) -> str | None:
+    """Return the MSBuild local element name for unnamespaced or legacy 2003 MSBuild elements."""
+    if not isinstance(tag, str):
+        return None
+    if tag.startswith(_MSBUILD_2003_NAMESPACE):
+        return tag[len(_MSBUILD_2003_NAMESPACE):]
+    if tag.startswith("{"):
+        return None
+    return tag
+
+
 def _includes_minver(item_spec: str | None) -> bool:
     """Match static package declarations at the XML layer, before MSBuild expression and import evaluation."""
     for spec in (item_spec or "").split(";"):
@@ -2582,12 +2611,16 @@ def _includes_minver(item_spec: str | None) -> bool:
 
 
 def assert_no_minver(root: ET.Element, context: str, *, check_configuration: bool = True) -> None:
-    namespace = root.tag.partition("}")[0] + "}" if root.tag.startswith("{") else ""
     for el in root.iter():
-        name = el.tag.removeprefix(namespace)
-        if name.lower() in ("packagereference", "globalpackagereference") and _includes_minver(el.get("Include")):
-            raise GraphError(f"{context}: release versioning is owned by semantic-release, not MinVer")
-        if check_configuration and name.startswith("MinVer"):
+        name = _msbuild_local_name(el.tag)
+        if name is None:
+            continue
+        lower_name = name.lower()
+        if lower_name in ("packagereference", "globalpackagereference"):
+            for attr_name, attr_value in el.attrib.items():
+                if attr_name.lower() in ("include", "update") and _includes_minver(attr_value):
+                    raise GraphError(f"{context}: release versioning is owned by semantic-release, not MinVer")
+        if check_configuration and lower_name.startswith("minver"):
             raise GraphError(f"{context}: must not retain MinVer configuration after semantic-release ownership")
 
 
@@ -2653,7 +2686,14 @@ def assert_no_minver_in_tracked_files(local_path: Path, commit: str, limits: dic
         raise GraphError(f"{context}: missing Directory.Build.props while no_minver is required")
     for path in paths:
         source = f"{context}:{path}"
-        blob = read_blob(local_path, commit, path, limits["max_catalog_blob_bytes"], source)
+        blob = read_blob(
+            local_path,
+            commit,
+            path,
+            limits["max_catalog_blob_bytes"],
+            source,
+            require_regular_blob=True,
+        )
         if blob is None:
             raise GraphError(f"{source}: tracked MSBuild configuration could not be read")
         # Preserve the root MinVer property check without treating unrelated
