@@ -621,22 +621,6 @@ test('cleanup failure makes otherwise passing verification fail', async t => {
   assert.equal(result.evidence.cleanup.appHost, 'failed');
 });
 
-test('Quality executes the helper and its regression suite as blocking steps', async () => {
-  const workflow = await readFile(join(repository, '.github/workflows/quality.yml'), 'utf8');
-  const step = /- name: AppHost rejects invalid bearer tokens\r?\n([\s\S]*?)(?=      - name:)/.exec(workflow)?.[1];
-  assert.ok(step);
-  assert.match(step, /run: \.\/eng\/verify-apphost-invalid-bearer\.sh/);
-  assert.match(step, /FC_INVALID_BEARER_DIAGNOSTICS_DIR:.*artifacts\/invalid-bearer/);
-  assert.doesNotMatch(step, /continue-on-error|if:/);
-  const packageJson = JSON.parse(await readFile(join(repository, 'tests/e2e/package.json'), 'utf8'));
-  assert.ok(packageJson.scripts['test:epic-9-evidence'].includes('scripts/verify-apphost-invalid-bearer.test.mjs'));
-  const upload = /- name: Upload Epic 9 acceptance artifacts\r?\n([\s\S]*?)(?=\r?\n  #)/.exec(workflow)?.[1];
-  assert.ok(upload);
-  assert.match(upload, /if: always\(\)/);
-  assert.match(upload, /artifacts\/epic-9\/\*\*/);
-  assert.match(upload, /artifacts\/invalid-bearer\/diagnostics\.\*\.json/);
-});
-
 for (const readinessFailure of [false, true]) {
   test(`disposable health gate precedes probes and preserves cleanup: failure=${readinessFailure}`, async t => {
     const result = await run(t, { verification: true, readinessFailure });

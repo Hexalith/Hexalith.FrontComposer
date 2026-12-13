@@ -115,30 +115,6 @@ class AdopterProofTests(unittest.TestCase):
                 self.assertEqual({"dotnet_sdk": sdk, "netcore": "11.0.0", "aspnetcore": "11.0.0"},
                                  proof.verify_runtime("dotnet", "11.0.0", Path("/tmp/fixture")))
 
-    def test_quality_gate_selects_only_current_stable_host_runtime_and_fails_if_absent(self):
-        workflow = (SCRIPT.parents[1] / ".github/workflows/quality.yml").read_text(encoding="utf-8")
-        gate = workflow.split("- name: 'Gate 4a: Adopter proof kit smoke'", 1)[1]
-        script = textwrap.dedent(gate.split("run: |\n", 1)[1].split("          python3 eng/adopter_proof.py", 1)[0])
-        for listing, expected in [
-            ("Microsoft.AspNetCore.App 10.0.15 [/runtime]\n", None),
-            ("Microsoft.AspNetCore.App 11.0.0-rc.1 [/runtime]\n", None),
-            ("Microsoft.AspNetCore.App 10.0.15 [/runtime]\nMicrosoft.AspNetCore.App 11.0.0 [/runtime]\n", "11.0.0"),
-        ]:
-            with self.subTest(listing=listing), tempfile.TemporaryDirectory() as temporary:
-                dotnet = Path(temporary) / "dotnet"
-                dotnet.write_text("#!/bin/sh\nprintf '%s' \"$FIXTURE_RUNTIMES\"\n", encoding="utf-8")
-                dotnet.chmod(0o755)
-                result = subprocess.run(["bash", "-c", script + "printf '%s' \"$runtime\""],
-                                        capture_output=True, text=True, timeout=5,
-                                        env={**os.environ, "PATH": temporary + os.pathsep + os.environ["PATH"],
-                                             "FIXTURE_RUNTIMES": listing})
-                if expected is None:
-                    self.assertNotEqual(0, result.returncode)
-                    self.assertIn("requires an installed Microsoft.AspNetCore.App 11.0 runtime", result.stdout)
-                else:
-                    self.assertEqual(0, result.returncode, result.stderr)
-                    self.assertEqual(expected, result.stdout)
-
     def test_eventstore_endpoint_matches_host_absolute_uri_rule(self):
         for endpoint in ("HTTPS://EventStore.example.test", "http://127.0.0.1:1"):
             self.assertTrue(proof._valid_endpoint(endpoint), endpoint)

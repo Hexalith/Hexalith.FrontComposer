@@ -351,13 +351,6 @@ class FiniteTriageTests(unittest.TestCase):
             self.assertEqual(len(case['executed']['resultSha256']),64)
             self.assertTrue(all(item['method'] and item['testCase'] for item in case['currentPreservation']))
 
-    def testQualityRequiresBothExistingSuitesAndStopsOnFailure(self):
-        workflow=(OWNER/'.github/workflows/quality.yml').read_text()
-        block=workflow.split("- name: 'Gate 2b: Dependency graph semantic policy tests'",1)[1].split("- name:",1)[0]
-        self.assertIn('set -euo pipefail',block)
-        for suite in ['test_mutation_triage.py','test_mutation_artifact_publication.py']:
-            self.assertIn('python3 -m unittest tests/eng/'+suite,block)
-
     def testDocumentedReplayPropagatesNativePreparationValidationAndMatcherFailures(self):
         text=(OWNER/'docs/how-to/mutation-and-property-quality-gates.md').read_text()
         script=re.search(r"run-with-temp bash -c '\n(.*?)\n'",text,re.S).group(1)
@@ -388,18 +381,6 @@ class FiniteTriageTests(unittest.TestCase):
         for stage in ['none','happy','error','publish-happy','publish-error','lineage','validation','matcher']:
             process=subprocess.run(['bash','-c',stub+script],env={**os.environ,'FAIL_STAGE':stage},capture_output=True,text=True)
             self.assertEqual(process.returncode,0 if stage=='none' else 7,stage+process.stderr)
-
-    def testAggregateRequiresMatcherAfterStrictBothAndGuardScansItsAudit(self):
-        workflow=(OWNER/'.github/workflows/mutation-property-nightly.yml').read_text().split('  source-tools-mutation:\n',1)[1].split('  lifecycle-properties:\n',1)[0]
-        self.assertLess(workflow.index('Require all three complete workers in this attempt'),workflow.index('Validate strict mutation reports'))
-        self.assertLess(workflow.index('Validate strict mutation reports'),workflow.index('Validate finite mutation identities and statuses'))
-        self.assertIn('run: ./eng/validate-stryker-reports.ps1 -RequireCompatibilityProvenance -UseShardedHappyPath',workflow)
-        self.assertIn("Validate finite mutation identities and statuses\n        if: always() && steps.derived.outcome == 'success'\n        run: python3 eng/check-mutation-triage.py",workflow)
-        self.assertIn('run: test "$SEGMENT_RESULT" = success',workflow)
-        self.assertIn('artifacts/mutation/mutation-triage-admission.json',workflow)
-        self.assertIn('"mutation-triage-admission.json"',(OWNER/'eng/prepare-mutation-artifacts.ps1').read_text())
-        self.assertIn("if: always() && steps.publication.outcome == 'success'",workflow)
-        self.assertNotIn('continue-on-error',workflow)
 
 class MutationInventoryTests(unittest.TestCase):
     """Exact enum inventory accounting without excluding executable mutation targets."""

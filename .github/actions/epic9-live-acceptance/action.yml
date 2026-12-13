@@ -1,0 +1,38 @@
+name: FrontComposer Epic 9 live acceptance
+description: Runs Aspire/Dapr live acceptance proof and invalid-bearer rejection verification.
+runs:
+  using: composite
+  steps:
+    - name: Typecheck and test Epic 9 evidence tooling
+      shell: bash
+      working-directory: tests/e2e
+      run: |
+        set -euo pipefail
+        npm run typecheck
+        npm run test:epic-9-evidence
+
+    - name: Run AppHost-discovered Epic 9 live proof
+      shell: bash
+      env:
+        FC_EPIC9_EXPECTED_COMMIT: ${{ github.sha }}
+        FC_EPIC9_REQUIRE_CLEAN: 'true'
+      run: ./eng/run-epic9-live-proof.sh
+
+    - name: AppHost rejects invalid bearer tokens
+      shell: bash
+      env:
+        HexalithFrontComposerFromSource: 'true'
+        FC_INVALID_BEARER_DIAGNOSTICS_DIR: ${{ github.workspace }}/artifacts/invalid-bearer
+      run: ./eng/verify-apphost-invalid-bearer.sh
+
+    - name: Upload Epic 9 acceptance artifacts
+      if: always()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: epic-9-live-acceptance-artifacts
+        retention-days: 14
+        if-no-files-found: error
+        include-hidden-files: true
+        path: |
+          artifacts/epic-9/**
+          artifacts/invalid-bearer/diagnostics.*.json

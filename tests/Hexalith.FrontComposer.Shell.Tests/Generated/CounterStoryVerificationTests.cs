@@ -320,7 +320,7 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
     [Fact]
     public void CounterCatchUpChannel_SeparateCircuitScopesAndThrowingSubscriber_LiveDeliveriesContinue() {
         string program = File.ReadAllText(Path.Combine(
-            Governance.CiGovernanceTests.RepositoryRoot(),
+            Governance.TestRepository.RepositoryRoot(),
             "samples/Counter/Counter.Web/Program.cs"));
         program.ShouldContain("AddScoped<CounterCommandProjectionCatchUpChannel>()");
         program.ShouldNotContain("AddSingleton<CounterCommandProjectionCatchUpChannel>()");

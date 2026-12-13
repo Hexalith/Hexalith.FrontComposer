@@ -30,7 +30,7 @@ public sealed class AppHostNuGetAuditPolicyTests {
 
     [Fact]
     public void AppHostAuditPolicy_EffectiveProjectAndImports_HaveNoFamilySuppressionAndNonEmptyGraph() {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
         string project = AppHostProject(root);
         string evaluation = RunProcess(root, "dotnet", [
             "msbuild",
@@ -88,7 +88,7 @@ public sealed class AppHostNuGetAuditPolicyTests {
 
     [Fact]
     public void AppHostAuditPolicy_ActualAdvisorySuppressions_AreUniqueExactAndReviewable() {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
         string evaluation = RunProcess(root, "dotnet", [
             "msbuild",
             AppHostProject(root),

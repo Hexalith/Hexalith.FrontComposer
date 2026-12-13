@@ -1,0 +1,128 @@
+name: FrontComposer SourceTools mutation aggregate
+description: Verifies all mutation segment workers, derives the combined Happy-path cohort, validates strict mutation reports and finite triage identities, and uploads aggregate artifacts.
+runs:
+  using: composite
+  steps:
+    - name: Require all mutation workers in this attempt
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 - <<'PY'
+        import json, os
+        needs = json.loads(os.environ.get("HEXALITH_JOB_NEEDS", "{}"))
+        segment = needs.get("custom-mutation-segments") or needs.get("mutation-segments") or {}
+        if segment.get("result") != "success":
+            raise SystemExit(f"Mutation segment workers did not all succeed: {segment!r}")
+        PY
+
+    - name: Require reviewed Happy-path control pointer
+      shell: bash
+      env:
+        CONTROL_RUN_ID: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_RUN_ID }}
+        CONTROL_ARTIFACT_ID: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_ARTIFACT_ID }}
+        CONTROL_SHA256: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_RECEIPT_SHA256 }}
+      run: |
+        set -euo pipefail
+        if [[ ! "$CONTROL_RUN_ID" =~ ^[1-9][0-9]*$ ]]; then
+          echo "Missing or invalid repository variable FRONTCOMPOSER_HAPPY_CONTROL_RUN_ID." >&2
+          exit 1
+        fi
+        if [[ ! "$CONTROL_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
+          echo "Missing or invalid repository variable FRONTCOMPOSER_HAPPY_CONTROL_ARTIFACT_ID." >&2
+          exit 1
+        fi
+        if [[ ! "$CONTROL_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+          echo "Missing or invalid repository variable FRONTCOMPOSER_HAPPY_CONTROL_RECEIPT_SHA256." >&2
+          exit 1
+        fi
+
+    - name: Build authenticated private mutation tool
+      shell: bash
+      run: python3 eng/stryker_compat.py prepare
+
+    - name: Download reviewed unsharded Happy-path control
+      uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      with:
+        artifact-ids: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_ARTIFACT_ID }}
+        run-id: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_RUN_ID }}
+        github-token: ${{ github.token }}
+        repository: ${{ github.repository }}
+        path: artifacts/happy-sharding/control
+
+    - name: Download Happy-path worker 1
+      uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      with:
+        name: mutation-source-tools-happy-1-${{ github.run_attempt }}
+        path: artifacts/happy-sharding/happy-1
+
+    - name: Download Happy-path worker 2
+      uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      with:
+        name: mutation-source-tools-happy-2-${{ github.run_attempt }}
+        path: artifacts/happy-sharding/happy-2
+
+    - name: Download Error-handling reports and provenance
+      uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      with:
+        name: mutation-source-tools-error-handling-${{ github.run_attempt }}
+        path: artifacts/mutation/error-handling
+
+    - name: Verify original Error-handling publication bindings
+      shell: pwsh
+      run: |
+        if (!(Test-Path -LiteralPath 'artifacts/mutation/error-handling/publication-digests.json' -PathType Leaf)) {
+          throw 'Missing original Error-handling publication capture.'
+        }
+        ./eng/prepare-mutation-artifacts.ps1 -Segment error-handling
+
+    - name: Derive and score the single Happy-path cohort
+      id: derived
+      shell: bash
+      env:
+        CONTROL_RUN_ID: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_RUN_ID }}
+        CONTROL_ARTIFACT_ID: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_ARTIFACT_ID }}
+        CONTROL_SHA256: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_RECEIPT_SHA256 }}
+      run: python3 -B .github/happy-sharding/happy_sharding.py aggregate
+
+    - name: Validate strict mutation reports
+      if: always() && steps.derived.outcome == 'success'
+      shell: pwsh
+      run: ./eng/validate-stryker-reports.ps1 -RequireCompatibilityProvenance -UseShardedHappyPath
+
+    - name: Validate finite mutation identities and statuses
+      if: always() && steps.derived.outcome == 'success'
+      shell: bash
+      run: python3 eng/check-mutation-triage.py
+
+    - name: Prepare aggregate artifacts for publication
+      id: publication
+      if: always() && steps.derived.outcome == 'success'
+      shell: pwsh
+      run: ./eng/prepare-mutation-artifacts.ps1
+
+    - name: Publish mutation summary
+      if: always() && steps.publication.outcome == 'success'
+      shell: bash
+      run: |
+        if [ -f artifacts/mutation/job-summary.md ]; then
+          cat artifacts/mutation/job-summary.md >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - name: Upload mutation artifacts
+      if: always() && steps.publication.outcome == 'success'
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: mutation-source-tools-artifacts
+        retention-days: 14
+        if-no-files-found: error
+        path: |
+          artifacts/mutation/happy-path/derived/reports/source-tools-happy-path.json
+          artifacts/mutation/happy-derived-evidence.json
+          artifacts/mutation/error-handling/**/reports/source-tools-error-handling.json
+          artifacts/mutation/error-handling/**/reports/source-tools-error-handling.html
+          artifacts/mutation/error-handling/tool-provenance.json
+          artifacts/mutation/error-handling/publication-digests.json
+          artifacts/mutation/job-summary.md
+          artifacts/mutation/mutation-report-audit.json
+          artifacts/mutation/mutation-triage-admission.json
+          artifacts/mutation/mutation-validation-errors.txt

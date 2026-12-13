@@ -14,6 +14,13 @@
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
+  <!-- Cache the published ApiCompat baseline during ordinary Release restores so offline
+       package-boundary tests and library ApiCompat validation can resolve the baseline without
+       requiring a separate online restore pass. -->
+  <ItemGroup Condition="'$(Configuration)' == 'Release' AND '$(IsPackable)' == 'true' AND '$(PackAsTool)' != 'true' AND '$(EnableFrontComposerPackageValidation)' != 'true' AND '$(FrontComposerPackageValidationSkipBaseline)' != 'true' AND '$(FrontComposerPackageValidationBaselineVersion)' != ''">
+    <PackageDownload Include="$(PackageId)" Version="[$(FrontComposerPackageValidationBaselineVersion)]" />
+  </ItemGroup>
+
   <!-- Compare the published and candidate runtime assemblies directly, in addition to every
        existing package and netstandard comparison. -->
   <Target Name="ValidateFrontComposerRuntimeApiCompatibility"
@@ -101,18 +108,34 @@
       <AdditionalProperties Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('%(ProjectReference.AdditionalProperties)', '(?i)(^|;)\s*HexalithEventStoreVersion\s*=')) and !$([System.Text.RegularExpressions.Regex]::IsMatch('%(ProjectReference.GlobalPropertiesToRemove)', '(?i)(^|;)\s*HexalithEventStoreVersion\s*(;|$)'))">%(ProjectReference.AdditionalProperties);HexalithEventStoreVersion=$(HexalithEventStoreVersion)</AdditionalProperties>
     </ProjectReference>
   </ItemGroup>
+  <ItemGroup Condition="'$(_HexalithSourceReferenceProperties)' != '' AND '$(HexalithMcpCliVersion)' != ''">
+    <ProjectReference Update="@(ProjectReference)">
+      <AdditionalProperties Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('%(ProjectReference.AdditionalProperties)', '(?i)(^|;)\s*HexalithMcpCliVersion\s*=')) and !$([System.Text.RegularExpressions.Regex]::IsMatch('%(ProjectReference.GlobalPropertiesToRemove)', '(?i)(^|;)\s*HexalithMcpCliVersion\s*(;|$)'))">%(ProjectReference.AdditionalProperties);HexalithMcpCliVersion=$(HexalithMcpCliVersion)</AdditionalProperties>
+    </ProjectReference>
+  </ItemGroup>
+  <ItemGroup Condition="'$(_HexalithSourceReferenceProperties)' != '' AND '$(HexalithMemoriesVersion)' != ''">
+    <ProjectReference Update="@(ProjectReference)">
+      <AdditionalProperties Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('%(ProjectReference.AdditionalProperties)', '(?i)(^|;)\s*HexalithMemoriesVersion\s*=')) and !$([System.Text.RegularExpressions.Regex]::IsMatch('%(ProjectReference.GlobalPropertiesToRemove)', '(?i)(^|;)\s*HexalithMemoriesVersion\s*(;|$)'))">%(ProjectReference.AdditionalProperties);HexalithMemoriesVersion=$(HexalithMemoriesVersion)</AdditionalProperties>
+    </ProjectReference>
+  </ItemGroup>
   <!-- The SDK adds transitive references after evaluation without the edge metadata above. -->
   <Target Name="SelectFrontComposerTransitiveEventStoreVersion"
           AfterTargets="IncludeTransitiveProjectReferences"
           Condition="'$(_HexalithSourceReferenceProperties)' != '' AND '$(HexalithEventStoreVersion)' != ''">
     <ItemGroup>
       <ProjectReference Update="@(ProjectReference)" Condition="'%(ProjectReference.Filename)' == 'Hexalith.Builds.Tooling'">
-        <GlobalPropertiesToRemove Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('%(ProjectReference.GlobalPropertiesToRemove)', '(?i)(^|;)\s*HexalithEventStoreVersion\s*(;|$)'))">%(ProjectReference.GlobalPropertiesToRemove);HexalithEventStoreVersion;HexalithCatalogEventStoreVersion</GlobalPropertiesToRemove>
+        <GlobalPropertiesToRemove Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('%(ProjectReference.GlobalPropertiesToRemove)', '(?i)(^|;)\s*HexalithEventStoreVersion\s*(;|$)'))">%(ProjectReference.GlobalPropertiesToRemove);HexalithEventStoreVersion;HexalithCatalogEventStoreVersion;HexalithMcpCliVersion;HexalithMemoriesVersion</GlobalPropertiesToRemove>
       </ProjectReference>
     </ItemGroup>
     <ItemGroup>
       <ProjectReference Update="@(ProjectReference)">
         <AdditionalProperties Condition="!$([System.String]::Copy(';%(ProjectReference.AdditionalProperties);').Contains(';HexalithEventStoreVersion=')) and !$([System.Text.RegularExpressions.Regex]::IsMatch('%(ProjectReference.GlobalPropertiesToRemove)', '(?i)(^|;)\s*HexalithEventStoreVersion\s*(;|$)'))">%(ProjectReference.AdditionalProperties);HexalithEventStoreVersion=$(HexalithEventStoreVersion)</AdditionalProperties>
+      </ProjectReference>
+      <ProjectReference Update="@(ProjectReference)" Condition="'$(HexalithMcpCliVersion)' != ''">
+        <AdditionalProperties Condition="!$([System.String]::Copy(';%(ProjectReference.AdditionalProperties);').Contains(';HexalithMcpCliVersion=')) and !$([System.Text.RegularExpressions.Regex]::IsMatch('%(ProjectReference.GlobalPropertiesToRemove)', '(?i)(^|;)\s*HexalithMcpCliVersion\s*(;|$)'))">%(ProjectReference.AdditionalProperties);HexalithMcpCliVersion=$(HexalithMcpCliVersion)</AdditionalProperties>
+      </ProjectReference>
+      <ProjectReference Update="@(ProjectReference)" Condition="'$(HexalithMemoriesVersion)' != ''">
+        <AdditionalProperties Condition="!$([System.String]::Copy(';%(ProjectReference.AdditionalProperties);').Contains(';HexalithMemoriesVersion=')) and !$([System.Text.RegularExpressions.Regex]::IsMatch('%(ProjectReference.GlobalPropertiesToRemove)', '(?i)(^|;)\s*HexalithMemoriesVersion\s*(;|$)'))">%(ProjectReference.AdditionalProperties);HexalithMemoriesVersion=$(HexalithMemoriesVersion)</AdditionalProperties>
       </ProjectReference>
     </ItemGroup>
   </Target>

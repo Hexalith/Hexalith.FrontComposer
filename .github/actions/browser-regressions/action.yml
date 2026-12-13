@@ -1,0 +1,88 @@
+name: FrontComposer browser and accessibility regressions
+description: Runs Playwright browser regressions, accessibility, visual governance, and browserless contract checks for the selected browser engine.
+runs:
+  using: composite
+  steps:
+    - name: Resolve browser engine parameter
+      id: params
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 - <<'PY' >> "$GITHUB_OUTPUT"
+        import json, os, re
+        payload = json.loads(os.environ.get("HEXALITH_JOB_PARAMETERS", "{}"))
+        engine = payload.get("engine") or payload.get("id") or ""
+        if engine not in ("chromium", "firefox", "webkit"):
+            raise SystemExit(f"Unsupported browser engine parameter: {engine!r}")
+        print(f"engine={engine}")
+        PY
+
+    - name: Build Counter browser host and CLI fixture
+      shell: bash
+      run: |
+        set -euo pipefail
+        dotnet build samples/Counter/Counter.Web/Counter.Web.csproj --configuration Release -m:1 -p:EmitCompilerGeneratedFiles=true
+        dotnet build src/Hexalith.FrontComposer.Cli/Hexalith.FrontComposer.Cli.csproj --configuration Release -m:1
+        dotnet build samples/Counter/Counter.Web/Counter.Web.csproj --configuration Debug --disable-build-servers -m:1
+
+    - name: Run browserless contract and helper regression tests
+      shell: bash
+      working-directory: tests/e2e
+      run: |
+        set -euo pipefail
+        npm run typecheck
+        node --test scripts/owned-process.test.mjs scripts/expand-in-row.test.mjs scripts/run-epic9-live-proof.test.mjs
+        npm run test:fc-nip
+        npm run test:settings-persistence-storage-key
+
+    - name: Run all Playwright specs for selected browser engine
+      shell: bash
+      working-directory: tests/e2e
+      env:
+        CI: 'true'
+        FC_A11Y_EVIDENCE_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-linux-${{ steps.params.outputs.engine }}
+        ASPNETCORE_ENVIRONMENT: Test
+        Hexalith__FrontComposer__Specimens__Enabled: 'true'
+        Hexalith__Shell__ProjectionReconnectedNoticeDurationMs: '30000'
+        ENGINE: ${{ steps.params.outputs.engine }}
+      run: npx playwright test "--project=$ENGINE" --workers 2
+
+    - name: Run legacy Story 2.2 browser contract on Chromium
+      if: steps.params.outputs.engine == 'chromium'
+      shell: bash
+      working-directory: tests/Hexalith.FrontComposer.Shell.Tests/EndToEnd
+      env:
+        FC_STORY_2_2_OUTPUT_DIR: artifacts/story-2-2-live
+      run: |
+        set -euo pipefail
+        npm run test:runner
+        npm run story2.2:e2e
+
+    - name: Test accessibility evidence attempt validation
+      shell: bash
+      working-directory: tests/e2e
+      run: node --test scripts/a11y-state-evidence.test.mjs
+
+    - name: Validate accessibility artifacts and visual governance
+      if: always()
+      shell: bash
+      working-directory: tests/e2e
+      env:
+        FC_A11Y_EVIDENCE_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-linux-${{ steps.params.outputs.engine }}
+        FC_A11Y_EVIDENCE_ENGINE: ${{ steps.params.outputs.engine }}
+      run: |
+        set -euo pipefail
+        npm run validate:a11y-artifacts
+        npm run validate:visual-governance
+
+    - name: Upload browser regression artifacts
+      if: always()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: browser-regressions-linux-results-${{ steps.params.outputs.engine }}-${{ github.run_attempt }}
+        retention-days: 14
+        if-no-files-found: error
+        path: |
+          tests/e2e/playwright-report/**
+          tests/e2e/test-results/**
+          artifacts/story-2-2-live/**

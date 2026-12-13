@@ -24,7 +24,7 @@ public sealed partial class DiagnosticIdentifierGovernanceTests
     [Trait("Category", "Governance")]
     public void ProductionSourcesUsePreferredHfc2106Identifier()
     {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
         List<string> references = [];
         int compatibilityAliasDeclarationCount = 0;
 

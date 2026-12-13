@@ -18,6 +18,7 @@
     <HexalithPartiesVersion>4.0.3</HexalithPartiesVersion>
     <HexalithEventStoreVersion>6.0.0</HexalithEventStoreVersion>
     <HexalithCatalogEventStoreVersion>6.0.0</HexalithCatalogEventStoreVersion>
+    <HexalithMcpCliVersion>5.0.3</HexalithMcpCliVersion>
   </PropertyGroup>
   <!-- Import the required Hexalith.Packages.props file. -->
   <Import Project="$(Hexalith1BuildPackageProps)" Condition="Exists('$(Hexalith1BuildPackageProps)') And '$(HexalithVersionsLoaded)' != 'true'" />

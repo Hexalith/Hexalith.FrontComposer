@@ -124,7 +124,7 @@ public sealed partial class AnalyzerPolicyGovernanceTests
     [Fact]
     public void AnalyzerPolicy_GovernanceContract_FailsClosed()
     {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
         JsonObject ledger = LoadLedger(root);
         AnalyzerPolicyRepositoryInputs inputs = ReadRepositoryInputs(root);
         string[] Validate(JsonObject document) => ValidateDocument(document, inputs);
@@ -519,7 +519,7 @@ public sealed partial class AnalyzerPolicyGovernanceTests
     [Fact]
     public void AnalyzerPolicyReusesRepositoryInputsOnlyWithinOneFact()
     {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
         AnalyzerPolicyRepositoryInputs inputs = ReadRepositoryInputs(root);
         AnalyzerPolicyRepositoryInputs separate = ReadRepositoryInputs(root);
         const string relativeSource = "src/Hexalith.FrontComposer.Contracts/Communication/QueryResult.cs";
@@ -549,7 +549,7 @@ public sealed partial class AnalyzerPolicyGovernanceTests
     [Fact]
     public void AnalyzerPolicy_IdentifierInventory_MatchesSeal()
     {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
         ValidateIdentifierInventory(root, LoadLedger(root)).ShouldBeEmpty();
 
         const string stableSource = """
@@ -619,17 +619,17 @@ public sealed partial class AnalyzerPolicyGovernanceTests
 
     [Fact]
     public async Task AnalyzerPolicy_EffectiveBuildGraphs_MatchCanonicalPolicy()
-        => await ValidateEffectiveBuildGraphsAsync(CiGovernanceTests.RepositoryRoot()).ConfigureAwait(true);
+        => await ValidateEffectiveBuildGraphsAsync(TestRepository.RepositoryRoot()).ConfigureAwait(true);
 
     [Fact]
     public async Task AnalyzerPolicy_CompileSpecimens_ProveExactCa1707Scopes()
-        => await ValidateCompileSpecimensAsync(CiGovernanceTests.RepositoryRoot()).ConfigureAwait(true);
+        => await ValidateCompileSpecimensAsync(TestRepository.RepositoryRoot()).ConfigureAwait(true);
 
     [Fact]
     [Trait("Category", "GovernanceBuild")]
     public async Task AnalyzerPolicy_Story1122RecordedProjects_RemainRecommendedClean()
     {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
         Story1122StrictProjects.Length.ShouldBe(13);
         ValidateStory1122SolutionMembership(XDocument.Load(Path.Combine(root, "Hexalith.FrontComposer.slnx")))
             .ShouldBeEmpty();
@@ -646,7 +646,7 @@ public sealed partial class AnalyzerPolicyGovernanceTests
     [Trait("Category", "GovernanceBuild")]
     public async Task AnalyzerPolicy_Story1122HiddenControlNegativeProbes_RemainClean()
     {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
         JsonObject ledger = LoadLedger(root);
         JsonObject hiddenControlProbes = RequiredObject(RequiredObject(ledger, "story1122Census"), "hiddenControlProbes");
         hiddenControlProbes.Count.ShouldBe(2);
@@ -751,7 +751,7 @@ public sealed partial class AnalyzerPolicyGovernanceTests
     [InlineData("{\"locations\":[\"Directory.Build.props\"]}", "warning control absent from exactScope")]
     public void AnalyzerPolicyRejectsUnverifiableDispositionScope(string scopeJson, string reason)
     {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
         JsonObject ledger = LoadLedger(root);
         RequiredArray(ledger, "dispositions")[0]!["exactScope"] = JsonNode.Parse(scopeJson);
 
@@ -806,7 +806,7 @@ public sealed partial class AnalyzerPolicyGovernanceTests
     [InlineData("src/**/*.cs")]
     public void FindingPath_FreeProseOrWildcardProductionPath_IsRejectedByLedgerValidator(string path)
     {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
         JsonObject ledger = LoadLedger(root);
         RequiredObject(RequiredArray(ledger, "findings")[0], "finding")["path"] = path;
 
@@ -819,7 +819,7 @@ public sealed partial class AnalyzerPolicyGovernanceTests
     [InlineData("hfc1002-fixture-narrowing")]
     public void AnalyzerPolicyRejectsUnrelatedFilesForApprovedSuppressions(string key)
     {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
         JsonObject ledger = LoadLedger(root);
         JsonObject disposition = RequiredArray(ledger, "dispositions")
             .Select(static item => RequiredObject(item, "disposition"))
@@ -876,7 +876,7 @@ public sealed partial class AnalyzerPolicyGovernanceTests
     [Fact]
     public void AnalyzerPolicyReportsDueReviewsFromTheLedger()
     {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
         JsonObject ledger = LoadLedger(root);
         JsonArray dispositions = RequiredArray(ledger, "dispositions");
         foreach (JsonNode? item in dispositions)
@@ -3288,7 +3288,7 @@ public sealed partial class AnalyzerPolicyGovernanceTests
         // test's cancellation surface inside the other, and would cache the cancelled task forever.
         // `SolutionBuildTimeout` remains the only bound, which is what the shared evidence needs.
         (int exitCode, string output) = await RunDotnetResultAsync(
-            CiGovernanceTests.RepositoryRoot(),
+            TestRepository.RepositoryRoot(),
             arguments,
             SolutionBuildTimeout,
             CancellationToken.None).ConfigureAwait(false);

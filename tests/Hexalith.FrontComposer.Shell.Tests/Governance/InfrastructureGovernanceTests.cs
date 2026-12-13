@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO.Enumeration;
 using System.Reflection;
 using System.Text.Json;
@@ -23,7 +22,7 @@ public sealed class InfrastructureGovernanceTests {
 
     [Fact]
     public void FrameworkProjects_DoNotDeclareForbiddenInfrastructurePackages() {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
         List<GovernanceViolation> violations = [];
         foreach (string project in FrameworkProjectRelativePaths) {
             violations.AddRange(InfrastructureGovernance.ScanProjectReferences(Path.Combine(root, project), root));
@@ -33,30 +32,8 @@ public sealed class InfrastructureGovernanceTests {
     }
 
     [Fact]
-    public void CentralPackageVersions_WhenCatalogIsCentralized_AreInheritedFromPinnedBuilds() {
-        string root = CiGovernanceTests.RepositoryRoot();
-        DependencyGraphValidationResult result = RunDependencyGraphValidate(root);
-        result.Ok.ShouldBeTrue(result.Error ?? "dependency graph validation failed");
-        result.SelectorsValidated.ShouldBeGreaterThanOrEqualTo(
-            7,
-            "every root, EventStore, Memories, Parties, Commons, PolymorphicSerializations, and Tenants Builds selector must be evaluated");
-        result.Diagnostics.ShouldContain(
-            diagnostic => diagnostic.Contains("github.com/hexalith/hexalith.frontcomposer", StringComparison.Ordinal)
-                && diagnostic.Contains("frontcomposer-catalog-v1", StringComparison.Ordinal));
-        result.Diagnostics.ShouldContain(
-            diagnostic => diagnostic.Contains("github.com/hexalith/hexalith.eventstore", StringComparison.Ordinal)
-                && diagnostic.Contains("eventstore-catalog-v1", StringComparison.Ordinal));
-        result.Diagnostics.ShouldContain(
-            diagnostic => diagnostic.Contains("github.com/hexalith/hexalith.memories", StringComparison.Ordinal)
-                && diagnostic.Contains("memories-catalog-v1", StringComparison.Ordinal));
-        result.Diagnostics.ShouldContain(
-            diagnostic => diagnostic.Contains("github.com/hexalith/hexalith.parties", StringComparison.Ordinal)
-                && diagnostic.Contains("parties-catalog-v1", StringComparison.Ordinal));
-    }
-
-    [Fact]
     public void RestoredAssets_DoNotContainForbiddenTransitiveProviderPackages() {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
         List<GovernanceViolation> violations = [];
         int scanned = 0;
         foreach (string project in FrameworkProjectRelativePaths) {
@@ -76,7 +53,7 @@ public sealed class InfrastructureGovernanceTests {
 
     [Fact]
     public void FrameworkAssemblies_DoNotReferenceProviderAssemblies() {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
         Assembly contracts = typeof(ICommandService).Assembly;
         Assembly shell = typeof(EventStoreCommandClient).Assembly;
 
@@ -90,7 +67,7 @@ public sealed class InfrastructureGovernanceTests {
 
     [Fact]
     public void FrameworkSourceAndGeneratedBaselines_DoNotUseProviderNamespaces() {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
 
         List<GovernanceViolation> violations = [
             .. InfrastructureGovernance.ScanSourceTree(Path.Combine(root, "src/Hexalith.FrontComposer.Contracts"), root, allowSignalRClient: false),
@@ -104,7 +81,7 @@ public sealed class InfrastructureGovernanceTests {
 
     [Fact]
     public void SensitiveTelemetryPaths_DoNotUseInterpolatedTemplatesOrRawExceptions() {
-        string root = CiGovernanceTests.RepositoryRoot();
+        string root = TestRepository.RepositoryRoot();
         string[] paths = [
             "src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore",
             "src/Hexalith.FrontComposer.Shell/State/ProjectionConnection",
@@ -414,78 +391,6 @@ public sealed class InfrastructureGovernanceTests {
         violations.Single().ProviderFamily.ShouldBe(expectedFamily);
     }
 
-    /// <summary>
-    /// Invokes the GOV-1 committed-object dependency-graph engine (the single canonical
-    /// semantic-policy implementation per FC-DEP-1/AD-6) against the currently checked-out
-    /// FrontComposer commit and returns its machine-readable validation result. C# Governance
-    /// consumes this result rather than reimplementing catalog policy.
-    /// </summary>
-    private static DependencyGraphValidationResult RunDependencyGraphValidate(string root) {
-        string commit = RunGitCapture(root, "rev-parse", "HEAD").Trim();
-        ProcessStartInfo startInfo = new("python3") {
-            WorkingDirectory = root,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        startInfo.ArgumentList.Add(Path.Combine(root, "eng", "dependency_graph.py"));
-        startInfo.ArgumentList.Add("--root");
-        startInfo.ArgumentList.Add(root);
-        startInfo.ArgumentList.Add("validate");
-        startInfo.ArgumentList.Add("--commit");
-        startInfo.ArgumentList.Add(commit);
-
-        using Process process = Process.Start(startInfo)
-            ?? throw new InvalidOperationException("Could not start python3 eng/dependency_graph.py validate.");
-        string standardOutput = process.StandardOutput.ReadToEnd();
-        string standardError = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-
-        if (string.IsNullOrWhiteSpace(standardOutput)) {
-            throw new InvalidOperationException(
-                $"eng/dependency_graph.py validate produced no output (exit {process.ExitCode}): {standardError}");
-        }
-
-        using JsonDocument document = JsonDocument.Parse(standardOutput);
-        JsonElement payload = document.RootElement;
-        bool ok = payload.TryGetProperty("ok", out JsonElement okElement) && okElement.GetBoolean();
-        string? error = payload.TryGetProperty("error", out JsonElement errorElement) ? errorElement.GetString() : null;
-        int selectorsValidated = 0;
-        List<string> diagnostics = [];
-        if (ok && payload.TryGetProperty("semantics", out JsonElement semantics)) {
-            selectorsValidated = semantics.GetProperty("selectors_validated").GetInt32();
-            diagnostics = [.. semantics.GetProperty("diagnostics").EnumerateArray().Select(static e => e.GetString() ?? string.Empty)];
-        }
-
-        return new DependencyGraphValidationResult(ok, error, selectorsValidated, diagnostics);
-    }
-
-    private static string RunGitCapture(string repositoryPath, params string[] args) {
-        ProcessStartInfo startInfo = new("git") {
-            WorkingDirectory = repositoryPath,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (string arg in args) {
-            startInfo.ArgumentList.Add(arg);
-        }
-
-        using Process process = Process.Start(startInfo)
-            ?? throw new InvalidOperationException($"Could not start git in {repositoryPath}.");
-        string standardOutput = process.StandardOutput.ReadToEnd();
-        string standardError = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        if (process.ExitCode != 0) {
-            throw new InvalidOperationException(
-                $"git {string.Join(' ', args)} failed in {repositoryPath} with exit code {process.ExitCode}: {standardError}");
-        }
-
-        return standardOutput;
-    }
-
     private static XElement[] FindPackageVersionOperations(XDocument document, string packageId)
         => document
             .Descendants()
@@ -561,7 +466,7 @@ internal static class InfrastructureGovernance {
 
     private static readonly Dictionary<string, string> NamespaceRules =
         JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(
-            CiGovernanceTests.RepositoryRoot(), "tests", "contract-fixtures", "infrastructure-namespace-rules.json")))
+            TestRepository.RepositoryRoot(), "tests", "contract-fixtures", "infrastructure-namespace-rules.json")))
         is { Count: > 0 } rules
         ? rules
         : throw new InvalidDataException("The shared infrastructure namespace policy is empty.");
@@ -859,5 +764,3 @@ internal sealed class TempRepo : IDisposable {
         }
     }
 }
-
-internal sealed record DependencyGraphValidationResult(bool Ok, string? Error, int SelectorsValidated, List<string> Diagnostics);

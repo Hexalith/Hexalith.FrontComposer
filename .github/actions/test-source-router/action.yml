@@ -7,6 +7,5 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        project=tests/Hexalith.FrontComposer.UI.Tests/Hexalith.FrontComposer.UI.Tests.csproj
-        dotnet build "$project" --configuration Debug --disable-build-servers -m:1 -warnaserror:MSB3277
-        dotnet run --project "$project" --configuration Debug --no-build --no-launch-profile -- -noLogo
+        dotnet build tests/Hexalith.FrontComposer.UI.Tests/Hexalith.FrontComposer.UI.Tests.csproj --configuration Debug --disable-build-servers -m:1 -warnaserror:MSB3277
+        dotnet run --project tests/Hexalith.FrontComposer.UI.Tests/Hexalith.FrontComposer.UI.Tests.csproj --configuration Debug --no-build --no-launch-profile -- -noLogo

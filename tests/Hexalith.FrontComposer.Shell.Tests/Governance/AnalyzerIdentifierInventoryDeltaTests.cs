@@ -82,7 +82,7 @@ public sealed class AnalyzerIdentifierInventoryDeltaTests
     [Fact]
     public void ReviewedHistoricalReceiptKeepsItsExactDeclarationDelta()
     {
-        string path = Path.Combine(CiGovernanceTests.RepositoryRoot(), "_bmad-output", "implementation-artifacts",
+        string path = Path.Combine(TestRepository.RepositoryRoot(), "_bmad-output", "implementation-artifacts",
             "spec-dw-1727-identifier-reseal-provenance.json");
         using JsonDocument receipt = JsonDocument.Parse(File.ReadAllText(path));
 

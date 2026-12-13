@@ -5329,49 +5329,6 @@ class ConsumerProjectionTests(unittest.TestCase):
         self.assertTrue(all(not (destination / "references" / ("Inventory" + str(number))).exists() for number in range(7)))
 
 
-class QualityCatalogPreparationWorkflowTests(unittest.TestCase):
-    def setUp(self) -> None:
-        workflow = (ROOT / ".github/workflows/quality.yml").read_text()
-        step = workflow.split("      - name: Prepare exact governance catalog objects\n", 1)[1]
-        self.step = step.split("\n      # Gate 2b:", 1)[0]
-        self.script = "\n".join(line[10:] for line in self.step.split("        run: |\n", 1)[1].splitlines())
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = pathlib.Path(self.temp.name)
-        self.capture = self.root / "argv.txt"
-        stub = self.root / "python3"
-        stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$CAPTURE"\n')
-        stub.chmod(0o755)
-
-    def run_event(self, event: str, selected_ref: str = "refs/heads/main") -> subprocess.CompletedProcess:
-        env = os.environ.copy()
-        env.update(EVENT_NAME=event, PULL_REQUEST_BASE="1" * 40, PUSH_BEFORE="2" * 40,
-                   CANDIDATE="3" * 40, SELECTED_REF=selected_ref, CAPTURE=str(self.capture))
-        env["PATH"] = str(self.root) + os.pathsep + os.defpath
-        return subprocess.run(["bash", "-c", self.script], env=env, capture_output=True, text=True)
-
-    def test_supported_events_select_the_exact_base_and_candidate(self) -> None:
-        for event, base in (("pull_request", "1" * 40), ("push", "2" * 40), ("workflow_dispatch", "3" * 40)):
-            with self.subTest(event=event):
-                result = self.run_event(event)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(self.capture.read_text().splitlines(), ["eng/dependency_graph.py", "--root", ".",
-                    "acquire-catalogs", "--event-base", base, "--candidate", "3" * 40])
-
-    def test_unlanded_manual_refs_and_unknown_events_refuse_before_acquisition(self) -> None:
-        for event, selected_ref in (("workflow_dispatch", "refs/heads/unmerged"), ("workflow_dispatch", "refs/tags/unreviewed"),
-                                    ("unsupported", "refs/heads/main")):
-            with self.subTest(event=event, selected_ref=selected_ref):
-                result = self.run_event(event, selected_ref)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertFalse(self.capture.exists())
-
-    def test_revision_environment_bindings_are_exact(self) -> None:
-        for name, expression in (("EVENT_NAME", "github.event_name"), ("PULL_REQUEST_BASE", "github.event.pull_request.base.sha"),
-                                 ("PUSH_BEFORE", "github.event.before"), ("CANDIDATE", "github.sha"), ("SELECTED_REF", "github.ref")):
-            self.assertIn(f"          {name}: ${{{{ {expression} }}}}", self.step)
-
-
 class ApprovedProjectionExpectationTests(unittest.TestCase):
     def test_compiler_immutable_profile_accepts_exact_literal_and_refuses_other_versions(self) -> None:
         policy = dg.load_policy(ROOT / "eng/dependency-graph-policy.json")

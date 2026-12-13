@@ -1,0 +1,18 @@
+name: FrontComposer offline product checks
+description: Runs delegated SourceTools tests, Contracts netstandard2.0 isolation, CLI smoke, kept product Python/tool audits, DocFX validation, ApiCompat baseline, Adopter Proof Kit smoke, and 8-package consumer validation.
+runs:
+  using: composite
+  steps:
+    - name: Run offline FrontComposer product checks
+      shell: bash
+      run: python3 -B scripts/ci-product-checks.py offline
+
+    - name: Upload offline product check results
+      if: always()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: frontcomposer-offline
+        path: TestResults/offline/**
+        if-no-files-found: error
+        retention-days: 14
+        include-hidden-files: true

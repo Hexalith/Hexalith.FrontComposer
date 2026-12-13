@@ -8,7 +8,6 @@ Hexalith.FrontComposer.Contracts.Schema.SchemaCollectionOrder
 Hexalith.FrontComposer.Contracts.Schema.SchemaCompatibilityDecision
 Hexalith.FrontComposer.Contracts.Schema.SchemaContractDocument
 Hexalith.FrontComposer.Contracts.Schema.SchemaContractFamily
-Hexalith.FrontComposer.Contracts.Schema.SchemaDelta
 Hexalith.FrontComposer.Contracts.Schema.SchemaDeltaKind
 Hexalith.FrontComposer.Contracts.Schema.SchemaFieldContract
 Hexalith.FrontComposer.Contracts.Schema.SchemaMaterialValidationCategory
@@ -43,7 +42,6 @@ Hexalith.FrontComposer.Mcp.Rendering.McpMarkdownTable
 Hexalith.FrontComposer.Mcp.Rendering.McpMarkdownTimeline
 Hexalith.FrontComposer.Mcp.Rendering.McpProjectionRenderRequest
 Hexalith.FrontComposer.Mcp.Rendering.McpProjectionRenderResult
-Hexalith.FrontComposer.Mcp.Schema.FrontComposerMcpRuntimeManifestAggregator
 Hexalith.FrontComposer.Mcp.Schema.InMemorySchemaBaselineProvider
 Hexalith.FrontComposer.Mcp.Schema.ISchemaBaselineProvider
 Hexalith.FrontComposer.Mcp.Schema.ISkillCorpusFingerprintProvider

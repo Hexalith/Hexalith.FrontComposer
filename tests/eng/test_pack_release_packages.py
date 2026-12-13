@@ -393,28 +393,6 @@ class PackReleasePackagesTests(unittest.TestCase):
             self.assertNotEqual(0, rejected.returncode)
             self.assertEqual("", rejected.stdout)
 
-    def test_quality_workflow_resolves_published_baseline_from_single_source(self) -> None:
-        workflow_path = ROOT / ".github" / "workflows" / "quality.yml"
-        active_lines = [
-            line
-            for line in workflow_path.read_text(encoding="utf-8").splitlines()
-            if not line.lstrip().startswith("#")
-        ]
-        workflow = "\n".join(active_lines)
-        self.assertIn("python3 eng/release_compatibility.py published-baseline", workflow)
-        self.assertIn('echo "FC_PACKAGE_VALIDATION_BASELINE=$baseline" >> "$GITHUB_ENV"', workflow)
-        assignments = re.findall(
-            r"-p:FrontComposerPackageValidationBaselineVersion=([^\s]+)",
-            workflow,
-        )
-        self.assertEqual(3, len(assignments))
-        for raw_value in assignments:
-            self.assertEqual("$FC_PACKAGE_VALIDATION_BASELINE", raw_value.strip("\"'"))
-        self.assertNotIn(
-            f"-p:FrontComposerPackageValidationBaselineVersion={PUBLISHED_BASELINE_VERSION}",
-            workflow,
-        )
-
     def test_policy_rejects_wrong_current_release(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)

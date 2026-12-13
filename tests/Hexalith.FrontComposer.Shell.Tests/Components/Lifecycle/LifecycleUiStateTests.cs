@@ -27,7 +27,7 @@ public sealed class LifecycleUiStateTests {
 
     [Fact]
     public void IdleSingletonExplicitlySetsEveryStateProperty() {
-        string path = Path.Combine(CiGovernanceTests.RepositoryRoot(),
+        string path = Path.Combine(TestRepository.RepositoryRoot(),
             "src", "Hexalith.FrontComposer.Shell", "Components", "Lifecycle", "LifecycleUiState.cs");
         CancellationToken ct = TestContext.Current.CancellationToken;
         var root = CSharpSyntaxTree.ParseText(File.ReadAllText(path), cancellationToken: ct).GetRoot(ct);

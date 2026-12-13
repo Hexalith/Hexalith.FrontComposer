@@ -1,0 +1,73 @@
+name: FrontComposer SourceTools mutation segment
+description: Runs one independent SourceTools mutation worker (happy-1, happy-2, or error-handling) in the Builds mutation resource profile.
+runs:
+  using: composite
+  steps:
+    - name: Resolve mutation worker parameter
+      id: params
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 - <<'PY' >> "$GITHUB_OUTPUT"
+        import json, os
+        payload = json.loads(os.environ.get("HEXALITH_JOB_PARAMETERS", "{}"))
+        worker = payload.get("worker") or payload.get("id") or ""
+        if worker not in ("happy-1", "happy-2", "error-handling"):
+            raise SystemExit(f"Unsupported mutation worker parameter: {worker!r}")
+        print(f"worker={worker}")
+        PY
+
+    - name: Build authenticated private mutation tool
+      shell: bash
+      run: python3 eng/stryker_compat.py prepare
+
+    - name: Run Happy-path worker and prepare native publication
+      id: happy
+      if: steps.params.outputs.worker != 'error-handling'
+      shell: bash
+      env:
+        WORKER: ${{ steps.params.outputs.worker }}
+      run: python3 -B .github/happy-sharding/happy_sharding.py capture "$WORKER"
+
+    - name: Upload Happy-path native reports and worker receipts
+      if: always() && steps.happy.outcome == 'success'
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: mutation-source-tools-${{ steps.params.outputs.worker }}-${{ github.run_attempt }}
+        retention-days: 14
+        if-no-files-found: error
+        path: |
+          artifacts/mutation/happy-path/reports/source-tools-happy-path.json
+          artifacts/mutation/happy-path/reports/source-tools-happy-path.html
+          artifacts/mutation/happy-path/happy-worker.json
+          artifacts/mutation/happy-path/publication-digests.json
+
+    - name: Run error-handling mutation segment
+      if: steps.params.outputs.worker == 'error-handling'
+      shell: bash
+      working-directory: src/Hexalith.FrontComposer.SourceTools
+      run: python3 ../../eng/trace-mutation-run.py -- python3 ../../eng/stryker_compat.py run error-handling
+
+    - name: Verify error-handling private-tool provenance
+      if: always() && steps.params.outputs.worker == 'error-handling'
+      shell: bash
+      run: python3 eng/stryker_compat.py verify error-handling
+
+    - name: Prepare error-handling segment artifacts for publication
+      id: publication
+      if: always() && steps.params.outputs.worker == 'error-handling'
+      shell: pwsh
+      run: ./eng/prepare-mutation-artifacts.ps1 -Segment error-handling
+
+    - name: Upload error-handling segment reports and provenance
+      if: always() && steps.publication.outcome == 'success'
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: mutation-source-tools-error-handling-${{ github.run_attempt }}
+        retention-days: 14
+        if-no-files-found: error
+        path: |
+          artifacts/mutation/error-handling/**/reports/source-tools-error-handling.json
+          artifacts/mutation/error-handling/**/reports/source-tools-error-handling.html
+          artifacts/mutation/error-handling/tool-provenance.json
+          artifacts/mutation/error-handling/publication-digests.json

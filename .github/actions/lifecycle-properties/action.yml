@@ -1,0 +1,32 @@
+name: FrontComposer high-count lifecycle property suite
+description: Runs the 10,000-case FsCheck lifecycle property suite, validates property artifacts, and uploads reports.
+runs:
+  using: composite
+  steps:
+    - name: Run high-count lifecycle property suite
+      shell: pwsh
+      run: ./eng/run-lifecycle-property-suite.ps1 -MaxTest 10000 -ResultsDirectory "TestResults/property-nightly" -NoRestore
+
+    - name: Validate property artifacts
+      if: ${{ !cancelled() }}
+      shell: pwsh
+      run: ./eng/validate-property-artifacts.ps1
+
+    - name: Publish property summary
+      if: ${{ !cancelled() }}
+      shell: bash
+      run: |
+        if [ -f artifacts/property/job-summary.md ]; then
+          cat artifacts/property/job-summary.md >> "$GITHUB_STEP_SUMMARY"
+        fi
+
+    - name: Upload property artifacts
+      if: always()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: lifecycle-property-artifacts
+        retention-days: 14
+        if-no-files-found: warn
+        path: |
+          artifacts/property/**
+          TestResults/property-nightly/**
