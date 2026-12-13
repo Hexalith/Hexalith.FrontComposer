@@ -285,6 +285,250 @@ public sealed class FcFieldSlotHostTests : BunitContext {
     }
 
     [Fact]
+    public void OmittedStructParentLogsHfc2120AndRendersNothing()
+    {
+        ListLogger<FcFieldSlotHost<StructProjection, int>> structLogger = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<FcFieldSlotHost<StructProjection, int>>>(structLogger));
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(CreateStructSlotRegistry()));
+
+        bool defaultInvoked = false;
+        RenderFragment DefaultFragment(FieldSlotContext<StructProjection, int> _) => builder =>
+        {
+            defaultInvoked = true;
+            builder.AddContent(0, "should-not-render");
+        };
+
+        IRenderedComponent<FcFieldSlotHost<StructProjection, int>> cut = Render<FcFieldSlotHost<StructProjection, int>>(parameters => parameters
+            .Add(p => p.Value, 7)
+            .Add(p => p.Field, NewField(nameof(StructProjection.Priority)))
+            .Add(p => p.RenderContext, NewRenderContext())
+            .Add(p => p.RenderDefault, DefaultFragment));
+
+        cut.Markup.Trim().ShouldBeEmpty();
+        defaultInvoked.ShouldBeFalse();
+        structLogger.Entries.ShouldContain(e => e.Level == LogLevel.Warning
+            && e.EventId.Id == 5806
+            && e.EventId.Name == "FieldSlotMissingParameters"
+            && e.Message.Contains("HFC2120")
+            && e.Message.Contains("ParentNull=True")
+            && e.Message.Contains("FieldNull=False")
+            && e.Message.Contains("RenderContextNull=False"));
+    }
+
+    [Fact]
+    public void ExplicitDefaultStructParentRendersSlotWithoutHfc2120()
+    {
+        ListLogger<FcFieldSlotHost<StructProjection, int>> structLogger = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<FcFieldSlotHost<StructProjection, int>>>(structLogger));
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(CreateStructSlotRegistry()));
+
+        IRenderedComponent<FcFieldSlotHost<StructProjection, int>> cut = Render<FcFieldSlotHost<StructProjection, int>>(parameters => parameters
+            .Add(p => p.Parent, default(StructProjection))
+            .Add(p => p.Value, 0)
+            .Add(p => p.Field, NewField(nameof(StructProjection.Priority)))
+            .Add(p => p.RenderContext, NewRenderContext()));
+
+        cut.Markup.ShouldContain("struct-priority=0");
+        cut.Markup.ShouldContain("parent-priority=0");
+        structLogger.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ExplicitDefaultStructParentFallsBackToRenderDefaultWithoutHfc2120()
+    {
+        ListLogger<FcFieldSlotHost<StructProjection, int>> structLogger = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<FcFieldSlotHost<StructProjection, int>>>(structLogger));
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(EmptyRegistry()));
+
+        IRenderedComponent<FcFieldSlotHost<StructProjection, int>> cut = Render<FcFieldSlotHost<StructProjection, int>>(parameters => parameters
+            .Add(p => p.Parent, default(StructProjection))
+            .Add(p => p.Value, 5)
+            .Add(p => p.Field, NewField(nameof(StructProjection.Priority)))
+            .Add(p => p.RenderContext, NewRenderContext())
+            .Add(p => p.RenderDefault, ctx => builder => builder.AddContent(0, $"default={ctx.Value};parent={ctx.Parent.Priority}")));
+
+        cut.Markup.ShouldBe("default=5;parent=0");
+        structLogger.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void NonDefaultStructParentSurvivesPartialParameterUpdateWithoutRePassingParent()
+    {
+        ListLogger<FcFieldSlotHost<StructProjection, int>> structLogger = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<FcFieldSlotHost<StructProjection, int>>>(structLogger));
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(CreateStructSlotRegistry()));
+
+        IRenderedComponent<FcFieldSlotHost<StructProjection, int>> cut = Render<FcFieldSlotHost<StructProjection, int>>(parameters => parameters
+            .Add(p => p.Parent, new StructProjection(7, "Bob"))
+            .Add(p => p.Value, 7)
+            .Add(p => p.Field, NewField(nameof(StructProjection.Priority)))
+            .Add(p => p.RenderContext, NewRenderContext()));
+
+        cut.Markup.ShouldContain("struct-priority=7");
+        cut.Markup.ShouldContain("parent-priority=7");
+
+        cut.Render(parameters => parameters.Add(p => p.Value, 99));
+
+        cut.Markup.ShouldContain("struct-priority=99");
+        cut.Markup.ShouldContain("parent-priority=7");
+        structLogger.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void OmittedStructParentRecoversWhenParentIsSuppliedOnSubsequentRender()
+    {
+        ListLogger<FcFieldSlotHost<StructProjection, int>> structLogger = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<FcFieldSlotHost<StructProjection, int>>>(structLogger));
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(CreateStructSlotRegistry()));
+
+        IRenderedComponent<FcFieldSlotHost<StructProjection, int>> cut = Render<FcFieldSlotHost<StructProjection, int>>(parameters => parameters
+            .Add(p => p.Value, 42)
+            .Add(p => p.Field, NewField(nameof(StructProjection.Priority)))
+            .Add(p => p.RenderContext, NewRenderContext()));
+
+        cut.Markup.Trim().ShouldBeEmpty();
+        structLogger.Entries.Count.ShouldBe(1);
+        structLogger.Entries[0].Message.ShouldContain("HFC2120");
+        structLogger.Entries[0].Message.ShouldContain("ParentNull=True");
+
+        cut.Render(parameters => parameters.Add(p => p.Parent, new StructProjection(42, "Recovered")));
+
+        cut.Markup.ShouldContain("struct-priority=42");
+        cut.Markup.ShouldContain("parent-priority=42");
+        structLogger.Entries.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void NullableStructParentWithNullLogsHfc2120AndRendersNothing()
+    {
+        ListLogger<FcFieldSlotHost<StructProjection?, int>> nullableStructLogger = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<FcFieldSlotHost<StructProjection?, int>>>(nullableStructLogger));
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(EmptyRegistry()));
+
+        int renderDefaultCalls = 0;
+        RenderFragment DefaultFragment(FieldSlotContext<StructProjection?, int> ctx) => builder =>
+        {
+            renderDefaultCalls++;
+            builder.AddContent(0, $"nullable={ctx.Value};parent={ctx.Parent!.Value.Priority}");
+        };
+
+        IRenderedComponent<FcFieldSlotHost<StructProjection?, int>> cut = Render<FcFieldSlotHost<StructProjection?, int>>(parameters => parameters
+            .Add(p => p.Parent, null)
+            .Add(p => p.Value, 5)
+            .Add(p => p.Field, NewField(nameof(StructProjection.Priority)))
+            .Add(p => p.RenderContext, NewRenderContext())
+            .Add(p => p.RenderDefault, DefaultFragment));
+
+        cut.Markup.Trim().ShouldBeEmpty();
+        renderDefaultCalls.ShouldBe(0);
+        nullableStructLogger.Entries.Count.ShouldBe(1);
+        nullableStructLogger.Entries[0].Message.ShouldContain("HFC2120");
+        nullableStructLogger.Entries[0].Message.ShouldContain("ParentNull=True");
+
+        cut.Render(parameters => parameters.Add(p => p.Parent, new StructProjection(5, "Valid")));
+
+        cut.Markup.ShouldBe("nullable=5;parent=5");
+        renderDefaultCalls.ShouldBe(1);
+
+        cut.Render(parameters => parameters.Add(p => p.Parent, null));
+
+        cut.Markup.Trim().ShouldBeEmpty();
+        renderDefaultCalls.ShouldBe(1);
+        nullableStructLogger.Entries.Count.ShouldBe(2);
+        nullableStructLogger.Entries[1].Message.ShouldContain("HFC2120");
+        nullableStructLogger.Entries[1].Message.ShouldContain("ParentNull=True");
+    }
+
+    [Fact]
+    public void ReferenceParentTransitioningToNullLogsHfc2120AndRendersNothing()
+    {
+        ProjectionSlotRegistry registry = new(
+            NullLogger<ProjectionSlotRegistry>.Instance,
+            [new ProjectionSlotDescriptorSource([
+                new ProjectionSlotDescriptor(
+                    ProjectionType: typeof(SlotProjection),
+                    FieldName: nameof(SlotProjection.Priority),
+                    FieldType: typeof(int),
+                    Role: null,
+                    ComponentType: typeof(EchoPrioritySlot),
+                    ContractVersion: ProjectionSlotContractVersion.Current),
+            ])]);
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(registry));
+
+        IRenderedComponent<FcFieldSlotHost<SlotProjection, int>> cut = Render<FcFieldSlotHost<SlotProjection, int>>(parameters => parameters
+            .Add(p => p.Parent, new SlotProjection(7, "Bob"))
+            .Add(p => p.Value, 7)
+            .Add(p => p.Field, NewField(nameof(SlotProjection.Priority)))
+            .Add(p => p.RenderContext, NewRenderContext()));
+
+        cut.Markup.ShouldContain("priority=7");
+        _logger.Entries.ShouldBeEmpty();
+
+        cut.Render(parameters => parameters.Add(p => p.Parent, null!));
+
+        cut.Markup.Trim().ShouldBeEmpty();
+        _logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning
+            && e.EventId.Id == 5806
+            && e.EventId.Name == "FieldSlotMissingParameters"
+            && e.Message.Contains("HFC2120")
+            && e.Message.Contains("ParentNull=True"));
+    }
+
+    [Fact]
+    public void ParentComponentOmittingStructParentLogsHfc2120AndRecoversWhenAdded()
+    {
+        ListLogger<FcFieldSlotHost<StructProjection, int>> structLogger = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<FcFieldSlotHost<StructProjection, int>>>(structLogger));
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(CreateStructSlotRegistry()));
+
+        IRenderedComponent<ConditionalStructParentHost> cut = Render<ConditionalStructParentHost>(parameters => parameters
+            .Add(p => p.IncludeParent, false)
+            .Add(p => p.ParentValue, new StructProjection(11, "Row"))
+            .Add(p => p.Field, NewField(nameof(StructProjection.Priority)))
+            .Add(p => p.RenderContext, NewRenderContext()));
+
+        cut.Markup.Trim().ShouldBeEmpty();
+        structLogger.Entries.ShouldContain(e => e.Level == LogLevel.Warning
+            && e.EventId.Id == 5806
+            && e.EventId.Name == "FieldSlotMissingParameters"
+            && e.Message.Contains("HFC2120")
+            && e.Message.Contains("ParentNull=True"));
+
+        cut.Render(parameters => parameters.Add(p => p.IncludeParent, true));
+
+        cut.Markup.ShouldContain("struct-priority=11");
+        cut.Markup.ShouldContain("parent-priority=11");
+        structLogger.Entries.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void ExplicitNullBoxedStructParentLogsHfc2120AndRendersNothing()
+    {
+        ListLogger<FcFieldSlotHost<StructProjection, int>> structLogger = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<FcFieldSlotHost<StructProjection, int>>>(structLogger));
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(CreateStructSlotRegistry()));
+
+        IRenderedComponent<ConditionalStructParentHost> cut = Render<ConditionalStructParentHost>(parameters => parameters
+            .Add(p => p.IncludeParent, true)
+            .Add(p => p.PassBoxedNullParent, false)
+            .Add(p => p.ParentValue, new StructProjection(11, "Row"))
+            .Add(p => p.Field, NewField(nameof(StructProjection.Priority)))
+            .Add(p => p.RenderContext, NewRenderContext()));
+
+        cut.Markup.ShouldContain("struct-priority=11");
+        structLogger.Entries.ShouldBeEmpty();
+
+        cut.Render(parameters => parameters.Add(p => p.PassBoxedNullParent, true));
+
+        cut.Markup.Trim().ShouldBeEmpty();
+        structLogger.Entries.ShouldContain(e => e.Level == LogLevel.Warning
+            && e.EventId.Id == 5806
+            && e.EventId.Name == "FieldSlotMissingParameters"
+            && e.Message.Contains("HFC2120")
+            && e.Message.Contains("ParentNull=True"));
+    }
+
+    [Fact]
     public void Render_NullField_LogsHfc2120_And_RendersNothing() {
         Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(EmptyRegistry()));
 
@@ -591,7 +835,73 @@ public sealed class FcFieldSlotHostTests : BunitContext {
     private static ProjectionSlotRegistry EmptyRegistry()
         => new(NullLogger<ProjectionSlotRegistry>.Instance, []);
 
+    private static ProjectionSlotRegistry CreateStructSlotRegistry()
+        => new(
+            NullLogger<ProjectionSlotRegistry>.Instance,
+            [new ProjectionSlotDescriptorSource([
+                new ProjectionSlotDescriptor(
+                    ProjectionType: typeof(StructProjection),
+                    FieldName: nameof(StructProjection.Priority),
+                    FieldType: typeof(int),
+                    Role: null,
+                    ComponentType: typeof(EchoStructPrioritySlot),
+                    ContractVersion: ProjectionSlotContractVersion.Current),
+            ])]);
+
     public sealed record SlotProjection(int Priority, string Name);
+
+    public readonly record struct StructProjection(int Priority, string Name);
+
+    public sealed class EchoStructPrioritySlot : ComponentBase
+    {
+        [Parameter]
+        public FieldSlotContext<StructProjection, int> Context { get; set; } = default!;
+
+        protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder)
+        {
+            ArgumentNullException.ThrowIfNull(builder);
+            builder.OpenElement(0, "span");
+            builder.AddContent(1, $"struct-priority={Context.Value};parent-priority={Context.Parent.Priority}");
+            builder.CloseElement();
+        }
+    }
+
+    public sealed class ConditionalStructParentHost : ComponentBase
+    {
+        [Parameter]
+        public bool IncludeParent { get; set; }
+
+        [Parameter]
+        public bool PassBoxedNullParent { get; set; }
+
+        [Parameter]
+        public StructProjection ParentValue { get; set; }
+
+        [Parameter]
+        public FieldDescriptor Field { get; set; } = default!;
+
+        [Parameter]
+        public RenderContext RenderContext { get; set; } = default!;
+
+        protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder)
+        {
+            ArgumentNullException.ThrowIfNull(builder);
+            builder.OpenComponent<FcFieldSlotHost<StructProjection, int>>(0);
+            if (PassBoxedNullParent)
+            {
+                builder.AddAttribute(1, nameof(FcFieldSlotHost<StructProjection, int>.Parent), (object?)null);
+            }
+            else if (IncludeParent)
+            {
+                builder.AddAttribute(1, nameof(FcFieldSlotHost<StructProjection, int>.Parent), ParentValue);
+            }
+
+            builder.AddAttribute(2, nameof(FcFieldSlotHost<StructProjection, int>.Value), ParentValue.Priority);
+            builder.AddAttribute(3, nameof(FcFieldSlotHost<StructProjection, int>.Field), Field);
+            builder.AddAttribute(4, nameof(FcFieldSlotHost<StructProjection, int>.RenderContext), RenderContext);
+            builder.CloseComponent();
+        }
+    }
 
     public sealed class EchoPrioritySlot : ComponentBase {
         [Parameter]

@@ -28,6 +28,7 @@ public sealed class FcFieldSlotHost<TProjection, TField> : ComponentBase {
 #endif
     private FcCustomizationErrorBoundary? _boundary;
     private bool _publishedFault;
+    private bool _hasParentParameter;
 
     /// <summary>Gets or sets the registry used to resolve slot descriptors.</summary>
     [Inject]
@@ -73,20 +74,42 @@ public sealed class FcFieldSlotHost<TProjection, TField> : ComponentBase {
     public object? Key { get; set; }
 
     /// <inheritdoc />
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        bool previousHasParentParameter = _hasParentParameter;
+        if (parameters.TryGetValue<object?>(nameof(Parent), out object? rawParent))
+        {
+            _hasParentParameter = rawParent is TProjection;
+        }
+
+        try
+        {
+            return base.SetParametersAsync(parameters);
+        }
+        catch
+        {
+            _hasParentParameter = previousHasParentParameter;
+            throw;
+        }
+    }
+
+    /// <inheritdoc />
     protected override void BuildRenderTree(RenderTreeBuilder builder) {
         ArgumentNullException.ThrowIfNull(builder);
 
-        // GB-P1 — surface generator/adopter wiring bugs that leave required parameters null instead
-        // of silently rendering an empty cell. We cannot construct a FieldSlotContext without these
+        // GB-P1 / DW-1253 — surface generator/adopter wiring bugs that omit required parameters or
+        // leave them null instead of silently rendering an empty cell or an uninitialized
+        // default(TProjection) struct. We cannot construct a valid FieldSlotContext without these
         // values so RenderDefault cannot be invoked either; the only safe fallback is to log and
         // render nothing.
-        if (Parent is null || Field is null || RenderContext is null) {
+        bool parentMissing = Parent is null || !_hasParentParameter;
+        if (parentMissing || Field is null || RenderContext is null) {
             FrontComposerWarningLog.FieldSlotMissingParameters(
                 Logger,
                 FcDiagnosticIds.HFC2120_ProjectionSlotHostMissingParameter,
                 typeof(TProjection),
                 typeof(TField),
-                Parent is null,
+                parentMissing,
                 Field is null,
                 RenderContext is null);
             return;
