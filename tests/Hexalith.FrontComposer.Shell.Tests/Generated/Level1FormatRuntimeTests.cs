@@ -1,4 +1,7 @@
 using System.Globalization;
+using System.Reflection;
+
+using Counter.Domain;
 
 using Microsoft.Extensions.Time.Testing;
 
@@ -215,6 +218,158 @@ public sealed class Level1FormatRuntimeTests {
     }
 
     /// <summary>
+    /// Verifies exact <c>0</c>, <c>1m</c>, <c>1h</c>, and <c>1d</c> boundaries in both past
+    /// and future directions using both the mirrored helper and the compiled source-generated
+    /// <see cref="CounterProjectionView"/> helper (DW-956).
+    /// </summary>
+    /// <param name="offsetTicks">Signed tick offset from <see cref="NowUtc"/>.</param>
+    /// <param name="expected">Expected formatted relative-time label.</param>
+    [Theory]
+    [InlineData(0L, "<1m ago")]
+    [InlineData(-TimeSpan.TicksPerMinute, "1m ago")]
+    [InlineData(TimeSpan.TicksPerMinute, "1m from now")]
+    [InlineData(-TimeSpan.TicksPerHour, "1h ago")]
+    [InlineData(TimeSpan.TicksPerHour, "1h from now")]
+    [InlineData(-TimeSpan.TicksPerDay, "1d ago")]
+    [InlineData(TimeSpan.TicksPerDay, "1d from now")]
+    public void RelativeTimeExactMinuteHourDayBoundariesFormatWithoutFlicker(long offsetTicks, string expected)
+    {
+        DateTimeOffset value = NowUtc.AddTicks(offsetTicks);
+        AssertRelativeTimeMatches(value, NowUtc, 7, expected);
+    }
+
+    /// <summary>
+    /// Verifies deterministic transitions 1 tick below and 1 tick above the <c>1m</c>,
+    /// <c>1h</c>, and <c>1d</c> boundaries in both past and future directions (DW-956).
+    /// </summary>
+    /// <param name="offsetTicks">Signed tick offset from <see cref="NowUtc"/>.</param>
+    /// <param name="expected">Expected formatted relative-time label.</param>
+    [Theory]
+    [InlineData(-(TimeSpan.TicksPerMinute - 1), "<1m ago")]
+    [InlineData(TimeSpan.TicksPerMinute - 1, "in <1m")]
+    [InlineData(-(TimeSpan.TicksPerMinute + 1), "1m ago")]
+    [InlineData(TimeSpan.TicksPerMinute + 1, "1m from now")]
+    [InlineData(-(TimeSpan.TicksPerHour - 1), "59m ago")]
+    [InlineData(TimeSpan.TicksPerHour - 1, "59m from now")]
+    [InlineData(-(TimeSpan.TicksPerHour + 1), "1h ago")]
+    [InlineData(TimeSpan.TicksPerHour + 1, "1h from now")]
+    [InlineData(-(TimeSpan.TicksPerDay - 1), "23h ago")]
+    [InlineData(TimeSpan.TicksPerDay - 1, "23h from now")]
+    [InlineData(-(TimeSpan.TicksPerDay + 1), "1d ago")]
+    [InlineData(TimeSpan.TicksPerDay + 1, "1d from now")]
+    public void RelativeTimeOneTickBelowAndAboveEachBoundaryTransitionsDeterministically(long offsetTicks, string expected)
+    {
+        DateTimeOffset value = NowUtc.AddTicks(offsetTicks);
+        AssertRelativeTimeMatches(value, NowUtc, 7, expected);
+    }
+
+    /// <summary>
+    /// Verifies exact tick behavior at, 1 tick below, and 1 tick above <c>relativeWindowDays</c>
+    /// for both standard (7-day) and maximum attribute (365-day) windows in past and future directions (DW-956).
+    /// </summary>
+    /// <param name="relativeWindowDays">Window size in days.</param>
+    /// <param name="tickAdjustment">Adjustment relative to the exact window tick boundary (<c>-1</c>, <c>0</c>, or <c>+1</c>).</param>
+    /// <param name="isFuture">Whether the timestamp is in the future relative to <see cref="NowUtc"/>.</param>
+    [Theory]
+    [InlineData(7, -1, false)]
+    [InlineData(7, 0, false)]
+    [InlineData(7, 1, false)]
+    [InlineData(7, -1, true)]
+    [InlineData(7, 0, true)]
+    [InlineData(7, 1, true)]
+    [InlineData(365, -1, false)]
+    [InlineData(365, 0, false)]
+    [InlineData(365, 1, false)]
+    [InlineData(365, -1, true)]
+    [InlineData(365, 0, true)]
+    [InlineData(365, 1, true)]
+    public void RelativeTimeWindowBoundaryOneTickBelowExactAndAboveHonorsRelativeWindowDays(
+        int relativeWindowDays,
+        int tickAdjustment,
+        bool isFuture)
+    {
+        long signedTicks = ((long)relativeWindowDays * TimeSpan.TicksPerDay) + tickAdjustment;
+        DateTimeOffset value = NowUtc.AddTicks(isFuture ? signedTicks : -signedTicks);
+        string suffix = isFuture ? " from now" : " ago";
+        string expected = tickAdjustment switch
+        {
+            -1 => (relativeWindowDays - 1).ToString(CultureInfo.InvariantCulture) + "d" + suffix,
+            0 => relativeWindowDays.ToString(CultureInfo.InvariantCulture) + "d" + suffix,
+            _ => value.ToString("d", CultureInfo.CurrentCulture),
+        };
+
+        AssertRelativeTimeMatches(value, NowUtc, relativeWindowDays, expected);
+    }
+
+    /// <summary>
+    /// Verifies that zero, negative, maximum tick-safe, and overflowing <c>relativeWindowDays</c>
+    /// inputs never throw <see cref="OverflowException"/> and produce deterministic output (DW-956).
+    /// </summary>
+    [Fact]
+    public void RelativeTimeZeroNegativeAndOverflowingWindowDaysStayOverflowSafe()
+    {
+        AssertRelativeTimeMatches(NowUtc, NowUtc, 0, "<1m ago");
+
+        DateTimeOffset oneTickAgo = NowUtc.AddTicks(-1);
+        AssertRelativeTimeMatches(oneTickAgo, NowUtc, 0, oneTickAgo.ToString("d", CultureInfo.CurrentCulture));
+
+        DateTimeOffset oneTickAhead = NowUtc.AddTicks(1);
+        AssertRelativeTimeMatches(oneTickAhead, NowUtc, 0, oneTickAhead.ToString("d", CultureInfo.CurrentCulture));
+
+        string nowAbsolute = NowUtc.ToString("d", CultureInfo.CurrentCulture);
+        AssertRelativeTimeMatches(NowUtc, NowUtc, -1, nowAbsolute);
+        AssertRelativeTimeMatches(NowUtc, NowUtc, int.MinValue, nowAbsolute);
+
+        int maxSafeWindowDays = (int)(long.MaxValue / TimeSpan.TicksPerDay);
+        DateTimeOffset yearAgo = NowUtc.AddDays(-365);
+        AssertRelativeTimeMatches(yearAgo, NowUtc, maxSafeWindowDays, "365d ago");
+        AssertRelativeTimeMatches(yearAgo, NowUtc, int.MaxValue, "365d ago");
+
+        AssertRelativeTimeMatches(DateTimeOffset.MinValue, DateTimeOffset.MaxValue, int.MaxValue, "3652058d ago");
+        AssertRelativeTimeMatches(DateTimeOffset.MaxValue, DateTimeOffset.MinValue, int.MaxValue, "3652058d from now");
+    }
+
+    /// <summary>
+    /// Verifies that extreme <see cref="DateTimeOffset"/> pairs and mixed non-UTC offsets
+    /// behave without overflow and preserve exact 1-tick day boundaries (DW-956).
+    /// </summary>
+    [Fact]
+    public void RelativeTimeExtremeDateTimeOffsetPairsAndMixedOffsetsAreExactAndFailSoft()
+    {
+        AssertRelativeTimeMatches(
+            DateTimeOffset.MinValue,
+            DateTimeOffset.MaxValue,
+            7,
+            DateTimeOffset.MinValue.ToString("d", CultureInfo.CurrentCulture));
+        AssertRelativeTimeMatches(
+            DateTimeOffset.MaxValue,
+            DateTimeOffset.MinValue,
+            7,
+            DateTimeOffset.MaxValue.ToString("d", CultureInfo.CurrentCulture));
+
+        DateTimeOffset nowOffset = new(2026, 4, 30, 8, 0, 0, TimeSpan.FromHours(-4));
+        DateTimeOffset exactOneDayAgoDifferentOffset = nowOffset.ToOffset(TimeSpan.FromHours(5.5)).AddTicks(-TimeSpan.TicksPerDay);
+        AssertRelativeTimeMatches(exactOneDayAgoDifferentOffset, nowOffset, 7, "1d ago");
+
+        DateTimeOffset oneTickShortOfDayDifferentOffset = nowOffset.ToOffset(TimeSpan.FromHours(5.5)).AddTicks(-(TimeSpan.TicksPerDay - 1));
+        AssertRelativeTimeMatches(oneTickShortOfDayDifferentOffset, nowOffset, 7, "23h ago");
+    }
+
+    private static readonly MethodInfo GeneratedFormatRelativeTimeDateTimeOffset = typeof(CounterProjectionView)
+        .GetMethod(
+            "FormatRelativeTime",
+            BindingFlags.Static | BindingFlags.NonPublic,
+            [typeof(DateTimeOffset), typeof(DateTimeOffset), typeof(int)])
+        ?? throw new InvalidOperationException("Generated CounterProjectionView.FormatRelativeTime(DateTimeOffset, DateTimeOffset, int) method was not found.");
+
+    private static void AssertRelativeTimeMatches(DateTimeOffset value, DateTimeOffset now, int relativeWindowDays, string expected)
+    {
+        FormatRelativeTime(value, now, relativeWindowDays).ShouldBe(expected);
+        string generatedResult = (string)GeneratedFormatRelativeTimeDateTimeOffset.Invoke(null, [value, now, relativeWindowDays])!;
+        generatedResult.ShouldBe(expected);
+    }
+
+    /// <summary>
     /// Reference implementation of the generator-emitted <c>FormatRelativeTime(DateTime, ...)</c>
     /// helper. Mirrored here so behavioural tests can exercise the contract without compiling
     /// generator output. Keep in sync with <c>RazorEmitter.EmitFormatters</c>.
@@ -239,35 +394,45 @@ public sealed class Level1FormatRuntimeTests {
     /// Reference implementation of the generator-emitted <c>FormatRelativeTime(DateTimeOffset, ...)</c>
     /// helper. Mirrored here for behavioural tests; keep in sync with <c>RazorEmitter.EmitFormatters</c>.
     /// </summary>
-    private static string FormatRelativeTime(DateTimeOffset value, DateTimeOffset now, int relativeWindowDays) {
+    private static string FormatRelativeTime(DateTimeOffset value, DateTimeOffset now, int relativeWindowDays)
+    {
         DateTimeOffset timestamp = value.ToUniversalTime();
         DateTimeOffset utcNow = now.ToUniversalTime();
         TimeSpan delta;
-        try {
+        long distanceTicks;
+        try
+        {
             delta = utcNow - timestamp;
+            distanceTicks = delta.Duration().Ticks;
         }
-        catch (OverflowException) {
+        catch (OverflowException)
+        {
             return value.ToString("d", CultureInfo.CurrentCulture);
         }
         bool future = delta.Ticks < 0;
-        TimeSpan distance = delta.Duration();
-        if (distance > TimeSpan.FromDays(relativeWindowDays)) {
+        if (relativeWindowDays < 0
+            || (relativeWindowDays <= long.MaxValue / TimeSpan.TicksPerDay
+                && distanceTicks > (long)relativeWindowDays * TimeSpan.TicksPerDay))
+        {
             return value.ToString("d", CultureInfo.CurrentCulture);
         }
 
         string suffix = future ? " from now" : " ago";
-        if (distance < TimeSpan.FromMinutes(1)) {
+        if (distanceTicks < TimeSpan.TicksPerMinute)
+        {
             return future ? "in <1m" : "<1m ago";
         }
 
-        if (distance < TimeSpan.FromHours(1)) {
-            return ((int)Math.Floor(distance.TotalMinutes)).ToString(CultureInfo.InvariantCulture) + "m" + suffix;
+        if (distanceTicks < TimeSpan.TicksPerHour)
+        {
+            return (distanceTicks / TimeSpan.TicksPerMinute).ToString(CultureInfo.InvariantCulture) + "m" + suffix;
         }
 
-        if (distance < TimeSpan.FromDays(1)) {
-            return ((int)Math.Floor(distance.TotalHours)).ToString(CultureInfo.InvariantCulture) + "h" + suffix;
+        if (distanceTicks < TimeSpan.TicksPerDay)
+        {
+            return (distanceTicks / TimeSpan.TicksPerHour).ToString(CultureInfo.InvariantCulture) + "h" + suffix;
         }
 
-        return ((int)Math.Floor(distance.TotalDays)).ToString(CultureInfo.InvariantCulture) + "d" + suffix;
+        return (distanceTicks / TimeSpan.TicksPerDay).ToString(CultureInfo.InvariantCulture) + "d" + suffix;
     }
 }

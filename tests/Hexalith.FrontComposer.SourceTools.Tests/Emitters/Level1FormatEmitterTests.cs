@@ -42,6 +42,41 @@ public sealed class Level1FormatEmitterTests {
         source.ShouldContain("x.LastChanged.HasValue ? FormatRelativeTime(x.LastChanged.Value, relativeNow, 7) : \"\\u2014\"");
     }
 
+    /// <summary>
+    /// Verifies that the emitted <c>FormatRelativeTime</c> helper uses exact integer-tick
+    /// comparisons, overflow-safe window checks, and integer-tick division rather than
+    /// floating-point <c>Math.Floor(distance.Total*)</c> arithmetic (DW-956).
+    /// </summary>
+    [Fact]
+    public void EmitRelativeTimeHelperUsesExactIntegerTickArithmeticWithoutFloatingPointFloor()
+    {
+        string source = RazorEmitter.Emit(Model(Col("LastChanged", "Last changed", TypeCategory.DateTime, "RelativeTime", displayFormat: FieldDisplayFormat.RelativeTime)));
+        int helperStart = source.IndexOf("private static string FormatRelativeTime(DateTimeOffset value, DateTimeOffset now, int relativeWindowDays)", StringComparison.Ordinal);
+        helperStart.ShouldBeGreaterThanOrEqualTo(0);
+        int helperEnd = source.IndexOf("private static string HumanizeEnumLabel(", helperStart, StringComparison.Ordinal);
+        helperEnd.ShouldBeGreaterThan(helperStart);
+        string helperSource = source[helperStart..helperEnd];
+
+        helperSource.ShouldContain("distanceTicks = delta.Duration().Ticks;");
+        helperSource.ShouldContain("relativeWindowDays < 0");
+        helperSource.ShouldContain("relativeWindowDays <= long.MaxValue / TimeSpan.TicksPerDay");
+        helperSource.ShouldContain("distanceTicks > (long)relativeWindowDays * TimeSpan.TicksPerDay");
+        helperSource.ShouldContain("distanceTicks < TimeSpan.TicksPerMinute");
+        helperSource.ShouldContain("distanceTicks / TimeSpan.TicksPerMinute");
+        helperSource.ShouldContain("distanceTicks < TimeSpan.TicksPerHour");
+        helperSource.ShouldContain("distanceTicks / TimeSpan.TicksPerHour");
+        helperSource.ShouldContain("distanceTicks < TimeSpan.TicksPerDay");
+        helperSource.ShouldContain("distanceTicks / TimeSpan.TicksPerDay");
+
+        helperSource.ShouldNotContain("Math.Floor");
+        helperSource.ShouldNotContain("TotalMinutes");
+        helperSource.ShouldNotContain("TotalHours");
+        helperSource.ShouldNotContain("TotalDays");
+        helperSource.ShouldNotContain("TimeSpan.FromMinutes");
+        helperSource.ShouldNotContain("TimeSpan.FromHours");
+        helperSource.ShouldNotContain("TimeSpan.FromDays");
+    }
+
     // ──────────────────────────────────────────────────────────────────────────
     //   Story 6-1 review F23 / T7 — cross-role formatter agreement. The same
     //   Currency / RelativeTime format expression must reach every render role

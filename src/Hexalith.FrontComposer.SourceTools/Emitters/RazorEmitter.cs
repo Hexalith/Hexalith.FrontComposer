@@ -2130,38 +2130,43 @@ public static class RazorEmitter {
             // are at opposite extremes (DateTimeOffset.MinValue vs MaxValue spans ~700K days,
             // TimeSpan caps at ~10675 days). Fall back to absolute date when arithmetic overflows.
             _ = sb.AppendLine("        TimeSpan delta;");
+            _ = sb.AppendLine("        long distanceTicks;");
             _ = sb.AppendLine("        try");
             _ = sb.AppendLine("        {");
             _ = sb.AppendLine("            delta = utcNow - timestamp;");
+            _ = sb.AppendLine("            distanceTicks = delta.Duration().Ticks;");
             _ = sb.AppendLine("        }");
             _ = sb.AppendLine("        catch (OverflowException)");
             _ = sb.AppendLine("        {");
             _ = sb.AppendLine("            return value.ToString(\"d\", CultureInfo.CurrentCulture);");
             _ = sb.AppendLine("        }");
             _ = sb.AppendLine("        bool future = delta.Ticks < 0;");
-            _ = sb.AppendLine("        TimeSpan distance = delta.Duration();");
-            _ = sb.AppendLine("        if (distance > TimeSpan.FromDays(relativeWindowDays))");
+            // DW-956 — use exact integer-tick comparisons and division to eliminate floating-point
+            // boundary flicker at 1m/1h/1d and guard relativeWindowDays against tick multiplication overflow.
+            _ = sb.AppendLine("        if (relativeWindowDays < 0");
+            _ = sb.AppendLine("            || (relativeWindowDays <= long.MaxValue / TimeSpan.TicksPerDay");
+            _ = sb.AppendLine("                && distanceTicks > (long)relativeWindowDays * TimeSpan.TicksPerDay))");
             _ = sb.AppendLine("        {");
             _ = sb.AppendLine("            return value.ToString(\"d\", CultureInfo.CurrentCulture);");
             _ = sb.AppendLine("        }");
             _ = sb.AppendLine();
             _ = sb.AppendLine("        string suffix = future ? \" from now\" : \" ago\";");
-            _ = sb.AppendLine("        if (distance < TimeSpan.FromMinutes(1))");
+            _ = sb.AppendLine("        if (distanceTicks < TimeSpan.TicksPerMinute)");
             _ = sb.AppendLine("        {");
             _ = sb.AppendLine("            return future ? \"in <1m\" : \"<1m ago\";");
             _ = sb.AppendLine("        }");
             _ = sb.AppendLine();
-            _ = sb.AppendLine("        if (distance < TimeSpan.FromHours(1))");
+            _ = sb.AppendLine("        if (distanceTicks < TimeSpan.TicksPerHour)");
             _ = sb.AppendLine("        {");
-            _ = sb.AppendLine("            return ((int)Math.Floor(distance.TotalMinutes)).ToString(CultureInfo.InvariantCulture) + \"m\" + suffix;");
+            _ = sb.AppendLine("            return (distanceTicks / TimeSpan.TicksPerMinute).ToString(CultureInfo.InvariantCulture) + \"m\" + suffix;");
             _ = sb.AppendLine("        }");
             _ = sb.AppendLine();
-            _ = sb.AppendLine("        if (distance < TimeSpan.FromDays(1))");
+            _ = sb.AppendLine("        if (distanceTicks < TimeSpan.TicksPerDay)");
             _ = sb.AppendLine("        {");
-            _ = sb.AppendLine("            return ((int)Math.Floor(distance.TotalHours)).ToString(CultureInfo.InvariantCulture) + \"h\" + suffix;");
+            _ = sb.AppendLine("            return (distanceTicks / TimeSpan.TicksPerHour).ToString(CultureInfo.InvariantCulture) + \"h\" + suffix;");
             _ = sb.AppendLine("        }");
             _ = sb.AppendLine();
-            _ = sb.AppendLine("        return ((int)Math.Floor(distance.TotalDays)).ToString(CultureInfo.InvariantCulture) + \"d\" + suffix;");
+            _ = sb.AppendLine("        return (distanceTicks / TimeSpan.TicksPerDay).ToString(CultureInfo.InvariantCulture) + \"d\" + suffix;");
             _ = sb.AppendLine("    }");
             _ = sb.AppendLine();
         }
