@@ -594,27 +594,6 @@ public sealed class FrontComposerMcpProjectionReader(
         return raw is null ? 0L : Convert.ToInt64(raw, CultureInfo.InvariantCulture);
     }
 
-    private Type ResolveType(string typeName) {
-        // See FrontComposerMcpCommandInvoker.ResolveType for the bounded-then-fallback rationale.
-        var direct = Type.GetType(typeName);
-        if (direct is not null) {
-            return direct;
-        }
-
-        foreach (Assembly assembly in options.Value.ManifestAssemblies) {
-            Type? hit = assembly.GetType(typeName, throwOnError: false, ignoreCase: false);
-            if (hit is not null) {
-                return hit;
-            }
-        }
-
-        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies()) {
-            Type? hit = assembly.GetType(typeName, throwOnError: false, ignoreCase: false);
-            if (hit is not null) {
-                return hit;
-            }
-        }
-
-        throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.UnsupportedSchema);
-    }
+    private Type ResolveType(string typeName)
+        => McpRuntimeTypeResolver.ResolveOrThrow(typeName, options.Value.ManifestAssemblies);
 }

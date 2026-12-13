@@ -304,28 +304,8 @@ public sealed class FrontComposerMcpCommandInvoker(
         }
     }
 
-    private Type ResolveType(string typeName) {
-        var direct = Type.GetType(typeName);
-        if (direct is not null) {
-            return direct;
-        }
-
-        foreach (Assembly assembly in options.Value.ManifestAssemblies) {
-            Type? hit = assembly.GetType(typeName, throwOnError: false, ignoreCase: false);
-            if (hit is not null) {
-                return hit;
-            }
-        }
-
-        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies()) {
-            Type? hit = assembly.GetType(typeName, throwOnError: false, ignoreCase: false);
-            if (hit is not null) {
-                return hit;
-            }
-        }
-
-        throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.UnsupportedSchema);
-    }
+    private Type ResolveType(string typeName)
+        => McpRuntimeTypeResolver.ResolveOrThrow(typeName, options.Value.ManifestAssemblies);
 
     private static void ApplyArguments(object command, McpCommandDescriptor descriptor, IReadOnlyDictionary<string, JsonElement>? arguments) {
         if (arguments is null) {
@@ -364,7 +344,9 @@ public sealed class FrontComposerMcpCommandInvoker(
         ValidationContext validationContext = new(command);
         bool valid;
         try {
-            valid = Validator.TryValidateObject(command, validationContext, validationResults, validateAllProperties: true);
+            valid = command.GetType().Assembly.IsCollectible
+                ? TryValidateCollectibleCommand(command, validationContext, validationResults)
+                : Validator.TryValidateObject(command, validationContext, validationResults, validateAllProperties: true);
         }
         catch (Exception ex) when (ex is not OperationCanceledException) {
             // 11-5 review P2: an IValidatableObject.Validate implementation that throws would
@@ -425,6 +407,86 @@ public sealed class FrontComposerMcpCommandInvoker(
             GlobalErrors: globalErrors.Count == 0 && errors.Count == 0
                 ? ["The command arguments did not satisfy the current server contract."]
                 : globalErrors));
+    }
+
+    private static bool TryValidateCollectibleCommand(
+        object command,
+        ValidationContext validationContext,
+        List<ValidationResult> validationResults) {
+        // System.ComponentModel.DataAnnotations.Validator caches reflected Type metadata in
+        // static ValidationAttributeStore._typeStoreItems, which permanently pins collectible
+        // AssemblyLoadContext instances. Validate collectible plugin commands directly via
+        // reflection without populating static BCL caches.
+        Type commandType = command.GetType();
+        validationContext.DisplayName = commandType.GetCustomAttribute<DisplayAttribute>(inherit: true)?.GetName()
+            ?? commandType.Name;
+
+        bool valid = true;
+        foreach (PropertyInfo property in commandType.GetProperties(BindingFlags.Public | BindingFlags.Instance)) {
+            if (!property.CanRead || property.GetIndexParameters().Length != 0) {
+                continue;
+            }
+
+            ValidationAttribute[] attributes = [.. property.GetCustomAttributes<ValidationAttribute>(inherit: true)];
+            if (attributes.Length == 0) {
+                continue;
+            }
+
+            object? propertyValue = property.GetValue(command);
+            ValidationContext propertyContext = new(command) {
+                MemberName = property.Name,
+                DisplayName = property.GetCustomAttribute<DisplayAttribute>(inherit: true)?.GetName() ?? property.Name,
+            };
+
+            bool requiredFailed = false;
+            foreach (ValidationAttribute attribute in attributes) {
+                if (attribute is not RequiredAttribute) {
+                    continue;
+                }
+
+                ValidationResult? result = attribute.GetValidationResult(propertyValue, propertyContext);
+                if (result != ValidationResult.Success && result is not null) {
+                    validationResults.Add(result);
+                    valid = false;
+                    requiredFailed = true;
+                }
+            }
+
+            if (requiredFailed) {
+                continue;
+            }
+
+            foreach (ValidationAttribute attribute in attributes) {
+                if (attribute is RequiredAttribute) {
+                    continue;
+                }
+
+                ValidationResult? result = attribute.GetValidationResult(propertyValue, propertyContext);
+                if (result != ValidationResult.Success && result is not null) {
+                    validationResults.Add(result);
+                    valid = false;
+                }
+            }
+        }
+
+        foreach (ValidationAttribute attribute in commandType.GetCustomAttributes<ValidationAttribute>(inherit: true)) {
+            ValidationResult? result = attribute.GetValidationResult(command, validationContext);
+            if (result != ValidationResult.Success && result is not null) {
+                validationResults.Add(result);
+                valid = false;
+            }
+        }
+
+        if (valid && command is IValidatableObject validatable) {
+            foreach (ValidationResult? result in validatable.Validate(validationContext)) {
+                if (result != ValidationResult.Success && result is not null) {
+                    validationResults.Add(result);
+                    valid = false;
+                }
+            }
+        }
+
+        return valid;
     }
 
     private (string MessageId, string CorrelationId) ApplyDerivableValues(object command, FrontComposerMcpAgentContext context) {
