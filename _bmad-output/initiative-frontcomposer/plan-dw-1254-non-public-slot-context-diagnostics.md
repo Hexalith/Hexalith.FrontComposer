@@ -61,12 +61,16 @@ context: ['AGENTS.md', '_bmad-output/initiative-frontcomposer/deferred-work.md']
   3. Shadowed non-public `Context` properties (both differing-type `AmbiguousMatchException` and same-type hiding) fail soft with clear non-public diagnostics instead of crashing registry construction.
   4. `ProjectionSlotDescriptor` and `Hexalith.FrontComposer.Shell` shipped public APIs are unchanged (`IsCompatibleComponent` is `internal static`), and `dotnet pack` succeeded with 0 warnings.
   5. All new test methods and nested fixture types use PascalCase without underscores, preserving the CA1707 identifier inventory seal (`3807` / `ad2f4f0d...`) unchanged.
+- Governance follow-up (caught by `AnalyzerPolicyGovernanceTests.AnalyzerPolicy_GovernanceContract_FailsClosed` in the full Release run):
+  1. Inlined the `ClassifyMissingPublicContextReason` logic directly inside `ProjectionSlotRegistry.IsCompatibleComponent` so no second unledgered `[UnconditionalSuppressMessage("Trimming", "IL2075:DynamicallyAccessedMembers", ...)]` attribute is introduced (reusing the single ledgered attribute on `IsCompatibleComponent`).
+  2. Removed `#pragma warning disable BL0004` / `#pragma warning restore BL0004` and `[Parameter]` from the non-public `Context` test fixture classes in `ProjectionSlotRegistryTests` (since `IsCompatibleComponent` classifies non-public `Context` properties by accessibility before checking `[Parameter]`), eliminating both unledgered suppression controls without modifying `_bmad-output/contracts/analyzer-policy-exception-ledger-v1.json`.
 
 ## Verification
 
 - `dotnet build src/Hexalith.FrontComposer.Shell/Hexalith.FrontComposer.Shell.csproj -c Release --no-restore`: `0 Warning(s), 0 Error(s)`.
 - `dotnet build tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj -c Release --no-restore`: `0 Warning(s), 0 Error(s)`.
 - `dotnet pack src/Hexalith.FrontComposer.Shell/Hexalith.FrontComposer.Shell.csproj -c Release --no-build -o /tmp/dw1254-pack && rm -rf /tmp/dw1254-pack`: succeeded (`0` errors, PackageValidation passed).
+- `DiffEngine_Disabled=true ./tests/Hexalith.FrontComposer.Shell.Tests/bin/Release/net11.0/Hexalith.FrontComposer.Shell.Tests -class Hexalith.FrontComposer.Shell.Tests.Governance.AnalyzerPolicyGovernanceTests`: `65/65` passed (`0` errors, `0` failed, `0` skipped).
 - `DiffEngine_Disabled=true ./tests/Hexalith.FrontComposer.Shell.Tests/bin/Release/net11.0/Hexalith.FrontComposer.Shell.Tests -namespace Hexalith.FrontComposer.Shell.Tests.Services.ProjectionSlots`: `145/145` passed (`0` errors, `0` failed, `0` skipped).
 - `DiffEngine_Disabled=true ./tests/Hexalith.FrontComposer.Shell.Tests/bin/Release/net11.0/Hexalith.FrontComposer.Shell.Tests -class Hexalith.FrontComposer.Shell.Tests.Services.ProjectionSlots.ProjectionSlotRegistryTests`: `63/63` passed (`0` errors, `0` failed, `0` skipped).
 - `DiffEngine_Disabled=true ./tests/Hexalith.FrontComposer.Shell.Tests/bin/Release/net11.0/Hexalith.FrontComposer.Shell.Tests -class Hexalith.FrontComposer.Shell.Tests.Components.Rendering.FcFieldSlotHostTests`: `26/26` passed (`0` errors, `0` failed, `0` skipped).

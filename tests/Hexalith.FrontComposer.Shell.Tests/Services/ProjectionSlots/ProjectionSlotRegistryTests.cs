@@ -738,22 +738,18 @@ public sealed class ProjectionSlotRegistryTests {
     }
 #pragma warning restore BL0001
 
-#pragma warning disable BL0004 // BL0004 enforces public accessibility on [Parameter]; suppressed in DW-1254 test fixtures to verify fail-soft registration diagnostics.
     public sealed class InternalContextSlot : ComponentBase
     {
-        [Parameter]
         internal FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
     }
 
     public sealed class PrivateContextSlot : ComponentBase
     {
-        [Parameter]
         private FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
     }
 
     public abstract class PrivateContextBaseSlot : ComponentBase
     {
-        [Parameter]
         private FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
     }
 
@@ -761,7 +757,6 @@ public sealed class ProjectionSlotRegistryTests {
 
     public class ProtectedContextSlot : ComponentBase
     {
-        [Parameter]
         protected FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
     }
 
@@ -769,22 +764,18 @@ public sealed class ProjectionSlotRegistryTests {
 
     public abstract class ProtectedStringContextBaseSlot : ComponentBase
     {
-        [Parameter]
         protected FieldSlotContext<SlotProjection, string> Context { get; set; } = default!;
     }
 
     public class ShadowedDifferentTypeProtectedContextSlot : ProtectedStringContextBaseSlot
     {
-        [Parameter]
         protected new FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
     }
 
     public class ShadowedSameTypeProtectedContextSlot : ProtectedContextSlot
     {
-        [Parameter]
         protected new FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
     }
-#pragma warning restore BL0004
 
     public sealed class PublicStaticContextSlot : ComponentBase
     {
