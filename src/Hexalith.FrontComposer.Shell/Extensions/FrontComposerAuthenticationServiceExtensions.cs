@@ -111,10 +111,10 @@ public static class FrontComposerAuthenticationServiceExtensions {
         // route handler reflection path).
         async Task challenge(HttpContext context) {
             string? returnUrl = context.Request.Query["returnUrl"];
-            string sanitized = FrontComposerReturnUrl.Sanitize(returnUrl);
+            AuthenticationProperties properties = FrontComposerAuthRedirector.CreateChallengeProperties(options, returnUrl);
             await context.ChallengeAsync(
                 options.SelectedChallengeScheme(),
-                new AuthenticationProperties { RedirectUri = sanitized })
+                properties)
                 .ConfigureAwait(false);
         }
 

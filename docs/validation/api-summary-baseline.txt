@@ -85,7 +85,6 @@ Hexalith.FrontComposer.Shell.Options.FrontComposerSaml2Options
 Hexalith.FrontComposer.Shell.Options.FrontComposerTokenRelayOptions
 Hexalith.FrontComposer.Shell.Services.Auth.ClaimsPrincipalUserContextAccessor
 Hexalith.FrontComposer.Shell.Services.Auth.FrontComposerAccessTokenProvider
-Hexalith.FrontComposer.Shell.Services.Auth.FrontComposerAuthRedirector
 Hexalith.FrontComposer.Shell.Services.Authorization.CommandAuthorizationDecision
 Hexalith.FrontComposer.Shell.Services.Authorization.CommandAuthorizationDecisionKind
 Hexalith.FrontComposer.Shell.Services.Authorization.CommandAuthorizationReason

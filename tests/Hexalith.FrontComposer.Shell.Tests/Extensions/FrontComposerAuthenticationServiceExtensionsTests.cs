@@ -515,6 +515,59 @@ public sealed class FrontComposerAuthenticationServiceExtensionsTests {
         return validated;
     }
 
+    [Fact]
+    public async Task MapAuthenticationEndpointsChallengePopulatesBrokeredCsrfStateForSaml2AndOmitsForOidcAsync()
+    {
+        FrontComposerUserTokenStore store = new(TimeProvider.System);
+        RecordingAuthenticationService samlAuth = new();
+        await using ServiceProvider samlProvider = BuildSaml2EndpointProvider(store, samlAuth);
+        RouteEndpoint samlEndpoint = BuildEndpoint(samlProvider, "/authentication/challenge");
+        DefaultHttpContext samlContext = new() { RequestServices = samlProvider };
+        samlContext.Request.QueryString = new QueryString("?returnUrl=%2Forders%2F7");
+
+        await samlEndpoint.RequestDelegate!(samlContext);
+
+        samlAuth.ChallengeCalls.Count.ShouldBe(1);
+        samlAuth.ChallengeCalls[0].Scheme.ShouldBe("Hexalith.FrontComposer.Saml2");
+        AuthenticationProperties samlProperties = samlAuth.ChallengeCalls[0].Properties.ShouldNotBeNull();
+        samlProperties.RedirectUri.ShouldBe("/orders/7");
+        samlProperties.Items.TryGetValue(FrontComposerAuthRedirector.BrokeredCsrfStateItemKey, out string? stateToken)
+            .ShouldBeTrue();
+        stateToken.ShouldNotBeNullOrWhiteSpace();
+        stateToken.Length.ShouldBe(43);
+
+        RecordingAuthenticationService oidcAuth = new();
+        await using ServiceProvider oidcProvider = BuildEndpointProvider(store, oidcAuth);
+        RouteEndpoint oidcEndpoint = BuildEndpoint(oidcProvider, "/authentication/challenge");
+        DefaultHttpContext oidcContext = new() { RequestServices = oidcProvider };
+        oidcContext.Request.QueryString = new QueryString("?returnUrl=%2Forders%2F7");
+
+        await oidcEndpoint.RequestDelegate!(oidcContext);
+
+        oidcAuth.ChallengeCalls.Count.ShouldBe(1);
+        AuthenticationProperties oidcProperties = oidcAuth.ChallengeCalls[0].Properties.ShouldNotBeNull();
+        oidcProperties.RedirectUri.ShouldBe("/orders/7");
+        oidcProperties.Items.ContainsKey(FrontComposerAuthRedirector.BrokeredCsrfStateItemKey).ShouldBeFalse();
+    }
+
+    private static ServiceProvider BuildSaml2EndpointProvider(
+        FrontComposerUserTokenStore store,
+        RecordingAuthenticationService auth)
+    {
+        ServiceCollection services = new();
+        services.AddSingleton(store);
+        services.AddSingleton<IAuthenticationService>(auth);
+        services.AddOptions<FrontComposerAuthenticationOptions>()
+            .Configure(options =>
+            {
+                options.Saml2.Enabled = true;
+                options.TokenRelay.HostAccessTokenProvider = _ => ValueTask.FromResult<string?>("token");
+                options.TenantClaimTypes.Add("tenant_id");
+                options.UserClaimTypes.Add("sub");
+            });
+        return services.BuildServiceProvider();
+    }
+
     private static ServiceProvider BuildEndpointProvider(
         FrontComposerUserTokenStore store,
         RecordingAuthenticationService auth,
@@ -560,6 +613,7 @@ public sealed class FrontComposerAuthenticationServiceExtensionsTests {
     }
 
     private sealed class RecordingAuthenticationService : IAuthenticationService {
+        public List<(string? Scheme, AuthenticationProperties? Properties)> ChallengeCalls { get; } = [];
         public int SignOutCount { get; private set; }
         public bool ThrowOnSignOut { get; init; }
 
@@ -567,7 +621,10 @@ public sealed class FrontComposerAuthenticationServiceExtensionsTests {
             => Task.FromResult(AuthenticateResult.NoResult());
 
         public Task ChallengeAsync(HttpContext context, string? scheme, AuthenticationProperties? properties)
-            => Task.CompletedTask;
+        {
+            ChallengeCalls.Add((scheme, properties));
+            return Task.CompletedTask;
+        }
 
         public Task ForbidAsync(HttpContext context, string? scheme, AuthenticationProperties? properties)
             => Task.CompletedTask;
