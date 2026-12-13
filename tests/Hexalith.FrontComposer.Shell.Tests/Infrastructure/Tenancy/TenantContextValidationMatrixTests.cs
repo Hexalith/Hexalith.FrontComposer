@@ -94,6 +94,96 @@ public sealed class TenantContextValidationMatrixTests {
     }
 
     [Theory]
+    [InlineData("zwsp", "demo\u200B")]
+    [InlineData("lrm", "tenant\u200Ename")]
+    [InlineData("rlm", "tenant\u200Fname")]
+    [InlineData("bidi-override", "tenant\u202Ename")]
+    [InlineData("bidi-isolate", "tenant\u2066name")]
+    [InlineData("bom", "\uFEFFtenant")]
+    [InlineData("soft-hyphen", "ten\u00ADant")]
+    [InlineData("astral-format-tag", "tenant\U000E0001name")]
+    [InlineData("line-separator", "tenant\u2028name")]
+    [InlineData("paragraph-separator", "tenant\u2029name")]
+    public void TryGetContext_ForbiddenUnicodeCharacterInAnySegment_FailsAsMalformedSegment(
+        string caseName,
+        string malformedSegment)
+    {
+        _ = caseName;
+
+        AssertMalformedSegmentRejected(malformedSegment, "valid-user", requestedTenant: null);
+        AssertMalformedSegmentRejected("valid-tenant", malformedSegment, requestedTenant: null);
+        AssertMalformedSegmentRejected("valid-tenant", "valid-user", requestedTenant: malformedSegment);
+    }
+
+    [Theory]
+    [InlineData("trailing-high-surrogate")]
+    [InlineData("embedded-high-surrogate")]
+    [InlineData("lone-low-surrogate")]
+    [InlineData("reversed-surrogate-pair")]
+    public void TryGetContext_UnpairedUtf16SurrogateInAnySegment_FailsAsMalformedSegment(string caseName)
+    {
+        string malformedSegment = caseName switch
+        {
+            "trailing-high-surrogate" => "tenant" + (char)0xD800,
+            "embedded-high-surrogate" => "tenant" + (char)0xD800 + "tail",
+            "lone-low-surrogate" => "tenant" + (char)0xDC00,
+            "reversed-surrogate-pair" => "tenant" + (char)0xDC00 + (char)0xD800,
+            _ => throw new ArgumentOutOfRangeException(nameof(caseName), caseName, "Unknown surrogate test case."),
+        };
+
+        AssertMalformedSegmentRejected(malformedSegment, "valid-user", requestedTenant: null);
+        AssertMalformedSegmentRejected("valid-tenant", malformedSegment, requestedTenant: null);
+        AssertMalformedSegmentRejected("valid-tenant", "valid-user", requestedTenant: malformedSegment);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TryGetContext_ZeroWidthSpaceSyntheticBypass_FailsAsMalformedSegment(bool allowDemo)
+    {
+        CapturingLogger<FrontComposerTenantContextAccessor> logger = new();
+        FrontComposerTenantContextAccessor sut = NewAccessor("demo\u200B", "alice", allowDemo, logger);
+
+        TenantContextResult result = sut.TryGetContext("demo\u200B", "test");
+
+        result.Succeeded.ShouldBeFalse();
+        result.Context.ShouldBeNull();
+        result.FailureCategory.ShouldBe(TenantContextFailureCategory.MalformedSegment);
+        AssertSingleBlockedEntry(logger, "HFC2016", TenantContextFailureCategory.MalformedSegment, result.CorrelationId);
+    }
+
+    [Theory]
+    [InlineData("société-éàü", "utilisateur-ñ")]
+    [InlineData("東京テナント", "利用者一")]
+    [InlineData("tenant-\U00020000", "user-\U0001D400")]
+    [InlineData("tenant-\U0001F680", "user-rocket")]
+    public void TryGetContext_ValidUnicodeSegments_PreservesValuesAndSucceeds(string tenant, string user)
+    {
+        FrontComposerTenantContextAccessor sut = NewAccessor(tenant, user);
+
+        TenantContextResult result = sut.TryGetContext(tenant, "test");
+
+        result.Succeeded.ShouldBeTrue();
+        result.Context.ShouldNotBeNull();
+        result.Context!.TenantId.ShouldBe(tenant);
+        result.Context.UserId.ShouldBe(user);
+        result.Context.IsAuthenticated.ShouldBeTrue();
+    }
+
+    private static void AssertMalformedSegmentRejected(string tenant, string user, string? requestedTenant)
+    {
+        CapturingLogger<FrontComposerTenantContextAccessor> logger = new();
+        FrontComposerTenantContextAccessor sut = NewAccessor(tenant, user, logger: logger);
+
+        TenantContextResult result = sut.TryGetContext(requestedTenant, "test");
+
+        result.Succeeded.ShouldBeFalse();
+        result.Context.ShouldBeNull();
+        result.FailureCategory.ShouldBe(TenantContextFailureCategory.MalformedSegment);
+        AssertSingleBlockedEntry(logger, "HFC2016", TenantContextFailureCategory.MalformedSegment, result.CorrelationId);
+    }
+
+    [Theory]
     [InlineData(true, TenantContextFailureCategory.TenantMissing)]
     [InlineData(false, TenantContextFailureCategory.UserMissing)]
     public void ThrowingIdentityAccessorFailsClosedWithSanitizedDiagnostics(

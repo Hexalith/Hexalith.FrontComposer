@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 
 using Hexalith.FrontComposer.Contracts;
@@ -183,20 +184,55 @@ public sealed class FrontComposerTenantContextAccessor : IFrontComposerTenantCon
             => Block(logger, category, operationKind, requested, authenticated, hasUser, shouldLogFailure);
     }
 
-    private static bool IsValidSegment(string value, int maxLength) {
-        if (value.Length > maxLength) {
+    private static bool IsValidSegment(string value, int maxLength)
+    {
+        if (value.Length > maxLength)
+        {
             return false;
         }
 
-        for (int i = 0; i < value.Length; i++) {
+        for (int i = 0; i < value.Length; i++)
+        {
             char ch = value[i];
-            if (ch == ':' || char.IsControl(ch)) {
+            if (ch == ':' || char.IsControl(ch))
+            {
+                return false;
+            }
+
+            if (char.IsHighSurrogate(ch))
+            {
+                if (i + 1 >= value.Length || !char.IsLowSurrogate(value[i + 1]))
+                {
+                    return false;
+                }
+
+                if (IsForbiddenUnicodeCategory(CharUnicodeInfo.GetUnicodeCategory(value, i)))
+                {
+                    return false;
+                }
+
+                i++;
+                continue;
+            }
+
+            if (char.IsLowSurrogate(ch))
+            {
+                return false;
+            }
+
+            if (ch > (char)127 && IsForbiddenUnicodeCategory(CharUnicodeInfo.GetUnicodeCategory(value, i)))
+            {
                 return false;
             }
         }
 
         return true;
     }
+
+    private static bool IsForbiddenUnicodeCategory(UnicodeCategory category)
+        => category is UnicodeCategory.Format
+            or UnicodeCategory.LineSeparator
+            or UnicodeCategory.ParagraphSeparator;
 
     private static bool IsSynthetic(string value)
         => SyntheticIdentifiers.Contains(value, StringComparer.OrdinalIgnoreCase);
