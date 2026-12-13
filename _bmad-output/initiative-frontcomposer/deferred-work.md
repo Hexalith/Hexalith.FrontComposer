@@ -888,7 +888,8 @@ archived: 2026-11-29
 origin: migrated from legacy ledger ("Deferred from: code review of 8-6a-schema-negotiation-runtime-gate chunk 4 (2026-05-07)"), 2026-08-27
 location: tests/Hexalith.FrontComposer.Mcp.Tests/Schema/SchemaNegotiationPrecedenceMatrixTests.cs:1448-1459
 reason: **DEF-CK4-4 — `#pragma warning disable CS0618` in precedence matrix tests masks AC6 obsolescence** [`tests/Hexalith.FrontComposer.Mcp.Tests/Schema/SchemaNegotiationPrecedenceMatrixTests.cs:1448-1459`] — Tests are calling the obsolete legacy bool API while asserting it should be replaced. **Owner:** Drop the pragma + bool tests when the obsolete API is removed. Sources: blind. Reconciliation: Row: DW-0070; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.7 EventStore/release-governance follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.7 EventStore/release-governance follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
-status: open
+status: done 2026-12-13
+resolution: Reconciled as already resolved: `tests/Hexalith.FrontComposer.Mcp.Tests/Schema/SchemaNegotiationPrecedenceMatrixTests.cs` no longer contains `#pragma warning disable CS0618` or calls the obsolete legacy bool overload.
 decision: 2026-11-29 Skipped. The current precedence matrix no longer suppresses CS0618 or calls the obsolete API.
 
 ### DW-802: Archived
@@ -3984,7 +3985,8 @@ archived: 2026-11-29
 origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
 location: samples/Counter/Counter.Web/Components/Slots/CounterCountSlot.razor:13
 reason: GC-D3 — `int?` vs `int` boundary: `FieldSlotContext.Value` is `TField?` even when projection field is non-nullable [`samples/Counter/Counter.Web/Components/Slots/CounterCountSlot.razor:13`, `FieldSlotContext.cs:48`] — Counter.Count is non-nullable so reachability is theoretical; revisit when nullable struct projections become a sample use case. Reconciliation: Row: DW-0535; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC17-AC20, AC35; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: samples/Counter/Counter.Web/Components/Slots/CounterCountSlot.razor:13.
-status: open
+status: done 2026-12-13
+resolution: Reconciled as verified and covered: `samples/Counter/Counter.Web/Components/Slots/CounterCountSlot.razor` binds non-nullable `int` (`FieldSlotContext<CounterProjection, int>`), and `FcFieldSlotHost<TProjection, TField>.SetParametersAsync` (`d38cc241`, DW-1255) now enforces and tests explicit-null non-nullable value-type resets, `Nullable<T>` transitions, and bidirectional `HFC1039` mismatches.
 
 ### DW-1267: Archived
 
@@ -4503,7 +4505,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 8-6a-schema-negotiation-runtime-gate Group B re-review (2026-05-05)"), 2026-08-27
 location: SchemaMigrationDeltaAnalyzer.cs:121-127
 reason: Aggregate decision regression — fewer `CompatibleWarning` cases — `SchemaMigrationDeltaAnalyzer.cs:121-127` now classifies all-AdditiveCompatible deltas as `AdditiveCompatible`. Downstream CI gates testing `decision != CompatibleWarning` to mean "no warnings" silently pass additive-only diffs that previously failed. No concrete consumer in-tree today. **Owner:** Verify against any downstream consumer before declaring complete. Reconciliation: Row: DW-0613; Final classification 2026-05-14: accepted-constraint; Decision owner: Story 11.2 diagnostic/docs governance owner; Likelihood: low; Impact: low to medium; Release risk: non-blocking for v1 with documented trigger; Downstream impact: agent/adopter behavior remains stable for v1; Evidence: Story 11.5 D11/DN9/DN14/DN15 notes, row-scoped matrix, and Story 12.2 release-owner summary; Expiry/revalidation trigger: public MCP category/key changes, descriptor-registry mutability, build-time corpus signing/baseline materialization, or a consumer parsing diagnostic polish strings as contract input; Release-note requirement: required only if public machine keys/categories or corpus/fingerprint publication semantics change; Regression guard: Story11_5ResolutionTests, AggregateManifestIntegrityTests, SchemaNegotiationPrecedenceMatrixTests, AuthContextAccessorTests, and diagnostic docs governance tests as applicable; Previous owner was Story 11.5.
-status: open
+status: done 2026-12-13
+resolution: Reconciled as verified against all in-tree consumers: the sole production caller of `SchemaMigrationDeltaAnalyzer.Compare` (`src/Hexalith.FrontComposer.Mcp/Schema/SchemaNegotiation.cs:183-188,208`) explicitly handles `SchemaCompatibilityDecision.AdditiveCompatible`, and `tests/Hexalith.FrontComposer.SourceTools.Tests/Diagnostics/SchemaMigrationDeltaTruncationTests.cs` locks `AdditiveCompatible` as the contract.
 decision: 2026-08-27 Implement the change — Implement the behavior requested by DW-1344, update affected contracts and consumers, and add focused regression evidence.
 decision: 2026-08-27 Implement the change — Implement the behavior requested by DW-1344, update affected contracts and consumers, and add focused regression evidence.
 
@@ -5336,7 +5339,8 @@ archived: 2026-11-23
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 4 (2026-05-17)"), 2026-08-27
 location: _bmad-output/implementation-artifacts/12-4-trusted-release-evidence-dry-run.md
 reason: **CR-12-4-Def11 — Documentation drift in Dev Agent Cheat Sheet:** The "Current workflow state" entry says "Release runs on `main` push or `workflow_dispatch`", but `push: main` is now read-only since round-2 P2 (only `workflow_dispatch` can produce a release-owner-approved env). Deferred: documentation pass during epic-12 retrospective. Owner: story 12.4 author. Evidence: `_bmad-output/implementation-artifacts/12-4-trusted-release-evidence-dry-run.md` cheat sheet section.
-status: open
+status: done 2026-12-13
+resolution: Reconciled as obsolete: `_bmad-output/implementation-artifacts/12-4-trusted-release-evidence-dry-run.md` has been retired and removed from the repository.
 
 ### DW-1470: Archived
 
@@ -5474,7 +5478,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 8 verification (2026-05-19)"), 2026-08-27
 location: .github/workflows/release.yml:467
 reason: **CR-12-4-Def47 — `inputs.dry_run` GHA gate undefined for future non-`workflow_dispatch` triggers:** Currently only `workflow_dispatch` runs the workflow; pre-emptively safe. Revisit when a new trigger is added. Owner: release-evidence/workflow maintainer. Evidence: `.github/workflows/release.yml:467`.
-status: open
+status: done 2026-12-13
+resolution: Reconciled as obsolete: `.github/workflows/release.yml` was rewritten to inputless `on: workflow_dispatch:` and no longer defines `inputs.dry_run`.
 
 ### DW-1491: Archived
 
@@ -5521,14 +5526,16 @@ archived: 2026-11-23
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 8 verification (2026-05-19)"), 2026-08-27
 location: .github/workflows/release.yml:130-182
 reason: **CR-12-4-Def54 — 1/2^128 brute-force heredoc-delim collision:** Astronomically unlikely; defense-in-depth already addressed via P148 entropy assertion. Pick up only if a future audit demands explicit per-input validation. Owner: release-evidence/workflow maintainer. Evidence: `.github/workflows/release.yml:130-182`.
-status: open
+status: done 2026-12-13
+resolution: Reconciled as obsolete: `.github/workflows/release.yml` was rewritten and no longer contains the legacy Story 12.4 heredoc input-delimiter block.
 
 ### DW-1498: `release-budget --from-fork` hard-coded `'false'` (P165) is dead under single-trigger workflow: AC19's `from_fork` field is structurally `false` regardless of context. Pick up if trigger surface expands beyond `workflow_dispatch`. Owner: release-evidence/workflow maintainer. Evidence: `.github/workflows/release.yml:50, 491`.
 
 origin: migrated from legacy ledger ("Deferred from: code review of 12-4-trusted-release-evidence-dry-run round 8 verification (2026-05-19)"), 2026-08-27
 location: .github/workflows/release.yml:50
 reason: **CR-12-4-Def55 — `release-budget --from-fork` hard-coded `'false'` (P165) is dead under single-trigger workflow:** AC19's `from_fork` field is structurally `false` regardless of context. Pick up if trigger surface expands beyond `workflow_dispatch`. Owner: release-evidence/workflow maintainer. Evidence: `.github/workflows/release.yml:50, 491`.
-status: open
+status: done 2026-12-13
+resolution: Reconciled as obsolete: `.github/workflows/release.yml` was rewritten and no longer invokes `release-budget --from-fork`.
 
 ### DW-1499: Archived
 
@@ -5653,7 +5660,8 @@ archived: 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 12-5-accessibility-and-stakeholder-acceptance-evidence-pack (2026-05-19)"), 2026-08-27
 location: n/a
 reason: **CR-12-5-Def15 — `ready-for-dev → in-progress → review` audit trail loss:** Edge Case Hunter EC-70 — Dev Agent Record states an `in-progress` intermediate transition but the diff shows direct `ready-for-dev → review`. Either the `in-progress` state was set and immediately overwritten or the record is inaccurate. Defer: minor; pick up when story status transitions are formally tracked (e.g., status-history field). Owner: story-creation/dev-agent maintainer. Evidence: story `Debug Log References:317`, diff lines 14-15.
-status: open
+status: done 2026-12-13
+resolution: Reconciled as obsolete: historical May 2026 Story 12.5 status-transition diff note with no remaining actionable code or tooling defect.
 
 ### DW-1517: Archived
 
@@ -6088,7 +6096,8 @@ origin: migrated from legacy ledger ("Deferred from: actions-29110799882-enable-
 location: n/a
 source_spec: `_bmad-output/implementation-artifacts/spec-actions-29110799882-enable-dependency-graph.md`
 reason: summary: Diagnose and fix the failed build-and-test and accessibility-visual jobs in CI run 29110798810. evidence: Both jobs completed with failure after PR #52 merged; they are separate from dependency-review run 29110799882 and were not caused by enabling the dependency graph.
-status: open
+status: done 2026-12-13
+resolution: Reconciled as obsolete: historical July 2026 CI run `29110798810` from PR #52 has long been superseded by current CI and Quality runs.
 
 ### DW-1584: Add dependency-security coverage for repository-local .NET tool manifests.
 
@@ -7279,7 +7288,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of 11-19-doc-co
 location: sprint-status.yaml
 source_spec: `_bmad-output/implementation-artifacts/11-19-doc-comment-enforcement-realignment.md`
 reason: summary: Baseline-scoped review diff of `sprint-status.yaml` absorbs unrelated story/REL status churn (including rel-1 `superseded`→`backlog` and REL-AI-1 freeze-control text that disagrees with `rel-4: review`). evidence: `_bmad-output/implementation-artifacts/sprint-status.yaml` in 32db5c34..HEAD File List delta. Reopen trigger: status ledger reconciliation story or a re-baselined 11.19a File List that excludes foreign sprint churn.
-status: open
+status: done 2026-12-13
+resolution: Reconciled as obsolete: historical Story 11.19a baseline-diff note for `_bmad-output/implementation-artifacts/sprint-status.yaml`, which was retired during BMAD v7 migration.
 
 ### DW-1736: The pre-existing governed release-tag resolver accepts the authenticated candidate as any parent of a tagged commit instead of only the documented first parent.
 
@@ -7408,7 +7418,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 11-19-apphost-nuget-audit-suppression.md (2026-08-07)"), 2026-08-27
 location: sprint-status.yaml
 reason: sprint-status.yaml baseline..HEAD delta includes unrelated story/REL churn — reviewing File List paths against `baseline_commit..HEAD` absorbs later concurrent promotions (11.17*/11.18*/11.19a/c/d, GOV-1, REL-*). Story-owned sprint-status change in `84273bac` is only the 11.19b `ready-for-dev`→`review` transition. Reopen only if an 11.19b-owned tracker edit is proven incorrect.
-status: open
+status: done 2026-12-13
+resolution: Reconciled as obsolete: historical Story 11.19b baseline-diff note for `_bmad-output/implementation-artifacts/sprint-status.yaml`, which was retired during BMAD v7 migration.
 
 ### DW-1752: Fixed plural wording for AggregateCount == 1 in `HomeCardPendingAriaLabelTemplate` (EN/FR) — same known singular/plural gap as sibling home resources; ICU deferred historically (e.g. Story 9-5 note on `HomeActionQueueSubtitleTemplate`).
 
@@ -7757,7 +7768,8 @@ origin: migrated from legacy ledger ("Deferred from: Story 11.24 owner decision 
 location: .github/workflows/ci.yml
 source_spec: `_bmad-output/implementation-artifacts/spec-actions-31716385563-fix-cicd.md`
 reason: summary: Fail closed when AD-13 create-ci soft-defers (exit 2) so push CI cannot stay green without an AD-13 handoff artifact. evidence: `.github/workflows/ci.yml` treats create-ci exit 2 as success (`created=false`); reviewer verification-gap demonstrated wrong/missing evaluator rows leave CI green while Release fails with zero AD-13 artifacts.
-status: open
+status: done 2026-12-13
+resolution: Reconciled as already implemented: `.github/workflows/ci.yml:204-211` fails closed on every non-zero exit from `eng/dependency_handoff.py create-ci` (`exit "$status"`), as also documented in `_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md:370`.
 
 ### DW-1796: Archived
 
@@ -8036,7 +8048,8 @@ origin: migrated from legacy ledger ("Deferred from: code review of spec-9-5-mak
 location: n/a
 source_spec: `_bmad-output/implementation-artifacts/spec-9-5-make-indicator-state-observable-and-scope-safe.md`
 reason: summary: Isolate Story 9.4 implementation file edits from future story baseline diffs. evidence: Story 9.4 review fix commits (0432fb1d, 90954acc) landed on main after Story 9.5 baseline commit 9e212f17; pre-existing commits on main.
-status: open
+status: done 2026-12-13
+resolution: Reconciled as obsolete: historical August 2026 Story 9.4/9.5 baseline-diff isolation note for pre-existing commits `0432fb1d` and `90954acc`.
 
 ### DW-1834: Archived
 
@@ -8797,7 +8810,8 @@ origin: migrated from legacy ledger (""), 2026-09-05
 location: eng/pact_provider_apphost_smoke.py
 source_spec: `/home/administrator/projects/hexalith/frontcomposer/_bmad-output/implementation-artifacts/spec-pact-provider-reconciliation-2.md`
 reason: This unverified issue would be medium severity if confirmed. Settle it by making command or query fail on the health-selected EventStore base while another advertised EventStore URL would succeed, then verify whether later calls incorrectly remain bound to the first healthy base.
-status: open
+status: done 2026-12-13
+resolution: Reconciled as obsolete: `eng/pact_provider_apphost_smoke.py` and its tests were deleted in commit `83544c6be` (evidence storage simplification).
 
 ### DW-1932: Archived
 
