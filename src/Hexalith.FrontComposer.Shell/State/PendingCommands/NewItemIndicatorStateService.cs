@@ -399,8 +399,7 @@ public sealed class NewItemIndicatorStateService : INewItemIndicatorStateService
 
     private void OnTimerFired(string viewKey, string entityKey, long generation)
     {
-        List<ITimer> timers = [];
-        HashSet<string> affectedViewKeys = new(StringComparer.Ordinal);
+        ITimer firedTimer;
         lock (_gate)
         {
             if (_disposed
@@ -411,11 +410,22 @@ public sealed class NewItemIndicatorStateService : INewItemIndicatorStateService
             }
 
             _ = _entries.Remove((viewKey, entityKey));
-            timers.Add(tracked.Timer);
-            _ = affectedViewKeys.Add(viewKey);
+            firedTimer = tracked.Timer;
         }
 
-        CompleteMutation(timers, affectedViewKeys);
+        try
+        {
+            _publisher.Publish([viewKey]);
+        }
+        finally
+        {
+            // A timer can wrap synchronous disposal in DisposeAsync. Queue the call off the callback stack.
+            _ = Task.Run(() => firedTimer.DisposeAsync().AsTask()).ContinueWith(
+                static disposal => { _ = disposal.Exception; },
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
     }
 
     private bool TryReadScope(out (string Tenant, string User)? scope)

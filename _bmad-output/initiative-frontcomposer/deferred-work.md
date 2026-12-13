@@ -3619,7 +3619,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 5-5-command-idempotency-and-optimistic-updates Pass 2 (2026-04-26)"), 2026-08-27
 location: NewItemIndicatorStateService.cs:Add
 reason: **P2-D13 — Reentrant `NewItemIndicatorStateService.Add` from inside own timer callback could self-dispose previous timer** [`State/PendingCommands/NewItemIndicatorStateService.cs:Add`] — Pass-1 P1 generation tombstone already neutralizes stale callbacks; ITimer implementations (`System.Threading.Timer`, `FakeTimeProvider`) handle self-dispose-during-callback gracefully. Defer hardening pending a real-world reentrant scenario. Reconciliation: Row: DW-0481; Accepted constraint 2026-05-13; Disposition: accepted-with-risk; Risk: likelihood very low, impact low; Release risk: stale timer tombstone already neutralizes callback; Downstream impact: reentrant test-only timer behavior; Owner: pending-command owner; Review by: 2026-06-30; Reopen trigger: reentrant timer crash observed; Validation: NewItemIndicatorStateService generation review.; Evidence: State/PendingCommands/NewItemIndicatorStateService.cs:Add.
-status: open
+status: done 2026-12-13
+resolution: Expiry publishes the row removal immediately and schedules timer disposal off the callback stack, allowing a subscriber to add a replacement for the same row safely. The old synchronous path and an inline async wrapper both reproduced self-disposal. The revised Release build had zero warnings and errors and all 143 scoped tests passed. Review confirmed off-stack cleanup, fault observation, and replacement identity.
 decision: 2026-11-27 Skipped. Generation checks retire stale timer callbacks. The recorded reentrant timer failure has not been demonstrated.
 
 ### DW-1213: Archived

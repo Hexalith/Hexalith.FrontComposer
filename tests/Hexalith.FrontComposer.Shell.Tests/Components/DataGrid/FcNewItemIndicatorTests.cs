@@ -135,9 +135,72 @@ public sealed class FcNewItemIndicatorTests : LayoutComponentTestBase {
     }
 
     [Fact]
-    public void StateOwnedIndicator_DelayedTimer_HidesAtDeadlineWithoutEarlyRemoval() {
+    public async Task State_ExpiryRetiresTimerAsynchronouslyAndKeepsReaddedRow() {
+        RecordingTimerTimeProvider time = new(false, false);
+        using NewItemIndicatorStateService sut = new(time);
+        NewItemIndicatorEntry entry = new("view-1", "counter-1", "message-1", time.GetUtcNow());
+        NewItemIndicatorEntry replacement = entry with { MessageId = "message-2" };
+        sut.Add(entry);
+        RecordingTimer timer = time.Timers.ShouldHaveSingleItem();
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+        CancellationToken cancellationToken = Xunit.TestContext.Current.CancellationToken;
+        using ManualResetEventSlim releaseDisposal = new(false);
+        TaskCompletionSource disposalStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int expiryThreadId = Environment.CurrentManagedThreadId;
+        bool selfDisposalAttempted = false;
+        timer.BeforeDispose = () => {
+            if (Environment.CurrentManagedThreadId == Volatile.Read(ref expiryThreadId)) {
+                selfDisposalAttempted = true;
+                throw new InvalidOperationException("Synchronous disposal would wait for the active callback.");
+            }
+
+            disposalStarted.SetResult();
+            if (!releaseDisposal.Wait(timeout, cancellationToken)) {
+                throw new TimeoutException("The test did not release disposal.");
+            }
+        };
+
+        int notifications = 0;
+        using IDisposable subscription = sut.Subscribe(entry.ViewKey, () => {
+            if (++notifications == 1) {
+                sut.Add(replacement);
+            }
+        });
+
+        time.Timestamp = TimeSpan.FromSeconds(10).Ticks;
+        try {
+            try {
+                timer.Fire();
+            }
+            finally {
+                Volatile.Write(ref expiryThreadId, 0);
+            }
+
+            selfDisposalAttempted.ShouldBeFalse();
+            notifications.ShouldBe(2);
+            sut.Snapshot(entry.ViewKey).ShouldBe([replacement]);
+            await disposalStarted.Task.WaitAsync(timeout, cancellationToken);
+            timer.DisposalCompleted.IsCompleted.ShouldBeFalse();
+        }
+        finally {
+            releaseDisposal.Set();
+        }
+
+        await timer.DisposalCompleted.WaitAsync(timeout, cancellationToken);
+
+        timer.DisposeCount.ShouldBe(1);
+        timer.Fire();
+        notifications.ShouldBe(2);
+        time.Timers[1].DisposeCount.ShouldBe(0);
+        sut.Snapshot(entry.ViewKey).ShouldBe([replacement]);
+    }
+
+    [Fact]
+    public async Task StateOwnedIndicator_DelayedTimer_HidesAtDeadlineWithoutEarlyRemoval() {
         const string viewKey = "view-1";
         const string indicator = "[data-testid=fc-new-item-indicator]";
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+        CancellationToken cancellationToken = Xunit.TestContext.Current.CancellationToken;
         RecordingTimerTimeProvider time = new(false, false);
         var scope = new MutableUserContextAccessor("tenant-1", "user-1");
         using NewItemIndicatorStateService state = CreateScopedState(time, scope);
@@ -167,8 +230,9 @@ public sealed class FcNewItemIndicatorTests : LayoutComponentTestBase {
         notifications.ShouldBe(1);
 
         timer.Fire();
-        timer.DisposeCount.ShouldBe(1);
         notifications.ShouldBe(2);
+        await timer.DisposalCompleted.WaitAsync(timeout, cancellationToken);
+        timer.DisposeCount.ShouldBe(1);
         state.Add(next);
         state.Snapshot(viewKey).ShouldBe([next]);
         notifications.ShouldBe(3);
@@ -181,8 +245,9 @@ public sealed class FcNewItemIndicatorTests : LayoutComponentTestBase {
         notifications.ShouldBe(3);
         reopenedTimer.DisposeCount.ShouldBe(0);
         reopenedTimer.Fire();
-        reopenedTimer.DisposeCount.ShouldBe(1);
         notifications.ShouldBe(4);
+        await reopenedTimer.DisposalCompleted.WaitAsync(timeout, cancellationToken);
+        reopenedTimer.DisposeCount.ShouldBe(1);
     }
 
     [Fact]
@@ -796,7 +861,13 @@ public sealed class FcNewItemIndicatorTests : LayoutComponentTestBase {
     }
 
     private sealed class RecordingTimer(TimerCallback callback, object? state, bool throwOnDispose) : ITimer {
+        private readonly TaskCompletionSource _disposalCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public int DisposeCount { get; private set; }
+
+        public Action? BeforeDispose { get; set; }
+
+        public Task DisposalCompleted => _disposalCompleted.Task;
 
         public bool Change(TimeSpan dueTime, TimeSpan period) => true;
 
@@ -805,8 +876,14 @@ public sealed class FcNewItemIndicatorTests : LayoutComponentTestBase {
 
         public void Dispose() {
             DisposeCount++;
-            if (throwOnDispose) {
-                throw new InvalidOperationException("timer disposal failed");
+            try {
+                BeforeDispose?.Invoke();
+                if (throwOnDispose) {
+                    throw new InvalidOperationException("timer disposal failed");
+                }
+            }
+            finally {
+                _disposalCompleted.TrySetResult();
             }
         }
 
