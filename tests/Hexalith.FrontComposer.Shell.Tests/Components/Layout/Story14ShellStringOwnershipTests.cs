@@ -3,6 +3,7 @@ using System.Globalization;
 using Bunit;
 
 using Hexalith.FrontComposer.Contracts.Registration;
+using Hexalith.FrontComposer.Shell.Components.DataGrid;
 using Hexalith.FrontComposer.Shell.Components.Layout;
 using Hexalith.FrontComposer.Shell.Resources;
 
@@ -190,6 +191,35 @@ public sealed class Story14ShellStringOwnershipTests : LayoutComponentTestBase {
             cut.Find("[data-testid=\"fc-navigation-rail\"]").GetAttribute("aria-label")
                 .ShouldBe("SWAP::NavMenuAriaLabel");
         });
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("fr")]
+    public void FcNewItemIndicator_DefaultAccessibleName_UsesLocalizedResources(string culture) {
+        const string ResourceKey = "NewItemIndicatorAriaLabel";
+        IStringLocalizer<FcShellResources> localizer = Services.GetRequiredService<IStringLocalizer<FcShellResources>>();
+        (string enLabel, string frLabel) = ResolveBothCultures(localizer, ResourceKey);
+
+        CultureInfo previousUi = CultureInfo.CurrentUICulture;
+        try {
+            CultureInfo.CurrentUICulture = new CultureInfo(culture);
+            IRenderedComponent<FcNewItemIndicator> cut = Render<FcNewItemIndicator>();
+            string? label = cut.Find("[data-testid='fc-new-item-indicator']").GetAttribute("aria-label");
+
+            label.ShouldNotBeNullOrWhiteSpace();
+            label.ShouldNotBe(ResourceKey);
+            if (culture == "fr") {
+                label.ShouldBe(frLabel);
+                label.ShouldNotBe(enLabel);
+            }
+            else {
+                label.ShouldBe(enLabel);
+            }
+        }
+        finally {
+            CultureInfo.CurrentUICulture = previousUi;
+        }
     }
 
     private static (string En, string Fr) ResolveBothCultures(
