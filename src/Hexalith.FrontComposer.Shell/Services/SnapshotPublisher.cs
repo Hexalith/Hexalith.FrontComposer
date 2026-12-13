@@ -115,6 +115,15 @@ internal sealed class SnapshotPublisher<T>
         }
     }
 
+    /// <summary>Applies a state-only transition under the publisher lock.</summary>
+    /// <param name="transition">The transition under the state lock. A null result is a no-op.</param>
+    internal void ApplySilently(Func<T, T?> transition) {
+        ArgumentNullException.ThrowIfNull(transition);
+        lock (_sync) {
+            _current = transition(_current) ?? _current;
+        }
+    }
+
     /// <summary>Reads the current snapshot while holding the publisher lock.</summary>
     /// <typeparam name="TResult">The result returned by <paramref name="reader"/>.</typeparam>
     /// <param name="reader">Owner callback that derives a result from the current snapshot.</param>

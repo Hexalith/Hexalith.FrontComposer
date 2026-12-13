@@ -169,15 +169,16 @@ public sealed class ReconnectionReconciliationCoordinatorTests {
         dispatcher.Actions.OfType<MarkReconciliationSweepAction>().ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task ReconcileAsync_DisposeCancelsActivePassWithoutLeakingStatus() {
-        // P50 — replace Task.Delay(Infinite) with a TaskCompletionSource pattern so the test
-        // does not depend on disposed-CTS behavior of Task.Delay (which can surface as
-        // ObjectDisposedException on certain runtimes/timing combinations).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReconcileAsync_DisposeCancelsActivePassWithoutLeakingStatus(bool useLegacyState) {
         BlockingScheduler scheduler = new();
-        ReconnectionReconciliationStateService state = NewState();
+        IReconnectionReconciliationState state = useLegacyState ? new LegacyReconciliationState(NewState()) : NewState();
+        List<ReconnectionReconciliationStatus> notifications = [];
+        using IDisposable subscription = state.Subscribe(snapshot => notifications.Add(snapshot.Status), replay: false);
         FakeDispatcher dispatcher = new();
-        ReconnectionReconciliationCoordinator sut = new(
+        using ReconnectionReconciliationCoordinator sut = new(
             scheduler,
             state,
             dispatcher,
@@ -185,13 +186,19 @@ public sealed class ReconnectionReconciliationCoordinatorTests {
             NullLogger<ReconnectionReconciliationCoordinator>.Instance);
 
         Task<ProjectionReconciliationRefreshResult> pass = sut.ReconcileAsync(TestContext.Current.CancellationToken);
-        await scheduler.Started.Task.WaitAsync(TestContext.Current.CancellationToken);
+        CancellationToken readToken = await scheduler.Started.Task.WaitAsync(TestContext.Current.CancellationToken);
+        notifications.ShouldBe([ReconnectionReconciliationStatus.Reconciling]);
+
         sut.Dispose();
+        state.Current.Status.ShouldBe(ReconnectionReconciliationStatus.Idle);
         ProjectionReconciliationRefreshResult result = await pass.WaitAsync(TestContext.Current.CancellationToken);
 
+        ReconnectionReconciliationStatus[] expected = useLegacyState
+            ? [ReconnectionReconciliationStatus.Reconciling, ReconnectionReconciliationStatus.Idle]
+            : [ReconnectionReconciliationStatus.Reconciling];
+        notifications.ShouldBe(expected);
+        readToken.IsCancellationRequested.ShouldBeTrue();
         result.ShouldBe(ProjectionReconciliationRefreshResult.Empty);
-        state.Current.Status.ShouldBe(ReconnectionReconciliationStatus.Idle);
-        // Sweep markers must not be dispatched for a cancelled (disposed) pass.
         dispatcher.Actions.OfType<MarkReconciliationSweepAction>().ShouldBeEmpty();
     }
 
@@ -425,7 +432,7 @@ public sealed class ReconnectionReconciliationCoordinatorTests {
     }
 
     private sealed class BlockingScheduler : IProjectionFallbackRefreshScheduler {
-        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<CancellationToken> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource<ProjectionReconciliationRefreshResult> _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public IDisposable RegisterLane(ProjectionFallbackLane lane) => new Registration();
@@ -436,8 +443,8 @@ public sealed class ReconnectionReconciliationCoordinatorTests {
             => Task.FromResult(0);
 
         public async Task<ProjectionReconciliationRefreshResult> TriggerReconciliationOnceAsync(long epoch, CancellationToken cancellationToken = default) {
-            Started.TrySetResult();
             using CancellationTokenRegistration reg = cancellationToken.Register(() => _gate.TrySetCanceled(cancellationToken));
+            Started.TrySetResult(cancellationToken);
             return await _gate.Task.ConfigureAwait(false);
         }
     }

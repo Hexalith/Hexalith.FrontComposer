@@ -93,7 +93,9 @@ public sealed class ReconnectionReconciliationCoordinator : IReconnectionReconci
             Task<ProjectionReconciliationRefreshResult> initialRead = _refreshScheduler
                 .TriggerReconciliationOnceAsync(epoch, scopedInitial.Token);
             try {
-                result = await initialRead.WaitAsync(IncompleteReadWaitLimit, _timeProvider, linked.Token)
+                // Wait on the read's token so cancellation reaches it before the wait can exit
+                // and dispose the linked source. The later WaitAsync registration runs first.
+                result = await initialRead.WaitAsync(IncompleteReadWaitLimit, _timeProvider, scopedInitial.Token)
                     .ConfigureAwait(false);
             }
             catch (TimeoutException) {
@@ -127,7 +129,7 @@ public sealed class ReconnectionReconciliationCoordinator : IReconnectionReconci
                 try {
                     released = result.IncompleteReadTasks.Count == 0
                         || await waiter.WaitForIncompleteReadAsync(epoch, result, scopedWait.Token)
-                            .WaitAsync(remaining, _timeProvider, linked.Token).ConfigureAwait(false);
+                            .WaitAsync(remaining, _timeProvider, scopedWait.Token).ConfigureAwait(false);
                 }
                 catch (TimeoutException) {
                     Task cancellation = scopedWait.CancelAsync();
@@ -151,7 +153,7 @@ public sealed class ReconnectionReconciliationCoordinator : IReconnectionReconci
                 Task<ProjectionReconciliationRefreshResult> recheck = waiter.RecheckIncompleteReadsAsync(
                     epoch, incomplete, scopedPass.Token);
                 try {
-                    result = await recheck.WaitAsync(recheckRemaining, _timeProvider, linked.Token)
+                    result = await recheck.WaitAsync(recheckRemaining, _timeProvider, scopedPass.Token)
                         .ConfigureAwait(false);
                 }
                 catch (TimeoutException) {
@@ -305,10 +307,13 @@ public sealed class ReconnectionReconciliationCoordinator : IReconnectionReconci
         ITimer? cleanup = Interlocked.Exchange(ref _sweepCleanupTimer, null);
         cleanup?.Dispose();
 
-        // W9 — Reset() publishes Idle to subscribers; per-circuit scoping makes the off-thread
-        // notification safe in practice. Wrapped to keep dispose robust.
         try {
-            _state.Reset();
+            if (_state is ReconnectionReconciliationStateService builtInState) {
+                builtInState.ResetForDisposal();
+            }
+            else {
+                _state.Reset();
+            }
         }
         catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
             FrontComposerHotPathLog.ReconciliationStateResetFailed(

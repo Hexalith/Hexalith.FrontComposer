@@ -66,11 +66,21 @@ public sealed class ReconnectionReconciliationStateService(
     }
 
     /// <inheritdoc />
-    public void Reset(long? expectedEpoch = null) {
-        // P14 — read the latest epoch and publish under the same lock. A stale Reset that races with a
-        // fresh Start cannot clobber the new pass because the snapshot it builds carries the
-        // now-current epoch.
-        _publisher.Apply(current => {
+    public void Reset(long? expectedEpoch = null) => Reset(expectedEpoch, notifySubscribers: true);
+
+    /// <summary>Returns reconciliation to Idle as a state-only transition during circuit teardown.</summary>
+    internal void ResetForDisposal() => Reset(expectedEpoch: null, notifySubscribers: false);
+
+    private void Reset(long? expectedEpoch, bool notifySubscribers) {
+        if (notifySubscribers) {
+            _publisher.Apply(TransitionToIdle);
+        }
+        else {
+            _publisher.ApplySilently(TransitionToIdle);
+        }
+
+        // Check the expected epoch and advance to Idle under the same publisher lock.
+        ReconnectionReconciliationSnapshot? TransitionToIdle(ReconnectionReconciliationSnapshot current) {
             if (expectedEpoch.HasValue && expectedEpoch.Value != current.Epoch) {
                 return null;
             }
@@ -81,7 +91,7 @@ public sealed class ReconnectionReconciliationStateService(
                 Changed: false,
                 timeProvider.GetUtcNow()) { DataRead = false };
             return IsLogicalDuplicate(current, candidate) ? null : candidate;
-        });
+        }
     }
 
     private static bool IsLogicalDuplicate(ReconnectionReconciliationSnapshot current, ReconnectionReconciliationSnapshot next)

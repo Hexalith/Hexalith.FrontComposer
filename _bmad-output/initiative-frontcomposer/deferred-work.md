@@ -3460,7 +3460,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 5-4-reconnection-reconciliation-and-batched-updates (2026-04-26 bmad-code-review Pass-1)"), 2026-08-27
 location: ReconnectionReconciliationCoordinator.cs:75
 reason: **W9 — `ReconnectionReconciliationCoordinator.Dispose` calls `state.Reset` which fires subscribers off-circuit** [`ReconnectionReconciliationCoordinator.cs:75`] — Reset publishes Idle to subscribers from the dispose path, racing with the disposing component's own DisposeAsync timer. Per-circuit scoping makes the practical risk negligible. Defer pending an observed failure. Reconciliation: Row: DW-0459; Accepted constraint 2026-05-13; Disposition: accepted-with-risk; Risk: likelihood low, impact low; Release risk: dispose reset can notify off-circuit but circuit scope bounds effect; Downstream impact: disposing component only; Owner: Shell runtime owner; Review by: 2026-06-30; Reopen trigger: off-circuit callback exception observed; Validation: coordinator disposal review.; Evidence: ReconnectionReconciliationCoordinator.cs:75.
-status: open
+status: done 2026-12-13
+resolution: Built-in reconciliation teardown restores Idle without sending a subscriber event and cancels the active read. Custom state continues to use its public Reset contract. The old implementation reproduced the Idle notification and the lost operation cancellation. The Release build had zero warnings and errors, and all 70 focused tests passed. Review confirmed normal Reset still publishes. The earlier race where disposal overtakes Start before the pass begins is outside this fix.
 decision: 2026-11-27 Skipped. Accepted circuit-scoped teardown semantics. The recorded off-circuit callback failure has not been demonstrated.
 
 ### DW-1191: Archived
