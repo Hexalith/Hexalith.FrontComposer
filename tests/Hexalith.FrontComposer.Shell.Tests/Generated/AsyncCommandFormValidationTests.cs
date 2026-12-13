@@ -51,6 +51,70 @@ public sealed class AsyncCommandFormValidationTests : CommandRendererTestBase {
         });
     }
 
+    [Fact]
+    public async Task EditContextReady_AsynchronousFailure_IsObservedByRenderer() {
+        await InitializeStoreAsync();
+        TwoFieldCompactCommand model = new() { Name = "Existing name", Amount = 7 };
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        InvalidOperationException failure = new("EditContext-ready callback failed.");
+        List<EditContext> receivedContexts = [];
+
+        async Task OnEditContextReadyAsync(EditContext context) {
+            receivedContexts.Add(context);
+            context.NotifyFieldChanged(context.Field(nameof(TwoFieldCompactCommand.Name)));
+            await release.Task.ConfigureAwait(true);
+            throw failure;
+        }
+
+        try {
+            IRenderedComponent<TwoFieldCompactCommandForm> cut = Render<TwoFieldCompactCommandForm>(parameters => parameters
+                .Add(component => component.InitialValue, model)
+                .Add(component => component.OnEditContextReady,
+                    EventCallback.Factory.Create<EditContext>(this, OnEditContextReadyAsync)));
+
+            EditContext context = receivedContexts.ShouldHaveSingleItem();
+            context.Model.ShouldBeSameAs(model);
+            cut.Instance.IsDirty.ShouldBeTrue();
+            cut.FindComponent<EditForm>().Instance.EditContext.ShouldBeSameAs(context);
+            Renderer.UnhandledException.IsCompleted.ShouldBeFalse();
+        }
+        finally {
+            release.TrySetResult();
+        }
+
+        Exception observed = await Renderer.UnhandledException.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        observed.ShouldBeSameAs(failure);
+        receivedContexts.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task EditContextReady_DisposedProtectedForm_DoesNotStartAuthorization() {
+        ICommandAuthorizationEvaluator authorization = Substitute.For<ICommandAuthorizationEvaluator>();
+        _ = authorization.EvaluateAsync(Arg.Any<CommandAuthorizationRequest>(), Arg.Any<CancellationToken>())
+            .Returns(CommandAuthorizationDecision.Allowed("current-attempt"));
+        Services.Replace(ServiceDescriptor.Scoped(_ => authorization));
+        await InitializeStoreAsync();
+        // Releasing on the renderer dispatcher schedules the lifecycle continuation before verification.
+        TaskCompletionSource release = new();
+
+        try {
+            IRenderedComponent<ProtectedTwoFieldCompactCommandForm> cut = Render<ProtectedTwoFieldCompactCommandForm>(parameters => parameters
+                .Add(component => component.InitialValue, new ProtectedTwoFieldCompactCommand { Name = "Existing name", Amount = 7 })
+                .Add(component => component.OnEditContextReady,
+                    EventCallback.Factory.Create<EditContext>(this, _ => release.Task)));
+            _ = authorization.DidNotReceive().EvaluateAsync(Arg.Any<CommandAuthorizationRequest>(), Arg.Any<CancellationToken>());
+            await cut.InvokeAsync(cut.Instance.Dispose);
+        }
+        finally {
+            await Renderer.Dispatcher.InvokeAsync(() => { release.TrySetResult(); });
+        }
+
+        await Renderer.Dispatcher.InvokeAsync(() => {
+            _ = authorization.DidNotReceive().EvaluateAsync(Arg.Any<CommandAuthorizationRequest>(), Arg.Any<CancellationToken>());
+            Renderer.UnhandledException.IsCompleted.ShouldBeFalse();
+        });
+    }
+
     [Theory]
     [InlineData("valid", true)]
     [InlineData("invalid", false)]

@@ -2537,7 +2537,8 @@ decision: 2026-11-26 Skipped. The guard arms when the edit context arrives. No m
 origin: migrated from legacy ledger ("Deferred from: code review of story 2-5 full adversarial pass (2026-04-17)"), 2026-08-27
 location: CommandFormEmitter.cs
 reason: **`OnEditContextReady` fire-and-forget task** — `_ = eventCallback.InvokeAsync(...)` is the idiomatic Blazor pattern; exceptions surface via Blazor's error boundary. Changing this deviates from convention for theoretical benefit only. `CommandFormEmitter.cs` Reconciliation: Row: DW-0320; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC18, AC21-AC22, AC37; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: section: code review of story 2-5 full adversarial pass (2026-04-17).
-status: open
+status: done 2026-12-13
+resolution: Generated forms surface the asynchronous EditContext-ready callback through Blazor initialization and skip late authorization after disposal. Two regression failures were reproduced before the fixes. Release builds had zero warnings and errors. The 534 generated Shell, 122 focused SourceTools, and 48 mutation-governance tests passed. Review covered initialized context, async error propagation, and disposal while the callback is pending.
 decision: 2026-11-26 Skipped. The callback pattern remains covered by the accepted Blazor behavior. No matching failure has been reported.
 
 ### DW-1052: Archived

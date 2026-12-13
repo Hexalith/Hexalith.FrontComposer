@@ -240,8 +240,6 @@ public static class CommandFormEmitter {
         _ = sb.AppendLine("        _rejectionValidationMessages = new ValidationMessageStore(_editContext);");
         _ = sb.AppendLine("        _editContext.OnFieldChanged += OnEditContextFieldChanged;");
         _ = sb.AppendLine("        LifecycleState.StateChanged += OnStateChanged;");
-        _ = sb.AppendLine("        // Story 2-5 Task 5.3 — surface the EditContext to the renderer so it can wire D24 validation + abandonment guard.");
-        _ = sb.AppendLine("        if (OnEditContextReady.HasDelegate) { _ = OnEditContextReady.InvokeAsync(_editContext); }");
         if (hasAuthorizationPolicy) {
             _ = sb.AppendLine("        _cts ??= new CancellationTokenSource();");
             _ = sb.AppendLine("        AuthenticationStateProvider.AuthenticationStateChanged += OnAuthenticationStateChanged;");
@@ -250,10 +248,18 @@ public static class CommandFormEmitter {
         }
         _ = sb.AppendLine("    }");
         _ = sb.AppendLine();
+        _ = sb.AppendLine("    /// <inheritdoc />");
+        _ = sb.AppendLine("    protected override Task OnInitializedAsync()");
+        _ = sb.AppendLine("    {");
+        _ = sb.AppendLine("        // Story 2-5 Task 5.3 — surface the EditContext to the renderer so it can wire D24 validation + abandonment guard.");
+        _ = sb.AppendLine("        return OnEditContextReady.HasDelegate ? OnEditContextReady.InvokeAsync(_editContext!) : Task.CompletedTask;");
+        _ = sb.AppendLine("    }");
+        _ = sb.AppendLine();
         if (hasAuthorizationPolicy) {
             _ = sb.AppendLine("    /// <inheritdoc />");
             _ = sb.AppendLine("    protected override Task OnParametersSetAsync()");
             _ = sb.AppendLine("    {");
+            _ = sb.AppendLine("        if (_disposed) return Task.CompletedTask;");
             _ = sb.AppendLine("        string uri = AuthorizationNavigation.Uri;");
             _ = sb.AppendLine("        if (string.Equals(uri, _authorizationNavigationUri, StringComparison.Ordinal)");
             _ = sb.AppendLine("            && ReferenceEquals(InitialValue, _authorizationInitialValue)) return Task.CompletedTask;");

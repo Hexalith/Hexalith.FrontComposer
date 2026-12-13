@@ -119,8 +119,13 @@ public partial class IncrementCommandForm : ComponentBase, IDisposable
         _rejectionValidationMessages = new ValidationMessageStore(_editContext);
         _editContext.OnFieldChanged += OnEditContextFieldChanged;
         LifecycleState.StateChanged += OnStateChanged;
+    }
+
+    /// <inheritdoc />
+    protected override Task OnInitializedAsync()
+    {
         // Story 2-5 Task 5.3 — surface the EditContext to the renderer so it can wire D24 validation + abandonment guard.
-        if (OnEditContextReady.HasDelegate) { _ = OnEditContextReady.InvokeAsync(_editContext); }
+        return OnEditContextReady.HasDelegate ? OnEditContextReady.InvokeAsync(_editContext!) : Task.CompletedTask;
     }
 
     private global::Hexalith.FrontComposer.Shell.Services.Feedback.CommandFeedbackWarning CreateCommandBlockedWarning(global::Hexalith.FrontComposer.Shell.State.PendingCommands.CommandExecutionAdmissionDenialReason reason)
