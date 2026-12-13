@@ -32,15 +32,30 @@ public sealed class ReconnectionReconciliationStateService(
         => _publisher.Subscribe(handler, replay);
 
     /// <inheritdoc />
-    public void Start(long epoch) {
+    public void Start(long epoch) => Start(epoch, canStart: null);
+
+    /// <summary>
+    /// Starts reconciliation unless the epoch is older than the current epoch or <paramref name="canStart"/>
+    /// rejects publication under the publisher lock.
+    /// </summary>
+    /// <param name="epoch">The epoch of the reconciliation pass.</param>
+    /// <param name="canStart">Optional guard evaluated under the publisher lock before publishing.</param>
+    internal void Start(long epoch, Func<bool>? canStart)
+    {
         ReconnectionReconciliationSnapshot candidate = new(
             ReconnectionReconciliationStatus.Reconciling,
             epoch,
             Changed: false,
             timeProvider.GetUtcNow()) { DataRead = false };
 
-        // A coordinator can publish allocated epochs out of order. Check under the same lock as publication.
-        _publisher.Apply(current => epoch < current.Epoch || IsLogicalDuplicate(current, candidate) ? null : candidate);
+        // A coordinator can publish allocated epochs out of order or dispose before publication.
+        // Check both under the same lock as publication.
+        _publisher.Apply(current =>
+            (canStart is not null && !canStart())
+            || epoch < current.Epoch
+            || IsLogicalDuplicate(current, candidate)
+                ? null
+                : candidate);
     }
 
     /// <summary>Completes a successful reconciliation using the original public contract.</summary>
@@ -76,7 +91,7 @@ public sealed class ReconnectionReconciliationStateService(
             _publisher.Apply(TransitionToIdle);
         }
         else {
-            _publisher.ApplySilently(TransitionToIdle);
+            _publisher.ApplySilently(TransitionToIdle, clearPendingDeliveries: true);
         }
 
         // Check the expected epoch and advance to Idle under the same publisher lock.

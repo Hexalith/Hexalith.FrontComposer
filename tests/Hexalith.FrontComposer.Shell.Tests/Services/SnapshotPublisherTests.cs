@@ -234,6 +234,108 @@ public sealed class SnapshotPublisherTests {
     }
 
     [Fact]
+    public async Task ApplySilentlyClearingPendingDeliveriesSuppressesUndeliveredReservationWithoutBlockingLaterPublish()
+    {
+        SnapshotPublisher<Snap> sut = new(new Snap(0), NoOpFaultHandler);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<int> observed = [];
+        using IDisposable subscriber = sut.Subscribe(snapshot => observed.Add(snapshot.Value), replay: false);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+
+        Task earlier = Task.Run(() => sut.Apply(
+            static _ => new Snap(1),
+            (_, deliver) =>
+            {
+                started.SetResult();
+                release.Task.WaitAsync(timeout, cancellationToken).GetAwaiter().GetResult();
+                deliver();
+            }), cancellationToken);
+
+        try
+        {
+            await started.Task.WaitAsync(timeout, cancellationToken);
+            await Task.Run(() => sut.Publish(new Snap(2)), cancellationToken).WaitAsync(timeout, cancellationToken);
+
+            sut.Current.Value.ShouldBe(2);
+            observed.ShouldBeEmpty();
+
+            await Task.Run(
+                () => sut.ApplySilently(static _ => new Snap(0), clearPendingDeliveries: true),
+                cancellationToken).WaitAsync(timeout, cancellationToken);
+
+            sut.Current.Value.ShouldBe(0);
+            observed.ShouldBeEmpty();
+        }
+        finally
+        {
+            release.TrySetResult();
+            await earlier.WaitAsync(timeout, cancellationToken);
+        }
+
+        sut.Current.Value.ShouldBe(0);
+        observed.ShouldBeEmpty();
+
+        sut.Publish(new Snap(3));
+
+        sut.Current.Value.ShouldBe(3);
+        observed.ShouldBe([3]);
+    }
+
+    [Fact]
+    public async Task ApplySilentlyClearingPendingDeliveriesDuringFanOutStopsRemainingSubscribersWithoutBlockingLaterPublish()
+    {
+        SnapshotPublisher<Snap> sut = new(new Snap(0), NoOpFaultHandler);
+        TaskCompletionSource firstEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<int> firstObserved = [];
+        List<int> secondObserved = [];
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+
+        using IDisposable first = sut.Subscribe(
+            snapshot =>
+            {
+                firstObserved.Add(snapshot.Value);
+                if (snapshot.Value == 1)
+                {
+                    firstEntered.TrySetResult();
+                    releaseFirst.Task.WaitAsync(timeout, cancellationToken).GetAwaiter().GetResult();
+                }
+            },
+            replay: false);
+        using IDisposable second = sut.Subscribe(snapshot => secondObserved.Add(snapshot.Value), replay: false);
+
+        Task publish = Task.Run(() => sut.Publish(new Snap(1)), cancellationToken);
+        try
+        {
+            await firstEntered.Task.WaitAsync(timeout, cancellationToken);
+            await Task.Run(
+                () => sut.ApplySilently(static _ => new Snap(0), clearPendingDeliveries: true),
+                cancellationToken).WaitAsync(timeout, cancellationToken);
+
+            sut.Current.Value.ShouldBe(0);
+            secondObserved.ShouldBeEmpty();
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            await publish.WaitAsync(timeout, cancellationToken);
+        }
+
+        sut.Current.Value.ShouldBe(0);
+        firstObserved.ShouldBe([1]);
+        secondObserved.ShouldBeEmpty();
+
+        sut.Publish(new Snap(2));
+
+        sut.Current.Value.ShouldBe(2);
+        firstObserved.ShouldBe([1, 2]);
+        secondObserved.ShouldBe([2]);
+    }
+
+    [Fact]
     public void Unsubscribe_IsIdempotent_DisposeTwice_IsSafe_AndStopsFutureCallbacks() {
         SnapshotPublisher<Snap> sut = new(new Snap(0), NoOpFaultHandler);
         List<int> observed = [];

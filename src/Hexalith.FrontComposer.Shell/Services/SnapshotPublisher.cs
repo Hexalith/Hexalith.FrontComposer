@@ -30,6 +30,7 @@ internal sealed class SnapshotPublisher<T>
     private readonly ContextCallback _deliverCaptured;
     private T _current;
     private bool _draining;
+    private long _silentResetGeneration;
 
     /// <summary>Initializes a new instance of the <see cref="SnapshotPublisher{T}"/> class.</summary>
     /// <param name="initial">The initial current snapshot replayed to eager subscribers.</param>
@@ -98,7 +99,7 @@ internal sealed class SnapshotPublisher<T>
             }
 
             _current = next;
-            delivery = new SnapshotDelivery<T>(next, CaptureHandlers());
+            delivery = new SnapshotDelivery<T>(next, CaptureHandlers(), _silentResetGeneration);
             _pendingDeliveries.Enqueue(delivery);
         }
 
@@ -117,10 +118,24 @@ internal sealed class SnapshotPublisher<T>
 
     /// <summary>Applies a state-only transition under the publisher lock.</summary>
     /// <param name="transition">The transition under the state lock. A null result is a no-op.</param>
-    internal void ApplySilently(Func<T, T?> transition) {
+    /// <param name="clearPendingDeliveries">
+    /// When <see langword="true"/>, suppresses and clears all queued undelivered reservations so earlier
+    /// publications cannot drain notifications after the silent transition.
+    /// </param>
+    internal void ApplySilently(Func<T, T?> transition, bool clearPendingDeliveries = false) {
         ArgumentNullException.ThrowIfNull(transition);
         lock (_sync) {
             _current = transition(_current) ?? _current;
+            if (clearPendingDeliveries)
+            {
+                Volatile.Write(ref _silentResetGeneration, _silentResetGeneration + 1);
+                while (_pendingDeliveries.TryDequeue(out SnapshotDelivery<T>? delivery))
+                {
+                    delivery.Handlers = [];
+                    delivery.Context = null;
+                    delivery.Ready = true;
+                }
+            }
         }
     }
 
@@ -210,6 +225,11 @@ internal sealed class SnapshotPublisher<T>
     private void DeliverCaptured(object? state) {
         SnapshotDelivery<T> delivery = (SnapshotDelivery<T>)state!;
         foreach (Action<T> handler in delivery.Handlers) {
+            if (Volatile.Read(ref _silentResetGeneration) != delivery.Generation)
+            {
+                return;
+            }
+
             InvokeSafe(handler, delivery.Snapshot);
         }
     }

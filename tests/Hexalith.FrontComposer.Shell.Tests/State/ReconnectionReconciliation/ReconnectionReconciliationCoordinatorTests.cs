@@ -203,6 +203,126 @@ public sealed class ReconnectionReconciliationCoordinatorTests {
     }
 
     [Fact]
+    public async Task DisposeDuringHeldStartLeavesStateIdleWithoutNotificationOrRefresh()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+        HeldReconciliationTimeProvider clock = new(FixedNow);
+        ReconnectionReconciliationStateService state = new(clock, NullLogger<ReconnectionReconciliationStateService>.Instance);
+        List<ReconnectionReconciliationStatus> notifications = [];
+        using IDisposable subscription = state.Subscribe(snapshot => notifications.Add(snapshot.Status), replay: false);
+        TestScheduler scheduler = new(new ProjectionReconciliationRefreshResult(1, ["orders"]));
+        FakeDispatcher dispatcher = new();
+        using ReconnectionReconciliationCoordinator sut = new(
+            scheduler,
+            state,
+            dispatcher,
+            new FakeTimeProvider(FixedNow),
+            NullLogger<ReconnectionReconciliationCoordinator>.Instance);
+
+        clock.HoldNextRead();
+        Task<ProjectionReconciliationRefreshResult> pass = Task.Run(
+            () => sut.ReconcileAsync(cancellationToken),
+            cancellationToken);
+        ProjectionReconciliationRefreshResult result;
+        try
+        {
+            await clock.ReadEntered.WaitAsync(timeout, cancellationToken);
+            await Task.Run(sut.Dispose, cancellationToken).WaitAsync(timeout, cancellationToken);
+        }
+        finally
+        {
+            clock.ReleaseRead();
+            result = await pass.WaitAsync(timeout, cancellationToken);
+        }
+
+        state.Current.Status.ShouldBe(ReconnectionReconciliationStatus.Idle);
+        notifications.ShouldBeEmpty();
+        scheduler.Epochs.ShouldBeEmpty();
+        result.ShouldBe(ProjectionReconciliationRefreshResult.Empty);
+        dispatcher.Actions.OfType<MarkReconciliationSweepAction>().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DisposeBeforeSecondPassStartsSkipsStartAndRefreshForBuiltInAndLegacyState(bool useLegacyState)
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+        BlockingScheduler scheduler = new();
+        IReconnectionReconciliationState state = useLegacyState ? new LegacyReconciliationState(NewState()) : NewState();
+        List<ReconnectionReconciliationStatus> notifications = [];
+        using IDisposable subscription = state.Subscribe(snapshot => notifications.Add(snapshot.Status), replay: false);
+        FakeDispatcher dispatcher = new();
+        using ReconnectionReconciliationCoordinator sut = new(
+            scheduler,
+            state,
+            dispatcher,
+            new FakeTimeProvider(FixedNow),
+            NullLogger<ReconnectionReconciliationCoordinator>.Instance);
+
+        Task<ProjectionReconciliationRefreshResult> first = sut.ReconcileAsync(cancellationToken);
+        CancellationToken firstToken = await scheduler.Started.Task.WaitAsync(timeout, cancellationToken);
+        notifications.ShouldBe([ReconnectionReconciliationStatus.Reconciling]);
+
+        using CancellationTokenRegistration disposeOnSupersede = firstToken.Register(sut.Dispose);
+        ProjectionReconciliationRefreshResult secondResult = await sut.ReconcileAsync(cancellationToken).WaitAsync(timeout, cancellationToken);
+        ProjectionReconciliationRefreshResult firstResult = await first.WaitAsync(timeout, cancellationToken);
+
+        ReconnectionReconciliationStatus[] expected = useLegacyState
+            ? [ReconnectionReconciliationStatus.Reconciling, ReconnectionReconciliationStatus.Idle]
+            : [ReconnectionReconciliationStatus.Reconciling];
+        state.Current.Status.ShouldBe(ReconnectionReconciliationStatus.Idle);
+        state.Current.Epoch.ShouldBe(1);
+        notifications.ShouldBe(expected);
+        scheduler.Epochs.ShouldBe([1]);
+        firstResult.ShouldBe(ProjectionReconciliationRefreshResult.Empty);
+        secondResult.ShouldBe(ProjectionReconciliationRefreshResult.Empty);
+        dispatcher.Actions.OfType<MarkReconciliationSweepAction>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task DisposeDuringHeldLegacyStartResetsStrandedStateWithoutRefresh()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+        HeldReconciliationTimeProvider clock = new(FixedNow);
+        LegacyReconciliationState state = new(new ReconnectionReconciliationStateService(
+            clock,
+            NullLogger<ReconnectionReconciliationStateService>.Instance));
+        TestScheduler scheduler = new(new ProjectionReconciliationRefreshResult(1, ["orders"]));
+        FakeDispatcher dispatcher = new();
+        using ReconnectionReconciliationCoordinator sut = new(
+            scheduler,
+            state,
+            dispatcher,
+            new FakeTimeProvider(FixedNow),
+            NullLogger<ReconnectionReconciliationCoordinator>.Instance);
+
+        clock.HoldNextRead();
+        Task<ProjectionReconciliationRefreshResult> pass = Task.Run(
+            () => sut.ReconcileAsync(cancellationToken),
+            cancellationToken);
+        ProjectionReconciliationRefreshResult result;
+        try
+        {
+            await clock.ReadEntered.WaitAsync(timeout, cancellationToken);
+            await Task.Run(sut.Dispose, cancellationToken).WaitAsync(timeout, cancellationToken);
+        }
+        finally
+        {
+            clock.ReleaseRead();
+            result = await pass.WaitAsync(timeout, cancellationToken);
+        }
+
+        state.Current.Status.ShouldBe(ReconnectionReconciliationStatus.Idle);
+        scheduler.Epochs.ShouldBeEmpty();
+        result.ShouldBe(ProjectionReconciliationRefreshResult.Empty);
+        dispatcher.Actions.OfType<MarkReconciliationSweepAction>().ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task ReconcileAsync_AfterDispose_ThrowsObjectDisposedException() {
         // Story 11.21 CA1513 — pin fail-closed post-dispose ReconcileAsync (mirrors McpLifecycleStoreDisposalTests).
         TestScheduler scheduler = new(ProjectionReconciliationRefreshResult.Empty);
@@ -433,6 +553,7 @@ public sealed class ReconnectionReconciliationCoordinatorTests {
 
     private sealed class BlockingScheduler : IProjectionFallbackRefreshScheduler {
         public TaskCompletionSource<CancellationToken> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public List<long> Epochs { get; } = [];
         private readonly TaskCompletionSource<ProjectionReconciliationRefreshResult> _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public IDisposable RegisterLane(ProjectionFallbackLane lane) => new Registration();
@@ -443,6 +564,7 @@ public sealed class ReconnectionReconciliationCoordinatorTests {
             => Task.FromResult(0);
 
         public async Task<ProjectionReconciliationRefreshResult> TriggerReconciliationOnceAsync(long epoch, CancellationToken cancellationToken = default) {
+            Epochs.Add(epoch);
             using CancellationTokenRegistration reg = cancellationToken.Register(() => _gate.TrySetCanceled(cancellationToken));
             Started.TrySetResult(cancellationToken);
             return await _gate.Task.ConfigureAwait(false);

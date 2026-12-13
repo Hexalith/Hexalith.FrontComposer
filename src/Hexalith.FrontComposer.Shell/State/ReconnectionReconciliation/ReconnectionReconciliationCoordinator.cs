@@ -56,215 +56,249 @@ public sealed class ReconnectionReconciliationCoordinator : IReconnectionReconci
         CancellationTokenSource linked;
         long epoch;
         lock (_sync) {
+            ThrowIfDisposed();
             // P10 — cancel-then-detach. Defer Dispose of the previous CTS until the new one is
             // installed so an in-flight pass observing _activeCts.Token cannot hit
             // ObjectDisposedException between Cancel() and Dispose().
+            linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             previous = _activeCts;
-            _activeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            linked = _activeCts;
+            _activeCts = linked;
             epoch = ++_latestEpoch;
         }
 
-        if (previous is not null) {
-            try {
-                previous.Cancel();
-            }
-            catch (ObjectDisposedException) {
-                // Already disposed — observed token is already cancelled.
-            }
-        }
-
-        // P12 — wrap state.Start so a buggy subscriber can't strand the coordinator with a
-        // bumped epoch that never completes.
-        try {
-            _state.Start(epoch);
-        }
-        catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
-            FrontComposerHotPathLog.ReconciliationStateStartFailed(
-                _logger,
-                epoch,
-                ex.GetType().Name);
-        }
-
-        ProjectionReconciliationRefreshResult result;
-        try {
-            DateTimeOffset waitDeadline = _timeProvider.GetUtcNow() + IncompleteReadWaitLimit;
-            using CancellationTokenSource scopedInitial = CancellationTokenSource.CreateLinkedTokenSource(linked.Token);
-            Task<ProjectionReconciliationRefreshResult> initialRead = _refreshScheduler
-                .TriggerReconciliationOnceAsync(epoch, scopedInitial.Token);
-            try {
-                // Wait on the read's token so cancellation reaches it before the wait can exit
-                // and dispose the linked source. The later WaitAsync registration runs first.
-                result = await initialRead.WaitAsync(IncompleteReadWaitLimit, _timeProvider, scopedInitial.Token)
-                    .ConfigureAwait(false);
-            }
-            catch (TimeoutException) {
-                Task cancellation = scopedInitial.CancelAsync();
-                if (_refreshScheduler is IProjectionAbandonedReadRetirer retirer) {
-                    retirer.RetireAbandonedReads(epoch);
-                }
-                _ = cancellation.ContinueWith(static task => _ = task.Exception,
-                    CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-                _ = initialRead.ContinueWith(static task => _ = task.Exception,
-                    CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-                result = new ProjectionReconciliationRefreshResult(0, []) { HasIncompleteEligibleReads = true };
-            }
-            int refreshedCount = result.RefreshedCount;
-            HashSet<string> changed = new(result.ChangedViewKeys, StringComparer.Ordinal);
-            HashSet<string> failed = new(result.FailedViewKeys, StringComparer.Ordinal);
-            HashSet<string> skipped = new(result.SkippedViewKeys, StringComparer.Ordinal);
-            HashSet<string> incomplete = new(result.IncompleteViewKeys, StringComparer.Ordinal);
-            bool unknownIncomplete = result.HasIncompleteEligibleReads && incomplete.Count == 0;
-            // An eligible lane already owned by another read is still unresolved. Keep the
-            // reconciliation episode open until that read (or its pending replay) releases the
-            // lane, then run one newly budgeted pass against current scope and epoch state.
-            while (incomplete.Count > 0 && _refreshScheduler is IProjectionIncompleteReadWaiter waiter) {
-                TimeSpan remaining = waitDeadline - _timeProvider.GetUtcNow();
-                if (remaining <= TimeSpan.Zero) {
-                    break;
-                }
-                CancellationTokenSource scopedWait = CancellationTokenSource.CreateLinkedTokenSource(linked.Token);
-                bool cancellationDetached = false;
-                bool released;
+        try
+        {
+            if (previous is not null) {
                 try {
-                    released = result.IncompleteReadTasks.Count == 0
-                        || await waiter.WaitForIncompleteReadAsync(epoch, result, scopedWait.Token)
-                            .WaitAsync(remaining, _timeProvider, scopedWait.Token).ConfigureAwait(false);
+                    previous.Cancel();
                 }
-                catch (TimeoutException) {
-                    Task cancellation = scopedWait.CancelAsync();
-                    cancellationDetached = true;
-                    _ = CompleteTimedOutWaitCancellationAsync(scopedWait, cancellation);
-                    break;
+                catch (ObjectDisposedException) {
+                    // Already disposed — observed token is already cancelled.
                 }
-                finally {
-                    if (!cancellationDetached) {
-                        scopedWait.Dispose();
-                    }
+            }
+
+            if (!IsCurrent(epoch))
+            {
+                return ProjectionReconciliationRefreshResult.Empty;
+            }
+
+            // P12 — wrap state.Start so a buggy subscriber can't strand the coordinator with a
+            // bumped epoch that never completes.
+            try
+            {
+                if (_state is ReconnectionReconciliationStateService builtInState)
+                {
+                    builtInState.Start(epoch, () => IsCurrent(epoch));
                 }
-                if (!released) {
-                    break;
+                else
+                {
+                    _state.Start(epoch);
                 }
-                TimeSpan recheckRemaining = waitDeadline - _timeProvider.GetUtcNow();
-                if (recheckRemaining <= TimeSpan.Zero) {
-                    break;
+            }
+            catch (Exception ex) when (!ExceptionGuard.IsFatal(ex))
+            {
+                FrontComposerHotPathLog.ReconciliationStateStartFailed(
+                    _logger,
+                    epoch,
+                    ex.GetType().Name);
+            }
+
+            if (_state is not ReconnectionReconciliationStateService && Volatile.Read(ref _disposed) != 0)
+            {
+                ResetStateForDisposal();
+            }
+
+            if (!IsCurrent(epoch))
+            {
+                return ProjectionReconciliationRefreshResult.Empty;
+            }
+
+            ProjectionReconciliationRefreshResult result;
+            try {
+                DateTimeOffset waitDeadline = _timeProvider.GetUtcNow() + IncompleteReadWaitLimit;
+                using CancellationTokenSource scopedInitial = CancellationTokenSource.CreateLinkedTokenSource(linked.Token);
+                if (!IsCurrent(epoch))
+                {
+                    return ProjectionReconciliationRefreshResult.Empty;
                 }
-                using CancellationTokenSource scopedPass = CancellationTokenSource.CreateLinkedTokenSource(linked.Token);
-                Task<ProjectionReconciliationRefreshResult> recheck = waiter.RecheckIncompleteReadsAsync(
-                    epoch, incomplete, scopedPass.Token);
+
+                Task<ProjectionReconciliationRefreshResult> initialRead = _refreshScheduler
+                    .TriggerReconciliationOnceAsync(epoch, scopedInitial.Token);
                 try {
-                    result = await recheck.WaitAsync(recheckRemaining, _timeProvider, scopedPass.Token)
+                    // Wait on the read's token so cancellation reaches it before the wait can exit
+                    // and dispose the linked source. The later WaitAsync registration runs first.
+                    result = await initialRead.WaitAsync(IncompleteReadWaitLimit, _timeProvider, scopedInitial.Token)
                         .ConfigureAwait(false);
                 }
                 catch (TimeoutException) {
-                    Task cancellation = scopedPass.CancelAsync();
+                    Task cancellation = scopedInitial.CancelAsync();
                     if (_refreshScheduler is IProjectionAbandonedReadRetirer retirer) {
                         retirer.RetireAbandonedReads(epoch);
                     }
                     _ = cancellation.ContinueWith(static task => _ = task.Exception,
                         CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-                    _ = recheck.ContinueWith(static task => _ = task.Exception,
+                    _ = initialRead.ContinueWith(static task => _ = task.Exception,
                         CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-                    break;
+                    result = new ProjectionReconciliationRefreshResult(0, []) { HasIncompleteEligibleReads = true };
                 }
-                refreshedCount += result.RefreshedCount;
-                changed.UnionWith(result.ChangedViewKeys);
-                failed.ExceptWith(result.RefreshedViewKeys);
-                failed.UnionWith(result.FailedViewKeys);
-                skipped.ExceptWith(result.RefreshedViewKeys);
-                skipped.UnionWith(result.SkippedViewKeys);
-                HashSet<string> unresolvedBefore = new(incomplete, StringComparer.Ordinal);
-                incomplete.ExceptWith(result.RefreshedViewKeys);
-                incomplete.ExceptWith(result.FailedViewKeys);
-                incomplete.UnionWith(result.IncompleteViewKeys);
-                if (incomplete.SetEquals(unresolvedBefore) && result.IncompleteReadTasks.Count == 0) {
-                    // No eligible held read was found for these exact keys. Keep the
-                    // recovery unresolved instead of spinning or claiming freshness.
-                    break;
+                int refreshedCount = result.RefreshedCount;
+                HashSet<string> changed = new(result.ChangedViewKeys, StringComparer.Ordinal);
+                HashSet<string> failed = new(result.FailedViewKeys, StringComparer.Ordinal);
+                HashSet<string> skipped = new(result.SkippedViewKeys, StringComparer.Ordinal);
+                HashSet<string> incomplete = new(result.IncompleteViewKeys, StringComparer.Ordinal);
+                bool unknownIncomplete = result.HasIncompleteEligibleReads && incomplete.Count == 0;
+                // An eligible lane already owned by another read is still unresolved. Keep the
+                // reconciliation episode open until that read (or its pending replay) releases the
+                // lane, then run one newly budgeted pass against current scope and epoch state.
+                while (incomplete.Count > 0 && _refreshScheduler is IProjectionIncompleteReadWaiter waiter) {
+                    TimeSpan remaining = waitDeadline - _timeProvider.GetUtcNow();
+                    if (remaining <= TimeSpan.Zero) {
+                        break;
+                    }
+                    CancellationTokenSource scopedWait = CancellationTokenSource.CreateLinkedTokenSource(linked.Token);
+                    bool cancellationDetached = false;
+                    bool released;
+                    try {
+                        released = result.IncompleteReadTasks.Count == 0
+                            || await waiter.WaitForIncompleteReadAsync(epoch, result, scopedWait.Token)
+                                .WaitAsync(remaining, _timeProvider, scopedWait.Token).ConfigureAwait(false);
+                    }
+                    catch (TimeoutException) {
+                        Task cancellation = scopedWait.CancelAsync();
+                        cancellationDetached = true;
+                        _ = CompleteTimedOutWaitCancellationAsync(scopedWait, cancellation);
+                        break;
+                    }
+                    finally {
+                        if (!cancellationDetached) {
+                            scopedWait.Dispose();
+                        }
+                    }
+                    if (!released) {
+                        break;
+                    }
+                    TimeSpan recheckRemaining = waitDeadline - _timeProvider.GetUtcNow();
+                    if (recheckRemaining <= TimeSpan.Zero) {
+                        break;
+                    }
+                    using CancellationTokenSource scopedPass = CancellationTokenSource.CreateLinkedTokenSource(linked.Token);
+                    Task<ProjectionReconciliationRefreshResult> recheck = waiter.RecheckIncompleteReadsAsync(
+                        epoch, incomplete, scopedPass.Token);
+                    try {
+                        result = await recheck.WaitAsync(recheckRemaining, _timeProvider, scopedPass.Token)
+                            .ConfigureAwait(false);
+                    }
+                    catch (TimeoutException) {
+                        Task cancellation = scopedPass.CancelAsync();
+                        if (_refreshScheduler is IProjectionAbandonedReadRetirer retirer) {
+                            retirer.RetireAbandonedReads(epoch);
+                        }
+                        _ = cancellation.ContinueWith(static task => _ = task.Exception,
+                            CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                        _ = recheck.ContinueWith(static task => _ = task.Exception,
+                            CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                        break;
+                    }
+                    refreshedCount += result.RefreshedCount;
+                    changed.UnionWith(result.ChangedViewKeys);
+                    failed.ExceptWith(result.RefreshedViewKeys);
+                    failed.UnionWith(result.FailedViewKeys);
+                    skipped.ExceptWith(result.RefreshedViewKeys);
+                    skipped.UnionWith(result.SkippedViewKeys);
+                    HashSet<string> unresolvedBefore = new(incomplete, StringComparer.Ordinal);
+                    incomplete.ExceptWith(result.RefreshedViewKeys);
+                    incomplete.ExceptWith(result.FailedViewKeys);
+                    incomplete.UnionWith(result.IncompleteViewKeys);
+                    if (incomplete.SetEquals(unresolvedBefore) && result.IncompleteReadTasks.Count == 0) {
+                        // No eligible held read was found for these exact keys. Keep the
+                        // recovery unresolved instead of spinning or claiming freshness.
+                        break;
+                    }
                 }
+                if (incomplete.Count > 0 && _timeProvider.GetUtcNow() >= waitDeadline
+                    && _refreshScheduler is IProjectionAbandonedReadRetirer expiredReadRetirer) {
+                    // A held nudge/fallback read was not started with scopedPass's token.
+                    // Retire the exact observed admission before a later current sweep.
+                    expiredReadRetirer.RetireAbandonedReads(epoch);
+                }
+                result = result with {
+                    RefreshedCount = refreshedCount,
+                    ChangedViewKeys = changed.ToArray(),
+                    FailedViewKeys = failed.ToArray(),
+                    SkippedViewKeys = skipped.ToArray(),
+                    HasIncompleteEligibleReads = unknownIncomplete || incomplete.Count > 0,
+                    IncompleteViewKeys = incomplete.ToArray(),
+                };
             }
-            if (incomplete.Count > 0 && _timeProvider.GetUtcNow() >= waitDeadline
-                && _refreshScheduler is IProjectionAbandonedReadRetirer expiredReadRetirer) {
-                // A held nudge/fallback read was not started with scopedPass's token.
-                // Retire the exact observed admission before a later current sweep.
-                expiredReadRetirer.RetireAbandonedReads(epoch);
+            // P11 — accept caller-side cancellation as well as linked cancellation.
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || linked.IsCancellationRequested) {
+                if (IsCurrent(epoch)) {
+                    _state.Complete(epoch, changed: false, succeeded: false);
+                }
+
+                return ProjectionReconciliationRefreshResult.Empty;
             }
-            result = result with {
-                RefreshedCount = refreshedCount,
-                ChangedViewKeys = changed.ToArray(),
-                FailedViewKeys = failed.ToArray(),
-                SkippedViewKeys = skipped.ToArray(),
-                HasIncompleteEligibleReads = unknownIncomplete || incomplete.Count > 0,
-                IncompleteViewKeys = incomplete.ToArray(),
-            };
-        }
-        // P11 — accept caller-side cancellation as well as linked cancellation.
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || linked.IsCancellationRequested) {
+            catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
+                FrontComposerHotPathLog.ReconciliationFailed(
+                    _logger,
+                    epoch,
+                    ex.GetType().Name);
+                if (IsCurrent(epoch)) {
+                    _state.Complete(epoch, changed: false, succeeded: false);
+                }
+
+                return ProjectionReconciliationRefreshResult.Empty;
+            }
+
             if (IsCurrent(epoch)) {
-                _state.Complete(epoch, changed: false, succeeded: false);
+                // DN1=a — dispatch sweep markers for changed lanes BEFORE Complete so subscribers
+                // see Refreshed and the marker state in the same render cycle.
+                if (result.ChangedViewKeys.Count > 0) {
+                    DateTimeOffset now = _timeProvider.GetUtcNow();
+                    DateTimeOffset expiresAt = now + SweepTtl;
+                    try {
+                        _dispatcher.Dispatch(new MarkReconciliationSweepAction(epoch, result.ChangedViewKeys, expiresAt, now));
+                    }
+                    catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
+                        FrontComposerHotPathLog.ReconciliationSweepMarkerFailed(
+                            _logger,
+                            epoch,
+                            ex.GetType().Name);
+                    }
+                }
+
+                _state.Complete(epoch, result.ChangedViewKeys.Count > 0,
+                    succeeded: result.FailedViewKeys.Count == 0 && result.SkippedViewKeys.Count == 0 && !result.HasIncompleteEligibleReads,
+                    dataRead: result.RefreshedCount > 0);
+
+                ScheduleSweepCleanup(epoch);
+
+                // Story 5-5 DN1 — feed the shared pending-command resolver from the reconnect path so
+                // commands accepted during the disconnected window resolve through the SAME path the
+                // polling fallback uses. Failures are logged and swallowed; the reconciliation result
+                // is independent of pending-command outcome.
+                if (_pendingCommandPolling is not null) {
+                    try {
+                        _ = await _pendingCommandPolling.PollOnceAsync(linked.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (linked.IsCancellationRequested) {
+                        // Disposal or epoch supersession; nothing to do.
+                    }
+                    catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
+                        FrontComposerHotPathLog.ReconciliationPendingResolutionFailed(
+                            _logger,
+                            epoch,
+                            ex.GetType().Name);
+                    }
+                }
             }
 
+            return result;
+        }
+        finally
+        {
             DisposeCompletedCts(linked);
-            return ProjectionReconciliationRefreshResult.Empty;
         }
-        catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
-            FrontComposerHotPathLog.ReconciliationFailed(
-                _logger,
-                epoch,
-                ex.GetType().Name);
-            if (IsCurrent(epoch)) {
-                _state.Complete(epoch, changed: false, succeeded: false);
-            }
-
-            DisposeCompletedCts(linked);
-            return ProjectionReconciliationRefreshResult.Empty;
-        }
-
-        if (IsCurrent(epoch)) {
-            // DN1=a — dispatch sweep markers for changed lanes BEFORE Complete so subscribers
-            // see Refreshed and the marker state in the same render cycle.
-            if (result.ChangedViewKeys.Count > 0) {
-                DateTimeOffset now = _timeProvider.GetUtcNow();
-                DateTimeOffset expiresAt = now + SweepTtl;
-                try {
-                    _dispatcher.Dispatch(new MarkReconciliationSweepAction(epoch, result.ChangedViewKeys, expiresAt, now));
-                }
-                catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
-                    FrontComposerHotPathLog.ReconciliationSweepMarkerFailed(
-                        _logger,
-                        epoch,
-                        ex.GetType().Name);
-                }
-            }
-
-            _state.Complete(epoch, result.ChangedViewKeys.Count > 0,
-                succeeded: result.FailedViewKeys.Count == 0 && result.SkippedViewKeys.Count == 0 && !result.HasIncompleteEligibleReads,
-                dataRead: result.RefreshedCount > 0);
-
-            ScheduleSweepCleanup(epoch);
-
-            // Story 5-5 DN1 — feed the shared pending-command resolver from the reconnect path so
-            // commands accepted during the disconnected window resolve through the SAME path the
-            // polling fallback uses. Failures are logged and swallowed; the reconciliation result
-            // is independent of pending-command outcome.
-            if (_pendingCommandPolling is not null) {
-                try {
-                    _ = await _pendingCommandPolling.PollOnceAsync(linked.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (linked.IsCancellationRequested) {
-                    // Disposal or epoch supersession; nothing to do.
-                }
-                catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
-                    FrontComposerHotPathLog.ReconciliationPendingResolutionFailed(
-                        _logger,
-                        epoch,
-                        ex.GetType().Name);
-                }
-            }
-        }
-
-        DisposeCompletedCts(linked);
-        return result;
     }
 
     private static async Task CompleteTimedOutWaitCancellationAsync(CancellationTokenSource source, Task cancellation) {
@@ -283,39 +317,48 @@ public sealed class ReconnectionReconciliationCoordinator : IReconnectionReconci
     }
 
     public void Dispose() {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0) {
-            return;
-        }
-
-        CancellationTokenSource? toDispose;
+        CancellationTokenSource? toCancel;
         lock (_sync) {
-            toDispose = _activeCts;
+            if (_disposed != 0)
+            {
+                return;
+            }
+
+            Volatile.Write(ref _disposed, 1);
+            toCancel = _activeCts;
             _activeCts = null;
         }
 
-        if (toDispose is not null) {
+        if (toCancel is not null) {
             try {
-                toDispose.Cancel();
+                toCancel.Cancel();
             }
             catch (ObjectDisposedException) {
-                // No-op.
+                // Already disposed by the completing pass — observed token is already cancelled.
             }
-
-            toDispose.Dispose();
         }
 
         ITimer? cleanup = Interlocked.Exchange(ref _sweepCleanupTimer, null);
         cleanup?.Dispose();
 
-        try {
-            if (_state is ReconnectionReconciliationStateService builtInState) {
+        ResetStateForDisposal();
+    }
+
+    private void ResetStateForDisposal()
+    {
+        try
+        {
+            if (_state is ReconnectionReconciliationStateService builtInState)
+            {
                 builtInState.ResetForDisposal();
             }
-            else {
+            else
+            {
                 _state.Reset();
             }
         }
-        catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
+        catch (Exception ex) when (!ExceptionGuard.IsFatal(ex))
+        {
             FrontComposerHotPathLog.ReconciliationStateResetFailed(
                 _logger,
                 ex.GetType().Name);
@@ -331,7 +374,7 @@ public sealed class ReconnectionReconciliationCoordinator : IReconnectionReconci
     private void ScheduleSweepCleanup(long epoch) {
         ITimer timer = _timeProvider.CreateTimer(
             _ => {
-                if (_disposed != 0 || !IsCurrent(epoch)) {
+                if (Volatile.Read(ref _disposed) != 0 || !IsCurrent(epoch)) {
                     return;
                 }
 
@@ -365,7 +408,7 @@ public sealed class ReconnectionReconciliationCoordinator : IReconnectionReconci
 
     private void ThrowIfDisposed()
     {
-        if (_disposed != 0)
+        if (Volatile.Read(ref _disposed) != 0)
         {
             ThrowDisposed();
         }

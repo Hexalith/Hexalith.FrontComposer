@@ -7,11 +7,15 @@ namespace Hexalith.FrontComposer.Shell.Services;
 /// <typeparam name="T">The immutable snapshot type.</typeparam>
 /// <param name="snapshot">The accepted snapshot.</param>
 /// <param name="handlers">The subscribers present when the snapshot advanced.</param>
-internal sealed class SnapshotDelivery<T>(T snapshot, Action<T>[] handlers)
+/// <param name="generation">The publisher's silent-reset generation when the snapshot advanced.</param>
+internal sealed class SnapshotDelivery<T>(T snapshot, Action<T>[] handlers, long generation)
     where T : class
 {
     /// <summary>Gets the accepted snapshot.</summary>
     public T Snapshot { get; } = snapshot;
+
+    /// <summary>Gets the silent-reset generation captured when the snapshot advanced.</summary>
+    public long Generation { get; } = generation;
 
     /// <summary>Gets or sets the handlers to invoke once the publication is ready.</summary>
     public Action<T>[] Handlers { get; set; } = handlers;
