@@ -138,7 +138,7 @@ class Candidate:
                        for path in (CONFIG, MANIFEST, PARTITION, TRACE, '.config/dotnet-tools.json',
                                     'eng/mutation-artifact-policy.ps1', 'eng/validate-stryker-reports.ps1',
                                     '.github/happy-sharding/happy_sharding.py',
-                                    '.github/workflows/mutation-property-nightly.yml')},
+                                    '.github/actions/mutation-segments/action.yml')},
             'repository': os.environ['GITHUB_REPOSITORY'],
         }
 

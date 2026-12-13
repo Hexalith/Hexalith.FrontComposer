@@ -73,6 +73,9 @@ runs:
       run: |
         set -euo pipefail
         npm run validate:a11y-artifacts
+        if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+          git -c submodule.recurse=false fetch --no-recurse-submodules --unshallow origin
+        fi
         npm run validate:visual-governance
 
     - name: Upload browser regression artifacts

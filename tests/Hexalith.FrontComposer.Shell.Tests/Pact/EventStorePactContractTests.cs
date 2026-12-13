@@ -727,7 +727,15 @@ public sealed class EventStorePactContractTests {
         stale-process detection are verified beside the provider; see `docs/reference/pact-contracts.md`.
         """ + "\n";
 
-        File.WriteAllText(Path.Combine(pactDirectory, "provider-verification-handoff.md"), text, Encoding.UTF8);
+        string handoffPath = Path.Combine(pactDirectory, "provider-verification-handoff.md");
+        string normalizedText = text.Replace("\r\n", "\n", StringComparison.Ordinal);
+        if (!File.Exists(handoffPath)
+            || !string.Equals(
+                File.ReadAllText(handoffPath, Encoding.UTF8).Replace("\r\n", "\n", StringComparison.Ordinal),
+                normalizedText,
+                StringComparison.Ordinal)) {
+            File.WriteAllText(handoffPath, text, Encoding.UTF8);
+        }
     }
 
     private static EventStoreCommandClient NewCommandClient(RecordingHandler handler, string tenant = SyntheticTenant)
