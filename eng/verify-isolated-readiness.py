@@ -176,9 +176,9 @@ def container_present(name=None, identifier=None):
 
 
 def private_file(path, content):
-    with open(path, "x", encoding="utf-8") as output:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as output:
         output.write(content)
-    os.chmod(path, 0o600)
 
 
 def load_configuration(directory):
@@ -1192,8 +1192,9 @@ def create_configuration(directory, topology="gateway"):
     version = invoke([str(Path.home() / ".dapr/bin/daprd"), "--version"]).decode().strip()
     require(re.fullmatch(r"1\.18\.\d+", version), "Installed Dapr runtime cannot be identified.")
     require(topology in {"gateway", "full"}, "Unsupported verification topology.")
+    redis_nonce = os.urandom(32).hex()
     config = {"owner": secrets.token_hex(16), "instance": secrets.token_hex(16), "ports": ports, "daprVersion": version, "topology": topology,
-              "redisPassword": secrets.token_hex(32), "images": {}}
+              "redisPassword": redis_nonce, "images": {}}
     for name in TARGETS:
         image = "redis:7.4-alpine" if name == "redis" else "daprio/dapr:" + version
         try:
@@ -1207,7 +1208,7 @@ def create_configuration(directory, topology="gateway"):
         config["images"]["sentry"] = json.loads(invoke(["docker", "image", "inspect", "daprio/sentry:" + version]))[0]["Id"]
         (directory / "mtls").mkdir(mode=0o700)
     private_file(directory / "configuration.json", json.dumps(config))
-    private_file(directory / "redis.conf", f"bind 0.0.0.0\nprotected-mode yes\nrequirepass {config['redisPassword']}\nsave \"\"\ndir /data\ndbfilename dump.rdb\n")
+    private_file(directory / "redis.conf", f"bind 0.0.0.0\nprotected-mode yes\nrequirepass {redis_nonce}\nsave \"\"\ndir /data\ndbfilename dump.rdb\n")
     components = directory / "components"
     runtime = directory / "runtime"
     components.mkdir(mode=0o700)
@@ -1217,7 +1218,7 @@ def create_configuration(directory, topology="gateway"):
               "pubsub": ["eventstore", "tenants", "parties"], "configstore": ["eventstore"]}
     for name, component_type in {"statestore": "state.redis", "pubsub": "pubsub.redis", "configstore": "configuration.redis"}.items():
         metadata = [{"name": "redisHost", "value": "127.0.0.1:" + str(ports["redis"])},
-                    {"name": "redisPassword", "value": config["redisPassword"]}]
+                    {"name": "redisPassword", "value": redis_nonce}]
         if name == "statestore":
             metadata += [{"name": "actorStateStore", "value": "true"}, {"name": "keyPrefix", "value": "none"}]
         # JSON is YAML-compatible and permits strict validation without a second parser.

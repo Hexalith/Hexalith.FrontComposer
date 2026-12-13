@@ -43,8 +43,8 @@ POLICY_PATH = "eng/dependency-graph-policy.json"
 _SELF_DEFAULT_CONDITION = re.compile(r"^\s*'\$\((?P<name>[A-Za-z_][A-Za-z0-9_]*)\)'\s*==\s*''\s*$")
 _NUGET_VERSION = re.compile(
     r"^(0|[1-9][0-9]*)(?:\.(0|[1-9][0-9]*)){0,3}"
-    r"(?:-(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
-    r"(?:\.(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?"
+    r"(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+    r"(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?"
     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
 )
 
@@ -1255,11 +1255,11 @@ def acquire_object_stores(
         _ensure_commit_available(destination, event_base)
     _ensure_commit_available(destination, candidate)
 
-    for trusted in policy["trusted_identities"]:
-        identity = trusted["identity"]
+    acquired_stores = list(policy["semantic_profiles"])
+    for identity in acquired_stores:
         if identity == root_identity:
             continue
-        local = destination / trusted["local_path"]
+        local = resolve_local_path(policy, identity, destination)
         local.parent.mkdir(parents=True, exist_ok=True)
         clone, attempts = _run_git_network(
             ["clone", "--quiet", "--no-checkout", _canonical_clone_url(identity), str(local)],
@@ -1311,7 +1311,7 @@ def acquire_object_stores(
         "schema": "hexalith.dependency-object-acquisition.v1",
         "event_base": event_base,
         "candidate": candidate,
-        "stores": [entry["identity"] for entry in policy["trusted_identities"]],
+        "stores": acquired_stores,
         "root_edges": len(root_edges),
         "direct_edges": len(direct_edges),
     }
@@ -3054,7 +3054,8 @@ def assert_policy_well_formed(policy: dict[str, Any], *, allow_migration_marker:
         entry = _require_closed_object(entry_value, {"identity", "local_path"}, f"trusted identity[{index}]")
         identity = entry["identity"]
         local_path = entry["local_path"]
-        if not isinstance(identity, str) or not identity.isascii() or not identity.startswith("github.com/"):
+        parts = identity.split("/") if isinstance(identity, str) else []
+        if not isinstance(identity, str) or not identity.isascii() or len(parts) < 2 or parts[0] != "github.com":
             raise GraphError(f"trusted identity[{index}] identity is invalid")
         if identity in identities:
             raise GraphError(f"duplicate trusted identity {identity!r}")

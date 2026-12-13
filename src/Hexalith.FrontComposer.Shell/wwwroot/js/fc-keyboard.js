@@ -211,7 +211,7 @@ export function focusVisibleElementById(id) {
     const escaper =
         typeof CSS !== "undefined" && typeof CSS.escape === "function"
             ? CSS.escape
-            : (value) => value.replace(/"/g, '\\"');
+            : (value) => value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
     const candidates = Array.from(document.querySelectorAll(`#${escaper(id)}`));
     const visible = candidates.filter((element) => {
         if (!(element instanceof HTMLElement) || element.hidden) {
@@ -678,7 +678,7 @@ export function focusFirstColumnFilter(viewKey) {
     const escaper =
         typeof CSS !== "undefined" && typeof CSS.escape === "function"
             ? CSS.escape
-            : (v) => v.replace(/"/g, '\\"');
+            : (v) => v.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
     const selector =
         '[data-fc-datagrid="' +
         escaper(viewKey) +
