@@ -5009,7 +5009,8 @@ archived: 2026-11-29
 origin: migrated from legacy ledger ("Deferred from: code review of 11-6-shell-ux-accessibility-and-sample-coverage-follow-ups (2026-05-13)"), 2026-08-27
 location: n/a
 reason: **W2 — AC17 Counter stale/accessibility fixture gaps:** Counter sample lacks an explicit stale-contract-drift path test and an accessibility-warning path test. Row matrix classifies as accepted-with-risk citing historical evidence. Owner: Product/UX accessibility roadmap.
-status: open
+status: done 2026-12-13
+resolution: Added 6 Counter stale-contract-drift tests (Level 2/3/4 major-mismatch rejection/fallback and minor-drift selection for HFC1035/HFC1036/HFC1041/HFC1045) in `tests/Hexalith.FrontComposer.Shell.Tests/Generated/CounterStoryVerificationTests.cs` (54/54 passed across Counter Shell suites) and 4 Counter accessibility-warning tests (including the tracked `UnnamedCounterButton.cs` opt-in HFC1050 fixture plus HFC1050-HFC1055 coverage) in `tests/Hexalith.FrontComposer.SourceTools.Tests/Integration/CounterCustomizationAccessibilityTests.cs` (19/19 passed across Counter/accessibility SourceTools suites). Plan: `_bmad-output/initiative-frontcomposer/plan-dw-1422-counter-stale-drift-and-a11y-warning-tests.md`.
 
 ### DW-1423: AC18 `FcDevModeToggleButton.razor.css` missing forced-colors and reduced-motion guards: No `@media (forced-colors: active)` block to restore FluentIcon visibility in High Contrast mode; no `@media (prefers-reduced-motion: reduce)` guard. Accepted per D16 (representative evidence only). Owner: UX accessibility roadmap.
 

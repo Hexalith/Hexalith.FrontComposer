@@ -12,17 +12,21 @@ using Counter.Web;
 using Counter.Web.Components.Pages;
 using Counter.Web.Components.Replacements;
 using Counter.Web.Components.Slots;
+using Counter.Web.Components.Templates;
 
 using Fluxor;
 
-using Hexalith.FrontComposer.Contracts.Registration;
 using Hexalith.FrontComposer.Contracts.Communication;
+using Hexalith.FrontComposer.Contracts.DevMode;
+using Hexalith.FrontComposer.Contracts.Diagnostics;
 using Hexalith.FrontComposer.Contracts.Lifecycle;
+using Hexalith.FrontComposer.Contracts.Registration;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Contracts.Storage;
 using Hexalith.FrontComposer.Shell.Components.Rendering;
 using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Services;
+using Hexalith.FrontComposer.Shell.Services.Customization;
 using Hexalith.FrontComposer.Shell.Services.ProjectionSlots;
 using Hexalith.FrontComposer.Shell.Services.ProjectionTemplates;
 using Hexalith.FrontComposer.Shell.Services.ProjectionViewOverrides;
@@ -1522,6 +1526,373 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
             && e.Message.Contains("ComponentTypeDigest=sha256:", StringComparison.Ordinal)
             && !e.Message.Contains(typeof(CounterProjection).FullName!, StringComparison.Ordinal)
             && !e.Message.Contains(typeof(InvalidViewMissingContext).FullName!, StringComparison.Ordinal));
+    }
+
+    /// <summary>Verifies that a stale Level 3 Counter slot major contract version logs HFC1041, records a rejection, and falls back to the generated default cell.</summary>
+    [Fact]
+    public async Task CounterSlotStaleContractVersionLogsHfc1041RecordsRejectionAndFallsBackToGeneratedDefault()
+    {
+        UseFakeTime(s_fixedNow);
+
+        ListLogger<ProjectionSlotRegistry> capturedLogger = new();
+        CustomizationContractRejectionLog rejectionLog = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<ProjectionSlotRegistry>>(capturedLogger));
+        Services.AddSingleton<ICustomizationContractRejectionLog>(rejectionLog);
+        Services.AddSingleton(new ProjectionSlotDescriptorSource([
+            new ProjectionSlotDescriptor(
+                ProjectionType: typeof(CounterProjection),
+                FieldName: nameof(CounterProjection.Count),
+                FieldType: typeof(int),
+                Role: null,
+                ComponentType: typeof(CounterCountSlot),
+                ContractVersion: (ProjectionSlotContractVersion.Major + 1) * 1_000_000),
+        ]));
+
+        await InitializeStoreAsync();
+        using CultureScope culture = new(CultureInfo.InvariantCulture);
+
+        Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction(
+            "counter-stale-slot",
+            [
+                new CounterProjection
+                {
+                    Id = "counter-1",
+                    Count = 1234,
+                    LastUpdated = s_lastUpdated,
+                },
+            ])
+        {
+            ScopeTenantId = "test-tenant",
+            ScopeUserId = "test-user",
+        });
+
+        IRenderedComponent<CounterProjectionView> cut = await RenderVirtualizedAsync<CounterProjectionView, CounterProjection>();
+
+        await cut.WaitForAssertionAsync(() =>
+        {
+            string markup = cut.Markup;
+            markup.ShouldNotContain("counter-count-slot");
+            markup.ShouldContain("1,234");
+            FindColumnHeaderLabels(cut).ShouldContain("Count");
+        });
+
+        capturedLogger.Entries.ShouldContain(entry =>
+            entry.Level == LogLevel.Warning
+            && entry.EventId.Name == "ProjectionSlotIncompatibleContractVersion"
+            && entry.Message.Contains(FcDiagnosticIds.HFC1041_ProjectionSlotContractVersionMismatch, StringComparison.Ordinal)
+            && entry.Message.Contains("Decision=MajorMismatch", StringComparison.Ordinal)
+            && entry.Message.Contains("Expected=2.0.0", StringComparison.Ordinal)
+            && entry.Message.Contains("Actual=1.0.0", StringComparison.Ordinal)
+            && entry.Message.Contains("ProjectionTypeDigest=sha256:", StringComparison.Ordinal)
+            && entry.Message.Contains("FieldDigest=sha256:", StringComparison.Ordinal)
+            && !entry.Message.Contains(typeof(CounterProjection).FullName!, StringComparison.Ordinal)
+            && !entry.Message.Contains(typeof(CounterCountSlot).FullName!, StringComparison.Ordinal));
+
+        CustomizationContractRejection rejection = rejectionLog.Rejections.ShouldHaveSingleItem();
+        rejection.Level.ShouldBe(CustomizationLevel.Level3);
+        rejection.DiagnosticId.ShouldBe(FcDiagnosticIds.HFC1041_ProjectionSlotContractVersionMismatch);
+        rejection.ProjectionTypeName.ShouldBe(typeof(CounterProjection).FullName);
+        rejection.ComponentTypeName.ShouldBe(typeof(CounterCountSlot).FullName);
+        rejection.FieldName.ShouldBe(nameof(CounterProjection.Count));
+        rejection.Comparison.Decision.ShouldBe(CustomizationContractVersionDecision.MajorMismatch);
+    }
+
+    /// <summary>Verifies that a source-compatible Level 3 Counter slot minor contract drift logs HFC1041 without rejection and still renders the Counter slot.</summary>
+    [Fact]
+    public async Task CounterSlotMinorContractDriftLogsHfc1041AndRendersCounterCountSlot()
+    {
+        UseFakeTime(s_fixedNow);
+
+        ListLogger<ProjectionSlotRegistry> capturedLogger = new();
+        CustomizationContractRejectionLog rejectionLog = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<ProjectionSlotRegistry>>(capturedLogger));
+        Services.AddSingleton<ICustomizationContractRejectionLog>(rejectionLog);
+        Services.AddSingleton(new ProjectionSlotDescriptorSource([
+            new ProjectionSlotDescriptor(
+                ProjectionType: typeof(CounterProjection),
+                FieldName: nameof(CounterProjection.Count),
+                FieldType: typeof(int),
+                Role: null,
+                ComponentType: typeof(CounterCountSlot),
+                ContractVersion: ProjectionSlotContractVersion.Current + 1_000),
+        ]));
+
+        await InitializeStoreAsync();
+        using CultureScope culture = new(CultureInfo.InvariantCulture);
+
+        Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction(
+            "counter-minor-drift-slot",
+            [
+                new CounterProjection
+                {
+                    Id = "counter-1",
+                    Count = 1234,
+                    LastUpdated = s_lastUpdated,
+                },
+            ])
+        {
+            ScopeTenantId = "test-tenant",
+            ScopeUserId = "test-user",
+        });
+
+        IRenderedComponent<CounterProjectionView> cut = await RenderVirtualizedAsync<CounterProjectionView, CounterProjection>();
+
+        await cut.WaitForAssertionAsync(() =>
+        {
+            cut.Markup.ShouldContain("counter-count-slot");
+            cut.Find(".counter-count-slot__value").TextContent.ShouldBe("1,234");
+            AssertCountSlotLabelledByVisibleContent(cut);
+        });
+
+        rejectionLog.Rejections.ShouldBeEmpty();
+        capturedLogger.Entries.ShouldContain(entry =>
+            entry.Level == LogLevel.Information
+            && entry.EventId.Name == "ProjectionSlotContractVersionDrift"
+            && entry.Message.Contains(FcDiagnosticIds.HFC1041_ProjectionSlotContractVersionMismatch, StringComparison.Ordinal)
+            && entry.Message.Contains("1.1.0", StringComparison.Ordinal)
+            && entry.Message.Contains("1.0.0", StringComparison.Ordinal));
+    }
+
+    /// <summary>Verifies that a stale Level 2 Counter template major contract version logs HFC1035, records a rejection, and falls back to the generated DataGrid.</summary>
+    [Fact]
+    public async Task CounterTemplateStaleContractVersionLogsHfc1035RecordsRejectionAndFallsBackToGeneratedGrid()
+    {
+        UseFakeTime(s_fixedNow);
+
+        ListLogger<ProjectionTemplateRegistry> capturedLogger = new();
+        CustomizationContractRejectionLog rejectionLog = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<ProjectionTemplateRegistry>>(capturedLogger));
+        Services.AddSingleton<ICustomizationContractRejectionLog>(rejectionLog);
+        Services.AddSingleton(new ProjectionTemplateAssemblySource([
+            new ProjectionTemplateDescriptor(
+                ProjectionType: typeof(CounterProjection),
+                Role: null,
+                TemplateType: typeof(CounterCardLayoutTemplate),
+                ContractVersion: (ProjectionTemplateContractVersion.Major + 1) * 1_000_000),
+        ]));
+
+        await InitializeStoreAsync();
+        using CultureScope culture = new(CultureInfo.InvariantCulture);
+
+        Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction(
+            "counter-stale-template",
+            [
+                new CounterProjection
+                {
+                    Id = "counter-1",
+                    Count = 1234,
+                    LastUpdated = s_lastUpdated,
+                },
+            ])
+        {
+            ScopeTenantId = "test-tenant",
+            ScopeUserId = "test-user",
+        });
+
+        IRenderedComponent<CounterProjectionView> cut = await RenderVirtualizedAsync<CounterProjectionView, CounterProjection>();
+
+        await cut.WaitForAssertionAsync(() =>
+        {
+            cut.FindComponents<FluentDataGrid<CounterProjection>>().ShouldNotBeEmpty();
+            cut.Markup.ShouldNotContain("counter-card-template");
+            cut.Markup.ShouldContain("1,234");
+        });
+
+        capturedLogger.Entries.ShouldContain(entry =>
+            entry.Level == LogLevel.Warning
+            && entry.EventId.Name == "ProjectionTemplateIncompatibleContractVersion"
+            && entry.Message.Contains(FcDiagnosticIds.HFC1035_ProjectionTemplateContractVersionMismatch, StringComparison.Ordinal)
+            && entry.Message.Contains("Decision=MajorMismatch", StringComparison.Ordinal)
+            && entry.Message.Contains("Expected=2.0.0", StringComparison.Ordinal)
+            && entry.Message.Contains("Actual=1.0.0", StringComparison.Ordinal));
+
+        CustomizationContractRejection rejection = rejectionLog.Rejections.ShouldHaveSingleItem();
+        rejection.Level.ShouldBe(CustomizationLevel.Level2);
+        rejection.DiagnosticId.ShouldBe(FcDiagnosticIds.HFC1035_ProjectionTemplateContractVersionMismatch);
+        rejection.ProjectionTypeName.ShouldBe(typeof(CounterProjection).FullName);
+        rejection.ComponentTypeName.ShouldBe(typeof(CounterCardLayoutTemplate).FullName);
+        rejection.Comparison.Decision.ShouldBe(CustomizationContractVersionDecision.MajorMismatch);
+    }
+
+    /// <summary>Verifies that a source-compatible Level 2 Counter template minor contract drift logs HFC1036 without rejection and still renders the card template.</summary>
+    [Fact]
+    public async Task CounterTemplateMinorContractDriftLogsHfc1036AndRendersCounterCardLayoutTemplate()
+    {
+        UseFakeTime(s_fixedNow);
+
+        ListLogger<ProjectionTemplateRegistry> capturedLogger = new();
+        CustomizationContractRejectionLog rejectionLog = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<ProjectionTemplateRegistry>>(capturedLogger));
+        Services.AddSingleton<ICustomizationContractRejectionLog>(rejectionLog);
+        Services.AddSingleton(new ProjectionTemplateAssemblySource([
+            new ProjectionTemplateDescriptor(
+                ProjectionType: typeof(CounterProjection),
+                Role: null,
+                TemplateType: typeof(CounterCardLayoutTemplate),
+                ContractVersion: ProjectionTemplateContractVersion.Current + 1_000),
+        ]));
+
+        await InitializeStoreAsync();
+        using CultureScope culture = new(CultureInfo.InvariantCulture);
+
+        Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction(
+            "counter-minor-drift-template",
+            [
+                new CounterProjection
+                {
+                    Id = "counter-1",
+                    Count = 1234,
+                    LastUpdated = s_lastUpdated,
+                },
+            ])
+        {
+            ScopeTenantId = "test-tenant",
+            ScopeUserId = "test-user",
+        });
+
+        IRenderedComponent<CounterProjectionView> cut = await RenderVirtualizedAsync<CounterProjectionView, CounterProjection>();
+
+        await cut.WaitForAssertionAsync(() =>
+        {
+            cut.Markup.ShouldContain("counter-card-template");
+            cut.FindComponents<FluentDataGrid<CounterProjection>>().ShouldBeEmpty();
+            cut.Markup.ShouldContain("1,234");
+        });
+
+        rejectionLog.Rejections.ShouldBeEmpty();
+        capturedLogger.Entries.ShouldContain(entry =>
+            entry.Level == LogLevel.Information
+            && entry.EventId.Name == "ProjectionTemplateContractVersionDrift"
+            && entry.Message.Contains(FcDiagnosticIds.HFC1036_ProjectionTemplateContractVersionDrift, StringComparison.Ordinal)
+            && entry.Message.Contains("1.1.0", StringComparison.Ordinal)
+            && entry.Message.Contains("1.0.0", StringComparison.Ordinal));
+    }
+
+    /// <summary>Verifies that a stale Level 4 Counter view replacement major contract version logs HFC1045, records rejection diagnostics, and falls back to the generated DataGrid.</summary>
+    [Fact]
+    public async Task CounterViewOverrideStaleContractVersionLogsHfc1045RecordsRejectionAndFallsBackToGeneratedGrid()
+    {
+        UseFakeTime(s_fixedNow);
+
+        ListLogger<ProjectionViewOverrideRegistry> capturedLogger = new();
+        CustomizationContractRejectionLog rejectionLog = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<ProjectionViewOverrideRegistry>>(capturedLogger));
+        Services.AddSingleton<ICustomizationContractRejectionLog>(rejectionLog);
+        Services.AddSingleton(new ProjectionViewOverrideDescriptorSource([
+            new ProjectionViewOverrideDescriptor(
+                ProjectionType: typeof(CounterProjection),
+                Role: null,
+                ComponentType: typeof(CounterFullViewReplacement),
+                ContractVersion: (ProjectionViewOverrideContractVersion.Major + 1) * 1_000_000,
+                RegistrationSource: nameof(CounterFullViewReplacement)),
+        ]));
+
+        await InitializeStoreAsync();
+        using CultureScope culture = new(CultureInfo.InvariantCulture);
+
+        Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction(
+            "counter-stale-view-override",
+            [
+                new CounterProjection
+                {
+                    Id = "counter-1",
+                    Count = 1234,
+                    LastUpdated = s_lastUpdated,
+                },
+            ])
+        {
+            ScopeTenantId = "test-tenant",
+            ScopeUserId = "test-user",
+        });
+
+        IRenderedComponent<CounterProjectionView> cut = await RenderVirtualizedAsync<CounterProjectionView, CounterProjection>();
+
+        await cut.WaitForAssertionAsync(() =>
+        {
+            cut.FindComponents<FluentDataGrid<CounterProjection>>().ShouldNotBeEmpty();
+            cut.Markup.ShouldNotContain("counter-full-view-heading");
+            cut.Markup.ShouldContain("1,234");
+        });
+
+        capturedLogger.Entries.ShouldContain(entry =>
+            entry.Level == LogLevel.Warning
+            && entry.EventId.Name == "ProjectionViewOverrideIncompatibleContractVersion"
+            && entry.Message.Contains(FcDiagnosticIds.HFC1045_ProjectionViewOverrideContractVersionMismatch, StringComparison.Ordinal)
+            && entry.Message.Contains("Decision=MajorMismatch", StringComparison.Ordinal)
+            && entry.Message.Contains("Expected=2.0.0", StringComparison.Ordinal)
+            && entry.Message.Contains("Actual=1.0.0", StringComparison.Ordinal)
+            && entry.Message.Contains("ProjectionTypeDigest=sha256:", StringComparison.Ordinal)
+            && !entry.Message.Contains(typeof(CounterProjection).FullName!, StringComparison.Ordinal)
+            && !entry.Message.Contains(typeof(CounterFullViewReplacement).FullName!, StringComparison.Ordinal));
+
+        CustomizationContractRejection rejection = rejectionLog.Rejections.ShouldHaveSingleItem();
+        rejection.Level.ShouldBe(CustomizationLevel.Level4);
+        rejection.DiagnosticId.ShouldBe(FcDiagnosticIds.HFC1045_ProjectionViewOverrideContractVersionMismatch);
+        rejection.ProjectionTypeName.ShouldBe(typeof(CounterProjection).FullName);
+        rejection.ComponentTypeName.ShouldBe(typeof(CounterFullViewReplacement).FullName);
+        rejection.Comparison.Decision.ShouldBe(CustomizationContractVersionDecision.MajorMismatch);
+
+        IProjectionViewOverrideDiagnostics diagnostics = Services.GetRequiredService<IProjectionViewOverrideRegistry>()
+            .ShouldBeAssignableTo<IProjectionViewOverrideDiagnostics>()
+            .ShouldNotBeNull();
+        ProjectionViewOverrideRejection overrideRejection = diagnostics.RejectedDescriptors.ShouldHaveSingleItem();
+        overrideRejection.DiagnosticId.ShouldBe(FcDiagnosticIds.HFC1045_ProjectionViewOverrideContractVersionMismatch);
+        overrideRejection.Descriptor.ComponentType.ShouldBe(typeof(CounterFullViewReplacement));
+    }
+
+    /// <summary>Verifies that a source-compatible Level 4 Counter view replacement minor contract drift logs HFC1045 without rejection and still renders the replacement.</summary>
+    [Fact]
+    public async Task CounterViewOverrideMinorContractDriftLogsHfc1045AndRendersCounterFullViewReplacement()
+    {
+        UseFakeTime(s_fixedNow);
+
+        ListLogger<ProjectionViewOverrideRegistry> capturedLogger = new();
+        CustomizationContractRejectionLog rejectionLog = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<ProjectionViewOverrideRegistry>>(capturedLogger));
+        Services.AddSingleton<ICustomizationContractRejectionLog>(rejectionLog);
+        Services.AddSingleton(new ProjectionViewOverrideDescriptorSource([
+            new ProjectionViewOverrideDescriptor(
+                ProjectionType: typeof(CounterProjection),
+                Role: null,
+                ComponentType: typeof(CounterFullViewReplacement),
+                ContractVersion: ProjectionViewOverrideContractVersion.Current + 1_000,
+                RegistrationSource: nameof(CounterFullViewReplacement)),
+        ]));
+
+        await InitializeStoreAsync();
+        using CultureScope culture = new(CultureInfo.InvariantCulture);
+
+        Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction(
+            "counter-minor-drift-view-override",
+            [
+                new CounterProjection
+                {
+                    Id = "counter-1",
+                    Count = 1234,
+                    LastUpdated = s_lastUpdated,
+                },
+            ])
+        {
+            ScopeTenantId = "test-tenant",
+            ScopeUserId = "test-user",
+        });
+
+        IRenderedComponent<CounterProjectionView> cut = await RenderVirtualizedAsync<CounterProjectionView, CounterProjection>();
+
+        await cut.WaitForAssertionAsync(() =>
+        {
+            cut.Markup.ShouldContain("counter-full-view-heading");
+            cut.FindComponents<FluentDataGrid<CounterProjection>>().ShouldBeEmpty();
+            cut.Markup.ShouldContain("1,234");
+        });
+
+        rejectionLog.Rejections.ShouldBeEmpty();
+        capturedLogger.Entries.ShouldContain(entry =>
+            entry.Level == LogLevel.Information
+            && entry.EventId.Name == "ProjectionViewOverrideContractVersionDrift"
+            && entry.Message.Contains(FcDiagnosticIds.HFC1045_ProjectionViewOverrideContractVersionMismatch, StringComparison.Ordinal)
+            && entry.Message.Contains("1.1.0", StringComparison.Ordinal)
+            && entry.Message.Contains("1.0.0", StringComparison.Ordinal));
     }
 
     [Fact]
