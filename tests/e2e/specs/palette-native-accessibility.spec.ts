@@ -30,6 +30,15 @@ test('palette keeps native combobox relationships across selection, empty result
   await expect(input).toHaveAttribute('aria-autocomplete', 'list');
   await expect(input).toHaveAttribute('aria-haspopup', 'listbox');
   await expect.poll(relationships).toEqual({ controlsActualListbox: true, ownsSelectedOption: true, selected: 'CounterProjection' });
+  const selection = () => input.evaluate(control => {
+    const native = control as HTMLInputElement;
+    return [native.selectionStart, native.selectionEnd];
+  });
+  await input.evaluate(control => (control as HTMLInputElement).setSelectionRange(2, 2));
+  await input.press('Shift+ArrowDown');
+  await expect.poll(selection).toEqual([2, 'counter'.length]);
+  await expect.poll(relationships).toEqual({ controlsActualListbox: true, ownsSelectedOption: true, selected: 'CounterProjection' });
+
   await input.press('ArrowDown');
   await expect.poll(relationships).toEqual({ controlsActualListbox: true, ownsSelectedOption: true, selected: 'ConfigureCounterCommand' });
   await expect(input).toBeFocused();
@@ -40,12 +49,17 @@ test('palette keeps native combobox relationships across selection, empty result
   await expect(palette.getByRole('option')).toHaveText(['ConfigureCounterCommand']);
   await expect.poll(relationships).toEqual({ controlsActualListbox: true, ownsSelectedOption: true, selected: 'ConfigureCounterCommand' });
 
-  await input.fill('no-match-native-palette-136');
+  const emptyQuery = 'no-match-native-palette-136-'.repeat(10);
+  await input.fill(emptyQuery);
   await expect(palette.getByRole('option')).toHaveCount(0);
   await expect.poll(() => input.evaluate(control => {
     const native = control as HTMLInputElement;
     return { active: native.ariaActiveDescendantElement, controlledCount: native.ariaControlsElements?.length ?? 0, expanded: native.getAttribute('aria-expanded') };
   })).toEqual({ active: null, controlledCount: 0, expanded: 'false' });
+  await input.press('ArrowUp');
+  await expect.poll(selection).toEqual([0, 0]);
+  await input.press('ArrowDown');
+  await expect.poll(selection).toEqual([emptyQuery.length, emptyQuery.length]);
 
   await input.press('Escape');
   await expect(palette).toHaveCount(0);

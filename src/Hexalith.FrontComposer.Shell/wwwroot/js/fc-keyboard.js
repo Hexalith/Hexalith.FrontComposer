@@ -531,12 +531,14 @@ export function registerShellKeyFilter(element) {
 export function registerPaletteKeyFilter(element) {
     registerFilter(element, "__fcPaletteKeyFilter", (event) => {
         const key = event.key ?? "";
-        return (
-            key === "ArrowDown" ||
-            key === "ArrowUp" ||
-            key === "Enter" ||
-            key === "Escape"
-        );
+        if (key === "Enter" || key === "Escape") {
+            return true;
+        }
+
+        return (key === "ArrowDown" || key === "ArrowUp")
+            && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey
+            && element.querySelector('[data-testid="fc-palette-search"]')
+                ?.getAttribute("data-fc-palette-expanded") === "true";
     });
     registerPaletteAccessibility(element);
 }

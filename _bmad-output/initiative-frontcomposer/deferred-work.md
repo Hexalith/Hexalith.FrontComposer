@@ -2105,7 +2105,8 @@ archived: 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 3-4-fccommandpalette-and-keyboard-shortcuts — Pass 6 / Chunk 2 (2026-04-25 bmad-code-review)"), 2026-08-27
 location: src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:registerPaletteKeyFilter
 reason: **`registerPaletteKeyFilter` ArrowUp/Down preventDefault breaks caret navigation in long search-input queries** [`src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:registerPaletteKeyFilter`] — UX papercut for queries longer than visible width; v1.x polish, current behavior matches WAI-ARIA combobox patterns. Reconciliation: Row: DW-0256; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC18, AC21-AC22, AC37; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:registerPaletteKeyFilter.
-status: open
+status: done 2026-12-13
+resolution: The palette keeps unmodified result navigation while preserving platform text editing for modified arrows and searches with no suggestions. The old browser path suppressed Shift+Down selection. The Release build had zero warnings and errors, all 24 focused Shell tests passed, and all 12 Playwright cases passed across Chromium, Firefox, and WebKit. TypeScript typecheck passed.
 decision: 2026-11-25 Skipped. Arrow keys intentionally select combobox options. No keyboard behavior change or matching regression is recorded.
 
 ### DW-988: Archived

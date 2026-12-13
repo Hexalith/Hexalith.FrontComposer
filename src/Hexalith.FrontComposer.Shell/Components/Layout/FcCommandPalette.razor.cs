@@ -273,14 +273,10 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
 
                 break;
 
-            case "ArrowDown":
+            case "ArrowDown" or "ArrowUp" when !e.ShiftKey && !e.CtrlKey && !e.AltKey && !e.MetaKey
+                && !PaletteState.Value.Results.IsEmpty:
                 _navigatesToOtherRoute = false;
-                Dispatcher.Dispatch(new PaletteSelectionMovedAction(+1));
-                break;
-
-            case "ArrowUp":
-                _navigatesToOtherRoute = false;
-                Dispatcher.Dispatch(new PaletteSelectionMovedAction(-1));
+                Dispatcher.Dispatch(new PaletteSelectionMovedAction(e.Key == "ArrowDown" ? 1 : -1));
                 break;
 
             case "Enter":

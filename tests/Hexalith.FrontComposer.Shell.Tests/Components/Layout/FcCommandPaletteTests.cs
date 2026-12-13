@@ -457,6 +457,18 @@ public sealed class FcCommandPaletteTests : LayoutComponentTestBase {
 
         // Initial selection sits on flat index 0.
         cut.Markup.ShouldContain("data-fc-palette-active-descendant=\"fc-palette-result-0\"");
+        KeyboardEventArgs[] editingArrows = [
+            new() { Key = "ArrowDown", ShiftKey = true },
+            new() { Key = "ArrowDown", CtrlKey = true },
+            new() { Key = "ArrowDown", AltKey = true },
+            new() { Key = "ArrowDown", MetaKey = true },
+        ];
+        IState<FrontComposerCommandPaletteState> state =
+            Services.GetRequiredService<IState<FrontComposerCommandPaletteState>>();
+        foreach (KeyboardEventArgs editingArrow in editingArrows) {
+            await cut.InvokeAsync(() => cut.Find("[data-testid='fc-palette-root']").KeyDown(editingArrow));
+            state.Value.SelectedIndex.ShouldBe(0);
+        }
 
         await cut.InvokeAsync(() =>
             cut.Find("[data-testid='fc-palette-root']").KeyDown(new KeyboardEventArgs { Key = "ArrowDown" }));
