@@ -9,6 +9,8 @@ namespace Hexalith.FrontComposer.Shell.State.PendingCommands;
 
 /// <inheritdoc />
 public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoordinator {
+    private const int NullQueryYieldBatchSize = 64;
+
     private readonly IPendingCommandStateService _pendingCommands;
     private readonly IPendingCommandOutcomeResolver _resolver;
     private readonly IPendingCommandStatusQuery _statusQuery;
@@ -68,12 +70,60 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
         }
 
         PendingCommandEntry[] pending = ReservePendingEntries(budget);
+        if (pending.Length == 0)
+        {
+            return processed;
+        }
+
+        if (_statusQuery is NullPendingCommandStatusQuery)
+        {
+            return processed + await PollNullQueryEntriesAsync(pending, cancellationToken).ConfigureAwait(false);
+        }
 
         // Independent bounded queries may settle in any order. A held oldest query must not
         // delay a later entry's eligible check or its own acceptance deadline.
         int[] outcomes = await Task.WhenAll(pending.Select(entry => PollEntryAsync(entry, cancellationToken)))
             .ConfigureAwait(false);
         return processed + outcomes.Sum();
+    }
+
+    private async Task<int> PollNullQueryEntriesAsync(
+        PendingCommandEntry[] pending,
+        CancellationToken cancellationToken)
+    {
+        int resolved = 0;
+        try
+        {
+            for (int i = 0; i < pending.Length; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                PendingCommandEntry entry = pending[i];
+                if (IsCurrentPending(entry))
+                {
+                    MoveAttemptedEntryToBack(entry, cancellationToken);
+                    if (TryResolveExpiredEntry(entry, out int expiredResolved))
+                    {
+                        resolved += expiredResolved;
+                    }
+                }
+
+                if ((i + 1) % NullQueryYieldBatchSize == 0 && i + 1 < pending.Length)
+                {
+                    await Task.Yield();
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+            }
+        }
+        finally
+        {
+            lock (_queryGate)
+            {
+                _queriesInFlight.ExceptWith(pending);
+            }
+        }
+
+        return resolved;
     }
 
     private async Task<int> PollEntryAsync(PendingCommandEntry entry, CancellationToken cancellationToken) {
@@ -97,13 +147,9 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
         }
 
         MoveAttemptedEntryToBack(entry, cancellationToken);
-        if (IsExpired(entry, _options.Value)) {
-            PendingCommandOutcomeResolutionResult expiryResult = ResolveForEntry(entry, new PendingCommandOutcomeObservation(
-                    PendingCommandOutcomeSource.FallbackPolling,
-                    PendingCommandTerminalOutcome.DegradedExhausted,
-                    MessageId: entry.MessageId,
-                    RejectionDetail: "Command status polling reached the configured maximum duration before a terminal EventStore status arrived."));
-            return expiryResult.Status == PendingCommandOutcomeResolutionStatus.Resolved ? 1 : 0;
+        if (TryResolveExpiredEntry(entry, out int expiredResolved))
+        {
+            return expiredResolved;
         }
 
         try {
@@ -201,6 +247,23 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
                 _pollingOrder.Add(entry);
             }
         }
+    }
+
+    private bool TryResolveExpiredEntry(PendingCommandEntry entry, out int resolvedCount)
+    {
+        if (!IsExpired(entry, _options.Value))
+        {
+            resolvedCount = 0;
+            return false;
+        }
+
+        PendingCommandOutcomeResolutionResult expiryResult = ResolveForEntry(entry, new PendingCommandOutcomeObservation(
+            PendingCommandOutcomeSource.FallbackPolling,
+            PendingCommandTerminalOutcome.DegradedExhausted,
+            MessageId: entry.MessageId,
+            RejectionDetail: "Command status polling reached the configured maximum duration before a terminal EventStore status arrived."));
+        resolvedCount = expiryResult.Status == PendingCommandOutcomeResolutionStatus.Resolved ? 1 : 0;
+        return true;
     }
 
     private PendingCommandOutcomeResolutionResult ResolveForEntry(

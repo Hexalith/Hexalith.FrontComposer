@@ -1276,4 +1276,326 @@ public sealed class PendingCommandPollingCoordinatorTests {
         lifecycle.DidNotReceive().Transition(CorrelationId, CommandLifecycleState.Confirmed, message, false);
     }
 
+    [Fact]
+    public async Task PollOnce_NullStatusQueryWithLargeBacklog_YieldsCooperativelyWithoutSchedulingQueryTimers()
+    {
+        const int entryCount = 1_000;
+        DateTimeOffset start = new(2026, 4, 26, 12, 0, 0, TimeSpan.Zero);
+        QueuedTimerTimeProvider time = new() { UtcNow = start };
+        FcShellOptions options = new()
+        {
+            MaxPendingCommandEntries = entryCount,
+            MaxPendingCommandPollingPerTick = entryCount,
+            MaxPendingCommandPollingDurationMs = 120_000,
+        };
+        using PendingCommandStateService state = new(
+            Microsoft.Extensions.Options.Options.Create(options),
+            CreateLifecycle(),
+            new FixedUserContext(),
+            time,
+            NullLogger<PendingCommandStateService>.Instance);
+
+        string[] messageIds = new string[entryCount];
+        for (int i = 0; i < entryCount; i++)
+        {
+            messageIds[i] = CreateDeterministicUlid('A', i);
+            state.Register(Registration(CreateDeterministicUlid('C', i), messageIds[i], start.AddMilliseconds(i)));
+        }
+
+        int baselineDeadlineTimers = time.Callbacks.Count;
+        baselineDeadlineTimers.ShouldBe(entryCount);
+
+        PendingCommandPollingCoordinator sut = new(
+            state,
+            new PendingCommandOutcomeResolver(state),
+            new NullPendingCommandStatusQuery(),
+            Microsoft.Extensions.Options.Options.Create(options),
+            NullLogger<PendingCommandPollingCoordinator>.Instance,
+            time);
+
+        Task<int> poll;
+        QueuedSynchronizationContext syncContext = new();
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(syncContext);
+        try
+        {
+            poll = sut.PollOnceAsync(TestContext.Current.CancellationToken);
+            poll.IsCompleted.ShouldBeFalse();
+            syncContext.PostCount.ShouldBe(1);
+            syncContext.Drain();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        int processed = await poll.ConfigureAwait(true);
+
+        processed.ShouldBe(0);
+        syncContext.PostCount.ShouldBe(15);
+        time.Callbacks.Count.ShouldBe(baselineDeadlineTimers);
+        foreach (string messageId in messageIds)
+        {
+            state.GetByMessageId(messageId).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.Pending);
+        }
+    }
+
+    [Fact]
+    public async Task PollOnce_NullStatusQueryWithBacklogExceedingCap_PreservesFairRotationAndExpiresTimedOutEntries()
+    {
+        const int entryCount = 150;
+        DateTimeOffset start = new(2026, 4, 26, 12, 0, 0, TimeSpan.Zero);
+        QueuedTimerTimeProvider time = new() { UtcNow = start };
+        FcShellOptions options = new()
+        {
+            MaxPendingCommandEntries = entryCount,
+            MaxPendingCommandPollingPerTick = 100,
+            MaxPendingCommandPollingDurationMs = 120_000,
+        };
+        using PendingCommandStateService state = new(
+            Microsoft.Extensions.Options.Options.Create(options),
+            CreateLifecycle(),
+            new FixedUserContext(),
+            time,
+            NullLogger<PendingCommandStateService>.Instance);
+
+        string[] messageIds = new string[entryCount];
+        for (int i = 0; i < entryCount; i++)
+        {
+            messageIds[i] = CreateDeterministicUlid('A', i);
+            state.Register(Registration(CreateDeterministicUlid('C', i), messageIds[i], start.AddMilliseconds(i)));
+        }
+
+        int baselineDeadlineTimers = time.Callbacks.Count;
+        PendingCommandPollingCoordinator sut = new(
+            state,
+            new PendingCommandOutcomeResolver(state),
+            new NullPendingCommandStatusQuery(),
+            Microsoft.Extensions.Options.Options.Create(options),
+            NullLogger<PendingCommandPollingCoordinator>.Instance,
+            time);
+
+        Task<int> firstTick;
+        QueuedSynchronizationContext firstSyncContext = new();
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(firstSyncContext);
+        try
+        {
+            firstTick = sut.PollOnceAsync(TestContext.Current.CancellationToken);
+            firstTick.IsCompleted.ShouldBeFalse();
+            firstSyncContext.Drain();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        (await firstTick.ConfigureAwait(true)).ShouldBe(0);
+        firstSyncContext.PostCount.ShouldBe(1);
+        time.Callbacks.Count.ShouldBe(baselineDeadlineTimers);
+
+        // Advance the clock past every entry's deadline without firing queued timers so
+        // the coordinator itself exercises expiry resolution in fair-rotation order.
+        time.UtcNow = start.AddMilliseconds(120_000 + entryCount);
+        options.MaxPendingCommandPollingPerTick = 50;
+
+        int secondTickProcessed = await sut.PollOnceAsync(TestContext.Current.CancellationToken);
+
+        secondTickProcessed.ShouldBe(50);
+        time.Callbacks.Count.ShouldBe(baselineDeadlineTimers);
+        for (int i = 0; i < 100; i++)
+        {
+            state.GetByMessageId(messageIds[i]).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.Pending);
+        }
+
+        for (int i = 100; i < entryCount; i++)
+        {
+            state.GetByMessageId(messageIds[i]).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.DegradedExhausted);
+        }
+
+        options.MaxPendingCommandPollingPerTick = 100;
+        Task<int> thirdTick;
+        QueuedSynchronizationContext thirdSyncContext = new();
+        SynchronizationContext.SetSynchronizationContext(thirdSyncContext);
+        try
+        {
+            thirdTick = sut.PollOnceAsync(TestContext.Current.CancellationToken);
+            thirdTick.IsCompleted.ShouldBeFalse();
+            thirdSyncContext.Drain();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        (await thirdTick.ConfigureAwait(true)).ShouldBe(100);
+        thirdSyncContext.PostCount.ShouldBe(1);
+        time.Callbacks.Count.ShouldBe(baselineDeadlineTimers);
+        for (int i = 0; i < entryCount; i++)
+        {
+            state.GetByMessageId(messageIds[i]).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.DegradedExhausted);
+        }
+    }
+
+    [Fact]
+    public async Task PollOnce_NullStatusQueryPreCanceled_ThrowsWithoutRotatingOrLeakingOwnership()
+    {
+        DateTimeOffset start = new(2026, 4, 26, 12, 0, 0, TimeSpan.Zero);
+        QueuedTimerTimeProvider time = new() { UtcNow = start };
+        FcShellOptions options = new()
+        {
+            MaxPendingCommandPollingPerTick = 1,
+            MaxPendingCommandPollingDurationMs = 120_000,
+        };
+        using PendingCommandStateService state = new(
+            Microsoft.Extensions.Options.Options.Create(options),
+            CreateLifecycle(),
+            new FixedUserContext(),
+            time,
+            NullLogger<PendingCommandStateService>.Instance);
+
+        string olderMessage = CreateDeterministicUlid('A', 0);
+        string newerMessage = CreateDeterministicUlid('A', 1);
+        state.Register(Registration(CreateDeterministicUlid('C', 0), olderMessage, start));
+        state.Register(Registration(CreateDeterministicUlid('C', 1), newerMessage, start.AddSeconds(1)));
+
+        PendingCommandPollingCoordinator sut = new(
+            state,
+            new PendingCommandOutcomeResolver(state),
+            new NullPendingCommandStatusQuery(),
+            Microsoft.Extensions.Options.Options.Create(options),
+            NullLogger<PendingCommandPollingCoordinator>.Instance,
+            time);
+
+        using CancellationTokenSource cancellation = new();
+        await cancellation.CancelAsync();
+
+        _ = await Should.ThrowAsync<OperationCanceledException>(() => sut.PollOnceAsync(cancellation.Token));
+
+        time.UtcNow = start.AddMilliseconds(121_000);
+        (await sut.PollOnceAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
+        state.GetByMessageId(olderMessage).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.DegradedExhausted);
+        state.GetByMessageId(newerMessage).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.Pending);
+    }
+
+    [Fact]
+    public async Task PollOnce_NullStatusQueryCanceledMidTick_LeavesRemainingEntriesUntouchedAndReleasesOwnership()
+    {
+        const int entryCount = 150;
+        DateTimeOffset start = new(2026, 4, 26, 12, 0, 0, TimeSpan.Zero);
+        QueuedTimerTimeProvider time = new() { UtcNow = start };
+        FcShellOptions options = new()
+        {
+            MaxPendingCommandEntries = entryCount,
+            MaxPendingCommandPollingPerTick = entryCount,
+            MaxPendingCommandPollingDurationMs = 120_000,
+        };
+        using PendingCommandStateService state = new(
+            Microsoft.Extensions.Options.Options.Create(options),
+            CreateLifecycle(),
+            new FixedUserContext(),
+            time,
+            NullLogger<PendingCommandStateService>.Instance);
+
+        string[] messageIds = new string[entryCount];
+        for (int i = 0; i < entryCount; i++)
+        {
+            messageIds[i] = CreateDeterministicUlid('A', i);
+            state.Register(Registration(CreateDeterministicUlid('C', i), messageIds[i], start.AddMilliseconds(i)));
+        }
+
+        int baselineDeadlineTimers = time.Callbacks.Count;
+        PendingCommandPollingCoordinator sut = new(
+            state,
+            new PendingCommandOutcomeResolver(state),
+            new NullPendingCommandStatusQuery(),
+            Microsoft.Extensions.Options.Options.Create(options),
+            NullLogger<PendingCommandPollingCoordinator>.Instance,
+            time);
+
+        using CancellationTokenSource cancellation = new();
+        QueuedSynchronizationContext syncContext = new();
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        Task<int> poll;
+
+        SynchronizationContext.SetSynchronizationContext(syncContext);
+        try
+        {
+            poll = sut.PollOnceAsync(cancellation.Token);
+            poll.IsCompleted.ShouldBeFalse();
+            syncContext.PostCount.ShouldBe(1);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        // Expire all entries and cancel before the yielded continuation resumes.
+        time.UtcNow = start.AddMilliseconds(120_000 + entryCount);
+        await cancellation.CancelAsync();
+
+        SynchronizationContext.SetSynchronizationContext(syncContext);
+        try
+        {
+            syncContext.Drain();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        _ = await Should.ThrowAsync<OperationCanceledException>(() => poll);
+        time.Callbacks.Count.ShouldBe(baselineDeadlineTimers);
+        foreach (string messageId in messageIds)
+        {
+            state.GetByMessageId(messageId).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.Pending);
+        }
+
+        // Entry 64 (the first unattempted entry after the 64-entry batch) remains at the front
+        // of the fair-polling queue, and all 150 entries were released from in-flight ownership.
+        options.MaxPendingCommandPollingPerTick = 1;
+        (await sut.PollOnceAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
+        state.GetByMessageId(messageIds[64]).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.DegradedExhausted);
+        state.GetByMessageId(messageIds[0]).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.Pending);
+        state.GetByMessageId(messageIds[65]).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.Pending);
+
+        options.MaxPendingCommandPollingPerTick = entryCount;
+        (await sut.PollOnceAsync(TestContext.Current.CancellationToken)).ShouldBe(entryCount - 1);
+        foreach (string messageId in messageIds)
+        {
+            state.GetByMessageId(messageId).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.DegradedExhausted);
+        }
+    }
+
+    private static string CreateDeterministicUlid(char prefix, int index)
+    {
+        const string alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+        char c0 = alphabet[(index >> 15) & 31];
+        char c1 = alphabet[(index >> 10) & 31];
+        char c2 = alphabet[(index >> 5) & 31];
+        char c3 = alphabet[index & 31];
+        return $"01{prefix}RZ3NDEKTSV4RRFFQ69G{c0}{c1}{c2}{c3}";
+    }
+
+    private sealed class QueuedSynchronizationContext : SynchronizationContext
+    {
+        private readonly Queue<(SendOrPostCallback Callback, object? State)> _queue = new();
+
+        public int PostCount { get; private set; }
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            PostCount++;
+            _queue.Enqueue((d, state));
+        }
+
+        public void Drain()
+        {
+            while (_queue.TryDequeue(out (SendOrPostCallback Callback, object? State) work))
+            {
+                work.Callback(work.State);
+            }
+        }
+    }
+
 }
