@@ -467,8 +467,12 @@ public class CommandRendererEmitterTests {
         string source = CommandRendererEmitter.Emit(BuildModel(5));
 
         source.ShouldContain("private EditContext? _formEditContext;");
-        source.ShouldContain("private void OnFormEditContextReady(EditContext context)");
-        source.ShouldContain("_formEditContext = context;");
+        source.ShouldContain("""
+                private void OnFormEditContextReady(EditContext context)
+                {
+                    _formEditContext = context;
+                }
+            """.ReplaceLineEndings());
         string masked = GeneratedRenderTreeText.MaskSequenceArguments(source);
         masked.ShouldContain("builder.OpenComponent<FcFormAbandonmentGuard>(#);");
         masked.ShouldContain("builder.AddAttribute(#, \"CorrelationId\", _lifecycleState.Value.CorrelationId ?? string.Empty);");

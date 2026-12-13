@@ -551,10 +551,10 @@ public static class CommandRendererEmitter {
         _ = sb.AppendLine();
         // Story 2-5 Task 5.3 / Task 6.1 — capture the form's EditContext for abandonment-guard
         // binding + (for destructive commands) ensuring D24 validation before the dialog opens.
+        // The renderer's EventCallback schedules the render after this synchronous handler.
         _ = sb.AppendLine("    private void OnFormEditContextReady(EditContext context)");
         _ = sb.AppendLine("    {");
         _ = sb.AppendLine("        _formEditContext = context;");
-        _ = sb.AppendLine("        _ = InvokeAsync(StateHasChanged);");
         _ = sb.AppendLine("    }");
         _ = sb.AppendLine();
 

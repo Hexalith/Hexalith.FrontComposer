@@ -218,7 +218,6 @@ public partial class DemoCommandRenderer : ComponentBase, global::Hexalith.Front
     private void OnFormEditContextReady(EditContext context)
     {
         _formEditContext = context;
-        _ = InvokeAsync(StateHasChanged);
     }
 
     private Task OnZeroFieldClickAsync()

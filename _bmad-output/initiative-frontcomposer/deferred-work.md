@@ -2553,7 +2553,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of story 2-5 full adversarial pass (2026-04-17)"), 2026-08-27
 location: CommandRendererEmitter.cs
 reason: **`OnFormEditContextReady` double render cycle** — `EventCallback` re-renders on completion; the additional `InvokeAsync(StateHasChanged)` is redundant. Cosmetic, no correctness impact. `CommandRendererEmitter.cs` emitted `OnFormEditContextReady` Reconciliation: Row: DW-0322; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC18, AC21-AC22, AC37; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: section: code review of story 2-5 full adversarial pass (2026-04-17).
-status: open
+status: done 2026-12-13
+resolution: The generated renderer captures the form EditContext and lets its EventCallback schedule the render. The extra explicit invalidation was removed. Release builds had zero warnings and errors. The revised emitter assertion failed against the earlier source and passed with the fix. All 35 renderer emitter tests and 169 generated Shell renderer tests passed.
 decision: 2026-11-26 Skipped. The extra render was accepted as cosmetic. There is no matching regression or performance evidence.
 
 ### DW-1054: Archived
