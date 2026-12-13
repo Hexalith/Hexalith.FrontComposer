@@ -7,6 +7,7 @@ using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Contracts.Storage;
 using Hexalith.FrontComposer.Shell.State;
 using Hexalith.FrontComposer.Shell.State.DataGridNavigation;
+using Hexalith.FrontComposer.Shell.State.Navigation;
 using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Telemetry;
 
 using Microsoft.Extensions.Logging;
@@ -44,12 +45,17 @@ public sealed class DataGridNavigationEffectsTests {
         return accessor;
     }
 
-    private static IState<DataGridNavigationState> FakeState(GridViewSnapshot? snapshot = null) {
+    private static IState<DataGridNavigationState> FakeState(
+        GridViewSnapshot? snapshot = null,
+        HydrationState hydrationState = HydrationState.Idle,
+        long scopeGeneration = 0) {
         ImmutableDictionary<string, GridViewSnapshot> views = snapshot is null
             ? ImmutableDictionary<string, GridViewSnapshot>.Empty
             : ImmutableDictionary<string, GridViewSnapshot>.Empty.Add(ViewKey, snapshot);
         IState<DataGridNavigationState> state = Substitute.For<IState<DataGridNavigationState>>();
-        state.Value.Returns(new DataGridNavigationState(views, Cap: 50));
+        state.Value.Returns(new DataGridNavigationState(views, Cap: 50, HydrationState: hydrationState) {
+            ScopeGeneration = scopeGeneration,
+        });
         return state;
     }
 
@@ -293,5 +299,221 @@ public sealed class DataGridNavigationEffectsTests {
 
         // Post-dispose handler calls are silent no-ops.
         await sut.HandleClearGridState(new ClearGridStateAction(ViewKey), Substitute.For<IDispatcher>());
+    }
+
+    [Fact]
+    public async Task HandleCaptureGridState_RapidCapturesSameViewKey_CoalescesToSingleLatestPersist() {
+        IStorageService storage = Substitute.For<IStorageService>();
+        FakeTimeProvider time = new();
+        ImmutableDictionary<string, GridViewSnapshot> currentViews = ImmutableDictionary<string, GridViewSnapshot>.Empty;
+        IState<DataGridNavigationState> state = Substitute.For<IState<DataGridNavigationState>>();
+        state.Value.Returns(_ => new DataGridNavigationState(currentViews, Cap: 50));
+
+        using DataGridNavigationEffects sut = new(
+            storage,
+            MakeAccessor(),
+            EnabledLoggerSubstitute.Create<DataGridNavigationEffects>(),
+            state,
+            EmptyRegistry(),
+            time);
+        IDispatcher dispatcher = Substitute.For<IDispatcher>();
+
+        GridViewSnapshot snap1 = Snap(scroll: 100, sort: "first", desc: false);
+        currentViews = currentViews.SetItem(ViewKey, snap1);
+        Task capture1 = sut.HandleCaptureGridState(new CaptureGridStateAction(ViewKey, snap1), dispatcher);
+        time.Advance(TimeSpan.FromMilliseconds(100));
+
+        GridViewSnapshot snap2 = Snap(scroll: 200, sort: "second", desc: false);
+        currentViews = currentViews.SetItem(ViewKey, snap2);
+        Task capture2 = sut.HandleCaptureGridState(new CaptureGridStateAction(ViewKey, snap2), dispatcher);
+        await capture1.ConfigureAwait(true);
+        time.Advance(TimeSpan.FromMilliseconds(100));
+
+        GridViewSnapshot snap3 = Snap(scroll: 300, sort: "updated", desc: true);
+        currentViews = currentViews.SetItem(ViewKey, snap3);
+        Task capture3 = sut.HandleCaptureGridState(new CaptureGridStateAction(ViewKey, snap3), dispatcher);
+        await capture2.ConfigureAwait(true);
+
+        // Still 1 ms short of the 250 ms debounce window since capture 3 — nothing may be persisted yet.
+        time.Advance(TimeSpan.FromMilliseconds(249));
+        await storage.DidNotReceiveWithAnyArgs().SetAsync<GridViewPersistenceBlob>(
+            default!, default!, Arg.Any<CancellationToken>());
+
+        // Crossing 250 ms persists only the latest reducer snapshot once.
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        await capture3.ConfigureAwait(true);
+
+        string expectedKey = StorageKeys.BuildKey(Tenant, User, "datagrid", ViewKey);
+        await storage.Received(1).SetAsync(
+            expectedKey,
+            Arg.Any<GridViewPersistenceBlob>(),
+            Arg.Any<CancellationToken>());
+        await storage.Received(1).SetAsync(
+            expectedKey,
+            ArgEx.Is<GridViewPersistenceBlob>(b =>
+                Math.Abs(b.ScrollTop - 300.0) < 0.001
+                && b.SortColumn == "updated"
+                && b.SortDescending),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HandleCaptureGridState_RapidCapturesDifferentViewKeys_PersistIndependently() {
+        CancellationToken ct = Xunit.TestContext.Current.CancellationToken;
+        const string viewKeyA = ViewKey;
+        const string viewKeyB = "orders:Hexalith.Samples.Orders.Projections.OrderListProjection";
+
+        InMemoryStorageService storage = new();
+        FakeTimeProvider time = new();
+        GridViewSnapshot snapA = Snap(scroll: 111, sort: "alpha", desc: false);
+        GridViewSnapshot snapB = Snap(scroll: 222, sort: "beta", desc: true);
+        ImmutableDictionary<string, GridViewSnapshot> views = ImmutableDictionary<string, GridViewSnapshot>.Empty
+            .Add(viewKeyA, snapA)
+            .Add(viewKeyB, snapB);
+        IState<DataGridNavigationState> state = Substitute.For<IState<DataGridNavigationState>>();
+        state.Value.Returns(new DataGridNavigationState(views, Cap: 50));
+
+        using DataGridNavigationEffects sut = new(
+            storage,
+            MakeAccessor(),
+            EnabledLoggerSubstitute.Create<DataGridNavigationEffects>(),
+            state,
+            EmptyRegistry(),
+            time);
+        IDispatcher dispatcher = Substitute.For<IDispatcher>();
+
+        Task captureA = sut.HandleCaptureGridState(new CaptureGridStateAction(viewKeyA, snapA), dispatcher);
+        time.Advance(TimeSpan.FromMilliseconds(100));
+
+        // Capturing viewKeyB must not cancel viewKeyA's pending timer.
+        Task captureB = sut.HandleCaptureGridState(new CaptureGridStateAction(viewKeyB, snapB), dispatcher);
+        time.Advance(TimeSpan.FromMilliseconds(150));
+        await captureA.ConfigureAwait(true);
+
+        string keyA = StorageKeys.BuildKey(Tenant, User, "datagrid", viewKeyA);
+        string keyB = StorageKeys.BuildKey(Tenant, User, "datagrid", viewKeyB);
+        GridViewPersistenceBlob? storedA = await storage.GetAsync<GridViewPersistenceBlob>(keyA, ct);
+        storedA.ShouldNotBeNull();
+        storedA.ScrollTop.ShouldBe(111);
+        storedA.SortColumn.ShouldBe("alpha");
+        (await storage.GetAsync<GridViewPersistenceBlob>(keyB, ct)).ShouldBeNull();
+
+        time.Advance(TimeSpan.FromMilliseconds(100));
+        await captureB.ConfigureAwait(true);
+
+        GridViewPersistenceBlob? storedAAfterB = await storage.GetAsync<GridViewPersistenceBlob>(keyA, ct);
+        GridViewPersistenceBlob? storedB = await storage.GetAsync<GridViewPersistenceBlob>(keyB, ct);
+        storedAAfterB.ShouldNotBeNull();
+        storedAAfterB.ScrollTop.ShouldBe(111);
+        storedB.ShouldNotBeNull();
+        storedB.ScrollTop.ShouldBe(222);
+        storedB.SortColumn.ShouldBe("beta");
+        storedB.SortDescending.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task HandleClearGridState_CancelsPendingDebouncedCaptureBeforeRemoving() {
+        CancellationToken ct = Xunit.TestContext.Current.CancellationToken;
+        InMemoryStorageService storage = new();
+        FakeTimeProvider time = new();
+        GridViewSnapshot snap = Snap(scroll: 777);
+        using DataGridNavigationEffects sut = new(
+            storage,
+            MakeAccessor(),
+            EnabledLoggerSubstitute.Create<DataGridNavigationEffects>(),
+            FakeState(snap),
+            EmptyRegistry(),
+            time);
+        IDispatcher dispatcher = Substitute.For<IDispatcher>();
+
+        Task pendingCapture = sut.HandleCaptureGridState(new CaptureGridStateAction(ViewKey, snap), dispatcher);
+        time.Advance(TimeSpan.FromMilliseconds(100));
+
+        await sut.HandleClearGridState(new ClearGridStateAction(ViewKey), dispatcher);
+        time.Advance(TimeSpan.FromMilliseconds(250));
+        await pendingCapture.ConfigureAwait(true);
+
+        string key = StorageKeys.BuildKey(Tenant, User, "datagrid", ViewKey);
+        (await storage.GetAsync<GridViewPersistenceBlob>(key, ct)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task HandleStorageReady_WhenIdle_ReHydratesPersistedViewsAfterPrerenderEmptyScope() {
+        CancellationToken ct = Xunit.TestContext.Current.CancellationToken;
+        string? tenant = null;
+        IUserContextAccessor accessor = Substitute.For<IUserContextAccessor>();
+        accessor.TenantId.Returns(_ => tenant);
+        accessor.UserId.Returns(User);
+
+        InMemoryStorageService storage = new();
+        string key = StorageKeys.BuildKey(Tenant, User, "datagrid", ViewKey);
+        await storage.SetAsync(key, GridViewPersistenceBlob.FromSnapshot(Snap(scroll: 321, sort: "title", desc: true)), ct);
+
+        IFrontComposerRegistry registry = Substitute.For<IFrontComposerRegistry>();
+        registry.GetManifests().Returns([
+            new("Counter", "counter", Array.Empty<string>(), Array.Empty<string>()),
+        ]);
+
+        using DataGridNavigationEffects sut = new(
+            storage,
+            accessor,
+            EnabledLoggerSubstitute.Create<DataGridNavigationEffects>(),
+            FakeState(hydrationState: HydrationState.Idle, scopeGeneration: 5),
+            registry);
+        IDispatcher dispatcher = Substitute.For<IDispatcher>();
+
+        // Prerender boot with empty tenant fails closed and leaves HydrationState == Idle.
+        await sut.HandleAppInitialized(new AppInitializedAction("corr-init"), dispatcher);
+        dispatcher.DidNotReceiveWithAnyArgs().Dispatch(default!);
+
+        // Post-auth scope flip triggers HandleStorageReady and hydrates the stored view.
+        tenant = Tenant;
+        await sut.HandleStorageReady(new StorageReadyAction("corr-ready"), dispatcher);
+
+        dispatcher.Received(1).Dispatch(ArgEx.Is<DataGridNavigationHydratingAction>(a => a.OriginScopeGeneration == 5));
+        dispatcher.Received(1).Dispatch(ArgEx.Is<GridViewHydratedAction>(a =>
+            a.OriginScopeGeneration == 5
+            && a.ViewKey == ViewKey
+            && Math.Abs(a.Snapshot.ScrollTop - 321.0) < 0.001
+            && a.Snapshot.SortColumn == "title"
+            && a.Snapshot.SortDescending));
+        dispatcher.Received(1).Dispatch(ArgEx.Is<DataGridNavigationHydratedCompletedAction>(a => a.OriginScopeGeneration == 5));
+    }
+
+    [Theory]
+    [InlineData(HydrationState.Hydrating)]
+    [InlineData(HydrationState.Hydrated)]
+    public async Task HandleStorageReady_WhenAlreadyHydratingOrHydrated_NoOps(HydrationState hydrationState) {
+        IStorageService storage = Substitute.For<IStorageService>();
+        using DataGridNavigationEffects sut = new(
+            storage,
+            MakeAccessor(),
+            EnabledLoggerSubstitute.Create<DataGridNavigationEffects>(),
+            FakeState(hydrationState: hydrationState),
+            EmptyRegistry());
+        IDispatcher dispatcher = Substitute.For<IDispatcher>();
+
+        await sut.HandleStorageReady(new StorageReadyAction("corr-ready"), dispatcher);
+
+        await storage.DidNotReceiveWithAnyArgs().GetKeysAsync(default!, Arg.Any<CancellationToken>());
+        dispatcher.DidNotReceiveWithAnyArgs().Dispatch(default!);
+    }
+
+    [Fact]
+    public async Task HandleStorageReady_AfterDispose_NoOps() {
+        IStorageService storage = Substitute.For<IStorageService>();
+        DataGridNavigationEffects sut = new(
+            storage,
+            MakeAccessor(),
+            EnabledLoggerSubstitute.Create<DataGridNavigationEffects>(),
+            FakeState(hydrationState: HydrationState.Idle),
+            EmptyRegistry());
+        IDispatcher dispatcher = Substitute.For<IDispatcher>();
+
+        sut.Dispose();
+        await sut.HandleStorageReady(new StorageReadyAction("corr-ready"), dispatcher);
+
+        await storage.DidNotReceiveWithAnyArgs().GetKeysAsync(default!, Arg.Any<CancellationToken>());
+        dispatcher.DidNotReceiveWithAnyArgs().Dispatch(default!);
     }
 }

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Reflection;
 
 using Fluxor;
 
@@ -6,8 +7,13 @@ using Hexalith.FrontComposer.Contracts.Lifecycle;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Infrastructure.Tenancy;
+using Hexalith.FrontComposer.Shell.State;
+using Hexalith.FrontComposer.Shell.State.CapabilityDiscovery;
+using Hexalith.FrontComposer.Shell.State.CommandPalette;
+using Hexalith.FrontComposer.Shell.State.Density;
 using Hexalith.FrontComposer.Shell.State.Navigation;
 using Hexalith.FrontComposer.Shell.State.PendingCommands;
+using Hexalith.FrontComposer.Shell.State.Theme;
 using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Telemetry;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -274,5 +280,189 @@ public sealed class ScopeReadinessGateTests {
 
         _ = canonical.Received(1).Current();
         dispatcher.DidNotReceiveWithAnyArgs().Dispatch(default!);
+    }
+
+    private static readonly Dictionary<Type, Func<object>> ObservedActionFactories = new() {
+        [typeof(BoundedContextChangedAction)] = static () => new BoundedContextChangedAction("counter"),
+        [typeof(SidebarToggledAction)] = static () => new SidebarToggledAction("corr-1"),
+        [typeof(NavGroupToggledAction)] = static () => new NavGroupToggledAction("corr-1", "counter", true),
+        [typeof(ThemeChangedAction)] = static () => new ThemeChangedAction("corr-1", ThemeValue.Dark),
+        [typeof(DensityChangedAction)] = static () => new DensityChangedAction("corr-1", DensityLevel.Compact),
+        [typeof(PaletteOpenedAction)] = static () => new PaletteOpenedAction("corr-1"),
+        [typeof(PaletteClosedAction)] = static () => new PaletteClosedAction("corr-1"),
+        [typeof(CapabilityVisitedAction)] = static () => new CapabilityVisitedAction("bc:Counter"),
+        [typeof(AppInitializedAction)] = static () => new AppInitializedAction("corr-1"),
+        [typeof(ScopeChangedAction)] = static () => new ScopeChangedAction(),
+    };
+
+    public static TheoryData<string> ObservedActionCases() {
+        TheoryData<string> data = [];
+        foreach (Type actionType in ObservedActionFactories.Keys.OrderBy(static t => t.Name, StringComparer.Ordinal)) {
+            data.Add(actionType.Name);
+        }
+
+        return data;
+    }
+
+    private static object CreateObservedAction(string actionTypeName)
+        => ObservedActionFactories.Single(kvp => string.Equals(kvp.Key.Name, actionTypeName, StringComparison.Ordinal)).Value();
+
+    [Fact]
+    public void ScopeFlipObserverEffect_DeclaredObservedActionTypes_MatchVerifiedAllowlist() {
+        Type[] declaredActionTypes = typeof(ScopeFlipObserverEffect)
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(static m => m.GetCustomAttribute<EffectMethodAttribute>() is not null)
+            .Select(static m => m.GetParameters()[0].ParameterType)
+            .OrderBy(static t => t.FullName, StringComparer.Ordinal)
+            .ToArray();
+
+        Type[] verifiedActionTypes = ObservedActionFactories.Keys
+            .OrderBy(static t => t.FullName, StringComparer.Ordinal)
+            .ToArray();
+
+        declaredActionTypes.ShouldBe(verifiedActionTypes);
+    }
+
+    [Theory]
+    [MemberData(nameof(ObservedActionCases))]
+    public async Task ScopeFlipObserverEffect_DispatchesStorageReadyOnEachObservedActionType(string actionTypeName) {
+        string? tenant = null;
+        string? user = "alice";
+        IUserContextAccessor accessor = Substitute.For<IUserContextAccessor>();
+        accessor.TenantId.Returns(_ => tenant);
+        accessor.UserId.Returns(_ => user);
+
+        ServiceCollection services = new();
+        _ = services.AddLogging();
+        _ = services.AddFluxor(o => o.ScanTypes(
+            typeof(FrontComposerNavigationFeature),
+            typeof(NavigationReducers),
+            typeof(ScopeFlipObserverEffect)));
+        _ = services.AddScoped(_ => accessor);
+        _ = services.AddScoped<IUlidFactory>(_ => new Hexalith.FrontComposer.Shell.Services.Lifecycle.UlidFactory());
+        _ = services.AddScoped<IScopeReadinessGate, ScopeReadinessGate>();
+        _ = services.AddScoped<ScopeFlipObserverEffect>();
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await using AsyncServiceScope scope = provider.CreateAsyncScope();
+        IStore store = scope.ServiceProvider.GetRequiredService<IStore>();
+        await store.InitializeAsync();
+        IDispatcher dispatcher = scope.ServiceProvider.GetRequiredService<IDispatcher>();
+        IActionSubscriber subscriber = scope.ServiceProvider.GetRequiredService<IActionSubscriber>();
+        IState<FrontComposerNavigationState> navState = scope.ServiceProvider.GetRequiredService<IState<FrontComposerNavigationState>>();
+
+        int storageReadyCount = 0;
+        object subscriptionTag = new();
+        subscriber.SubscribeToAction<StorageReadyAction>(subscriptionTag, _ => Interlocked.Increment(ref storageReadyCount));
+
+        // Seed empty-scope observation during prerender; no StorageReadyAction may fire yet.
+        dispatcher.Dispatch(new AppInitializedAction("boot"));
+        Volatile.Read(ref storageReadyCount).ShouldBe(0);
+        navState.Value.StorageReady.ShouldBeFalse();
+
+        // Scope transitions empty -> ready; dispatching the observed action must trigger StorageReadyAction once.
+        tenant = "acme";
+        object observedAction = CreateObservedAction(actionTypeName);
+        dispatcher.Dispatch(observedAction);
+
+        Volatile.Read(ref storageReadyCount).ShouldBe(1);
+        navState.Value.StorageReady.ShouldBeTrue();
+
+        // Repeated dispatch of the same observed action must remain exactly-once.
+        dispatcher.Dispatch(observedAction);
+        Volatile.Read(ref storageReadyCount).ShouldBe(1);
+        subscriber.UnsubscribeFromAllActions(subscriptionTag);
+    }
+
+    [Fact]
+    public async Task ScopeFlipObserverEffect_NonObservedActionType_DoesNotTriggerGate() {
+        Type[] nonObservedTypes = [
+            typeof(ViewportTierChangedAction),
+            typeof(SidebarExpandedAction),
+            typeof(PaletteSelectionMovedAction),
+            typeof(LastActiveRouteChangedAction),
+        ];
+
+        HashSet<Type> declaredActionTypes = typeof(ScopeFlipObserverEffect)
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .Where(static m => m.GetCustomAttribute<EffectMethodAttribute>() is not null)
+            .Select(static m => m.GetParameters()[0].ParameterType)
+            .ToHashSet();
+
+        foreach (Type nonObservedType in nonObservedTypes) {
+            declaredActionTypes.ShouldNotContain(nonObservedType);
+        }
+
+        // Verify via a live Fluxor store with a substituted gate that non-observed dispatches never invoke EvaluateAsync.
+        IScopeReadinessGate gateSubstitute = Substitute.For<IScopeReadinessGate>();
+        gateSubstitute.EvaluateAsync(Arg.Any<IDispatcher>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        ServiceCollection mockServices = new();
+        _ = mockServices.AddLogging();
+        _ = mockServices.AddFluxor(o => o.ScanTypes(
+            typeof(FrontComposerNavigationFeature),
+            typeof(NavigationReducers),
+            typeof(ScopeFlipObserverEffect)));
+        _ = mockServices.AddScoped(_ => gateSubstitute);
+        _ = mockServices.AddScoped<ScopeFlipObserverEffect>();
+
+        await using (ServiceProvider mockProvider = mockServices.BuildServiceProvider())
+        await using (AsyncServiceScope mockScope = mockProvider.CreateAsyncScope()) {
+            IStore mockStore = mockScope.ServiceProvider.GetRequiredService<IStore>();
+            await mockStore.InitializeAsync();
+            IDispatcher mockDispatcher = mockScope.ServiceProvider.GetRequiredService<IDispatcher>();
+
+            mockDispatcher.Dispatch(new ViewportTierChangedAction(ViewportTier.Tablet));
+            mockDispatcher.Dispatch(new SidebarExpandedAction("corr-1"));
+            mockDispatcher.Dispatch(new PaletteSelectionMovedAction(1));
+            mockDispatcher.Dispatch(new LastActiveRouteChangedAction("corr-2", "/orders"));
+
+            await gateSubstitute.DidNotReceiveWithAnyArgs().EvaluateAsync(default!, Arg.Any<CancellationToken>());
+        }
+
+        // Verify end-to-end with the real ScopeReadinessGate armed for an empty -> ready flip.
+        string? tenant = null;
+        IUserContextAccessor accessor = Substitute.For<IUserContextAccessor>();
+        accessor.TenantId.Returns(_ => tenant);
+        accessor.UserId.Returns("alice");
+
+        ServiceCollection liveServices = new();
+        _ = liveServices.AddLogging();
+        _ = liveServices.AddFluxor(o => o.ScanTypes(
+            typeof(FrontComposerNavigationFeature),
+            typeof(NavigationReducers),
+            typeof(ScopeFlipObserverEffect)));
+        _ = liveServices.AddScoped(_ => accessor);
+        _ = liveServices.AddScoped<IUlidFactory>(_ => new Hexalith.FrontComposer.Shell.Services.Lifecycle.UlidFactory());
+        _ = liveServices.AddScoped<IScopeReadinessGate, ScopeReadinessGate>();
+        _ = liveServices.AddScoped<ScopeFlipObserverEffect>();
+
+        await using ServiceProvider liveProvider = liveServices.BuildServiceProvider();
+        await using AsyncServiceScope liveScope = liveProvider.CreateAsyncScope();
+        IStore liveStore = liveScope.ServiceProvider.GetRequiredService<IStore>();
+        await liveStore.InitializeAsync();
+        IDispatcher liveDispatcher = liveScope.ServiceProvider.GetRequiredService<IDispatcher>();
+        IActionSubscriber subscriber = liveScope.ServiceProvider.GetRequiredService<IActionSubscriber>();
+        IState<FrontComposerNavigationState> navState = liveScope.ServiceProvider.GetRequiredService<IState<FrontComposerNavigationState>>();
+
+        int storageReadyCount = 0;
+        object subscriptionTag = new();
+        subscriber.SubscribeToAction<StorageReadyAction>(subscriptionTag, _ => Interlocked.Increment(ref storageReadyCount));
+
+        liveDispatcher.Dispatch(new AppInitializedAction("boot"));
+        tenant = "acme";
+
+        liveDispatcher.Dispatch(new ViewportTierChangedAction(ViewportTier.Tablet));
+        liveDispatcher.Dispatch(new SidebarExpandedAction("corr-1"));
+        liveDispatcher.Dispatch(new PaletteSelectionMovedAction(1));
+        liveDispatcher.Dispatch(new LastActiveRouteChangedAction("corr-2", "/orders"));
+
+        Volatile.Read(ref storageReadyCount).ShouldBe(0);
+        navState.Value.StorageReady.ShouldBeFalse();
+
+        // Confirm the gate was live and armed by dispatching a single observed action immediately afterward.
+        liveDispatcher.Dispatch(new SidebarToggledAction("corr-3"));
+        Volatile.Read(ref storageReadyCount).ShouldBe(1);
+        navState.Value.StorageReady.ShouldBeTrue();
+        subscriber.UnsubscribeFromAllActions(subscriptionTag);
     }
 }

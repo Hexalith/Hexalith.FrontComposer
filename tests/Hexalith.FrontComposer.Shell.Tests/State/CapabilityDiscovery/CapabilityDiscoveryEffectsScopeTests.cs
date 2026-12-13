@@ -9,6 +9,7 @@ using Hexalith.FrontComposer.Contracts.Storage;
 using Hexalith.FrontComposer.Shell.Badges;
 using Hexalith.FrontComposer.Shell.State;
 using Hexalith.FrontComposer.Shell.State.CapabilityDiscovery;
+using Hexalith.FrontComposer.Shell.State.Navigation;
 using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Telemetry;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -27,8 +28,13 @@ namespace Hexalith.FrontComposer.Shell.Tests.State.CapabilityDiscovery;
 /// MUST log <c>HFC2105</c> AND MUST NOT call storage when the scope is invalid.
 /// </summary>
 public sealed class CapabilityDiscoveryEffectsScopeTests {
-    private sealed class StubCatalog : IActionQueueProjectionCatalog {
-        public IReadOnlyList<Type> ActionQueueTypes { get; } = Array.Empty<Type>();
+    private sealed class StubCatalog(params Type[] types) : IActionQueueProjectionCatalog {
+        public IReadOnlyList<Type> ActionQueueTypes { get; } = types;
+    }
+
+    private sealed class StubCountReader(int count) : IActionQueueCountReader {
+        public ValueTask<int> GetCountAsync(Type projectionType, CancellationToken cancellationToken)
+            => ValueTask.FromResult(count);
     }
 
     private static IUserContextAccessor MakeAccessor(string? tenantId, string? userId) {
@@ -56,11 +62,12 @@ public sealed class CapabilityDiscoveryEffectsScopeTests {
         IUserContextAccessor accessor,
         IDispatcher dispatcher,
         ILogger<CapabilityDiscoveryEffects> logger,
-        FrontComposerCapabilityDiscoveryState? state = null) => new(
+        FrontComposerCapabilityDiscoveryState? state = null,
+        IBadgeCountService? badgeCountService = null) => new(
             dispatcher,
             storage,
             accessor,
-            MakeBadgeService(),
+            badgeCountService ?? MakeBadgeService(),
             FakeState(state ?? FrontComposerCapabilityDiscoveryState.Empty),
             logger);
 
@@ -224,6 +231,91 @@ public sealed class CapabilityDiscoveryEffectsScopeTests {
 
         dispatcher.Received().Dispatch(ArgEx.Is<SeenCapabilitiesHydratedAction>(a =>
             a.SeenCapabilities.Contains("bc:Counter")));
+    }
+
+    [Fact]
+    public async Task HandleStorageReady_WhenIdle_ReHydratesSeenSetAndSeedsBadgeCounts() {
+        CancellationToken ct = Xunit.TestContext.Current.CancellationToken;
+        InMemoryStorageService storage = new();
+        ImmutableHashSet<string> seeded = ImmutableHashSet<string>.Empty
+            .WithComparer(StringComparer.Ordinal)
+            .Add("bc:Orders")
+            .Add("proj:Orders:Orders.SummaryProjection");
+        await storage.SetAsync(
+            StorageKeys.BuildKey("acme", "alice", "capability-seen"),
+            seeded,
+            ct);
+
+        ILogger<CapabilityDiscoveryEffects> logger = EnabledLoggerSubstitute.Create<CapabilityDiscoveryEffects>();
+        IDispatcher dispatcher = Substitute.For<IDispatcher>();
+        IUserContextAccessor accessor = MakeAccessor("acme", "alice");
+        ServiceCollection badgeServices = new();
+        _ = badgeServices.AddSingleton(accessor);
+        using ServiceProvider badgeServiceProvider = badgeServices.BuildServiceProvider();
+        using BadgeCountService badgeService = new(
+            new StubCatalog(typeof(CapabilityDiscoveryEffectsScopeTests)),
+            new StubCountReader(4),
+            badgeServiceProvider,
+            EnabledLoggerSubstitute.Create<BadgeCountService>(),
+            new FakeTimeProvider());
+
+        FrontComposerCapabilityDiscoveryState idleState = FrontComposerCapabilityDiscoveryState.Empty with {
+            ScopeGeneration = 2,
+        };
+        using CapabilityDiscoveryEffects sut = MakeEffect(storage, accessor, dispatcher, logger, idleState, badgeService);
+
+        await sut.HandleStorageReady(new StorageReadyAction("corr-ready"), dispatcher);
+
+        dispatcher.Received(1).Dispatch(ArgEx.Is<SeenCapabilitiesHydratedAction>(a =>
+            a.OriginScopeGeneration == 2
+            && a.SeenCapabilities.SetEquals(["bc:Orders", "proj:Orders:Orders.SummaryProjection"])));
+        dispatcher.Received(1).Dispatch(ArgEx.Is<BadgeCountsSeededAction>(a =>
+            a.OriginScopeGeneration == 2
+            && a.Counts.TryGetValue(typeof(CapabilityDiscoveryEffectsScopeTests), out int count)
+            && count == 4));
+    }
+
+    [Theory]
+    [InlineData(CapabilityDiscoveryHydrationState.Seeding)]
+    [InlineData(CapabilityDiscoveryHydrationState.Seeded)]
+    public async Task HandleStorageReady_WhenAlreadySeedingOrSeeded_NoOps(
+        CapabilityDiscoveryHydrationState hydrationState) {
+        IStorageService storage = Substitute.For<IStorageService>();
+        ILogger<CapabilityDiscoveryEffects> logger = EnabledLoggerSubstitute.Create<CapabilityDiscoveryEffects>();
+        IDispatcher dispatcher = Substitute.For<IDispatcher>();
+        IUserContextAccessor accessor = MakeAccessor("acme", "alice");
+        FrontComposerCapabilityDiscoveryState state = FrontComposerCapabilityDiscoveryState.Empty with {
+            HydrationState = hydrationState,
+        };
+        using CapabilityDiscoveryEffects sut = MakeEffect(storage, accessor, dispatcher, logger, state);
+
+        await sut.HandleStorageReady(new StorageReadyAction("corr-ready"), dispatcher);
+
+        await storage.DidNotReceiveWithAnyArgs()
+            .GetAsync<ImmutableHashSet<string>>(default!, Arg.Any<CancellationToken>());
+        dispatcher.DidNotReceiveWithAnyArgs().Dispatch(default!);
+    }
+
+    [Fact]
+    public async Task HandleStorageReady_WhenIdleAndScopeUnavailable_FailsClosedAndUnblocksWithEmptySeenSet() {
+        IStorageService storage = Substitute.For<IStorageService>();
+        ILogger<CapabilityDiscoveryEffects> logger = EnabledLoggerSubstitute.Create<CapabilityDiscoveryEffects>();
+        IDispatcher dispatcher = Substitute.For<IDispatcher>();
+        IUserContextAccessor accessor = MakeAccessor(null, "alice");
+        FrontComposerCapabilityDiscoveryState idleState = FrontComposerCapabilityDiscoveryState.Empty with {
+            ScopeGeneration = 4,
+        };
+        using CapabilityDiscoveryEffects sut = MakeEffect(storage, accessor, dispatcher, logger, idleState);
+
+        await sut.HandleStorageReady(new StorageReadyAction("corr-ready"), dispatcher);
+
+        await storage.DidNotReceiveWithAnyArgs()
+            .GetAsync<ImmutableHashSet<string>>(default!, Arg.Any<CancellationToken>());
+        AssertLoggedInformation(logger, FcDiagnosticIds.HFC2105_StoragePersistenceSkipped, "hydrate");
+        dispatcher.Received(1).Dispatch(ArgEx.Is<SeenCapabilitiesHydratedAction>(a =>
+            a.OriginScopeGeneration == 4 && a.SeenCapabilities.IsEmpty));
+        dispatcher.Received(1).Dispatch(ArgEx.Is<BadgeCountsSeededAction>(a =>
+            a.OriginScopeGeneration == 4));
     }
 
     private static void AssertLoggedAtLevel(ILogger logger, LogLevel level, string fragment) {
