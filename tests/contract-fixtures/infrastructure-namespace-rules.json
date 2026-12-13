@@ -8,6 +8,9 @@
   "Microsoft.Azure.Cosmos": "Cosmos DB",
   "Azure.Storage": "Azure Storage",
   "Azure.Messaging.ServiceBus": "Azure Service Bus",
+  "Azure.Core": "Azure Core",
+  "Azure.Identity": "Azure Identity",
+  "Microsoft.Azure.WebJobs": "Azure WebJobs",
   "Amazon.S3": "AWS provider SDK",
   "Google.Cloud": "GCP provider SDK"
 }

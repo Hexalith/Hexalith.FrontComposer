@@ -391,6 +391,107 @@ public sealed class InfrastructureGovernanceTests {
         violations.Single().ProviderFamily.ShouldBe(expectedFamily);
     }
 
+    [Theory]
+    [InlineData("using Azure.Core;", "Azure.Core", "Azure Core")]
+    [InlineData("using Azure.Core.Pipeline;", "Azure.Core", "Azure Core")]
+    [InlineData("global using Azure.Core;", "Azure.Core", "Azure Core")]
+    [InlineData("using Azure.Identity;", "Azure.Identity", "Azure Identity")]
+    [InlineData("using Azure.Identity.Broker;", "Azure.Identity", "Azure Identity")]
+    [InlineData("global using Azure.Identity;", "Azure.Identity", "Azure Identity")]
+    [InlineData("using Microsoft.Azure.WebJobs;", "Microsoft.Azure.WebJobs", "Azure WebJobs")]
+    [InlineData("using Microsoft.Azure.WebJobs.Extensions.Http;", "Microsoft.Azure.WebJobs", "Azure WebJobs")]
+    [InlineData("global using Microsoft.Azure.WebJobs;", "Microsoft.Azure.WebJobs", "Azure WebJobs")]
+    public void AzureInfrastructureNamespaceImportsAreDetectedAcrossSourceTree(
+        string importLine,
+        string expectedReference,
+        string expectedFamily)
+    {
+        using var temp = TempRepo.Create();
+        _ = temp.Write(
+            "src/Hexalith.FrontComposer.Shell/BadAzureUsage.cs",
+            $"{importLine}\r\nnamespace Sample;\r\n");
+
+        List<GovernanceViolation> violations = InfrastructureGovernance.ScanSourceTree(
+            Path.Combine(temp.Root, "src/Hexalith.FrontComposer.Shell"),
+            temp.Root,
+            allowSignalRClient: true);
+
+        GovernanceViolation violation = violations.ShouldHaveSingleItem();
+        violation.Reference.ShouldBe(expectedReference);
+        violation.ProviderFamily.ShouldBe(expectedFamily);
+        violation.Message.ShouldContain("route through EventStore contract/client or deployment/AppHost component configuration");
+    }
+
+    [Fact]
+    public void AzureInfrastructureNamespaceCommentsAndXmlDocsDoNotFalsePositive()
+    {
+        using var temp = TempRepo.Create();
+        _ = temp.Write(
+            "src/Hexalith.FrontComposer.Shell/DocumentationOnly.cs",
+            """
+            using Azure.CoreExtensions;
+            using Azure.IdentityHelper;
+            using Microsoft.Azure.WebJobsHelper;
+
+            namespace Sample;
+
+            /// <summary>
+            /// Documents Azure.Core, Azure.Identity, and Microsoft.Azure.WebJobs without importing them.
+            /// </summary>
+            public sealed class DocumentationOnly
+            {
+                // using Azure.Core;
+                // global using Azure.Identity;
+                /* using Microsoft.Azure.WebJobs; */
+                public const string Note = "using Azure.Core; global using Azure.Identity; using Microsoft.Azure.WebJobs;";
+            }
+            """);
+
+        List<GovernanceViolation> violations = InfrastructureGovernance.ScanSourceTree(
+            Path.Combine(temp.Root, "src/Hexalith.FrontComposer.Shell"),
+            temp.Root,
+            allowSignalRClient: true);
+
+        violations.ShouldBeEmpty(FormatViolations(violations));
+    }
+
+    [Theory]
+    [InlineData("Azure.Core", "Azure Core")]
+    [InlineData("Azure.Core.Amqp", "Azure Core")]
+    [InlineData("Azure.Identity", "Azure Identity")]
+    [InlineData("Azure.Identity.Broker", "Azure Identity")]
+    [InlineData("Microsoft.Azure.WebJobs", "Azure WebJobs")]
+    [InlineData("Microsoft.Azure.WebJobs.Extensions.Storage", "Azure WebJobs")]
+    public void AzureInfrastructurePackagesAreRejectedInDirectAndTransitiveScans(string packageId, string expectedFamily)
+    {
+        using var temp = TempRepo.Create();
+        string project = temp.Write(
+            "src/Hexalith.FrontComposer.Contracts/Hexalith.FrontComposer.Contracts.csproj",
+            $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <ItemGroup>
+                <PackageReference Include="{packageId}" Version="1.0.0" />
+              </ItemGroup>
+            </Project>
+            """);
+        _ = temp.Write(
+            "src/Hexalith.FrontComposer.Contracts/obj/project.assets.json",
+            $$"""
+            {
+              "version": 3,
+              "libraries": {
+                "{{packageId}}/1.0.0": { "type": "package" }
+              }
+            }
+            """);
+
+        List<GovernanceViolation> directViolations = InfrastructureGovernance.ScanProjectReferences(project, temp.Root);
+        (_, List<GovernanceViolation> transitiveViolations) = InfrastructureGovernance.ScanRestoredAssetsTracked(project, temp.Root);
+
+        directViolations.ShouldHaveSingleItem().ProviderFamily.ShouldBe(expectedFamily);
+        transitiveViolations.ShouldHaveSingleItem().ProviderFamily.ShouldBe(expectedFamily);
+    }
+
     private static XElement[] FindPackageVersionOperations(XDocument document, string packageId)
         => document
             .Descendants()
@@ -484,6 +585,9 @@ internal static class InfrastructureGovernance {
         new("Microsoft.Azure.Cosmos", "Cosmos DB", "Microsoft.Azure.Cosmos"),
         new("Azure.Storage", "Azure Storage", "Azure.Storage"),
         new("Azure.Messaging.ServiceBus", "Azure Service Bus", "Azure.Messaging.ServiceBus"),
+        new("Azure.Core", "Azure Core", "Azure.Core"),
+        new("Azure.Identity", "Azure Identity", "Azure.Identity"),
+        new("Microsoft.Azure.WebJobs", "Azure WebJobs", "Microsoft.Azure.WebJobs"),
         new("Amazon.S3", "AWS provider SDK", "Amazon.S3"),
         new("Google.Cloud", "GCP provider SDK", "Google.Cloud"),
     ];

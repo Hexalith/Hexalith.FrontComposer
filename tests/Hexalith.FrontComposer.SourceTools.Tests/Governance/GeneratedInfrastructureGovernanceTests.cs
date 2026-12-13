@@ -128,6 +128,50 @@ public sealed class GeneratedInfrastructureGovernanceTests
         FindForbiddenNamespaces(model, TestContext.Current.CancellationToken).ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("using Azure.Core;", "Azure.Core")]
+    [InlineData("global using Azure.Core.Pipeline;", "Azure.Core")]
+    [InlineData("class Sample { global::Azure.Core.TokenCredential? Credential; }", "Azure.Core")]
+    [InlineData("using Azure.Identity;", "Azure.Identity")]
+    [InlineData("global using Azure.Identity.Broker;", "Azure.Identity")]
+    [InlineData("class Sample { global::Azure.Identity.DefaultAzureCredential? Credential; }", "Azure.Identity")]
+    [InlineData("using Microsoft.Azure.WebJobs;", "Microsoft.Azure.WebJobs")]
+    [InlineData("global using Microsoft.Azure.WebJobs.Extensions.Storage;", "Microsoft.Azure.WebJobs")]
+    [InlineData("class Sample { global::Microsoft.Azure.WebJobs.FunctionNameAttribute? Attr; }", "Microsoft.Azure.WebJobs")]
+    public void GeneratedNamespaceScanDetectsAzureCoreIdentityAndWebJobs(string source, string expectedNamespace)
+    {
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        SemanticModel model = compilation.GetSemanticModel(compilation.SyntaxTrees.Single());
+        FindForbiddenNamespaces(model, TestContext.Current.CancellationToken).ShouldHaveSingleItem().ShouldBe(expectedNamespace);
+    }
+
+    [Fact]
+    public void GeneratedNamespaceScanIgnoresAzureCommentsXmlDocsAndSimilarNames()
+    {
+        const string source = """
+            using Azure.CoreTools;
+            using Azure.IdentityStub;
+            using Microsoft.Azure.WebJobsStub;
+            using Acme.Azure.Core;
+            // using Azure.Core;
+            // global using Azure.Identity;
+            /* using Microsoft.Azure.WebJobs; */
+            /// <summary>
+            /// Mentions Azure.Core, Azure.Identity, and Microsoft.Azure.WebJobs in XML docs only.
+            /// </summary>
+            class Sample
+            {
+                string CoreNote => "global::Azure.Core.TokenCredential";
+                string IdentityNote => "global::Azure.Identity.DefaultAzureCredential";
+                string WebJobsNote => "global::Microsoft.Azure.WebJobs.FunctionNameAttribute";
+            }
+            """;
+
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source);
+        SemanticModel model = compilation.GetSemanticModel(compilation.SyntaxTrees.Single());
+        FindForbiddenNamespaces(model, TestContext.Current.CancellationToken).ShouldBeEmpty();
+    }
+
     private static HashSet<string> FindForbiddenNamespaces(SemanticModel model, CancellationToken cancellationToken)
     {
         HashSet<string> violations = new(StringComparer.Ordinal);
