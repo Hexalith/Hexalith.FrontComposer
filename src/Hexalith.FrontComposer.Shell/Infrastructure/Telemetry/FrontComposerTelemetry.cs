@@ -24,6 +24,8 @@ internal static class FrontComposerTelemetry {
     // span owns the actual lane refresh work.
     public const string ProjectionNudgeReceivedOperation = "frontcomposer.projection.nudge_received";
     public const string ProjectionFallbackPollOperation = "frontcomposer.projection.fallback_poll";
+    /// <summary>Operation name for a per-lane child activity emitted during a fallback polling sweep.</summary>
+    public const string ProjectionFallbackPollLaneOperation = "frontcomposer.projection.fallback_poll.lane";
     public const string ProjectionConnectionTransitionOperation = "frontcomposer.projection.connection_transition";
     public const string ProjectionRejoinOperation = "frontcomposer.projection.rejoin";
     public const string LifecycleTransitionOperation = "frontcomposer.lifecycle.transition";
@@ -44,6 +46,8 @@ internal static class FrontComposerTelemetry {
     public const string LifecycleStateTag = "frontcomposer.lifecycle.state";
     public const string IdempotencyResolvedTag = "frontcomposer.idempotency_resolved";
     public const string SuppressedCountTag = "frontcomposer.log.suppressed_count";
+    /// <summary>Low-cardinality sentinel used when an aggregate fallback poll sweep covers multiple distinct projection types.</summary>
+    public const string MultipleProjectionTypesMarker = "multiple";
 
     public static Activity? StartCommandDispatch(string commandType, string messageId, string tenantMarker)
         => Start(
@@ -80,8 +84,21 @@ internal static class FrontComposerTelemetry {
             (TenantMarkerTag, tenantMarker),
             (TransportTag, "signalr"));
 
+    /// <summary>Starts the aggregate fallback polling sweep activity.</summary>
     public static Activity? StartProjectionFallbackPoll()
-        => Start(ProjectionFallbackPollOperation, ActivityKind.Internal);
+        => Start(
+            ProjectionFallbackPollOperation,
+            ActivityKind.Internal,
+            (TransportTag, "polling"));
+
+    /// <summary>Starts a per-lane fallback polling child activity tagged with its sanitized projection type.</summary>
+    public static Activity? StartProjectionFallbackPollLane(string projectionType, string tenantMarker)
+        => Start(
+            ProjectionFallbackPollLaneOperation,
+            ActivityKind.Internal,
+            (ProjectionTypeTag, SafeTypeName(projectionType)),
+            (TenantMarkerTag, tenantMarker),
+            (TransportTag, "polling"));
 
     public static Activity? StartProjectionConnectionTransition(string status, string? failureCategory, int attempt, int suppressedCount)
         => Start(
@@ -152,6 +169,10 @@ internal static class FrontComposerTelemetry {
 
     public static void SetCorrelation(Activity? activity, string? correlationId)
         => SetTag(activity, CorrelationIdTag, SafeIdentifier(correlationId));
+
+    /// <summary>Sets the sanitized projection type tag on an active telemetry span.</summary>
+    public static void SetProjectionType(Activity? activity, string? projectionType)
+        => SetTag(activity, ProjectionTypeTag, SafeTypeName(projectionType));
 
     public static string TenantMarker(string? tenant)
         => string.IsNullOrWhiteSpace(tenant) ? "absent" : "present";

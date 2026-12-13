@@ -2036,8 +2036,9 @@ archived: 2026-12-03
 origin: migrated from legacy ledger ("Deferred from: code review of 5-6-build-time-infrastructure-enforcement-and-observability — Pass-1 follow-up (2026-04-27 bmad-code-review)"), 2026-08-27
 location: ProjectionFallbackRefreshScheduler.cs:122-148
 reason: **F54 — `ProjectionFallbackRefreshScheduler.TriggerFallbackOnceAsync` activity has no `ProjectionType` tag** [`ProjectionFallbackRefreshScheduler.cs:122-148`] — Aggregate fallback span only; per-lane child spans not yet emitted by `RefreshLaneAsync(...)`. Defer to richer per-lane observability when operator demand surfaces. Reconciliation: Row: DW-0246; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionFallbackRefreshScheduler.cs:122-148.
-status: open
+status: done 2026-12-13
 decision: 2026-11-25 Skipped. A fallback poll covers multiple projections. Per-lane telemetry awaits the recorded operator demand.
+resolution: Emitted per-lane `frontcomposer.projection.fallback_poll.lane` child spans tagged with sanitized `frontcomposer.projection.type`, `frontcomposer.tenant` marker, `frontcomposer.transport=polling`, and per-lane outcome in `ProjectionFallbackRefreshScheduler.TriggerFallbackOnceAsync`, and tagged the outer `frontcomposer.projection.fallback_poll` span with the single polled projection type (or `"multiple"` across distinct types, omitted when 0 lanes are attempted). Verified by Release build (`0` warnings/errors), focused scheduler/telemetry tests (`128/128`), full `Hexalith.FrontComposer.Shell.Tests` Release suite (`4806/4806`), and unchanged CA1707 inventory seal (`3707`/`90`); plan in `_bmad-output/initiative-frontcomposer/plan-dw-977-fallback-poll-projection-type-tag.md`.
 
 ### DW-978: Archived
 

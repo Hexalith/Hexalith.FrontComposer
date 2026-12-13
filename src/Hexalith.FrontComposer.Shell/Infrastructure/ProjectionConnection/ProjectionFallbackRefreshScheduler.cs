@@ -170,10 +170,12 @@ public sealed class ProjectionFallbackRefreshScheduler : IProjectionFallbackRefr
     }
 
     /// <inheritdoc />
-    public async Task<int> TriggerFallbackOnceAsync(CancellationToken cancellationToken = default) {
+    public async Task<int> TriggerFallbackOnceAsync(CancellationToken cancellationToken = default)
+    {
         using Activity? activity = FrontComposerTelemetry.StartProjectionFallbackPoll();
         FcShellOptions current = _options.CurrentValue;
-        if (current.ProjectionFallbackPollingIntervalSeconds <= 0 || !_connectionState.Current.IsDisconnected) {
+        if (current.ProjectionFallbackPollingIntervalSeconds <= 0 || !_connectionState.Current.IsDisconnected)
+        {
             FrontComposerTelemetry.SetOutcome(activity, "skipped");
             return 0;
         }
@@ -185,35 +187,126 @@ public sealed class ProjectionFallbackRefreshScheduler : IProjectionFallbackRefr
         // `outcome=stale_after_reconnect` when an in-progress sweep stopped due to
         // reconnection rather than hitting the budget cap.
         bool reconnectedDuringLoop = false;
-        foreach (LaneEntry entry in RotateLanes(_lanes.Values, ref _fallbackSweepCursor, budget)) {
-            if (attempted >= budget) {
-                break;
+        string? polledProjectionType = null;
+        bool hasMultipleProjectionTypes = false;
+        try
+        {
+            foreach (LaneEntry entry in RotateLanes(_lanes.Values, ref _fallbackSweepCursor, budget))
+            {
+                if (attempted >= budget)
+                {
+                    break;
+                }
+
+                // P20 — re-check disconnected per-lane so an in-progress sweep stops promptly when
+                // the hub reconnects mid-loop. AC7 explicitly requires "stops when the hub reconnects".
+                if (!_connectionState.Current.IsDisconnected)
+                {
+                    reconnectedDuringLoop = true;
+                    break;
+                }
+
+                IReadOnlyList<ProjectionLaneRefreshResult> results;
+                using (Activity? laneActivity = FrontComposerTelemetry.StartProjectionFallbackPollLane(
+                    entry.Lane.ProjectionType,
+                    FrontComposerTelemetry.TenantMarker(entry.Lane.TenantId)))
+                {
+                    try
+                    {
+                        results = await RefreshLaneSequenceAsync(
+                            entry, budget - attempted, cancellationToken, () => _connectionState.Current.IsDisconnected, requiresDisconnected: true).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        FrontComposerTelemetry.SetOutcome(laneActivity, "canceled");
+                        throw;
+                    }
+
+                    FrontComposerTelemetry.SetOutcome(laneActivity, ClassifyFallbackLaneOutcome(results));
+                }
+
+                if (results.Count > 0)
+                {
+                    TrackPolledProjectionType(entry.Lane.ProjectionType, ref polledProjectionType, ref hasMultipleProjectionTypes);
+                }
+
+                attempted += results.Count;
+                if (results.Any(static result => result is ProjectionLaneRefreshResult.Changed or ProjectionLaneRefreshResult.NotModified))
+                {
+                    refreshed++;
+                }
+
+                if (!_connectionState.Current.IsDisconnected)
+                {
+                    reconnectedDuringLoop = true;
+                    break;
+                }
             }
 
-            // P20 — re-check disconnected per-lane so an in-progress sweep stops promptly when
-            // the hub reconnects mid-loop. AC7 explicitly requires "stops when the hub reconnects".
-            if (!_connectionState.Current.IsDisconnected) {
-                reconnectedDuringLoop = true;
-                break;
+            string finalOutcome = reconnectedDuringLoop
+                ? "stale_after_reconnect"
+                : refreshed > 0 ? "refreshed" : "empty";
+            FrontComposerTelemetry.SetOutcome(activity, finalOutcome);
+            return refreshed;
+        }
+        catch (OperationCanceledException)
+        {
+            FrontComposerTelemetry.SetOutcome(activity, "canceled");
+            throw;
+        }
+        finally
+        {
+            if (hasMultipleProjectionTypes)
+            {
+                FrontComposerTelemetry.SetProjectionType(activity, FrontComposerTelemetry.MultipleProjectionTypesMarker);
             }
-
-            IReadOnlyList<ProjectionLaneRefreshResult> results = await RefreshLaneSequenceAsync(
-                entry, budget - attempted, cancellationToken, () => _connectionState.Current.IsDisconnected, requiresDisconnected: true).ConfigureAwait(false);
-            attempted += results.Count;
-            if (results.Any(static result => result is ProjectionLaneRefreshResult.Changed or ProjectionLaneRefreshResult.NotModified)) {
-                refreshed++;
-            }
-            if (!_connectionState.Current.IsDisconnected) {
-                reconnectedDuringLoop = true;
-                break;
+            else if (polledProjectionType is not null)
+            {
+                FrontComposerTelemetry.SetProjectionType(activity, polledProjectionType);
             }
         }
+    }
 
-        string finalOutcome = reconnectedDuringLoop
-            ? "stale_after_reconnect"
-            : refreshed > 0 ? "refreshed" : "empty";
-        FrontComposerTelemetry.SetOutcome(activity, finalOutcome);
-        return refreshed;
+    private static string ClassifyFallbackLaneOutcome(IReadOnlyList<ProjectionLaneRefreshResult> results)
+    {
+        if (results.Count == 0)
+        {
+            return "skipped";
+        }
+
+        if (results.Any(static result => result is ProjectionLaneRefreshResult.Changed or ProjectionLaneRefreshResult.NotModified))
+        {
+            return "refreshed";
+        }
+
+        return results[^1] switch
+        {
+            ProjectionLaneRefreshResult.Failed => "failed",
+            ProjectionLaneRefreshResult.StaleRead => "stale",
+            ProjectionLaneRefreshResult.ReadSkipped => "skipped",
+            _ => "empty",
+        };
+    }
+
+    private static void TrackPolledProjectionType(
+        string projectionType,
+        ref string? polledProjectionType,
+        ref bool hasMultipleProjectionTypes)
+    {
+        string? sanitized = FrontComposerTelemetry.SafeTypeName(projectionType);
+        if (sanitized is null)
+        {
+            return;
+        }
+
+        if (polledProjectionType is null)
+        {
+            polledProjectionType = sanitized;
+        }
+        else if (!string.Equals(polledProjectionType, sanitized, StringComparison.Ordinal))
+        {
+            hasMultipleProjectionTypes = true;
+        }
     }
 
     /// <inheritdoc />

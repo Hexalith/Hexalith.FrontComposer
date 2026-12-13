@@ -2901,6 +2901,359 @@ public sealed class ProjectionFallbackRefreshSchedulerTests {
             action.ViewKey == view && action.Items != null && action.Items.Contains("slow-fresh")));
     }
 
+    [Fact]
+    public async Task FallbackPollSingleLaneTagsSweepAndChildSpanWithProjectionType()
+    {
+        const string tenantSecret = "tenant-secret-single";
+        const string viewKey = tenantSecret + ":OrdersProjection:0";
+        TestConnectionState state = new(new ProjectionConnectionSnapshot(
+            ProjectionConnectionStatus.Disconnected, DateTimeOffset.UtcNow, 1, "Closed"));
+        ProjectionFallbackRefreshScheduler scheduler = new(
+            state,
+            Substitute.For<IProjectionPageLoader>(),
+            Microsoft.Extensions.Options.Options.Create(new FcShellOptions
+            {
+                ProjectionFallbackPollingIntervalSeconds = 15,
+                MaxProjectionFallbackPollingLanes = 4,
+            }).ToMonitor(),
+            NullLogger<ProjectionFallbackRefreshScheduler>.Instance);
+        using IDisposable registration = scheduler.RegisterLane(DefaultLane(viewKey) with
+        {
+            TenantId = tenantSecret,
+            RefreshAsync = _ => ValueTask.FromResult(ProjectionFallbackLaneRefreshOutcome.Changed),
+        });
+
+        using var parent = new Activity(nameof(FallbackPollSingleLaneTagsSweepAndChildSpanWithProjectionType))
+            .SetIdFormat(ActivityIdFormat.W3C)
+            .Start();
+        using var capture = ActivityCapture.Start();
+
+        int refreshed = await scheduler.TriggerFallbackOnceAsync(TestContext.Current.CancellationToken);
+
+        refreshed.ShouldBe(1);
+        Activity sweepActivity = TelemetryRedactionAssertions.AssertActivity(
+            capture,
+            parent.TraceId,
+            FrontComposerTelemetry.ProjectionFallbackPollOperation,
+            tenantSecret,
+            viewKey);
+        sweepActivity.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag).ShouldBe("OrdersProjection");
+        sweepActivity.GetTagItem(FrontComposerTelemetry.TransportTag).ShouldBe("polling");
+        sweepActivity.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe("refreshed");
+
+        Activity laneActivity = TelemetryRedactionAssertions.AssertActivity(
+            capture,
+            parent.TraceId,
+            FrontComposerTelemetry.ProjectionFallbackPollLaneOperation,
+            tenantSecret,
+            viewKey);
+        laneActivity.ParentSpanId.ShouldBe(sweepActivity.SpanId);
+        laneActivity.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag).ShouldBe("OrdersProjection");
+        laneActivity.GetTagItem(FrontComposerTelemetry.TenantMarkerTag).ShouldBe("present");
+        laneActivity.GetTagItem(FrontComposerTelemetry.TransportTag).ShouldBe("polling");
+        laneActivity.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe("refreshed");
+    }
+
+    [Fact]
+    public async Task FallbackPollMultipleViewsOfSameProjectionTypeDeduplicatesOuterTag()
+    {
+        const string tenantA = "tenant-secret-a";
+        const string tenantB = "tenant-secret-b";
+        TestConnectionState state = new(new ProjectionConnectionSnapshot(
+            ProjectionConnectionStatus.Disconnected, DateTimeOffset.UtcNow, 1, "Closed"));
+        ProjectionFallbackRefreshScheduler scheduler = new(
+            state,
+            Substitute.For<IProjectionPageLoader>(),
+            Microsoft.Extensions.Options.Options.Create(new FcShellOptions
+            {
+                ProjectionFallbackPollingIntervalSeconds = 15,
+                MaxProjectionFallbackPollingLanes = 4,
+            }).ToMonitor(),
+            NullLogger<ProjectionFallbackRefreshScheduler>.Instance);
+        using IDisposable laneA = scheduler.RegisterLane(DefaultLane(tenantA + ":OrdersProjection:0") with
+        {
+            TenantId = tenantA,
+            RefreshAsync = _ => ValueTask.FromResult(ProjectionFallbackLaneRefreshOutcome.Changed),
+        });
+        using IDisposable laneB = scheduler.RegisterLane(DefaultLane(tenantB + ":OrdersProjection:1") with
+        {
+            TenantId = tenantB,
+            RefreshAsync = _ => ValueTask.FromResult(ProjectionFallbackLaneRefreshOutcome.NotModified),
+        });
+
+        using var parent = new Activity(nameof(FallbackPollMultipleViewsOfSameProjectionTypeDeduplicatesOuterTag))
+            .SetIdFormat(ActivityIdFormat.W3C)
+            .Start();
+        using var capture = ActivityCapture.Start();
+
+        int refreshed = await scheduler.TriggerFallbackOnceAsync(TestContext.Current.CancellationToken);
+
+        refreshed.ShouldBe(2);
+        Activity sweepActivity = TelemetryRedactionAssertions.AssertActivity(
+            capture,
+            parent.TraceId,
+            FrontComposerTelemetry.ProjectionFallbackPollOperation,
+            tenantA,
+            tenantB);
+        sweepActivity.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag).ShouldBe("OrdersProjection");
+        sweepActivity.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe("refreshed");
+
+        Activity[] laneActivities = [.. capture.AllOf(FrontComposerTelemetry.ProjectionFallbackPollLaneOperation)
+            .Where(activity => activity.TraceId == parent.TraceId)];
+        laneActivities.Length.ShouldBe(2);
+        foreach (Activity laneActivity in laneActivities)
+        {
+            laneActivity.ParentSpanId.ShouldBe(sweepActivity.SpanId);
+            laneActivity.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag).ShouldBe("OrdersProjection");
+            laneActivity.GetTagItem(FrontComposerTelemetry.TenantMarkerTag).ShouldBe("present");
+            laneActivity.GetTagItem(FrontComposerTelemetry.TransportTag).ShouldBe("polling");
+            laneActivity.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe("refreshed");
+            laneActivity.Tags.Select(static tag => tag.Value).ShouldNotContain(tenantA);
+            laneActivity.Tags.Select(static tag => tag.Value).ShouldNotContain(tenantB);
+        }
+    }
+
+    [Fact]
+    public async Task FallbackPollMultipleDistinctProjectionTypesUsesMultipleMarkerAndPerLaneTags()
+    {
+        const string tenantSecret = "tenant-secret-multi";
+        const string ordersViewKey = tenantSecret + ":OrdersProjection:0";
+        const string invoicesViewKey = "global:InvoicesProjection:0";
+        TestConnectionState state = new(new ProjectionConnectionSnapshot(
+            ProjectionConnectionStatus.Disconnected, DateTimeOffset.UtcNow, 1, "Closed"));
+        ProjectionFallbackRefreshScheduler scheduler = new(
+            state,
+            Substitute.For<IProjectionPageLoader>(),
+            Microsoft.Extensions.Options.Options.Create(new FcShellOptions
+            {
+                ProjectionFallbackPollingIntervalSeconds = 15,
+                MaxProjectionFallbackPollingLanes = 4,
+            }).ToMonitor(),
+            NullLogger<ProjectionFallbackRefreshScheduler>.Instance);
+        using IDisposable ordersLane = scheduler.RegisterLane(DefaultLane(ordersViewKey) with
+        {
+            ProjectionType = "OrdersProjection",
+            TenantId = tenantSecret,
+            RefreshAsync = _ => ValueTask.FromResult(ProjectionFallbackLaneRefreshOutcome.Changed),
+        });
+        using IDisposable invoicesLane = scheduler.RegisterLane(DefaultLane(invoicesViewKey) with
+        {
+            ProjectionType = "InvoicesProjection",
+            TenantId = null,
+            RefreshAsync = _ => ValueTask.FromResult(ProjectionFallbackLaneRefreshOutcome.NotModified),
+        });
+
+        for (int sweepIndex = 0; sweepIndex < 2; sweepIndex++)
+        {
+            using var parent = new Activity($"{nameof(FallbackPollMultipleDistinctProjectionTypesUsesMultipleMarkerAndPerLaneTags)}-{sweepIndex}")
+                .SetIdFormat(ActivityIdFormat.W3C)
+                .Start();
+            using var capture = ActivityCapture.Start();
+
+            int refreshed = await scheduler.TriggerFallbackOnceAsync(TestContext.Current.CancellationToken);
+
+            refreshed.ShouldBe(2);
+            Activity sweepActivity = TelemetryRedactionAssertions.AssertActivity(
+                capture,
+                parent.TraceId,
+                FrontComposerTelemetry.ProjectionFallbackPollOperation,
+                tenantSecret,
+                ordersViewKey,
+                invoicesViewKey);
+            sweepActivity.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag)
+                .ShouldBe(FrontComposerTelemetry.MultipleProjectionTypesMarker);
+            sweepActivity.GetTagItem(FrontComposerTelemetry.TransportTag).ShouldBe("polling");
+            sweepActivity.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe("refreshed");
+
+            Activity[] laneActivities = [.. capture.AllOf(FrontComposerTelemetry.ProjectionFallbackPollLaneOperation)
+                .Where(activity => activity.TraceId == parent.TraceId)];
+            laneActivities.Length.ShouldBe(2);
+            laneActivities.Select(static activity => activity.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag) as string)
+                .Order(StringComparer.Ordinal)
+                .ShouldBe(["InvoicesProjection", "OrdersProjection"]);
+
+            foreach (Activity laneActivity in laneActivities)
+            {
+                laneActivity.ParentSpanId.ShouldBe(sweepActivity.SpanId);
+                laneActivity.GetTagItem(FrontComposerTelemetry.TransportTag).ShouldBe("polling");
+                laneActivity.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe("refreshed");
+                laneActivity.Tags.Select(static tag => tag.Value).ShouldNotContain(tenantSecret);
+                laneActivity.Tags.Select(static tag => tag.Value).ShouldNotContain(ordersViewKey);
+                laneActivity.Tags.Select(static tag => tag.Value).ShouldNotContain(invoicesViewKey);
+            }
+
+            Activity ordersChild = laneActivities.Single(static activity =>
+                string.Equals(activity.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag) as string, "OrdersProjection", StringComparison.Ordinal));
+            ordersChild.GetTagItem(FrontComposerTelemetry.TenantMarkerTag).ShouldBe("present");
+
+            Activity invoicesChild = laneActivities.Single(static activity =>
+                string.Equals(activity.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag) as string, "InvoicesProjection", StringComparison.Ordinal));
+            invoicesChild.GetTagItem(FrontComposerTelemetry.TenantMarkerTag).ShouldBe("absent");
+        }
+    }
+
+    [Theory]
+    [InlineData("connected", ProjectionConnectionStatus.Connected, 15, 4, true, "skipped")]
+    [InlineData("disabled", ProjectionConnectionStatus.Disconnected, 0, 4, true, "skipped")]
+    [InlineData("no_lanes", ProjectionConnectionStatus.Disconnected, 15, 4, false, "empty")]
+    [InlineData("zero_budget", ProjectionConnectionStatus.Disconnected, 15, 0, true, "empty")]
+    public async Task FallbackPollSkippedAndEmptySweepsOmitProjectionTypeTag(
+        string scenario,
+        ProjectionConnectionStatus status,
+        int intervalSeconds,
+        int maxLanes,
+        bool registerLane,
+        string expectedOutcome)
+    {
+        TestConnectionState state = new(new ProjectionConnectionSnapshot(
+            status, DateTimeOffset.UtcNow, status == ProjectionConnectionStatus.Disconnected ? 1 : 0, null));
+        ProjectionFallbackRefreshScheduler scheduler = new(
+            state,
+            Substitute.For<IProjectionPageLoader>(),
+            Microsoft.Extensions.Options.Options.Create(new FcShellOptions
+            {
+                ProjectionFallbackPollingIntervalSeconds = intervalSeconds,
+                MaxProjectionFallbackPollingLanes = maxLanes,
+            }).ToMonitor(),
+            NullLogger<ProjectionFallbackRefreshScheduler>.Instance);
+        using IDisposable? registration = registerLane
+            ? scheduler.RegisterLane(DefaultLane("acme:OrdersProjection:" + scenario) with
+            {
+                RefreshAsync = _ => ValueTask.FromResult(ProjectionFallbackLaneRefreshOutcome.Changed),
+            })
+            : null;
+
+        using var parent = new Activity($"{nameof(FallbackPollSkippedAndEmptySweepsOmitProjectionTypeTag)}-{scenario}")
+            .SetIdFormat(ActivityIdFormat.W3C)
+            .Start();
+        using var capture = ActivityCapture.Start();
+
+        int refreshed = await scheduler.TriggerFallbackOnceAsync(TestContext.Current.CancellationToken);
+
+        refreshed.ShouldBe(0);
+        Activity sweepActivity = TelemetryRedactionAssertions.AssertActivity(
+            capture,
+            parent.TraceId,
+            FrontComposerTelemetry.ProjectionFallbackPollOperation,
+            "acme");
+        sweepActivity.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe(expectedOutcome);
+        sweepActivity.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag).ShouldBeNull();
+        capture.AllOf(FrontComposerTelemetry.ProjectionFallbackPollLaneOperation)
+            .Where(activity => activity.TraceId == parent.TraceId)
+            .ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task FallbackPollMidLoopReconnectTagsOnlyPolledProjectionType()
+    {
+        TestConnectionState state = new(new ProjectionConnectionSnapshot(
+            ProjectionConnectionStatus.Disconnected, DateTimeOffset.UtcNow, 1, "Closed"));
+        ProjectionFallbackRefreshScheduler scheduler = new(
+            state,
+            Substitute.For<IProjectionPageLoader>(),
+            Microsoft.Extensions.Options.Options.Create(new FcShellOptions
+            {
+                ProjectionFallbackPollingIntervalSeconds = 15,
+                MaxProjectionFallbackPollingLanes = 4,
+            }).ToMonitor(),
+            NullLogger<ProjectionFallbackRefreshScheduler>.Instance);
+        using IDisposable alphaLane = scheduler.RegisterLane(DefaultLane("a:AlphaProjection") with
+        {
+            ProjectionType = "AlphaProjection",
+            RefreshAsync = _ =>
+            {
+                state.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Connected, null, 0));
+                return ValueTask.FromResult(ProjectionFallbackLaneRefreshOutcome.Changed);
+            },
+        });
+        using IDisposable betaLane = scheduler.RegisterLane(DefaultLane("b:BetaProjection") with
+        {
+            ProjectionType = "BetaProjection",
+            RefreshAsync = _ => ValueTask.FromResult(ProjectionFallbackLaneRefreshOutcome.Changed),
+        });
+
+        using var parent = new Activity(nameof(FallbackPollMidLoopReconnectTagsOnlyPolledProjectionType))
+            .SetIdFormat(ActivityIdFormat.W3C)
+            .Start();
+        using var capture = ActivityCapture.Start();
+
+        int refreshed = await scheduler.TriggerFallbackOnceAsync(TestContext.Current.CancellationToken);
+
+        refreshed.ShouldBe(1);
+        Activity sweepActivity = TelemetryRedactionAssertions.AssertActivity(
+            capture,
+            parent.TraceId,
+            FrontComposerTelemetry.ProjectionFallbackPollOperation,
+            "acme");
+        sweepActivity.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe("stale_after_reconnect");
+        sweepActivity.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag).ShouldBe("AlphaProjection");
+
+        Activity laneActivity = TelemetryRedactionAssertions.AssertActivity(
+            capture,
+            parent.TraceId,
+            FrontComposerTelemetry.ProjectionFallbackPollLaneOperation,
+            "acme");
+        laneActivity.ParentSpanId.ShouldBe(sweepActivity.SpanId);
+        laneActivity.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag).ShouldBe("AlphaProjection");
+        laneActivity.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe("refreshed");
+    }
+
+    [Fact]
+    public async Task FallbackPollInFlightLaneSkipsOuterProjectionTypeTagAndMarksLaneSkipped()
+    {
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<ProjectionFallbackLaneRefreshOutcome> gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TestConnectionState state = new(new ProjectionConnectionSnapshot(
+            ProjectionConnectionStatus.Disconnected, DateTimeOffset.UtcNow, 1, "Closed"));
+        ProjectionFallbackRefreshScheduler scheduler = new(
+            state,
+            Substitute.For<IProjectionPageLoader>(),
+            Microsoft.Extensions.Options.Options.Create(new FcShellOptions
+            {
+                ProjectionFallbackPollingIntervalSeconds = 15,
+                MaxProjectionFallbackPollingLanes = 4,
+            }).ToMonitor(),
+            NullLogger<ProjectionFallbackRefreshScheduler>.Instance);
+        using IDisposable lane = scheduler.RegisterLane(DefaultLane("acme:OrdersProjection:0") with
+        {
+            RefreshAsync = async _ =>
+            {
+                started.TrySetResult();
+                return await gate.Task.ConfigureAwait(false);
+            },
+        });
+
+        Task<int> firstSweep = scheduler.TriggerFallbackOnceAsync(TestContext.Current.CancellationToken);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        using var secondParent = new Activity(nameof(FallbackPollInFlightLaneSkipsOuterProjectionTypeTagAndMarksLaneSkipped))
+            .SetIdFormat(ActivityIdFormat.W3C)
+            .Start();
+        using var capture = ActivityCapture.Start();
+
+        int secondRefreshed = await scheduler.TriggerFallbackOnceAsync(TestContext.Current.CancellationToken);
+        gate.TrySetResult(ProjectionFallbackLaneRefreshOutcome.Changed);
+        (await firstSweep.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).ShouldBe(1);
+
+        secondRefreshed.ShouldBe(0);
+        Activity sweepActivity = TelemetryRedactionAssertions.AssertActivity(
+            capture,
+            secondParent.TraceId,
+            FrontComposerTelemetry.ProjectionFallbackPollOperation,
+            "acme");
+        sweepActivity.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe("empty");
+        sweepActivity.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag).ShouldBeNull();
+
+        Activity laneActivity = TelemetryRedactionAssertions.AssertActivity(
+            capture,
+            secondParent.TraceId,
+            FrontComposerTelemetry.ProjectionFallbackPollLaneOperation,
+            "acme");
+        laneActivity.ParentSpanId.ShouldBe(sweepActivity.SpanId);
+        laneActivity.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag).ShouldBe("OrdersProjection");
+        laneActivity.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe("skipped");
+    }
+
     private static ProjectionFallbackRefreshScheduler CreateScheduler(
         IProjectionPageLoader loader,
         IDispatcher dispatcher,

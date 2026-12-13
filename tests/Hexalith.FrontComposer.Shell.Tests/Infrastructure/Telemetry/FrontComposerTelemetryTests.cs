@@ -131,6 +131,56 @@ public sealed class FrontComposerTelemetryTests {
         FrontComposerTelemetry.SafeIdentifier("  id+~\r\n-end  ").ShouldBe("id____-end");
     }
 
+    [Fact]
+    public void ProjectionFallbackPollHelpersSanitizeAndTolerateDegenerateInputs()
+    {
+        using ActivitySource isolatedSource = new("Hexalith.FrontComposer.Tests.NoListenerFallback");
+        Activity? noListener = isolatedSource.StartActivity("noop");
+        noListener.ShouldBeNull();
+        Should.NotThrow(() => FrontComposerTelemetry.SetProjectionType(noListener, "OrdersProjection"));
+
+        using var parent = new Activity(nameof(ProjectionFallbackPollHelpersSanitizeAndTolerateDegenerateInputs))
+            .SetIdFormat(ActivityIdFormat.W3C)
+            .Start();
+        using var capture = ActivityCapture.Start();
+
+        using (Activity? sweep = FrontComposerTelemetry.StartProjectionFallbackPoll())
+        {
+            sweep.ShouldNotBeNull();
+            FrontComposerTelemetry.SetProjectionType(sweep, null);
+            FrontComposerTelemetry.SetProjectionType(sweep, "   ");
+            sweep.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag).ShouldBeNull();
+
+            using (Activity? lane = FrontComposerTelemetry.StartProjectionFallbackPollLane(
+                "Orders\r\nProjection+Nested",
+                FrontComposerTelemetry.TenantMarker("tenant-secret")))
+            {
+                lane.ShouldNotBeNull();
+                FrontComposerTelemetry.SetOutcome(lane, "refreshed");
+            }
+
+            FrontComposerTelemetry.SetProjectionType(sweep, "Orders\r\nProjection+Nested");
+            FrontComposerTelemetry.SetOutcome(sweep, "refreshed");
+        }
+
+        Activity recordedSweep = capture.Single(
+            FrontComposerTelemetry.ProjectionFallbackPollOperation,
+            activity => activity.TraceId == parent.TraceId);
+        recordedSweep.GetTagItem(FrontComposerTelemetry.TransportTag).ShouldBe("polling");
+        recordedSweep.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag).ShouldBe("Orders__Projection+Nested");
+        recordedSweep.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe("refreshed");
+
+        Activity recordedLane = capture.Single(
+            FrontComposerTelemetry.ProjectionFallbackPollLaneOperation,
+            activity => activity.TraceId == parent.TraceId);
+        recordedLane.ParentSpanId.ShouldBe(recordedSweep.SpanId);
+        recordedLane.GetTagItem(FrontComposerTelemetry.ProjectionTypeTag).ShouldBe("Orders__Projection+Nested");
+        recordedLane.GetTagItem(FrontComposerTelemetry.TenantMarkerTag).ShouldBe("present");
+        recordedLane.GetTagItem(FrontComposerTelemetry.TransportTag).ShouldBe("polling");
+        recordedLane.GetTagItem(FrontComposerTelemetry.OutcomeTag).ShouldBe("refreshed");
+        recordedLane.Tags.Select(static tag => tag.Value).ShouldNotContain("tenant-secret");
+    }
+
     private sealed class ActivityCapture : IDisposable {
         private readonly ActivityListener _listener;
         private readonly List<Activity> _activities = [];
