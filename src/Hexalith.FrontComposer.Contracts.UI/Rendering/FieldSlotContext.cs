@@ -28,7 +28,13 @@ public sealed class FieldSlotContext<TProjection, TField> {
         bool isReadOnly,
         bool isDevMode,
         RenderFragment<FieldSlotContext<TProjection, TField>>? renderDefault) {
-        ArgumentNullException.ThrowIfNull(parent);
+        // Avoid ArgumentNullException.ThrowIfNull(object?) here because TProjection is unconstrained
+        // and passing a value-type projection to an object parameter boxes on every field render.
+        if (parent is null)
+        {
+            throw new ArgumentNullException(nameof(parent));
+        }
+
         ArgumentNullException.ThrowIfNull(field);
         ArgumentNullException.ThrowIfNull(renderContext);
 
