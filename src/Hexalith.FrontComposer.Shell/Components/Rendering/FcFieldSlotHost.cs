@@ -23,6 +23,8 @@ namespace Hexalith.FrontComposer.Shell.Components.Rendering;
 /// <typeparam name="TProjection">Projection type owning the field.</typeparam>
 /// <typeparam name="TField">Selected field type.</typeparam>
 public sealed class FcFieldSlotHost<TProjection, TField> : ComponentBase {
+    private static readonly bool IsNonNullableValueField =
+        typeof(TField).IsValueType && Nullable.GetUnderlyingType(typeof(TField)) is null;
 #if DEBUG
     private readonly string _annotationInstanceKey = Guid.NewGuid().ToString("N");
 #endif
@@ -46,7 +48,38 @@ public sealed class FcFieldSlotHost<TProjection, TField> : ComponentBase {
     [Parameter, EditorRequired]
     public TProjection Parent { get; set; } = default!;
 
-    /// <summary>Gets or sets the selected field value.</summary>
+    /// <summary>
+    /// Gets or sets the selected field value.
+    /// </summary>
+    /// <remarks>
+    /// Because <typeparamref name="TField"/> is unconstrained, <c>TField?</c> represents
+    /// <see cref="Nullable{T}"/> only when <typeparamref name="TField"/> is itself a nullable
+    /// value type (for example <c>int?</c> or <c>DateTimeOffset?</c>). When
+    /// <typeparamref name="TField"/> is a non-nullable value type (for example <c>int</c>,
+    /// <c>DateTime</c>, <c>decimal</c>, or a custom <c>struct</c>), the CLR parameter type is
+    /// <typeparamref name="TField"/>.
+    /// <list type="bullet">
+    /// <item>
+    /// <description>For <see cref="Nullable{T}"/> field types, <see langword="null"/>
+    /// (<c>HasValue == false</c>) and <c>default(T)</c> (for example <c>0</c>,
+    /// <c>HasValue == true</c>) remain distinct and flow verbatim into
+    /// <see cref="FieldSlotContext{TProjection, TField}.Value"/>.</description>
+    /// </item>
+    /// <item>
+    /// <description>For non-nullable value-type fields, passing an explicit <see langword="null"/>
+    /// in <see cref="ParameterView"/> safely resets <see cref="Value"/> to
+    /// <see langword="default"/>(<typeparamref name="TField"/>) in
+    /// <see cref="SetParametersAsync(ParameterView)"/> without throwing or retaining a stale
+    /// previous value. Partial parameter updates that omit <see cref="Value"/> preserve the
+    /// existing value.</description>
+    /// </item>
+    /// <item>
+    /// <description>Slot resolution matches <c>typeof(TField)</c> exactly, so a descriptor
+    /// registered for <c>T</c> does not match a <c>Nullable&lt;T&gt;</c> host (or vice versa) and
+    /// fails soft to <see cref="RenderDefault"/> with <c>HFC1039</c>.</description>
+    /// </item>
+    /// </list>
+    /// </remarks>
     [Parameter]
     public TField? Value { get; set; }
 
@@ -82,13 +115,38 @@ public sealed class FcFieldSlotHost<TProjection, TField> : ComponentBase {
             _hasParentParameter = rawParent is TProjection;
         }
 
+        // DW-1255 — because TField is unconstrained, a non-nullable value-type TField has CLR
+        // parameter type TField (not Nullable<TField>). When a caller explicitly passes null in
+        // ParameterView for a non-nullable value-type TField, deterministically reset Value to
+        // default(TField) without retaining a stale previous value, while preserving exact
+        // null vs default(T) semantics for Nullable<T> and partial parameter updates omitting Value.
+        TField? previousValue = Value;
+        bool resetNonNullableValueToDefault = IsNonNullableValueField
+            && parameters.TryGetValue<object?>(nameof(Value), out object? rawValue)
+            && rawValue is null;
+        if (resetNonNullableValueToDefault)
+        {
+            Value = default!;
+        }
+
         try
         {
-            return base.SetParametersAsync(parameters);
+            Task result = base.SetParametersAsync(parameters);
+            if (resetNonNullableValueToDefault)
+            {
+                Value = default!;
+            }
+
+            return result;
         }
         catch
         {
             _hasParentParameter = previousHasParentParameter;
+            if (resetNonNullableValueToDefault)
+            {
+                Value = previousValue;
+            }
+
             throw;
         }
     }

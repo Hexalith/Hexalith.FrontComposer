@@ -583,6 +583,353 @@ public sealed class FcFieldSlotHostTests : BunitContext {
     }
 
     [Fact]
+    public void NullableValueTypeFieldPreservesNullDefaultAndNonDefaultValuesInCustomSlot()
+    {
+        ListLogger<FcFieldSlotHost<NullableFieldProjection, int?>> nullableLogger = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<FcFieldSlotHost<NullableFieldProjection, int?>>>(nullableLogger));
+        ProjectionSlotRegistry registry = new(
+            NullLogger<ProjectionSlotRegistry>.Instance,
+            [new ProjectionSlotDescriptorSource([
+                new ProjectionSlotDescriptor(
+                    ProjectionType: typeof(NullableFieldProjection),
+                    FieldName: nameof(NullableFieldProjection.OptionalPriority),
+                    FieldType: typeof(int?),
+                    Role: null,
+                    ComponentType: typeof(EchoNullablePrioritySlot),
+                    ContractVersion: ProjectionSlotContractVersion.Current),
+            ])]);
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(registry));
+
+        FieldDescriptor field = NewNullableField(nameof(NullableFieldProjection.OptionalPriority), "System.Nullable`1[[System.Int32]]");
+        RenderContext renderContext = NewRenderContext();
+
+        using IRenderedComponent<FcFieldSlotHost<NullableFieldProjection, int?>> initialNull =
+            Render<FcFieldSlotHost<NullableFieldProjection, int?>>(parameters => parameters
+                .Add(p => p.Parent, new NullableFieldProjection(null, null))
+                .Add(p => p.Value, null)
+                .Add(p => p.Field, field)
+                .Add(p => p.RenderContext, renderContext));
+        initialNull.Markup.ShouldContain("hasValue=False;value=null");
+
+        using IRenderedComponent<FcFieldSlotHost<NullableFieldProjection, int?>> initialZero =
+            Render<FcFieldSlotHost<NullableFieldProjection, int?>>(parameters => parameters
+                .Add(p => p.Parent, new NullableFieldProjection(0, null))
+                .Add(p => p.Value, 0)
+                .Add(p => p.Field, field)
+                .Add(p => p.RenderContext, renderContext));
+        initialZero.Markup.ShouldContain("hasValue=True;value=0");
+
+        IRenderedComponent<FcFieldSlotHost<NullableFieldProjection, int?>> cut =
+            Render<FcFieldSlotHost<NullableFieldProjection, int?>>(parameters => parameters
+                .Add(p => p.Parent, new NullableFieldProjection(42, null))
+                .Add(p => p.Value, 42)
+                .Add(p => p.Field, field)
+                .Add(p => p.RenderContext, renderContext));
+        cut.Markup.ShouldContain("hasValue=True;value=42");
+
+        cut.Render(parameters => parameters.Add(p => p.Value, null));
+        cut.Markup.ShouldContain("hasValue=False;value=null");
+
+        cut.Render(parameters => parameters.Add(p => p.Value, 0));
+        cut.Markup.ShouldContain("hasValue=True;value=0");
+
+        nullableLogger.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void NullableValueTypeFieldPreservesNullDefaultAndNonDefaultValuesInRenderDefault()
+    {
+        ListLogger<FcFieldSlotHost<NullableFieldProjection, int?>> nullableLogger = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<FcFieldSlotHost<NullableFieldProjection, int?>>>(nullableLogger));
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(EmptyRegistry()));
+
+        RenderFragment DefaultFragment(FieldSlotContext<NullableFieldProjection, int?> ctx) => builder =>
+            builder.AddContent(0, ctx.Value.HasValue ? $"hasValue=True;value={ctx.Value.Value}" : "hasValue=False;value=null");
+
+        IRenderedComponent<FcFieldSlotHost<NullableFieldProjection, int?>> cut =
+            Render<FcFieldSlotHost<NullableFieldProjection, int?>>(parameters => parameters
+                .Add(p => p.Parent, new NullableFieldProjection(42, null))
+                .Add(p => p.Value, 42)
+                .Add(p => p.Field, NewNullableField(nameof(NullableFieldProjection.OptionalPriority), "System.Nullable`1[[System.Int32]]"))
+                .Add(p => p.RenderContext, NewRenderContext())
+                .Add(p => p.RenderDefault, DefaultFragment));
+
+        cut.Markup.ShouldBe("hasValue=True;value=42");
+
+        cut.Render(parameters => parameters.Add(p => p.Value, null));
+        cut.Markup.ShouldBe("hasValue=False;value=null");
+
+        cut.Render(parameters => parameters.Add(p => p.Value, 0));
+        cut.Markup.ShouldBe("hasValue=True;value=0");
+
+        nullableLogger.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void NullableDateTimeOffsetFieldDistinguishesNullAndDefaultTimestamp()
+    {
+        ListLogger<FcFieldSlotHost<NullableFieldProjection, DateTimeOffset?>> timestampLogger = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<FcFieldSlotHost<NullableFieldProjection, DateTimeOffset?>>>(timestampLogger));
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(EmptyRegistry()));
+
+        DateTimeOffset nonDefaultTimestamp = new(2026, 12, 13, 12, 30, 0, TimeSpan.Zero);
+        RenderFragment DefaultFragment(FieldSlotContext<NullableFieldProjection, DateTimeOffset?> ctx) => builder =>
+            builder.AddContent(0, ctx.Value.HasValue ? $"hasValue=True;ticks={ctx.Value.Value.UtcTicks}" : "hasValue=False;ticks=null");
+
+        IRenderedComponent<FcFieldSlotHost<NullableFieldProjection, DateTimeOffset?>> cut =
+            Render<FcFieldSlotHost<NullableFieldProjection, DateTimeOffset?>>(parameters => parameters
+                .Add(p => p.Parent, new NullableFieldProjection(null, nonDefaultTimestamp))
+                .Add(p => p.Value, nonDefaultTimestamp)
+                .Add(p => p.Field, NewNullableField(nameof(NullableFieldProjection.OptionalTimestamp), "System.Nullable`1[[System.DateTimeOffset]]"))
+                .Add(p => p.RenderContext, NewRenderContext())
+                .Add(p => p.RenderDefault, DefaultFragment));
+
+        cut.Markup.ShouldBe($"hasValue=True;ticks={nonDefaultTimestamp.UtcTicks}");
+
+        cut.Render(parameters => parameters.Add(p => p.Value, null));
+        cut.Markup.ShouldBe("hasValue=False;ticks=null");
+
+        cut.Render(parameters => parameters.Add(p => p.Value, default(DateTimeOffset)));
+        cut.Markup.ShouldBe("hasValue=True;ticks=0");
+
+        timestampLogger.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void NonNullableValueTypeFieldWithExplicitNullInitialParameterCoercesToDefaultWithoutThrowing()
+    {
+        ProjectionSlotRegistry registry = new(
+            NullLogger<ProjectionSlotRegistry>.Instance,
+            [new ProjectionSlotDescriptorSource([
+                new ProjectionSlotDescriptor(
+                    ProjectionType: typeof(SlotProjection),
+                    FieldName: nameof(SlotProjection.Priority),
+                    FieldType: typeof(int),
+                    Role: null,
+                    ComponentType: typeof(EchoPrioritySlot),
+                    ContractVersion: ProjectionSlotContractVersion.Current),
+            ])]);
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(registry));
+
+        IRenderedComponent<BoxedValueFieldSlotHost<int>> cut = Render<BoxedValueFieldSlotHost<int>>(parameters => parameters
+            .Add(p => p.ParentValue, new SlotProjection(7, "Bob"))
+            .Add(p => p.BoxedValue, null)
+            .Add(p => p.Field, NewField(nameof(SlotProjection.Priority)))
+            .Add(p => p.RenderContext, NewRenderContext()));
+
+        cut.Markup.ShouldContain("priority=0");
+        _logger.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void NonNullableValueTypeFieldTransitionFromNonDefaultToExplicitNullResetsToDefault()
+    {
+        ProjectionSlotRegistry registry = new(
+            NullLogger<ProjectionSlotRegistry>.Instance,
+            [new ProjectionSlotDescriptorSource([
+                new ProjectionSlotDescriptor(
+                    ProjectionType: typeof(SlotProjection),
+                    FieldName: nameof(SlotProjection.Priority),
+                    FieldType: typeof(int),
+                    Role: null,
+                    ComponentType: typeof(EchoPrioritySlot),
+                    ContractVersion: ProjectionSlotContractVersion.Current),
+            ])]);
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(registry));
+
+        IRenderedComponent<BoxedValueFieldSlotHost<int>> cut = Render<BoxedValueFieldSlotHost<int>>(parameters => parameters
+            .Add(p => p.ParentValue, new SlotProjection(42, "Bob"))
+            .Add(p => p.BoxedValue, 42)
+            .Add(p => p.Field, NewField(nameof(SlotProjection.Priority)))
+            .Add(p => p.RenderContext, NewRenderContext()));
+
+        cut.Markup.ShouldContain("priority=42");
+
+        cut.Render(parameters => parameters.Add(p => p.BoxedValue, null));
+        cut.Markup.ShouldContain("priority=0");
+        cut.Markup.ShouldNotContain("priority=42");
+
+        cut.Render(parameters => parameters.Add(p => p.BoxedValue, 99));
+        cut.Markup.ShouldContain("priority=99");
+        _logger.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void NonNullableCustomStructFieldTransitionToExplicitNullResetsToDefault()
+    {
+        ListLogger<FcFieldSlotHost<SlotProjection, ValueFieldAmount>> amountLogger = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<FcFieldSlotHost<SlotProjection, ValueFieldAmount>>>(amountLogger));
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(EmptyRegistry()));
+
+        RenderFragment DefaultFragment(FieldSlotContext<SlotProjection, ValueFieldAmount> ctx) => builder =>
+            builder.AddContent(0, $"amount={ctx.Value.Units};code={ctx.Value.Currency ?? "null"}");
+
+        IRenderedComponent<BoxedValueFieldSlotHost<ValueFieldAmount>> cut = Render<BoxedValueFieldSlotHost<ValueFieldAmount>>(parameters => parameters
+            .Add(p => p.ParentValue, new SlotProjection(1, "Bob"))
+            .Add(p => p.BoxedValue, new ValueFieldAmount(25m, "USD"))
+            .Add(p => p.Field, new FieldDescriptor(Name: "Amount", TypeName: typeof(ValueFieldAmount).FullName!, IsNullable: false, DisplayName: "Amount", Order: 0))
+            .Add(p => p.RenderContext, NewRenderContext())
+            .Add(p => p.RenderDefault, DefaultFragment));
+
+        cut.Markup.ShouldBe("amount=25;code=USD");
+
+        cut.Render(parameters => parameters.Add(p => p.BoxedValue, null));
+        cut.Markup.ShouldBe("amount=0;code=null");
+        amountLogger.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void NonNullableValueTypeFieldWithDefaultZeroRendersNormally()
+    {
+        ProjectionSlotRegistry registry = new(
+            NullLogger<ProjectionSlotRegistry>.Instance,
+            [new ProjectionSlotDescriptorSource([
+                new ProjectionSlotDescriptor(
+                    ProjectionType: typeof(SlotProjection),
+                    FieldName: nameof(SlotProjection.Priority),
+                    FieldType: typeof(int),
+                    Role: null,
+                    ComponentType: typeof(EchoPrioritySlot),
+                    ContractVersion: ProjectionSlotContractVersion.Current),
+            ])]);
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(registry));
+
+        IRenderedComponent<FcFieldSlotHost<SlotProjection, int>> cut = Render<FcFieldSlotHost<SlotProjection, int>>(parameters => parameters
+            .Add(p => p.Parent, new SlotProjection(0, "Zero"))
+            .Add(p => p.Value, 0)
+            .Add(p => p.Field, NewField(nameof(SlotProjection.Priority)))
+            .Add(p => p.RenderContext, NewRenderContext()));
+
+        cut.Markup.ShouldContain("priority=0");
+        _logger.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void NonNullableValueTypeFieldPreservesExistingValueOnPartialParameterUpdate()
+    {
+        ProjectionSlotRegistry registry = new(
+            NullLogger<ProjectionSlotRegistry>.Instance,
+            [new ProjectionSlotDescriptorSource([
+                new ProjectionSlotDescriptor(
+                    ProjectionType: typeof(SlotProjection),
+                    FieldName: nameof(SlotProjection.Priority),
+                    FieldType: typeof(int),
+                    Role: null,
+                    ComponentType: typeof(EchoPrioritySlot),
+                    ContractVersion: ProjectionSlotContractVersion.Current),
+            ])]);
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(registry));
+
+        IRenderedComponent<FcFieldSlotHost<SlotProjection, int>> cut = Render<FcFieldSlotHost<SlotProjection, int>>(parameters => parameters
+            .Add(p => p.Parent, new SlotProjection(42, "Initial"))
+            .Add(p => p.Value, 42)
+            .Add(p => p.Field, NewField(nameof(SlotProjection.Priority)))
+            .Add(p => p.RenderContext, NewRenderContext()));
+
+        cut.Markup.ShouldContain("priority=42");
+
+        cut.Render(parameters => parameters.Add(p => p.Parent, new SlotProjection(99, "Updated")));
+
+        cut.Markup.ShouldContain("priority=42");
+        _logger.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void NullableFieldHostWithNonNullableSlotDescriptorLogsHfc1039AndFallsBackToRenderDefault()
+    {
+        ListLogger<FcFieldSlotHost<NullableFieldProjection, int?>> nullableLogger = new();
+        Services.Replace(ServiceDescriptor.Singleton<ILogger<FcFieldSlotHost<NullableFieldProjection, int?>>>(nullableLogger));
+        ProjectionSlotRegistry registry = new(
+            NullLogger<ProjectionSlotRegistry>.Instance,
+            [new ProjectionSlotDescriptorSource([
+                new ProjectionSlotDescriptor(
+                    ProjectionType: typeof(NullableFieldProjection),
+                    FieldName: nameof(NullableFieldProjection.OptionalPriority),
+                    FieldType: typeof(int),
+                    Role: null,
+                    ComponentType: typeof(EchoNonNullableForNullableProjectionSlot),
+                    ContractVersion: ProjectionSlotContractVersion.Current),
+            ])]);
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(registry));
+
+        RenderFragment DefaultFragment(FieldSlotContext<NullableFieldProjection, int?> ctx) => builder =>
+            builder.AddContent(0, ctx.Value.HasValue ? $"fallback={ctx.Value.Value}" : "fallback=null");
+
+        IRenderedComponent<FcFieldSlotHost<NullableFieldProjection, int?>> cut =
+            Render<FcFieldSlotHost<NullableFieldProjection, int?>>(parameters => parameters
+                .Add(p => p.Parent, new NullableFieldProjection(null, null))
+                .Add(p => p.Value, null)
+                .Add(p => p.Field, NewNullableField(nameof(NullableFieldProjection.OptionalPriority), "System.Nullable`1[[System.Int32]]"))
+                .Add(p => p.RenderContext, NewRenderContext())
+                .Add(p => p.RenderDefault, DefaultFragment));
+
+        cut.Markup.ShouldBe("fallback=null");
+        nullableLogger.Entries.ShouldContain(e => e.Level == LogLevel.Warning
+            && e.EventId.Id == 5807
+            && e.EventId.Name == "FieldSlotTypeMismatch"
+            && e.Message.Contains("HFC1039"));
+
+        cut.Render(parameters => parameters.Add(p => p.Value, 0));
+        cut.Markup.ShouldBe("fallback=0");
+    }
+
+    [Fact]
+    public void NonNullableFieldHostWithNullableSlotDescriptorLogsHfc1039AndFallsBackToRenderDefault()
+    {
+        ProjectionSlotRegistry registry = new(
+            NullLogger<ProjectionSlotRegistry>.Instance,
+            [new ProjectionSlotDescriptorSource([
+                new ProjectionSlotDescriptor(
+                    ProjectionType: typeof(SlotProjection),
+                    FieldName: nameof(SlotProjection.Priority),
+                    FieldType: typeof(int?),
+                    Role: null,
+                    ComponentType: typeof(EchoNullableForSlotProjectionSlot),
+                    ContractVersion: ProjectionSlotContractVersion.Current),
+            ])]);
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(registry));
+
+        IRenderedComponent<FcFieldSlotHost<SlotProjection, int>> cut = Render<FcFieldSlotHost<SlotProjection, int>>(parameters => parameters
+            .Add(p => p.Parent, new SlotProjection(7, "Mismatch"))
+            .Add(p => p.Value, 7)
+            .Add(p => p.Field, NewField(nameof(SlotProjection.Priority)))
+            .Add(p => p.RenderContext, NewRenderContext())
+            .Add(p => p.RenderDefault, ctx => builder => builder.AddContent(0, $"fallback={ctx.Value}")));
+
+        cut.Markup.ShouldBe("fallback=7");
+        _logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning
+            && e.EventId.Id == 5807
+            && e.EventId.Name == "FieldSlotTypeMismatch"
+            && e.Message.Contains("HFC1039"));
+    }
+
+    [Fact]
+    public async Task ExplicitNullValueRollbackPreservesPreviousValueWhenAnotherParameterFailsBinding()
+    {
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(EmptyRegistry()));
+
+        IRenderedComponent<FcFieldSlotHost<SlotProjection, int>> cut = Render<FcFieldSlotHost<SlotProjection, int>>(parameters => parameters
+            .Add(p => p.Parent, new SlotProjection(42, "Rollback"))
+            .Add(p => p.Value, 42)
+            .Add(p => p.Field, NewField(nameof(SlotProjection.Priority)))
+            .Add(p => p.RenderContext, NewRenderContext())
+            .Add(p => p.RenderDefault, ctx => builder => builder.AddContent(0, $"v={ctx.Value}")));
+
+        cut.Markup.ShouldBe("v=42");
+
+        ParameterView invalidParameters = ParameterView.FromDictionary(new Dictionary<string, object?>
+        {
+            [nameof(FcFieldSlotHost<SlotProjection, int>.Value)] = null,
+            [nameof(FcFieldSlotHost<SlotProjection, int>.Field)] = "not-a-field-descriptor",
+        });
+
+        _ = await Should.ThrowAsync<InvalidOperationException>(
+            () => cut.InvokeAsync(() => cut.Instance.SetParametersAsync(invalidParameters))).ConfigureAwait(true);
+
+        cut.Instance.Value.ShouldBe(42);
+    }
+
+    [Fact]
     public async Task Render_ThrowingSlot_IsolatesFault_DoesNotLeakItemPayloadOrException() {
         IErrorBoundaryLogger boundaryLogger = Substitute.For<IErrorBoundaryLogger>();
         Services.AddSingleton(boundaryLogger);
@@ -829,6 +1176,9 @@ public sealed class FcFieldSlotHostTests : BunitContext {
     private static FieldDescriptor NewField(string name)
         => new(Name: name, TypeName: "System.Int32", IsNullable: false, DisplayName: name, Order: 0);
 
+    private static FieldDescriptor NewNullableField(string name, string typeName)
+        => new(Name: name, TypeName: typeName, IsNullable: true, DisplayName: name, Order: 0);
+
     private static RenderContext NewRenderContext()
         => new(TenantId: "test-tenant", UserId: "test-user", Mode: FcRenderMode.Server, DensityLevel: DensityLevel.Comfortable, IsReadOnly: false);
 
@@ -850,7 +1200,74 @@ public sealed class FcFieldSlotHostTests : BunitContext {
 
     public sealed record SlotProjection(int Priority, string Name);
 
+    public sealed record NullableFieldProjection(int? OptionalPriority, DateTimeOffset? OptionalTimestamp);
+
+    public readonly record struct ValueFieldAmount(decimal Units, string? Currency);
+
     public readonly record struct StructProjection(int Priority, string Name);
+
+    public sealed class BoxedValueFieldSlotHost<TField> : ComponentBase
+    {
+        [Parameter]
+        public SlotProjection ParentValue { get; set; } = default!;
+
+        [Parameter]
+        public object? BoxedValue { get; set; }
+
+        [Parameter]
+        public FieldDescriptor Field { get; set; } = default!;
+
+        [Parameter]
+        public RenderContext RenderContext { get; set; } = default!;
+
+        [Parameter]
+        public RenderFragment<FieldSlotContext<SlotProjection, TField>>? RenderDefault { get; set; }
+
+        protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder)
+        {
+            ArgumentNullException.ThrowIfNull(builder);
+            builder.OpenComponent<FcFieldSlotHost<SlotProjection, TField>>(0);
+            builder.AddAttribute(1, nameof(FcFieldSlotHost<SlotProjection, TField>.Parent), ParentValue);
+            builder.AddAttribute(2, nameof(FcFieldSlotHost<SlotProjection, TField>.Value), BoxedValue);
+            builder.AddAttribute(3, nameof(FcFieldSlotHost<SlotProjection, TField>.Field), Field);
+            builder.AddAttribute(4, nameof(FcFieldSlotHost<SlotProjection, TField>.RenderContext), RenderContext);
+            if (RenderDefault is not null)
+            {
+                builder.AddAttribute(5, nameof(FcFieldSlotHost<SlotProjection, TField>.RenderDefault), RenderDefault);
+            }
+
+            builder.CloseComponent();
+        }
+    }
+
+    public sealed class EchoNullablePrioritySlot : ComponentBase
+    {
+        [Parameter]
+        public FieldSlotContext<NullableFieldProjection, int?> Context { get; set; } = default!;
+
+        protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder)
+        {
+            ArgumentNullException.ThrowIfNull(builder);
+            builder.OpenElement(0, "span");
+            string valueText = Context.Value.HasValue
+                ? $"hasValue=True;value={Context.Value.Value}"
+                : "hasValue=False;value=null";
+            builder.AddContent(1, valueText);
+            builder.CloseElement();
+        }
+    }
+
+    public sealed class EchoNonNullableForNullableProjectionSlot : ComponentBase
+    {
+        [Parameter]
+        public FieldSlotContext<NullableFieldProjection, int> Context { get; set; } = default!;
+    }
+
+    public sealed class EchoNullableForSlotProjectionSlot : ComponentBase
+    {
+        [Parameter]
+        public FieldSlotContext<SlotProjection, int?> Context { get; set; } = default!;
+    }
 
     public sealed class EchoStructPrioritySlot : ComponentBase
     {
