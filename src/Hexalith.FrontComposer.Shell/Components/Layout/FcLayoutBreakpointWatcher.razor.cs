@@ -18,15 +18,25 @@ namespace Hexalith.FrontComposer.Shell.Components.Layout;
 /// Module-import failure (JSException, HubException, generic Exception) is caught and logged as
 /// Warning; the framework stays usable at the <see cref="ViewportTier.Desktop"/> feature default
 /// (D6 amended 2026-04-19). <see cref="OperationCanceledException"/> on circuit disposal logs at
-/// Debug and swallows silently.
+/// Debug and swallows silently. Unknown viewport tiers emitted from JavaScript are ignored and
+/// warning-logged at most <see cref="MaxInvalidTierWarnings"/> times per component instance to
+/// prevent log spam from a misbehaving or hostile client (DW-1047).
 /// </remarks>
-public partial class FcLayoutBreakpointWatcher : ComponentBase, IAsyncDisposable {
+public partial class FcLayoutBreakpointWatcher : ComponentBase, IAsyncDisposable
+{
+    /// <summary>
+    /// Maximum number of unknown viewport tier warnings emitted per component instance before
+    /// subsequent invalid-tier warnings are suppressed to prevent log spam.
+    /// </summary>
+    internal const int MaxInvalidTierWarnings = 5;
+
     private const string ModulePath = "./_content/Hexalith.FrontComposer.Shell/js/fc-layout-breakpoints.js";
 
     private IJSObjectReference? _module;
     private IJSObjectReference? _subscription;
     private DotNetObjectReference<FcLayoutBreakpointWatcher>? _selfRef;
-    private bool _disposed;
+    private volatile bool _disposed;
+    private int _invalidTierWarningCount;
 
     /// <summary>Injected JS runtime for module import + subscription.</summary>
     [Inject] private IJSRuntime JS { get; set; } = default!;
@@ -44,17 +54,45 @@ public partial class FcLayoutBreakpointWatcher : ComponentBase, IAsyncDisposable
     /// <param name="tier">The integer tier reported by the JS module (matches <see cref="ViewportTier"/>).</param>
     /// <returns>A completed task.</returns>
     [JSInvokable]
-    public Task OnViewportTierChangedAsync(int tier) {
+    public Task OnViewportTierChangedAsync(int tier)
+    {
+        if (_disposed)
+        {
+            return Task.CompletedTask;
+        }
+
         // .NET 10 Enum.IsDefined requires the runtime value to match the enum's underlying type
         // exactly; ViewportTier is byte-backed, so cast before the check.
         if (tier < byte.MinValue || tier > byte.MaxValue
-            || !Enum.IsDefined(typeof(ViewportTier), (byte)tier)) {
-            FrontComposerWarningLog.LayoutUnknownViewportTier(Logger, tier);
+            || !Enum.IsDefined((ViewportTier)(byte)tier))
+        {
+            if (TryAcquireInvalidTierWarningSlot())
+            {
+                FrontComposerWarningLog.LayoutUnknownViewportTier(Logger, tier);
+            }
+
             return Task.CompletedTask;
         }
 
         Dispatcher.Dispatch(new ViewportTierChangedAction((ViewportTier)tier));
         return Task.CompletedTask;
+    }
+
+    private bool TryAcquireInvalidTierWarningSlot()
+    {
+        while (true)
+        {
+            int current = Volatile.Read(ref _invalidTierWarningCount);
+            if (current >= MaxInvalidTierWarnings)
+            {
+                return false;
+            }
+
+            if (Interlocked.CompareExchange(ref _invalidTierWarningCount, current + 1, current) == current)
+            {
+                return true;
+            }
+        }
     }
 
     /// <inheritdoc />
