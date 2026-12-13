@@ -413,6 +413,158 @@ public sealed class AggregateManifestIntegrityTests {
         corpusEx.Category.ShouldBe(FrontComposerMcpFailureCategory.SchemaIntegrityMismatch);
     }
 
+    [Fact]
+    public void DescriptorRegistry_UnfingerprintedManifestWithMixedNullNestedFingerprints_FailsClosed()
+    {
+        SchemaFingerprint validFp = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('a', 64));
+
+        McpManifest mixedCommandAndResource = new(
+            "frontcomposer.mcp.v1",
+            [new McpCommandDescriptor("Billing.Cmd1", "Billing.Cmd1Type", "Billing", "Cmd1", null, null, [], [], validFp)],
+            [new McpResourceDescriptor("frontcomposer://Billing/projections/R1", "R1", "Billing.R1", "Billing", "R1", null, [], Fingerprint: null)]);
+
+        McpManifest mixedCommands = CreateManifestWithCommands(("Billing.Cmd1", validFp), ("Billing.Cmd2", null));
+
+        foreach (McpManifest manifest in new[] { mixedCommandAndResource, mixedCommands })
+        {
+            FrontComposerMcpOptions options = new();
+            options.Manifests.Add(manifest);
+
+            FrontComposerMcpException ex = Should.Throw<FrontComposerMcpException>(
+                () => new FrontComposerMcpDescriptorRegistry(Options.Create(options)));
+            ex.Category.ShouldBe(
+                FrontComposerMcpFailureCategory.SchemaIntegrityMismatch,
+                "DW-1350: un-fingerprinted manifests with partial/mixed null nested fingerprints must fail closed at startup.");
+        }
+    }
+
+    [Fact]
+    public void DescriptorRegistry_UnfingerprintedManifestWithMixedNestedAlgorithms_FailsClosed()
+    {
+        SchemaFingerprint jsonFp = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('a', 64));
+        SchemaFingerprint blobFp = new(SchemaFingerprintAlgorithm.Sha256SourceToolsBlobV1, new string('b', 64));
+
+        McpManifest mixedAlgorithms = new(
+            "frontcomposer.mcp.v1",
+            [new McpCommandDescriptor("Billing.Cmd1", "Billing.Cmd1Type", "Billing", "Cmd1", null, null, [], [], jsonFp)],
+            [new McpResourceDescriptor("frontcomposer://Billing/projections/R1", "R1", "Billing.R1", "Billing", "R1", null, [], Fingerprint: blobFp)]);
+
+        FrontComposerMcpOptions options = new();
+        options.Manifests.Add(mixedAlgorithms);
+
+        FrontComposerMcpException ex = Should.Throw<FrontComposerMcpException>(
+            () => new FrontComposerMcpDescriptorRegistry(Options.Create(options)));
+        ex.Category.ShouldBe(
+            FrontComposerMcpFailureCategory.SchemaIntegrityMismatch,
+            "DW-1350: un-fingerprinted manifests mixing nested fingerprint algorithms must fail closed at startup.");
+    }
+
+    [Fact]
+    public void DescriptorRegistry_UnfingerprintedManifestWithBlankOrNullEntries_FailsClosed()
+    {
+        McpManifest[] invalidManifests =
+        [
+            null!,
+            CreateManifestWithCommands(("Billing.Cmd1", new SchemaFingerprint(" ", new string('a', 64)))),
+            CreateManifestWithCommands(("Billing.Cmd1", new SchemaFingerprint(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, " "))),
+            new McpManifest("frontcomposer.mcp.v1", [null!], []),
+            new McpManifest("frontcomposer.mcp.v1", [], [null!]),
+        ];
+
+        foreach (McpManifest manifest in invalidManifests)
+        {
+            FrontComposerMcpOptions options = new();
+            options.Manifests.Add(manifest);
+
+            FrontComposerMcpException ex = Should.Throw<FrontComposerMcpException>(
+                () => new FrontComposerMcpDescriptorRegistry(Options.Create(options)));
+            ex.Category.ShouldBe(
+                FrontComposerMcpFailureCategory.SchemaIntegrityMismatch,
+                "DW-1350: un-fingerprinted manifests with null entries or blank fingerprint fields must fail closed.");
+        }
+    }
+
+    [Fact]
+    public void DescriptorRegistry_UnfingerprintedManifestWithAllNullNestedFingerprints_Succeeds()
+    {
+        McpManifest legacyManifest = new(
+            "frontcomposer.mcp.v1",
+            [new McpCommandDescriptor("Billing.Cmd1", "Billing.Cmd1Type", "Billing", "Cmd1", null, null, [], [], Fingerprint: null)],
+            [new McpResourceDescriptor("frontcomposer://Billing/projections/R1", "R1", "Billing.R1", "Billing", "R1", null, [], Fingerprint: null)]);
+
+        FrontComposerMcpOptions options = new();
+        options.Manifests.Add(legacyManifest);
+
+        FrontComposerMcpDescriptorRegistry registry = new(Options.Create(options));
+
+        registry.Commands.ShouldHaveSingleItem().ProtocolName.ShouldBe("Billing.Cmd1");
+        registry.Resources.ShouldHaveSingleItem().ProtocolUri.ShouldBe("frontcomposer://Billing/projections/R1");
+    }
+
+    [Fact]
+    public void DescriptorRegistry_UnfingerprintedManifestWithUniformValidNestedFingerprints_Succeeds()
+    {
+        SchemaFingerprint cmdFp = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('a', 64));
+        SchemaFingerprint resFp = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('b', 64));
+
+        McpManifest uniformManifest = new(
+            "frontcomposer.mcp.v1",
+            [new McpCommandDescriptor("Billing.Cmd1", "Billing.Cmd1Type", "Billing", "Cmd1", null, null, [], [], cmdFp)],
+            [new McpResourceDescriptor("frontcomposer://Billing/projections/R1", "R1", "Billing.R1", "Billing", "R1", null, [], Fingerprint: resFp)]);
+
+        FrontComposerMcpOptions options = new();
+        options.Manifests.Add(uniformManifest);
+
+        FrontComposerMcpDescriptorRegistry registry = new(Options.Create(options));
+
+        registry.Commands.ShouldHaveSingleItem().ProtocolName.ShouldBe("Billing.Cmd1");
+        registry.Resources.ShouldHaveSingleItem().ProtocolUri.ShouldBe("frontcomposer://Billing/projections/R1");
+    }
+
+    [Fact]
+    public void DescriptorRegistry_SourceToolsBlobManifest_ValidatesNestedConsistencyAndNonBlankValue()
+    {
+        SchemaFingerprint blobAggregate = new(SchemaFingerprintAlgorithm.Sha256SourceToolsBlobV1, new string('c', 64));
+        SchemaFingerprint blobNested = new(SchemaFingerprintAlgorithm.Sha256SourceToolsBlobV1, new string('a', 64));
+        SchemaFingerprint jsonNested = new(SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, new string('b', 64));
+
+        McpManifest validBlobManifest = new(
+            "frontcomposer.mcp.v1",
+            [new McpCommandDescriptor("Billing.Cmd1", "Billing.Cmd1Type", "Billing", "Cmd1", null, null, [], [], blobNested)],
+            [new McpResourceDescriptor("frontcomposer://Billing/projections/R1", "R1", "Billing.R1", "Billing", "R1", null, [], Fingerprint: blobNested)],
+            Fingerprint: blobAggregate);
+
+        FrontComposerMcpOptions validOptions = new();
+        validOptions.Manifests.Add(validBlobManifest);
+        FrontComposerMcpDescriptorRegistry registry = new(Options.Create(validOptions));
+        registry.Commands.ShouldHaveSingleItem().ProtocolName.ShouldBe("Billing.Cmd1");
+
+        McpManifest[] invalidBlobManifests =
+        [
+            validBlobManifest with { Fingerprint = new SchemaFingerprint(SchemaFingerprintAlgorithm.Sha256SourceToolsBlobV1, " ") },
+            new McpManifest(
+                "frontcomposer.mcp.v1",
+                [new McpCommandDescriptor("Billing.Cmd1", "Billing.Cmd1Type", "Billing", "Cmd1", null, null, [], [], blobNested)],
+                [new McpResourceDescriptor("frontcomposer://Billing/projections/R1", "R1", "Billing.R1", "Billing", "R1", null, [], Fingerprint: null)],
+                Fingerprint: blobAggregate),
+            new McpManifest(
+                "frontcomposer.mcp.v1",
+                [new McpCommandDescriptor("Billing.Cmd1", "Billing.Cmd1Type", "Billing", "Cmd1", null, null, [], [], blobNested)],
+                [new McpResourceDescriptor("frontcomposer://Billing/projections/R1", "R1", "Billing.R1", "Billing", "R1", null, [], Fingerprint: jsonNested)],
+                Fingerprint: blobAggregate),
+        ];
+
+        foreach (McpManifest invalid in invalidBlobManifests)
+        {
+            FrontComposerMcpOptions options = new();
+            options.Manifests.Add(invalid);
+
+            FrontComposerMcpException ex = Should.Throw<FrontComposerMcpException>(
+                () => new FrontComposerMcpDescriptorRegistry(Options.Create(options)));
+            ex.Category.ShouldBe(FrontComposerMcpFailureCategory.SchemaIntegrityMismatch);
+        }
+    }
+
     private static McpManifest CreateManifestWithCommands(params (string ProtocolName, SchemaFingerprint? Fingerprint)[] commands)
         => new(
             "frontcomposer.mcp.v1",

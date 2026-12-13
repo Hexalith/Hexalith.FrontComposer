@@ -105,7 +105,8 @@ internal sealed class McpSideEffectSpyHarness : IDisposable
 
         _ = services.AddFrontComposerMcp(options =>
         {
-            options.Manifests.Add(BuildManifest(commandServerFingerprint, resourceServerFingerprint));
+            options.Manifests.Add(BuildCommandManifest(commandServerFingerprint));
+            options.Manifests.Add(BuildResourceManifest(resourceServerFingerprint));
             configureOptions?.Invoke(options);
         });
 
@@ -281,9 +282,7 @@ internal sealed class McpSideEffectSpyHarness : IDisposable
         CancellationToken cancellationToken)
         => ValueTask.FromResult(string.Equals(context.TenantId, TenantA, StringComparison.Ordinal));
 
-    private static McpManifest BuildManifest(
-        SchemaFingerprint? commandServerFingerprint,
-        SchemaFingerprint? resourceServerFingerprint)
+    private static McpManifest BuildCommandManifest(SchemaFingerprint? commandServerFingerprint)
         => new(
             "frontcomposer.mcp.v1",
             [
@@ -325,6 +324,12 @@ internal sealed class McpSideEffectSpyHarness : IDisposable
                     ["TenantId", "UserId", "MessageId", "CorrelationId"],
                     Fingerprint: commandServerFingerprint),
             ],
+            []);
+
+    private static McpManifest BuildResourceManifest(SchemaFingerprint? resourceServerFingerprint)
+        => new(
+            "frontcomposer.mcp.v1",
+            [],
             [
                 new McpResourceDescriptor(
                     InvoiceProjectionUri,

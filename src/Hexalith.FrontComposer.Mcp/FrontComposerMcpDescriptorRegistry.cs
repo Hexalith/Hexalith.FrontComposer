@@ -168,7 +168,8 @@ public sealed class FrontComposerMcpDescriptorRegistry : IFrontComposerMcpDescri
 
     private static void ValidateAggregateIntegrity(
         IReadOnlyList<McpManifest> manifests,
-        IReadOnlyList<SchemaFingerprint> corpusFingerprints) {
+        IReadOnlyList<SchemaFingerprint> corpusFingerprints)
+    {
         // 8-6a re-review D6: each manifest's claimed Fingerprint represents the aggregate of ITS
         // OWN nested commands/resources (build-time emitter scope). The previous implementation
         // computed a single cross-manifest aggregate across ALL manifests + corpus and compared
@@ -181,9 +182,23 @@ public sealed class FrontComposerMcpDescriptorRegistry : IFrontComposerMcpDescri
         // FrontComposerMcpRuntimeManifestAggregator.Compute(...) when callers need the AC8
         // runtime-aggregate-with-corpus invariant.
         _ = corpusFingerprints;
-        foreach (McpManifest manifest in manifests) {
-            if (manifest.Fingerprint is null) {
+        foreach (McpManifest manifest in manifests)
+        {
+            // DW-1350: always validate per-manifest nested descriptor integrity (null entries,
+            // blank fingerprint fields, mixed null/non-null nested fingerprints, mixed nested
+            // algorithms) even when the manifest does not claim an aggregate fingerprint or
+            // claims a build-time blob aggregate.
+            SchemaContractDocument perManifestDocument = FrontComposerMcpRuntimeManifestAggregator.CreateDocument([manifest], []);
+
+            if (manifest.Fingerprint is null)
+            {
                 continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(manifest.Fingerprint.AlgorithmId)
+                || string.IsNullOrWhiteSpace(manifest.Fingerprint.Value))
+            {
+                throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.SchemaIntegrityMismatch);
             }
 
             // C1 (Group D / chunk-2 re-review): SourceTools-emitted aggregates declare the
@@ -192,16 +207,19 @@ public sealed class FrontComposerMcpDescriptorRegistry : IFrontComposerMcpDescri
             // contract (D23). Trust the emitter for blob-stamped aggregates rather than failing
             // closed at host startup; runtime recompute applies only when the manifest declares
             // `Sha256CanonicalJsonV1` (manifest was produced via `CanonicalSchemaMaterial`).
-            if (string.Equals(manifest.Fingerprint.AlgorithmId, SchemaFingerprintAlgorithm.Sha256SourceToolsBlobV1, StringComparison.Ordinal)) {
+            if (string.Equals(manifest.Fingerprint.AlgorithmId, SchemaFingerprintAlgorithm.Sha256SourceToolsBlobV1, StringComparison.Ordinal))
+            {
                 continue;
             }
 
-            if (!string.Equals(manifest.Fingerprint.AlgorithmId, SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, StringComparison.Ordinal)) {
+            if (!string.Equals(manifest.Fingerprint.AlgorithmId, SchemaFingerprintAlgorithm.Sha256CanonicalJsonV1, StringComparison.Ordinal))
+            {
                 throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.SchemaIntegrityMismatch);
             }
 
-            SchemaFingerprint perManifestComputed = FrontComposerMcpRuntimeManifestAggregator.Compute([manifest], []);
-            if (!string.Equals(manifest.Fingerprint.Value, perManifestComputed.Value, StringComparison.Ordinal)) {
+            SchemaFingerprint perManifestComputed = CanonicalSchemaMaterial.CreatePayload(perManifestDocument).Fingerprint;
+            if (!string.Equals(manifest.Fingerprint.Value, perManifestComputed.Value, StringComparison.Ordinal))
+            {
                 throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.SchemaIntegrityMismatch);
             }
         }
