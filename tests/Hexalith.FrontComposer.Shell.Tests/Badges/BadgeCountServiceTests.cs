@@ -686,6 +686,144 @@ public sealed class BadgeCountServiceTests {
         errored.ShouldBeFalse();
     }
 
+    [Fact]
+    public void UnresolvedTypesUpToCapacityLogOncePerDistinctNameAndDeduplicateRepeats()
+    {
+        StubCatalog catalog = new(typeof(ProjectionAlpha));
+        StubReader reader = new((_, _) => new ValueTask<int>(0));
+        StubNotifier notifier = new();
+        CapturingLogger<BadgeCountService> logger = new();
+        using ServiceProvider provider = WithNotifier(notifier);
+        using BadgeCountService sut = new(
+            catalog, reader, provider, logger, new FakeTimeProvider());
+
+        for (int i = 0; i < BadgeCountService.MaxUnresolvedTypes; i++)
+        {
+            string typeName = $"Missing.Namespace.Projection{i}, Phantom.Assembly";
+            notifier.NotifyChanged(typeName);
+            if ((i & 1) == 0)
+            {
+                notifier.NotifyChanged(typeName);
+            }
+        }
+
+        for (int i = 0; i < BadgeCountService.MaxUnresolvedTypes; i++)
+        {
+            notifier.NotifyChanged($"Missing.Namespace.Projection{i}, Phantom.Assembly");
+        }
+
+        sut.UnresolvedTypeCount.ShouldBe(BadgeCountService.MaxUnresolvedTypes);
+        logger.Entries.Count.ShouldBe(BadgeCountService.MaxUnresolvedTypes);
+        logger.Entries.ShouldAllBe(entry =>
+            entry.Level == LogLevel.Information
+            && entry.EventId.Name == "BadgeProjectionTypeUnresolved"
+            && entry.Message.Contains("HFC2113", StringComparison.Ordinal));
+        logger.Entries
+            .Select(entry => entry.State["TypeNameString"]?.ToString())
+            .Distinct(StringComparer.Ordinal)
+            .Count()
+            .ShouldBe(BadgeCountService.MaxUnresolvedTypes);
+    }
+
+    [Fact]
+    public void UnresolvedTypesBeyondCapacityCapMemoryAndSuppressAdditionalLogs()
+    {
+        StubCatalog catalog = new(typeof(ProjectionAlpha));
+        StubReader reader = new((_, _) => new ValueTask<int>(0));
+        StubNotifier notifier = new();
+        CapturingLogger<BadgeCountService> logger = new();
+        using ServiceProvider provider = WithNotifier(notifier);
+        using BadgeCountService sut = new(
+            catalog, reader, provider, logger, new FakeTimeProvider());
+
+        const int overflowCount = 128;
+        int totalDistinct = BadgeCountService.MaxUnresolvedTypes + overflowCount;
+        for (int i = 0; i < totalDistinct; i++)
+        {
+            notifier.NotifyChanged($"Missing.Overflow.Projection{i}, Phantom.Assembly");
+        }
+
+        // Repeats of both tracked and overflow names remain suppressed without growth.
+        notifier.NotifyChanged("Missing.Overflow.Projection0, Phantom.Assembly");
+        notifier.NotifyChanged($"Missing.Overflow.Projection{totalDistinct - 1}, Phantom.Assembly");
+
+        sut.UnresolvedTypeCount.ShouldBe(BadgeCountService.MaxUnresolvedTypes);
+        logger.Entries.Count.ShouldBe(BadgeCountService.MaxUnresolvedTypes);
+        logger.Entries.ShouldNotContain(entry =>
+            entry.Message.Contains($"Missing.Overflow.Projection{BadgeCountService.MaxUnresolvedTypes},", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task UnresolvedTypesConcurrentBurstRemainsThreadSafeAndBounded()
+    {
+        StubCatalog catalog = new(typeof(ProjectionAlpha));
+        StubReader reader = new((_, _) => new ValueTask<int>(0));
+        StubNotifier notifier = new();
+        CapturingLogger<BadgeCountService> logger = new();
+        using ServiceProvider provider = WithNotifier(notifier);
+        using BadgeCountService sut = new(
+            catalog, reader, provider, logger, new FakeTimeProvider());
+
+        int workerCount = Math.Max(4, Environment.ProcessorCount);
+        int perWorkerDistinct = BadgeCountService.MaxUnresolvedTypes;
+        using ManualResetEventSlim startGate = new(false);
+
+        Task[] workers = Enumerable.Range(0, workerCount)
+            .Select(worker => Task.Run(() =>
+            {
+                startGate.Wait(Ct);
+                for (int i = 0; i < perWorkerDistinct; i++)
+                {
+                    string distinctName = $"Missing.Burst.W{worker}.T{i}, Phantom.Assembly";
+                    string sharedName = $"Missing.Burst.Shared.T{i}, Phantom.Assembly";
+                    notifier.NotifyChanged(sharedName);
+                    notifier.NotifyChanged(distinctName);
+                    notifier.NotifyChanged(distinctName);
+                }
+            }, Ct))
+            .ToArray();
+
+        startGate.Set();
+        await Task.WhenAll(workers);
+
+        sut.UnresolvedTypeCount.ShouldBe(BadgeCountService.MaxUnresolvedTypes);
+        logger.Entries.Count.ShouldBe(BadgeCountService.MaxUnresolvedTypes);
+        logger.Entries.ShouldAllBe(entry =>
+            entry.Level == LogLevel.Information
+            && entry.EventId.Name == "BadgeProjectionTypeUnresolved"
+            && entry.Message.Contains("HFC2113", StringComparison.Ordinal));
+        logger.Entries
+            .Select(entry => entry.State["TypeNameString"]?.ToString())
+            .Distinct(StringComparer.Ordinal)
+            .Count()
+            .ShouldBe(BadgeCountService.MaxUnresolvedTypes);
+    }
+
+    [Fact]
+    public void DisposeClearsTrackedUnresolvedTypesAndSuppressesFurtherTracking()
+    {
+        StubCatalog catalog = new(typeof(ProjectionAlpha));
+        StubReader reader = new((_, _) => new ValueTask<int>(0));
+        StubNotifier notifier = new();
+        CapturingLogger<BadgeCountService> logger = new();
+        using ServiceProvider provider = WithNotifier(notifier);
+        BadgeCountService sut = new(
+            catalog, reader, provider, logger, new FakeTimeProvider());
+
+        notifier.NotifyChanged("Missing.Dispose.One, Phantom.Assembly");
+        notifier.NotifyChanged("Missing.Dispose.Two, Phantom.Assembly");
+        notifier.NotifyChanged("Missing.Dispose.Three, Phantom.Assembly");
+        sut.UnresolvedTypeCount.ShouldBe(3);
+        logger.Entries.Count.ShouldBe(3);
+
+        sut.Dispose();
+        sut.UnresolvedTypeCount.ShouldBe(0);
+
+        notifier.NotifyChanged("Missing.Dispose.AfterDispose, Phantom.Assembly");
+        sut.UnresolvedTypeCount.ShouldBe(0);
+        logger.Entries.Count.ShouldBe(3);
+    }
+
     private static int CountLoggedAtLevel(ILogger logger, LogLevel level, string fragment) {
         int count = 0;
         foreach (NSubstitute.Core.ICall call in logger.ReceivedCalls()) {

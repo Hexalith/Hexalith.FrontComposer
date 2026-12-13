@@ -54,6 +54,12 @@ namespace Hexalith.FrontComposer.Shell.Badges;
 public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncDisposable {
     private const int InitialFetchTimeoutSeconds = 5;
 
+    /// <summary>
+    /// Maximum number of distinct unresolvable projection type names tracked and logged per
+    /// service lifetime to bound memory growth and prevent <c>HFC2113</c> log flooding.
+    /// </summary>
+    internal const int MaxUnresolvedTypes = 256;
+
     private readonly IActionQueueProjectionCatalog _catalog;
     private readonly IActionQueueCountReader _reader;
     private readonly IProjectionChangeNotifier? _notifier;
@@ -63,10 +69,9 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
     private readonly ILogger<BadgeCountService> _logger;
     private readonly TimeProvider _timeProvider;
     private readonly Subject<BadgeCountChangedArgs> _subject = new();
-    private readonly ConcurrentDictionary<string, byte> _unresolvedTypes =
-        new(StringComparer.Ordinal);
+    private readonly HashSet<string> _unresolvedTypes = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _lifetimeCts = new();
-    private readonly object _unresolvedSync = new();
+    private readonly Lock _unresolvedSync = new();
     private readonly ConcurrentDictionary<Type, IDisposable> _reconciliationRegistrations = new();
 
     private readonly object _initializeGate = new();
@@ -125,6 +130,21 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
     public int TotalActionableItems => CurrentScope() is null
         ? 0
         : (int)Math.Min(int.MaxValue, _counts.Values.Sum(static count => (long)count));
+
+    /// <summary>
+    /// Gets the current number of distinct unresolvable projection type names tracked by this
+    /// instance.
+    /// </summary>
+    internal int UnresolvedTypeCount
+    {
+        get
+        {
+            lock (_unresolvedSync)
+            {
+                return _unresolvedTypes.Count;
+            }
+        }
+    }
 
     internal void ResetScope() {
         lock (_initializeGate) {
@@ -310,6 +330,12 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
         }
 
         _reconciliationRegistrations.Clear();
+
+        lock (_unresolvedSync)
+        {
+            _unresolvedTypes.Clear();
+            _unresolvedTypes.TrimExcess();
+        }
 
         lock (_notificationGate)
         {
@@ -543,15 +569,15 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
         }
     }
 
-    private void LogUnresolvedOnce(string projectionTypeName) {
-        if (!_unresolvedTypes.TryAdd(projectionTypeName, 0)) {
-            return;
-        }
+    private void LogUnresolvedOnce(string projectionTypeName)
+    {
+        lock (_unresolvedSync)
+        {
+            if (IsDisposed || _unresolvedTypes.Count >= MaxUnresolvedTypes || !_unresolvedTypes.Add(projectionTypeName))
+            {
+                return;
+            }
 
-        // Double-guard with an explicit lock around the log call itself: ConcurrentDictionary's
-        // TryAdd is atomic, so only one thread takes the "true" branch per distinct string — but
-        // we keep the lock for future-proofing against split log lines under high concurrency.
-        lock (_unresolvedSync) {
             FrontComposerDiagnosticLog.BadgeProjectionTypeUnresolved(
                 _logger,
                 FcDiagnosticIds.HFC2113_ProjectionTypeUnresolvable,
