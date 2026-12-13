@@ -11,9 +11,8 @@
 	url = https://github.com/Hexalith/Hexalith.Commons.git
 	branch = main
 [submodule "Hexalith.Builds"]
-	path = references/Hexalith.Builds
-	url = https://github.com/Hexalith/Hexalith.Builds.git
-	branch = main
+	path = "references/Hexalith.Builds"
+	url = "https://github.com/Hexalith/Hexalith.Builds.git"
 [submodule "Hexalith.PolymorphicSerializations"]
 	path = references/Hexalith.PolymorphicSerializations
 	url = https://github.com/Hexalith/Hexalith.PolymorphicSerializations
