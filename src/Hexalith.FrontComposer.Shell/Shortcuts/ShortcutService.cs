@@ -20,15 +20,18 @@ namespace Hexalith.FrontComposer.Shell.Shortcuts;
 /// registrar (D2 rationale).
 /// </para>
 /// <para>
-/// Two-key chord state (D4) is guarded by <see cref="_chordSync"/>; the 1500 ms pending-key timer
-/// is allocated via the injected <see cref="TimeProvider"/> so tests advance virtual time
-/// (<c>FakeTimeProvider</c> per D22) instead of sleeping.
+/// Two-key chord state (D4) and the O(1) chord-prefix reference-count index are guarded by
+/// <see cref="_chordSync"/> together with <see cref="_entries"/> mutations so prefix counts never
+/// drift under concurrent registration, replacement, unregistration, or disposal; the 1500 ms
+/// pending-key timer is allocated via the injected <see cref="TimeProvider"/> so tests advance
+/// virtual time (<c>FakeTimeProvider</c> per D22) instead of sleeping.
 /// </para>
 /// </remarks>
 public sealed class ShortcutService : IShortcutService, IDisposable {
     private const int ChordTimeoutMilliseconds = 1500;
 
     private readonly ConcurrentDictionary<string, ShortcutEntry> _entries = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _chordPrefixCounts = new(StringComparer.Ordinal);
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<ShortcutService> _logger;
     private readonly object _chordSync = new();
@@ -65,23 +68,31 @@ public sealed class ShortcutService : IShortcutService, IDisposable {
         }
 
         string normalised = ShortcutBinding.Normalize(binding);
+        string? chordPrefix = ExtractChordPrefix(normalised);
         string label = ShortcutBinding.FormatLabel(normalised);
-        ShortcutEntry entry = new(normalised, descriptionKey, label, routeUrl, handler, callSiteFile, callSiteLine);
+        ShortcutEntry entry = new(normalised, chordPrefix, descriptionKey, label, routeUrl, handler, callSiteFile, callSiteLine);
 
-        // P4 (2026-04-21 pass-3): atomic add-or-replace. The prior TryGetValue → indexer-assign
-        // sequence was not atomic — two concurrent Register calls on the same binding could both
-        // observe "no existing entry", both assign, and silently drop one registration without
-        // logging HFC2108. AddOrUpdate serialises the compare + replace inside ConcurrentDictionary
-        // so exactly one caller observes the previous entry.
+        // Serialise entry mutation with the chord-prefix reference count under _chordSync so
+        // concurrent Register, RemoveIfMatches, Dispose, and IsChordPrefix calls observe a single
+        // atomic state without prefix-count drift or silent duplicate overwrites.
         ShortcutEntry? previous = null;
-        _ = _entries.AddOrUpdate(
-            normalised,
-            addValueFactory: static (_, newEntry) => newEntry,
-            updateValueFactory: (_, existing, newEntry) => {
-                previous = existing;
-                return newEntry;
-            },
-            factoryArgument: entry);
+        lock (_chordSync)
+        {
+            if (_disposed == 1)
+            {
+                return RegistrationDisposable.NoOp;
+            }
+
+            if (_entries.TryGetValue(normalised, out previous))
+            {
+                _entries[normalised] = entry;
+            }
+            else
+            {
+                _entries[normalised] = entry;
+                IncrementChordPrefixLocked(chordPrefix);
+            }
+        }
 
         if (previous is not null) {
             FrontComposerDiagnosticLog.ShortcutDuplicateRegistrationReplaced(
@@ -207,12 +218,13 @@ public sealed class ShortcutService : IShortcutService, IDisposable {
             return;
         }
 
-        lock (_chordSync) {
+        lock (_chordSync)
+        {
             DisposeTimerLocked();
             _pendingFirstKey = null;
+            _entries.Clear();
+            _chordPrefixCounts.Clear();
         }
-
-        _entries.Clear();
     }
 
     private async Task<bool> TryInvokeBindingAsync(string binding) {
@@ -242,15 +254,42 @@ public sealed class ShortcutService : IShortcutService, IDisposable {
         }
     }
 
-    private bool IsChordPrefix(string binding) {
-        string prefix = binding + " ";
-        foreach (string key in _entries.Keys) {
-            if (key.StartsWith(prefix, StringComparison.Ordinal)) {
-                return true;
-            }
+    private bool IsChordPrefix(string binding)
+        // Caller must hold _chordSync. O(1) zero-allocation lookup maintained by Register/Remove/Dispose.
+        => _chordPrefixCounts.ContainsKey(binding);
+
+    private static string? ExtractChordPrefix(string normalisedBinding)
+    {
+        int separatorIndex = normalisedBinding.IndexOf(' ');
+        return separatorIndex > 0 ? normalisedBinding[..separatorIndex] : null;
+    }
+
+    private void IncrementChordPrefixLocked(string? prefix)
+    {
+        if (prefix is null)
+        {
+            return;
         }
 
-        return false;
+        _ = _chordPrefixCounts.TryGetValue(prefix, out int count);
+        _chordPrefixCounts[prefix] = count + 1;
+    }
+
+    private void DecrementChordPrefixLocked(string? prefix)
+    {
+        if (prefix is null || !_chordPrefixCounts.TryGetValue(prefix, out int count))
+        {
+            return;
+        }
+
+        if (count <= 1)
+        {
+            _ = _chordPrefixCounts.Remove(prefix);
+        }
+        else
+        {
+            _chordPrefixCounts[prefix] = count - 1;
+        }
     }
 
     private void ClearPending() {
@@ -275,17 +314,26 @@ public sealed class ShortcutService : IShortcutService, IDisposable {
         }
     }
 
-    private void RemoveIfMatches(ShortcutEntry entry) {
+    private void RemoveIfMatches(ShortcutEntry entry)
+    {
         // Only remove the binding slot if the live entry is the one being disposed — a replacement
         // registration must survive disposal of the original (D3 sub-decision: dispose targets the
-        // original entry, not the slot).
-        if (_entries.TryGetValue(entry.Binding, out ShortcutEntry? current) && ReferenceEquals(current, entry)) {
-            _ = _entries.TryRemove(entry.Binding, out _);
+        // original entry, not the slot). Serialised under _chordSync so the entry removal and
+        // chord-prefix count decrement are atomic with respect to Register/Dispose/IsChordPrefix.
+        lock (_chordSync)
+        {
+            if (_entries.TryGetValue(entry.Binding, out ShortcutEntry? current)
+                && ReferenceEquals(current, entry)
+                && _entries.TryRemove(entry.Binding, out _))
+            {
+                DecrementChordPrefixLocked(entry.ChordPrefix);
+            }
         }
     }
 
     private sealed record ShortcutEntry(
         string Binding,
+        string? ChordPrefix,
         string DescriptionKey,
         string NormalisedLabel,
         string? RouteUrl,
@@ -295,12 +343,30 @@ public sealed class ShortcutService : IShortcutService, IDisposable {
 
     private sealed record ChordTimerState(ShortcutService Owner, long Generation);
 
-    private sealed class RegistrationDisposable(ShortcutService owner, ShortcutEntry entry) : IDisposable {
+    private sealed class RegistrationDisposable : IDisposable
+    {
+        public static readonly IDisposable NoOp = new RegistrationDisposable();
+
+        private readonly ShortcutService? _owner;
+        private readonly ShortcutEntry? _entry;
         private int _disposed;
 
-        public void Dispose() {
-            if (Interlocked.Exchange(ref _disposed, 1) == 0) {
-                owner.RemoveIfMatches(entry);
+        private RegistrationDisposable()
+        {
+            _disposed = 1;
+        }
+
+        public RegistrationDisposable(ShortcutService owner, ShortcutEntry entry)
+        {
+            _owner = owner;
+            _entry = entry;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                _owner!.RemoveIfMatches(_entry!);
             }
         }
     }
