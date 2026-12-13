@@ -483,6 +483,102 @@ public sealed class PendingCommandPollingCoordinatorTests {
     }
 
     [Fact]
+    public async Task PollOnce_BacklogExceedsCap_QueriesNewerCommandThenRevisitsOlderCommand()
+    {
+        const string olderMessage = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        const string newerMessage = "01BRZ3NDEKTSV4RRFFQ69G5FAV";
+        FakeTimeProvider time = new();
+        FcShellOptions options = new() { MaxPendingCommandPollingPerTick = 1 };
+        using PendingCommandStateService state = new(Microsoft.Extensions.Options.Options.Create(options),
+            CreateLifecycle(), new FixedUserContext(), time);
+        state.Register(Registration(CorrelationId, olderMessage, time.GetUtcNow()));
+        time.Advance(TimeSpan.FromSeconds(1));
+        state.Register(Registration(SecondCorrelationId, newerMessage, time.GetUtcNow()));
+        List<string> queriedMessages = [];
+        IPendingCommandStatusQuery query = new CallbackStatusQuery((entry, _) => {
+            queriedMessages.Add(entry.MessageId);
+            return ValueTask.FromResult<PendingCommandOutcomeObservation?>(entry.MessageId == newerMessage
+                ? new(PendingCommandOutcomeSource.FallbackPolling, PendingCommandTerminalOutcome.Confirmed,
+                    MessageId: newerMessage)
+                : null);
+        });
+        PendingCommandPollingCoordinator sut = new(state, new PendingCommandOutcomeResolver(state), query,
+            Microsoft.Extensions.Options.Options.Create(options), timeProvider: time);
+
+        (await sut.PollOnceAsync(TestContext.Current.CancellationToken)).ShouldBe(0);
+        queriedMessages.ShouldBe([olderMessage]);
+        state.GetByMessageId(newerMessage).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.Pending);
+
+        (await sut.PollOnceAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
+        queriedMessages.ShouldBe([olderMessage, newerMessage]);
+        state.GetByMessageId(newerMessage).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.Confirmed);
+
+        (await sut.PollOnceAsync(TestContext.Current.CancellationToken)).ShouldBe(0);
+        queriedMessages.ShouldBe([olderMessage, newerMessage, olderMessage]);
+        state.GetByMessageId(olderMessage).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.Pending);
+    }
+
+    [Fact]
+    public async Task PollOnce_CommandsKeepArriving_LeavesRoomForAnUnresolvedCommand()
+    {
+        const string olderMessage = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        const string firstArrival = "01BRZ3NDEKTSV4RRFFQ69G5FAV";
+        const string secondArrival = "01CRZ3NDEKTSV4RRFFQ69G5FAV";
+        FakeTimeProvider time = new();
+        FcShellOptions options = new() { MaxPendingCommandPollingPerTick = 1 };
+        using PendingCommandStateService state = new(Microsoft.Extensions.Options.Options.Create(options),
+            CreateLifecycle(), new FixedUserContext(), time);
+        state.Register(Registration(CorrelationId, olderMessage, time.GetUtcNow()));
+        List<string> queriedMessages = [];
+        IPendingCommandStatusQuery query = new CallbackStatusQuery((entry, _) => {
+            queriedMessages.Add(entry.MessageId);
+            return ValueTask.FromResult<PendingCommandOutcomeObservation?>(entry.MessageId == olderMessage
+                ? null
+                : new(PendingCommandOutcomeSource.FallbackPolling, PendingCommandTerminalOutcome.Confirmed,
+                    MessageId: entry.MessageId));
+        });
+        PendingCommandPollingCoordinator sut = new(state, new PendingCommandOutcomeResolver(state), query,
+            Microsoft.Extensions.Options.Options.Create(options), timeProvider: time);
+
+        (await sut.PollOnceAsync(TestContext.Current.CancellationToken)).ShouldBe(0);
+        time.Advance(TimeSpan.FromSeconds(1));
+        state.Register(Registration(SecondCorrelationId, firstArrival, time.GetUtcNow()));
+        (await sut.PollOnceAsync(TestContext.Current.CancellationToken)).ShouldBe(0);
+        time.Advance(TimeSpan.FromSeconds(1));
+        state.Register(Registration("01EPZ3NDEKTSV4RRFFQ69G5FAV", secondArrival, time.GetUtcNow()));
+        (await sut.PollOnceAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
+
+        queriedMessages.ShouldBe([olderMessage, olderMessage, firstArrival]);
+        state.GetByMessageId(olderMessage).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.Pending);
+        state.GetByMessageId(firstArrival).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.Confirmed);
+        state.GetByMessageId(secondArrival).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.Pending);
+    }
+
+    [Fact]
+    public async Task PollOnce_PreCanceledTick_PreservesTheOldestCommandsTurn()
+    {
+        const string olderMessage = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        const string newerMessage = "01BRZ3NDEKTSV4RRFFQ69G5FAV";
+        FakeTimeProvider time = new();
+        FcShellOptions options = new() { MaxPendingCommandPollingPerTick = 1 };
+        using PendingCommandStateService state = new(Microsoft.Extensions.Options.Options.Create(options),
+            CreateLifecycle(), new FixedUserContext(), time);
+        state.Register(Registration(CorrelationId, olderMessage, time.GetUtcNow()));
+        time.Advance(TimeSpan.FromSeconds(1));
+        state.Register(Registration(SecondCorrelationId, newerMessage, time.GetUtcNow()));
+        RecordingFixedStatusQuery query = new(olderMessage);
+        PendingCommandPollingCoordinator sut = new(state, new PendingCommandOutcomeResolver(state), query,
+            Microsoft.Extensions.Options.Options.Create(options), timeProvider: time);
+        using CancellationTokenSource cancellation = new();
+        await cancellation.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => sut.PollOnceAsync(cancellation.Token));
+        query.MessageIds.ShouldBeEmpty();
+        (await sut.PollOnceAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
+        query.MessageIds.ShouldBe([olderMessage]);
+    }
+
+    [Fact]
     public async Task PollOnce_ZeroCapDisablesPendingPolling() {
         PendingCommandStateService state = new(
             Microsoft.Extensions.Options.Options.Create(new FcShellOptions { MaxPendingCommandPollingPerTick = 0 }),

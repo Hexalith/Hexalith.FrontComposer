@@ -17,6 +17,7 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
     private readonly TimeProvider _timeProvider;
     private readonly object _queryGate = new();
     private readonly HashSet<PendingCommandEntry> _queriesInFlight = new(ReferenceEqualityComparer.Instance);
+    private readonly List<PendingCommandEntry> _pollingOrder = [];
     private int _singleSlotTurn;
 
     public PendingCommandPollingCoordinator(
@@ -45,6 +46,7 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
             return 0;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         int processed = 0;
         bool hasPendingTransport = _pendingCommands.Snapshot()
             .Any(static entry => entry.Status == PendingCommandStatus.Pending);
@@ -65,11 +67,7 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
             }
         }
 
-        PendingCommandEntry[] pending = [.. _pendingCommands.Snapshot()
-            .Where(static entry => entry.Status == PendingCommandStatus.Pending)
-            .Where(entry => !IsQueryInFlight(entry))
-            .OrderBy(static entry => entry.SubmittedAt)
-            .Take(budget)];
+        PendingCommandEntry[] pending = ReservePendingEntries(budget);
 
         // Independent bounded queries may settle in any order. A held oldest query must not
         // delay a later entry's eligible check or its own acceptance deadline.
@@ -79,11 +77,6 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
     }
 
     private async Task<int> PollEntryAsync(PendingCommandEntry entry, CancellationToken cancellationToken) {
-        lock (_queryGate) {
-            if (!_queriesInFlight.Add(entry)) {
-                return 0;
-            }
-        }
         try {
             return await PollOwnedEntryAsync(entry, cancellationToken).ConfigureAwait(false);
         }
@@ -103,6 +96,7 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
             return 0;
         }
 
+        MoveAttemptedEntryToBack(entry, cancellationToken);
         if (IsExpired(entry, _options.Value)) {
             PendingCommandOutcomeResolutionResult expiryResult = ResolveForEntry(entry, new PendingCommandOutcomeObservation(
                     PendingCommandOutcomeSource.FallbackPolling,
@@ -168,9 +162,44 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
         => ReferenceEquals(_pendingCommands.GetByMessageId(entry.MessageId), entry)
             && entry.Status == PendingCommandStatus.Pending;
 
-    private bool IsQueryInFlight(PendingCommandEntry entry) {
-        lock (_queryGate) {
-            return _queriesInFlight.Contains(entry);
+    private PendingCommandEntry[] ReservePendingEntries(int budget)
+    {
+        PendingCommandEntry[] pending = [.. _pendingCommands.Snapshot()
+            .Where(static entry => entry.Status == PendingCommandStatus.Pending)
+            .OrderBy(static entry => entry.SubmittedAt)];
+        lock (_queryGate)
+        {
+            // Append arrivals behind entries already waiting for a turn, including retries.
+            HashSet<PendingCommandEntry> arrivals = new(pending, ReferenceEqualityComparer.Instance);
+            _pollingOrder.RemoveAll(entry => !arrivals.Contains(entry));
+            arrivals.ExceptWith(_pollingOrder);
+            foreach (PendingCommandEntry entry in pending)
+            {
+                if (arrivals.Remove(entry))
+                {
+                    _pollingOrder.Add(entry);
+                }
+            }
+
+            PendingCommandEntry[] selected = [.. _pollingOrder
+                .Where(entry => !_queriesInFlight.Contains(entry))
+                .Take(budget)];
+            _queriesInFlight.UnionWith(selected);
+            return selected;
+        }
+    }
+
+    private void MoveAttemptedEntryToBack(PendingCommandEntry entry, CancellationToken cancellationToken)
+    {
+        lock (_queryGate)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int index = _pollingOrder.FindIndex(candidate => ReferenceEquals(candidate, entry));
+            if (index >= 0)
+            {
+                _pollingOrder.RemoveAt(index);
+                _pollingOrder.Add(entry);
+            }
         }
     }
 
