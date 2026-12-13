@@ -2327,8 +2327,9 @@ decision: 2026-11-26 Skipped. The Home card navigates only from interactive clic
 origin: migrated from legacy ledger ("Deferred from: code review of 3-5-home-directory-badge-counts-and-new-capability-discovery.md (2026-04-22)"), 2026-08-27
 location: 3-5-home-directory-badge-counts-and-new-capability-discovery.md
 reason: **`BadgeCountService.ContainsCatalogType` O(n) linear scan on notifier hot-path** — catalog < 50 types today; add `HashSet<Type>` cache if profiling shows cost. Reconciliation: Row: DW-0288; Accepted constraint 2026-05-13; Disposition: accepted-with-risk; Risk: likelihood low, impact low; Release risk: catalog size remains small; Downstream impact: notifier hot path only; Owner: Shell runtime owner; Review by: 2026-06-30; Reopen trigger: profiling shows notifier lookup cost; Validation: catalog scale review.; Evidence: section: code review of 3-5-home-directory-badge-counts-and-new-capability-discovery.md (2026-04-22).
-status: open
+status: done 2026-12-13
 decision: 2026-11-26 Skipped. The proposed lookup cache depends on evidence of catalog lookup cost. The current ledger contains no such profile.
+resolution: Replaced the O(n) linear scan in `BadgeCountService.ContainsCatalogType` with a lock-free-fast-path `FrozenSet<Type>` snapshot cached by `ActionQueueTypes` reference and count, with double-checked rebuild under `Lock _catalogLookupSync`, null-safe handling, fail-soft exception preservation, and `Dispose()` cleanup. Added 5 PascalCase unit tests covering cache reuse across hits/misses, dynamic list swaps, null/duplicate entries, throwing catalogs, and concurrent cold-start bursts. Shell.Tests Release built with 0 warnings/errors, all 48 badge tests and 71 badge + governance tests passed, and CA1707 inventory seal is unchanged. See [build plan](plan-dw-1019-constant-time-badge-catalog-lookup.md).
 
 ### DW-1020: Archived
 

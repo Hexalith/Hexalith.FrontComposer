@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Reactive.Linq;
 using System.Reactive.Subjects;
@@ -72,6 +73,7 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
     private readonly HashSet<string> _unresolvedTypes = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _lifetimeCts = new();
     private readonly Lock _unresolvedSync = new();
+    private readonly Lock _catalogLookupSync = new();
     private readonly ConcurrentDictionary<Type, IDisposable> _reconciliationRegistrations = new();
 
     private readonly object _initializeGate = new();
@@ -79,6 +81,8 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
     private readonly object _scopeGate = new();
 
     private ImmutableDictionary<Type, int> _counts = ImmutableDictionary<Type, int>.Empty;
+    private CatalogLookupSnapshot? _catalogLookup;
+    private int _catalogLookupBuildCount;
     private TenantContextSnapshot? _scopeSnapshot;
     private int _notificationDepth;
     private bool _completionPending;
@@ -142,6 +146,20 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
             lock (_unresolvedSync)
             {
                 return _unresolvedTypes.Count;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the number of times the cached catalog lookup set has been built for this instance.
+    /// </summary>
+    internal int CatalogLookupBuildCount
+    {
+        get
+        {
+            lock (_catalogLookupSync)
+            {
+                return _catalogLookupBuildCount;
             }
         }
     }
@@ -335,6 +353,11 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
         {
             _unresolvedTypes.Clear();
             _unresolvedTypes.TrimExcess();
+        }
+
+        lock (_catalogLookupSync)
+        {
+            Volatile.Write(ref _catalogLookup, null);
         }
 
         lock (_notificationGate)
@@ -585,21 +608,79 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
         }
     }
 
-    private bool ContainsCatalogType(Type resolved) {
-        try {
-            IReadOnlyList<Type> types = _catalog.ActionQueueTypes;
-            for (int i = 0; i < types.Count; i++) {
-                if (types[i] == resolved) {
-                    return true;
-                }
+    private bool ContainsCatalogType(Type resolved)
+    {
+        try
+        {
+            IReadOnlyList<Type>? types = _catalog.ActionQueueTypes;
+            if (types is null)
+            {
+                return false;
             }
 
-            return false;
+            int count = types.Count;
+            CatalogLookupSnapshot? cached = Volatile.Read(ref _catalogLookup);
+            if (cached is not null
+                && ReferenceEquals(cached.Source, types)
+                && cached.SourceCount == count)
+            {
+                return cached.Lookup.Contains(resolved);
+            }
+
+            return GetOrBuildCatalogLookup(types, count).Contains(resolved);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException) {
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
             // Catalog enumeration failed — treat as "not in catalog" (silent no-op) rather than
             // logging HFC2112 repeatedly on every notifier event.
             return false;
         }
     }
+
+    private FrozenSet<Type> GetOrBuildCatalogLookup(IReadOnlyList<Type> types, int count)
+    {
+        lock (_catalogLookupSync)
+        {
+            CatalogLookupSnapshot? cached = _catalogLookup;
+            if (cached is not null
+                && ReferenceEquals(cached.Source, types)
+                && cached.SourceCount == count)
+            {
+                return cached.Lookup;
+            }
+
+            FrozenSet<Type> lookup = BuildCatalogLookup(types, count);
+            _catalogLookupBuildCount++;
+            if (!IsDisposed)
+            {
+                Volatile.Write(ref _catalogLookup, new CatalogLookupSnapshot(types, count, lookup));
+            }
+
+            return lookup;
+        }
+    }
+
+    private static FrozenSet<Type> BuildCatalogLookup(IReadOnlyList<Type> types, int count)
+    {
+        if (count == 0)
+        {
+            return FrozenSet<Type>.Empty;
+        }
+
+        HashSet<Type> set = new(count);
+        for (int i = 0; i < count; i++)
+        {
+            if (types[i] is { } item)
+            {
+                _ = set.Add(item);
+            }
+        }
+
+        return set.Count == 0 ? FrozenSet<Type>.Empty : set.ToFrozenSet();
+    }
+
+    private sealed record CatalogLookupSnapshot(
+        IReadOnlyList<Type> Source,
+        int SourceCount,
+        FrozenSet<Type> Lookup);
 }

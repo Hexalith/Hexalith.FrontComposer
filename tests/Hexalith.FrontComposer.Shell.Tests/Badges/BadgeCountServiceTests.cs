@@ -34,6 +34,16 @@ public sealed class BadgeCountServiceTests {
         public IReadOnlyList<Type> ActionQueueTypes { get; }
     }
 
+    private sealed class DynamicCatalog : IActionQueueProjectionCatalog
+    {
+        public IReadOnlyList<Type> ActionQueueTypes { get; set; } = Array.Empty<Type>();
+    }
+
+    private sealed class ThrowingCatalog : IActionQueueProjectionCatalog
+    {
+        public IReadOnlyList<Type> ActionQueueTypes => throw new InvalidOperationException("catalog offline");
+    }
+
     private sealed class StubReader : IActionQueueCountReader {
         private readonly Func<Type, CancellationToken, ValueTask<int>> _resolver;
 
@@ -822,6 +832,180 @@ public sealed class BadgeCountServiceTests {
         notifier.NotifyChanged("Missing.Dispose.AfterDispose, Phantom.Assembly");
         sut.UnresolvedTypeCount.ShouldBe(0);
         logger.Entries.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public void CatalogLookupCachesFrozenSetAcrossHitsAndMissesForStableCatalog()
+    {
+        StubCatalog catalog = new(typeof(ProjectionAlpha), typeof(ProjectionGamma));
+        ConcurrentQueue<Type> readerCalls = new();
+        int nextCount = 0;
+        StubReader reader = new((type, _) =>
+        {
+            readerCalls.Enqueue(type);
+            return new ValueTask<int>(Interlocked.Increment(ref nextCount));
+        });
+        StubNotifier notifier = new();
+        CapturingLogger<BadgeCountService> logger = new();
+        using ServiceProvider provider = WithNotifier(notifier);
+        using BadgeCountService sut = new(
+            catalog, reader, provider, logger, new FakeTimeProvider());
+
+        notifier.NotifyChanged(typeof(ProjectionAlpha).AssemblyQualifiedName!);
+        notifier.NotifyChanged(typeof(ProjectionBeta).AssemblyQualifiedName!);
+        notifier.NotifyChanged(typeof(ProjectionGamma).AssemblyQualifiedName!);
+        notifier.NotifyChanged(typeof(ProjectionAlpha).AssemblyQualifiedName!);
+        notifier.NotifyChanged(typeof(ProjectionBeta).AssemblyQualifiedName!);
+
+        sut.CatalogLookupBuildCount.ShouldBe(1);
+        readerCalls.ToArray().ShouldBe([typeof(ProjectionAlpha), typeof(ProjectionGamma), typeof(ProjectionAlpha)]);
+        sut.Counts[typeof(ProjectionAlpha)].ShouldBe(3);
+        sut.Counts[typeof(ProjectionGamma)].ShouldBe(2);
+        sut.Counts.ContainsKey(typeof(ProjectionBeta)).ShouldBeFalse();
+        logger.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void CatalogLookupRefreshesWhenDynamicCatalogSwapsListReference()
+    {
+        DynamicCatalog catalog = new()
+        {
+            ActionQueueTypes = [typeof(ProjectionAlpha)],
+        };
+        ConcurrentQueue<Type> readerCalls = new();
+        int nextCount = 0;
+        StubReader reader = new((type, _) =>
+        {
+            readerCalls.Enqueue(type);
+            return new ValueTask<int>(Interlocked.Increment(ref nextCount));
+        });
+        StubNotifier notifier = new();
+        CapturingLogger<BadgeCountService> logger = new();
+        using ServiceProvider provider = WithNotifier(notifier);
+        using BadgeCountService sut = new(
+            catalog, reader, provider, logger, new FakeTimeProvider());
+
+        notifier.NotifyChanged(typeof(ProjectionAlpha).AssemblyQualifiedName!);
+        notifier.NotifyChanged(typeof(ProjectionBeta).AssemblyQualifiedName!);
+
+        sut.CatalogLookupBuildCount.ShouldBe(1);
+        readerCalls.ToArray().ShouldBe([typeof(ProjectionAlpha)]);
+        sut.Counts[typeof(ProjectionAlpha)].ShouldBe(1);
+        sut.Counts.ContainsKey(typeof(ProjectionBeta)).ShouldBeFalse();
+
+        // Swap to a new list reference with the same element count to verify reference invalidation.
+        catalog.ActionQueueTypes = [typeof(ProjectionBeta)];
+
+        notifier.NotifyChanged(typeof(ProjectionAlpha).AssemblyQualifiedName!);
+        notifier.NotifyChanged(typeof(ProjectionBeta).AssemblyQualifiedName!);
+
+        sut.CatalogLookupBuildCount.ShouldBe(2);
+        readerCalls.ToArray().ShouldBe([typeof(ProjectionAlpha), typeof(ProjectionBeta)]);
+        sut.Counts[typeof(ProjectionBeta)].ShouldBe(2);
+
+        // Swap to an empty list to verify removed types no longer match.
+        catalog.ActionQueueTypes = Array.Empty<Type>();
+        notifier.NotifyChanged(typeof(ProjectionBeta).AssemblyQualifiedName!);
+
+        sut.CatalogLookupBuildCount.ShouldBe(3);
+        readerCalls.Count.ShouldBe(2);
+        logger.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void CatalogLookupHandlesNullListAndNullElementsGracefully()
+    {
+        DynamicCatalog catalog = new()
+        {
+            ActionQueueTypes = null!,
+        };
+        int readerCallCount = 0;
+        StubReader reader = new((_, _) => new ValueTask<int>(Interlocked.Increment(ref readerCallCount)));
+        StubNotifier notifier = new();
+        CapturingLogger<BadgeCountService> logger = new();
+        using ServiceProvider provider = WithNotifier(notifier);
+        using BadgeCountService sut = new(
+            catalog, reader, provider, logger, new FakeTimeProvider());
+
+        notifier.NotifyChanged(typeof(ProjectionAlpha).AssemblyQualifiedName!);
+
+        readerCallCount.ShouldBe(0);
+        sut.CatalogLookupBuildCount.ShouldBe(0);
+        sut.Counts.ShouldBeEmpty();
+        logger.Entries.ShouldBeEmpty();
+
+        catalog.ActionQueueTypes = [null!, typeof(ProjectionAlpha), typeof(ProjectionAlpha)];
+        notifier.NotifyChanged(typeof(ProjectionAlpha).AssemblyQualifiedName!);
+        notifier.NotifyChanged(typeof(ProjectionBeta).AssemblyQualifiedName!);
+
+        sut.CatalogLookupBuildCount.ShouldBe(1);
+        readerCallCount.ShouldBe(1);
+        sut.Counts[typeof(ProjectionAlpha)].ShouldBe(1);
+        logger.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void CatalogLookupFailsSoftWhenCatalogThrowsWithoutLoggingHfc2112()
+    {
+        ThrowingCatalog catalog = new();
+        int readerCallCount = 0;
+        StubReader reader = new((_, _) => new ValueTask<int>(Interlocked.Increment(ref readerCallCount)));
+        StubNotifier notifier = new();
+        CapturingLogger<BadgeCountService> logger = new();
+        using ServiceProvider provider = WithNotifier(notifier);
+        using BadgeCountService sut = new(
+            catalog, reader, provider, logger, new FakeTimeProvider());
+
+        notifier.NotifyChanged(typeof(ProjectionAlpha).AssemblyQualifiedName!);
+
+        readerCallCount.ShouldBe(0);
+        sut.CatalogLookupBuildCount.ShouldBe(0);
+        sut.Counts.ShouldBeEmpty();
+        logger.Entries.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task CatalogLookupConcurrentBurstBuildsOnceForStableCatalog()
+    {
+        StubCatalog catalog = new(typeof(ProjectionAlpha));
+        ConcurrentBag<Type> readerCalls = [];
+        int count = 0;
+        StubReader reader = new((type, _) =>
+        {
+            readerCalls.Add(type);
+            return new ValueTask<int>(Interlocked.Increment(ref count));
+        });
+        StubNotifier notifier = new();
+        CapturingLogger<BadgeCountService> logger = new();
+        using ServiceProvider provider = WithNotifier(notifier);
+        using BadgeCountService sut = new(
+            catalog, reader, provider, logger, new FakeTimeProvider());
+
+        int workerCount = Math.Max(4, Environment.ProcessorCount);
+        string alphaName = typeof(ProjectionAlpha).AssemblyQualifiedName!;
+        string betaName = typeof(ProjectionBeta).AssemblyQualifiedName!;
+        using ManualResetEventSlim startGate = new(false);
+
+        Task[] workers = Enumerable.Range(0, workerCount)
+            .Select(_ => Task.Run(() =>
+            {
+                startGate.Wait(Ct);
+                for (int i = 0; i < 64; i++)
+                {
+                    notifier.NotifyChanged(alphaName);
+                    notifier.NotifyChanged(betaName);
+                }
+            }, Ct))
+            .ToArray();
+
+        startGate.Set();
+        await Task.WhenAll(workers);
+
+        sut.CatalogLookupBuildCount.ShouldBe(1);
+        readerCalls.Count.ShouldBe(workerCount * 64);
+        readerCalls.ShouldAllBe(type => type == typeof(ProjectionAlpha));
+        sut.Counts.ContainsKey(typeof(ProjectionAlpha)).ShouldBeTrue();
+        logger.Entries.ShouldBeEmpty();
     }
 
     private static int CountLoggedAtLevel(ILogger logger, LogLevel level, string fragment) {
