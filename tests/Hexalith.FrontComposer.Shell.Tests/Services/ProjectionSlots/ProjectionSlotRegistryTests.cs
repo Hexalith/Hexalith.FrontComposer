@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+
 using Hexalith.FrontComposer.Contracts.Attributes;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Services.ProjectionSlots;
@@ -547,6 +550,132 @@ public sealed class ProjectionSlotRegistryTests {
         registry.Resolve(typeof(SlotProjection), null, "Name").ShouldBeNull();
     }
 
+    // DW-1254 — actionable diagnostics for non-public, shadowed non-public, and static Context properties.
+
+    [Fact]
+    public void InternalContextPropertyIsRejectedWithNonPublicReason()
+    {
+        const string expectedReason = "Context property is non-public; Blazor [Parameter] properties must be public.";
+        AssertInvalidComponentReason(typeof(InternalContextSlot), expectedReason);
+    }
+
+    [Theory]
+    [InlineData(typeof(PrivateContextSlot))]
+    [InlineData(typeof(DerivedFromPrivateContextBaseSlot))]
+    public void PrivateContextPropertyIsRejectedWithNonPublicReason(Type componentType)
+    {
+        const string expectedReason = "Context property is non-public; Blazor [Parameter] properties must be public.";
+        AssertInvalidComponentReason(componentType, expectedReason);
+    }
+
+    [Theory]
+    [InlineData(typeof(ProtectedContextSlot))]
+    [InlineData(typeof(DerivedFromProtectedContextBaseSlot))]
+    public void ProtectedContextPropertyIsRejectedWithNonPublicReason(Type componentType)
+    {
+        const string expectedReason = "Context property is non-public; Blazor [Parameter] properties must be public.";
+        AssertInvalidComponentReason(componentType, expectedReason);
+    }
+
+    [Theory]
+    [InlineData(
+        typeof(ShadowedDifferentTypeProtectedContextSlot),
+        "Component declares multiple non-public Context properties; Blazor [Parameter] properties must be public.")]
+    [InlineData(
+        typeof(ShadowedSameTypeProtectedContextSlot),
+        "Context property is non-public; Blazor [Parameter] properties must be public.")]
+    public void ShadowedNonPublicContextPropertyIsRejectedFailSoft(Type componentType, string expectedReason)
+        => AssertInvalidComponentReason(componentType, expectedReason);
+
+    [Theory]
+    [InlineData(typeof(PublicStaticContextSlot))]
+    [InlineData(typeof(DerivedFromPrivateStaticContextBaseSlot))]
+    public void StaticContextPropertyIsRejectedWithStaticReason(Type componentType)
+    {
+        const string expectedReason = "Context property is static; Blazor [Parameter] properties must be public instance properties.";
+        AssertInvalidComponentReason(componentType, expectedReason);
+    }
+
+    [Fact]
+    public void MissingContextPropertyStillEmitsMissingPublicContextReason()
+    {
+        const string expectedReason = "Missing public Context property.";
+        AssertInvalidComponentReason(typeof(MissingContextSlot), expectedReason);
+    }
+
+    [Theory]
+    [InlineData(typeof(AnyPrioritySlot))]
+    [InlineData(typeof(PublicContextOverPrivateBaseSlot))]
+    public void PublicContextParameterRegistersAndResolvesNormally(Type componentType)
+    {
+        CapturingLogger<ProjectionSlotRegistry> logger = new();
+        ProjectionSlotDescriptor descriptor = Descriptor(
+            nameof(SlotProjection.Priority),
+            typeof(int),
+            null,
+            componentType);
+
+        ProjectionSlotRegistry.IsCompatibleComponent(descriptor, out string? reason).ShouldBeTrue();
+        reason.ShouldBeNull();
+
+        ProjectionSlotRegistry registry = new(logger, [new ProjectionSlotDescriptorSource([descriptor])]);
+
+        registry.Descriptors.ShouldHaveSingleItem().ShouldBe(descriptor);
+        registry.Resolve(typeof(SlotProjection), null, nameof(SlotProjection.Priority)).ShouldBe(descriptor);
+        logger.Entries.ShouldBeEmpty();
+    }
+
+    private static void AssertInvalidComponentReason(Type componentType, string expectedReason)
+    {
+        const string missingContextReason = "Missing public Context property.";
+        CapturingLogger<ProjectionSlotRegistry> logger = new();
+        ProjectionSlotDescriptor descriptor = Descriptor(
+            nameof(SlotProjection.Priority),
+            typeof(int),
+            null,
+            componentType);
+
+        bool compatible = Should.NotThrow(() => ProjectionSlotRegistry.IsCompatibleComponent(descriptor, out string? actualReason)
+            ? (true, (string?)null)
+            : (false, actualReason)) switch
+        {
+            var (result, actualReason) => AssertReasonMatches(result, actualReason, expectedReason),
+        };
+        compatible.ShouldBeFalse();
+
+        ProjectionSlotRegistry registry = Should.NotThrow(
+            () => new ProjectionSlotRegistry(logger, [new ProjectionSlotDescriptorSource([descriptor])]));
+
+        registry.Descriptors.ShouldBeEmpty();
+        registry.Resolve(typeof(SlotProjection), null, nameof(SlotProjection.Priority)).ShouldBeNull();
+
+        CapturedLogEntry entry = logger.Entries
+            .Where(static candidate => candidate.Level == LogLevel.Warning)
+            .ShouldHaveSingleItem();
+        entry.EventId.Id.ShouldBe(5826);
+        entry.EventId.Name.ShouldBe("ProjectionSlotInvalidComponent");
+        entry.Message.ShouldContain("HFC1039");
+
+        string expectedDigest = ComputeReasonDigest(expectedReason);
+        entry.State["ReasonCategory"].ShouldBe(expectedDigest);
+        if (!string.Equals(expectedReason, missingContextReason, StringComparison.Ordinal))
+        {
+            entry.State["ReasonCategory"].ShouldNotBe(ComputeReasonDigest(missingContextReason));
+        }
+    }
+
+    private static bool AssertReasonMatches(bool compatible, string? actualReason, string expectedReason)
+    {
+        actualReason.ShouldBe(expectedReason);
+        return compatible;
+    }
+
+    private static string ComputeReasonDigest(string reason)
+    {
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(reason.Trim()));
+        return "sha256:" + Convert.ToHexString(hash.AsSpan(0, 8)).ToLowerInvariant();
+    }
+
     private static ProjectionSlotRegistry NewRegistry(params ProjectionSlotDescriptor[] descriptors)
         => new(
             NullLogger<ProjectionSlotRegistry>.Instance,
@@ -608,6 +737,79 @@ public sealed class ProjectionSlotRegistryTests {
         public FieldSlotContext<SlotProjection, int> Context { get; } = default!;
     }
 #pragma warning restore BL0001
+
+#pragma warning disable BL0004 // BL0004 enforces public accessibility on [Parameter]; suppressed in DW-1254 test fixtures to verify fail-soft registration diagnostics.
+    public sealed class InternalContextSlot : ComponentBase
+    {
+        [Parameter]
+        internal FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
+    }
+
+    public sealed class PrivateContextSlot : ComponentBase
+    {
+        [Parameter]
+        private FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
+    }
+
+    public abstract class PrivateContextBaseSlot : ComponentBase
+    {
+        [Parameter]
+        private FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
+    }
+
+    public sealed class DerivedFromPrivateContextBaseSlot : PrivateContextBaseSlot;
+
+    public class ProtectedContextSlot : ComponentBase
+    {
+        [Parameter]
+        protected FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
+    }
+
+    public sealed class DerivedFromProtectedContextBaseSlot : ProtectedContextSlot;
+
+    public abstract class ProtectedStringContextBaseSlot : ComponentBase
+    {
+        [Parameter]
+        protected FieldSlotContext<SlotProjection, string> Context { get; set; } = default!;
+    }
+
+    public class ShadowedDifferentTypeProtectedContextSlot : ProtectedStringContextBaseSlot
+    {
+        [Parameter]
+        protected new FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
+    }
+
+    public class ShadowedSameTypeProtectedContextSlot : ProtectedContextSlot
+    {
+        [Parameter]
+        protected new FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
+    }
+#pragma warning restore BL0004
+
+    public sealed class PublicStaticContextSlot : ComponentBase
+    {
+        public static FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
+    }
+
+    public abstract class PrivateStaticContextBaseSlot : ComponentBase
+    {
+        private static FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
+    }
+
+    public sealed class DerivedFromPrivateStaticContextBaseSlot : PrivateStaticContextBaseSlot;
+
+    public sealed class MissingContextSlot : ComponentBase;
+
+    public abstract class PrivateNonParameterContextBaseSlot : ComponentBase
+    {
+        private string Context { get; set; } = string.Empty;
+    }
+
+    public sealed class PublicContextOverPrivateBaseSlot : PrivateNonParameterContextBaseSlot
+    {
+        [Parameter]
+        public FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
+    }
 
     private sealed class ListLogger<T> : ILogger<T> {
         public List<(LogLevel Level, EventId EventId, string Message)> Entries { get; } = [];

@@ -338,7 +338,7 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
         Type projectionType,
         Type fieldType,
         [NotNullWhen(true)] out Type? contextType,
-        out string? reason)
+        [NotNullWhen(false)] out string? reason)
     {
         ArgumentNullException.ThrowIfNull(genericContextDefinition);
         ArgumentNullException.ThrowIfNull(projectionType);
@@ -380,32 +380,48 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
         }
     }
 
+    /// <summary>
+    /// Validates that <see cref="ProjectionSlotDescriptor.ComponentType"/> is a concrete Razor component
+    /// declaring a public <c>[Parameter]</c> <c>Context</c> property of type
+    /// <c>FieldSlotContext&lt;TProjection, TField&gt;</c> with a public setter.
+    /// </summary>
+    /// <param name="descriptor">Slot descriptor to validate.</param>
+    /// <param name="reason">A fixed failure reason when the component is incompatible; otherwise <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> when the component satisfies all Level 3 slot requirements; otherwise <see langword="false"/>.</returns>
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2075:DynamicallyAccessedMembers",
-        Justification = "Slot component types are registered explicitly by adopter startup code or generated registrations; ProjectionSlotDescriptor.ComponentType carries [DynamicallyAccessedMembers(PublicProperties|PublicConstructors|NonPublicConstructors)] so trim metadata flows through this reflection chain.")]
-    private static bool IsCompatibleComponent(ProjectionSlotDescriptor descriptor, out string? reason) {
+        Justification = "Slot component types are registered explicitly by adopter startup code or generated registrations; ProjectionSlotDescriptor.ComponentType carries [DynamicallyAccessedMembers(All)] so trim metadata flows through this reflection chain.")]
+    internal static bool IsCompatibleComponent(
+        ProjectionSlotDescriptor descriptor,
+        [NotNullWhen(false)] out string? reason)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
         Type componentType = descriptor.ComponentType;
 
         // GB-P12 — reject open generics, abstract types, and interface types up front so the
         // adopter sees a deterministic registration-time diagnostic instead of an opaque Blazor
         // activation failure.
-        if (componentType.ContainsGenericParameters) {
+        if (componentType.ContainsGenericParameters)
+        {
             reason = "Component type is open generic.";
             return false;
         }
 
-        if (componentType.IsInterface) {
+        if (componentType.IsInterface)
+        {
             reason = "Component type is an interface; expected a concrete Razor component class.";
             return false;
         }
 
-        if (componentType.IsAbstract) {
+        if (componentType.IsAbstract)
+        {
             reason = "Component type is abstract; expected a concrete Razor component class.";
             return false;
         }
 
-        if (!typeof(IComponent).IsAssignableFrom(componentType)) {
+        if (!typeof(IComponent).IsAssignableFrom(componentType))
+        {
             reason = "Component type does not implement IComponent.";
             return false;
         }
@@ -424,22 +440,26 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
         // shadows a base `Context` property via `new`. Catch and convert to HFC1039 fail-soft so
         // the registry constructor cannot be taken down by a malformed adopter component.
         PropertyInfo? contextProperty;
-        try {
+        try
+        {
             contextProperty = componentType.GetProperty(
                 "Context",
                 BindingFlags.Public | BindingFlags.Instance);
         }
-        catch (AmbiguousMatchException) {
+        catch (AmbiguousMatchException)
+        {
             reason = "Component declares multiple public Context properties (shadowed via 'new').";
             return false;
         }
 
-        if (contextProperty is null) {
-            reason = "Missing public Context property.";
+        if (contextProperty is null)
+        {
+            reason = ClassifyMissingPublicContextReason(componentType);
             return false;
         }
 
-        if (contextProperty.PropertyType != expectedContextType) {
+        if (contextProperty.PropertyType != expectedContextType)
+        {
             reason = $"Context property type is {FormatTypeName(contextProperty.PropertyType)}.";
             return false;
         }
@@ -447,18 +467,97 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
         // GB-P13 — Blazor parameter binding requires a publicly settable property. A get-only
         // Context (or one with a non-public setter) passes [Parameter] reflection but blows up
         // at parameter set time with a confusing error.
-        if (contextProperty.SetMethod is null || !contextProperty.SetMethod.IsPublic) {
+        if (contextProperty.SetMethod is null || !contextProperty.SetMethod.IsPublic)
+        {
             reason = "Context property has no public setter.";
             return false;
         }
 
-        if (contextProperty.GetCustomAttribute<ParameterAttribute>() is null) {
+        if (contextProperty.GetCustomAttribute<ParameterAttribute>() is null)
+        {
             reason = "Context property is missing [Parameter].";
             return false;
         }
 
         reason = null;
         return true;
+    }
+
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2075:DynamicallyAccessedMembers",
+        Justification = "ProjectionSlotDescriptor.ComponentType carries [DynamicallyAccessedMembers(All)], and walking BaseType for private Context properties is a diagnostic-only fallback to report actionable non-public/static Context reasons.")]
+    private static string ClassifyMissingPublicContextReason(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties)]
+        Type componentType)
+    {
+        try
+        {
+            if (componentType.GetProperty("Context", BindingFlags.NonPublic | BindingFlags.Instance) is not null)
+            {
+                return "Context property is non-public; Blazor [Parameter] properties must be public.";
+            }
+        }
+        catch (AmbiguousMatchException)
+        {
+            return "Component declares multiple non-public Context properties; Blazor [Parameter] properties must be public.";
+        }
+
+        // Type.GetProperty(..., BindingFlags.NonPublic | BindingFlags.Instance) omits private
+        // properties declared on base types, so walk the base hierarchy explicitly.
+        for (Type? current = componentType.BaseType;
+             current is not null && current != typeof(object);
+             current = current.BaseType)
+        {
+            try
+            {
+                if (current.GetProperty(
+                    "Context",
+                    BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly) is not null)
+                {
+                    return "Context property is non-public; Blazor [Parameter] properties must be public.";
+                }
+            }
+            catch (AmbiguousMatchException)
+            {
+                return "Component declares multiple non-public Context properties; Blazor [Parameter] properties must be public.";
+            }
+        }
+
+        try
+        {
+            if (componentType.GetProperty(
+                "Context",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.FlattenHierarchy) is not null)
+            {
+                return "Context property is static; Blazor [Parameter] properties must be public instance properties.";
+            }
+        }
+        catch (AmbiguousMatchException)
+        {
+            return "Context property is static; Blazor [Parameter] properties must be public instance properties.";
+        }
+
+        for (Type? current = componentType.BaseType;
+             current is not null && current != typeof(object);
+             current = current.BaseType)
+        {
+            try
+            {
+                if (current.GetProperty(
+                    "Context",
+                    BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly) is not null)
+                {
+                    return "Context property is static; Blazor [Parameter] properties must be public instance properties.";
+                }
+            }
+            catch (AmbiguousMatchException)
+            {
+                return "Context property is static; Blazor [Parameter] properties must be public instance properties.";
+            }
+        }
+
+        return "Missing public Context property.";
     }
 
     private static string FormatTypeName(Type type)
