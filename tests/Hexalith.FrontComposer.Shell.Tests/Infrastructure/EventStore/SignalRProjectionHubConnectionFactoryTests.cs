@@ -130,6 +130,178 @@ public sealed class SignalRProjectionHubConnectionFactoryTests
         }
     }
 
+    [Fact]
+    public async Task Create_WithAccessTokenProvider_PassesCancellableTokenNotCanceledByStopAsync()
+    {
+        HubConnectionBuilder? observedBuilder = null;
+        CancellationToken observedToken = default;
+        SignalRProjectionHubConnectionFactory sut = new(
+            logger: null,
+            (builder, _) => observedBuilder = builder);
+
+        IProjectionHubConnection connection = sut.Create(
+            new Uri("https://eventstore.test/hubs/projection-changes"),
+            cancellationToken =>
+            {
+                observedToken = cancellationToken;
+                return ValueTask.FromResult<string?>("live-token");
+            });
+
+        await using (connection.ConfigureAwait(false))
+        {
+            observedBuilder.ShouldNotBeNull();
+            (await ResolveAccessTokenAsync(observedBuilder)).ShouldBe("live-token");
+            observedToken.CanBeCanceled.ShouldBeTrue();
+            observedToken.IsCancellationRequested.ShouldBeFalse();
+
+            // A stopped connection may be restarted before disposal, so StopAsync must not cancel the token.
+            await connection.StopAsync(TestContext.Current.CancellationToken);
+            observedToken.IsCancellationRequested.ShouldBeFalse();
+        }
+
+        observedToken.IsCancellationRequested.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task DisposeAsync_WithInFlightAccessTokenProvider_CancelsTokenAndCompletesCleanly()
+    {
+        HubConnectionBuilder? observedBuilder = null;
+        TaskCompletionSource providerStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken observedToken = default;
+        SignalRProjectionHubConnectionFactory sut = new(
+            logger: null,
+            (builder, _) => observedBuilder = builder);
+
+        IProjectionHubConnection connection = sut.Create(
+            new Uri("https://eventstore.test/hubs/projection-changes"),
+            async cancellationToken =>
+            {
+                observedToken = cancellationToken;
+                _ = providerStarted.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
+                return "unreachable";
+            });
+
+        observedBuilder.ShouldNotBeNull();
+        Task<string?> inFlightTokenAcquisition = ResolveAccessTokenAsync(observedBuilder);
+        await providerStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        observedToken.CanBeCanceled.ShouldBeTrue();
+        observedToken.IsCancellationRequested.ShouldBeFalse();
+        inFlightTokenAcquisition.IsCompleted.ShouldBeFalse();
+
+        await connection.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        observedToken.IsCancellationRequested.ShouldBeTrue();
+        _ = await Should.ThrowAsync<OperationCanceledException>(
+            () => inFlightTokenAcquisition.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task AccessTokenProvider_InvokedAfterDisposeAsync_PassesAlreadyCanceledTokenWithoutObjectDisposedException()
+    {
+        HubConnectionBuilder? observedBuilder = null;
+        Func<Task<string?>>? observedTokenProvider = null;
+        List<CancellationToken> observedTokens = [];
+        SignalRProjectionHubConnectionFactory sut = new(
+            logger: null,
+            (builder, tokenProvider) =>
+            {
+                observedBuilder = builder;
+                observedTokenProvider = tokenProvider;
+            });
+
+        IProjectionHubConnection connection = sut.Create(
+            new Uri("https://eventstore.test/hubs/projection-changes"),
+            cancellationToken =>
+            {
+                observedTokens.Add(cancellationToken);
+                return ValueTask.FromResult<string?>(cancellationToken.IsCancellationRequested ? "canceled" : "active");
+            });
+
+        await connection.DisposeAsync();
+
+        observedBuilder.ShouldNotBeNull();
+        observedTokenProvider.ShouldNotBeNull();
+        (await observedTokenProvider()).ShouldBe("canceled");
+        (await ResolveAccessTokenAsync(observedBuilder)).ShouldBe("canceled");
+
+        observedTokens.Count.ShouldBe(2);
+        foreach (CancellationToken token in observedTokens)
+        {
+            token.CanBeCanceled.ShouldBeTrue();
+            token.IsCancellationRequested.ShouldBeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task DisposeAsync_CalledTwice_IsIdempotentAndDoesNotThrow()
+    {
+        Func<Task<string?>>? observedTokenProvider = null;
+        CancellationToken observedToken = default;
+        SignalRProjectionHubConnectionFactory sut = new(
+            logger: null,
+            (_, tokenProvider) => observedTokenProvider = tokenProvider);
+
+        IProjectionHubConnection withTokenProvider = sut.Create(
+            new Uri("https://eventstore.test/hubs/projection-changes"),
+            cancellationToken =>
+            {
+                observedToken = cancellationToken;
+                return ValueTask.FromResult<string?>("token");
+            });
+
+        observedTokenProvider.ShouldNotBeNull();
+        _ = await observedTokenProvider();
+
+        await withTokenProvider.DisposeAsync();
+        await withTokenProvider.DisposeAsync();
+        observedToken.IsCancellationRequested.ShouldBeTrue();
+
+        IProjectionHubConnection withoutTokenProvider = sut.Create(
+            new Uri("https://eventstore.test/hubs/projection-changes"),
+            accessTokenProvider: null);
+
+        await withoutTokenProvider.DisposeAsync();
+        await withoutTokenProvider.DisposeAsync();
+    }
+
+    [Fact]
+    public void Create_WhenConfigurationObserverThrows_PropagatesExceptionAndDisposesCancellationSource()
+    {
+        CancellationToken observedToken = default;
+        SignalRProjectionHubConnectionFactory sut = new(
+            logger: null,
+            (_, tokenProvider) =>
+            {
+                tokenProvider.ShouldNotBeNull();
+                tokenProvider().GetAwaiter().GetResult().ShouldBe("token");
+                throw new InvalidOperationException("observer failure");
+            });
+
+        InvalidOperationException exception = Should.Throw<InvalidOperationException>(() => sut.Create(
+            new Uri("https://eventstore.test/hubs/projection-changes"),
+            cancellationToken =>
+            {
+                observedToken = cancellationToken;
+                return ValueTask.FromResult<string?>("token");
+            }));
+
+        exception.Message.ShouldBe("observer failure");
+        observedToken.CanBeCanceled.ShouldBeTrue();
+        _ = Should.Throw<ObjectDisposedException>(() => _ = observedToken.WaitHandle);
+    }
+
+    [Fact]
+    public void Create_WithNullHubUri_ThrowsArgumentNullException()
+    {
+        SignalRProjectionHubConnectionFactory sut = new();
+
+        _ = Should.Throw<ArgumentNullException>(() => sut.Create(
+            null!,
+            _ => ValueTask.FromResult<string?>("token")));
+    }
+
     private static async Task<string?> ResolveAccessTokenAsync(HubConnectionBuilder builder)
     {
         HttpConnectionOptions options = ResolveHttpConnectionOptions(builder);

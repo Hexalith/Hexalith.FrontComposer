@@ -24,19 +24,37 @@ internal sealed class SignalRProjectionHubConnectionFactory : IProjectionHubConn
         _configurationObserver = configurationObserver;
     }
 
-    public IProjectionHubConnection Create(Uri hubUri, Func<CancellationToken, ValueTask<string?>>? accessTokenProvider) {
-        HubConnectionBuilder builder = new();
-        Func<Task<string?>>? signalRAccessTokenProvider = accessTokenProvider is null
-            ? null
-            : async () => await accessTokenProvider(CancellationToken.None).ConfigureAwait(false);
-        _ = builder.WithUrl(hubUri, options => {
-            if (signalRAccessTokenProvider is not null) {
-                options.AccessTokenProvider = signalRAccessTokenProvider;
+    public IProjectionHubConnection Create(Uri hubUri, Func<CancellationToken, ValueTask<string?>>? accessTokenProvider)
+    {
+        CancellationTokenSource? connectionCts = null;
+        try
+        {
+            HubConnectionBuilder builder = new();
+            Func<Task<string?>>? signalRAccessTokenProvider = null;
+            if (accessTokenProvider is not null)
+            {
+                connectionCts = new CancellationTokenSource();
+                CancellationToken connectionToken = connectionCts.Token;
+                signalRAccessTokenProvider = async () => await accessTokenProvider(connectionToken).ConfigureAwait(false);
             }
-        });
-        _ = builder.WithAutomaticReconnect(new ProjectionHubRetryPolicy());
-        _configurationObserver?.Invoke(builder, signalRAccessTokenProvider);
-        return new SignalRProjectionHubConnection(builder.Build(), _logger);
+
+            _ = builder.WithUrl(hubUri, options =>
+            {
+                if (signalRAccessTokenProvider is not null)
+                {
+                    options.AccessTokenProvider = signalRAccessTokenProvider;
+                }
+            });
+            _ = builder.WithAutomaticReconnect(new ProjectionHubRetryPolicy());
+            _configurationObserver?.Invoke(builder, signalRAccessTokenProvider);
+            SignalRProjectionHubConnection connection = new(builder.Build(), connectionCts, _logger);
+            connectionCts = null;
+            return connection;
+        }
+        finally
+        {
+            connectionCts?.Dispose();
+        }
     }
 
     internal static ProjectionHubConnectionPhase MapConnectionPhase(HubConnectionState state)
@@ -58,12 +76,19 @@ internal sealed class SignalRProjectionHubConnectionFactory : IProjectionHubConn
 
     private sealed class SignalRProjectionHubConnection : IProjectionHubConnection {
         private readonly HubConnection _connection;
+        private readonly CancellationTokenSource? _connectionCts;
         private readonly ILogger _logger;
         private readonly object _sync = new();
         private readonly List<Func<ProjectionHubConnectionStateChanged, Task>> _stateHandlers = [];
+        private int _disposed;
 
-        public SignalRProjectionHubConnection(HubConnection connection, ILogger logger) {
+        public SignalRProjectionHubConnection(
+            HubConnection connection,
+            CancellationTokenSource? connectionCts,
+            ILogger logger)
+        {
             _connection = connection;
+            _connectionCts = connectionCts;
             _logger = logger;
             _connection.Reconnecting += exception => PublishAsync(new ProjectionHubConnectionStateChanged(
                 ProjectionHubConnectionState.Reconnecting,
@@ -136,8 +161,32 @@ internal sealed class SignalRProjectionHubConnectionFactory : IProjectionHubConn
         public Task StopAsync(CancellationToken cancellationToken)
             => _connection.StopAsync(cancellationToken);
 
-        public ValueTask DisposeAsync()
-            => _connection.DisposeAsync();
+        public async ValueTask DisposeAsync()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                if (_connectionCts is not null)
+                {
+                    await _connectionCts.CancelAsync().ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                try
+                {
+                    await _connection.DisposeAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    _connectionCts?.Dispose();
+                }
+            }
+        }
 
         private async Task PublishAsync(ProjectionHubConnectionStateChanged change) {
             Func<ProjectionHubConnectionStateChanged, Task>[] handlers;
