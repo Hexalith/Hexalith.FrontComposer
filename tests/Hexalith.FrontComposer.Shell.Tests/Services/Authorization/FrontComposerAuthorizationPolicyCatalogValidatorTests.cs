@@ -1,9 +1,12 @@
 using Hexalith.FrontComposer.Contracts.Registration;
+using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Infrastructure.Tenancy;
 using Hexalith.FrontComposer.Shell.Options;
 using Hexalith.FrontComposer.Shell.Services.Authorization;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 using NSubstitute;
 
@@ -12,6 +15,72 @@ using Shouldly;
 namespace Hexalith.FrontComposer.Shell.Tests.Services.Authorization;
 
 public sealed class FrontComposerAuthorizationPolicyCatalogValidatorTests {
+    /// <summary>A late change cannot disable strict validation.</summary>
+    /// <param name="clearCatalog">Whether to clear the list instead of turning off strict validation.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StartAsync_StrictCatalogMutatedAfterResolution_RejectsMissingPolicy(bool clearCatalog)
+    {
+        ServiceCollection services = [];
+        services.AddHexalithFrontComposer();
+        services.PostConfigure<FrontComposerAuthorizationOptions>(options =>
+        {
+            options.StrictPolicyCatalogValidation = true;
+            options.KnownPolicies.Add(" orderapprover ");
+        });
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        FrontComposerAuthorizationOptions value = provider.GetRequiredService<IOptions<FrontComposerAuthorizationOptions>>().Value;
+        if (clearCatalog)
+        {
+            value.KnownPolicies.Clear();
+        }
+        else
+        {
+            value.StrictPolicyCatalogValidation = false;
+        }
+
+        InvalidOperationException error = await Should.ThrowAsync<InvalidOperationException>(
+            () => Create(value).StartAsync(TestContext.Current.CancellationToken));
+        error.Message.ShouldContain("OrderApprover");
+    }
+
+    /// <summary>The startup snapshot includes post-configuration and normalized entries.</summary>
+    [Fact]
+    public async Task StartAsync_PostConfiguredCatalogReplaced_UsesOriginalPolicies()
+    {
+        ServiceCollection services = [];
+        services.AddHexalithFrontComposer();
+        services.Configure<FrontComposerAuthorizationOptions>(options => options.StrictPolicyCatalogValidation = true);
+        services.PostConfigure<FrontComposerAuthorizationOptions>(options => options.KnownPolicies.Add(" OrderApprover "));
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        FrontComposerAuthorizationOptions value = provider.GetRequiredService<IOptions<FrontComposerAuthorizationOptions>>().Value;
+        value.KnownPolicies = ["OtherPolicy"];
+        TestLogger<FrontComposerAuthorizationPolicyCatalogValidator> logger = new();
+
+        await Create(value, logger).StartAsync(TestContext.Current.CancellationToken);
+
+        logger.Messages.ShouldBeEmpty();
+    }
+
+    /// <summary>A directly supplied catalog is captured at validator construction.</summary>
+    [Fact]
+    public async Task StartAsync_DirectOptionsMutatedAfterConstruction_UsesOriginalCatalog()
+    {
+        FrontComposerAuthorizationOptions options = new()
+        {
+            KnownPolicies = ["OtherPolicy"],
+            StrictPolicyCatalogValidation = true,
+        };
+        FrontComposerAuthorizationPolicyCatalogValidator validator = Create(options);
+        options.KnownPolicies.Clear();
+        options.StrictPolicyCatalogValidation = false;
+
+        InvalidOperationException error = await Should.ThrowAsync<InvalidOperationException>(
+            () => validator.StartAsync(TestContext.Current.CancellationToken));
+        error.Message.ShouldContain("OrderApprover");
+    }
+
     [Fact]
     public async Task StartAsync_NoCatalog_DoesNotFail() {
         FrontComposerAuthorizationPolicyCatalogValidator sut = Create(new FrontComposerAuthorizationOptions());

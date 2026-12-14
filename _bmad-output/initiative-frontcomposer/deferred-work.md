@@ -1441,7 +1441,8 @@ decision: 2026-11-24 Skipped. Re-validating manifests registered after startup m
 origin: migrated from legacy ledger ("Deferred from: code review of 7-3-command-authorization-policies (2026-05-01)"), 2026-08-27
 location: src/Hexalith.FrontComposer.Shell/Options/FrontComposerAuthorizationOptions.cs:5
 reason: **DF12 — `KnownPolicies` mutable post-startup; no thread-safety guards** [`src/Hexalith.FrontComposer.Shell/Options/FrontComposerAuthorizationOptions.cs:5`] — Pass-2 finding. `ISet<string>` exposed as `{ get; }` only, but underlying `HashSet<string>` is mutable; a caller that clears or edits the set after `IOptions<>` materializes can defeat strict validation. **Owner:** Options-pattern hardening backlog. Sources: Pass2-Blind. Reconciliation: Row: DW-0154; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.6 Shell/sample/accessibility follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.6 Shell/sample/accessibility follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
-status: open
+status: done 2026-12-14
+resolution: The Shell captures post-configured policies and strictness before options escape. Direct options are captured at validator construction. See [verification](plan-dw-885-protect-policy-catalog.md).
 decision: 2026-11-29 Skipped. The validator copies configuration into an ordinal set during startup. Runtime authorization uses its own service.
 
 ### DW-886: Archived

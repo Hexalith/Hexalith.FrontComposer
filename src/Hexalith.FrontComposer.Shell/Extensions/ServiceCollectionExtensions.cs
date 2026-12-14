@@ -299,7 +299,12 @@ public static class ServiceCollectionExtensions {
 
         // Story 2-3 — options binding for LifecycleOptions (Chaos CM7 defensive wire-up).
         _ = services.AddOptions<LifecycleOptions>();
-        _ = services.AddOptions<FrontComposerAuthorizationOptions>();
+        // Validation runs after every host PostConfigure callback and before IOptions.Value escapes.
+        _ = services.AddOptions<FrontComposerAuthorizationOptions>().Validate(static options =>
+        {
+            options.CaptureStartupCatalog();
+            return true;
+        });
         _ = services.AddHostedService<FrontComposerAuthorizationPolicyCatalogValidator>();
 
         // Story 2-3 Decision D12 — scoped lifecycle state service (per-circuit / per-user).

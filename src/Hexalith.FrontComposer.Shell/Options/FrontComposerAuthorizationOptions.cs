@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 namespace Hexalith.FrontComposer.Shell.Options;
 
 /// <summary>
@@ -23,9 +25,9 @@ public sealed class FrontComposerAuthorizationOptions {
     /// IDs in policy names.
     /// </para>
     /// <para>
-    /// The validator snapshots this collection once during <c>StartAsync</c>. Mutations applied
-    /// after host startup (e.g., via <c>IOptionsMonitor</c> reload or direct mutation of the bound
-    /// instance) do not re-trigger validation. To change the catalog at runtime, restart the host.
+    /// The Shell snapshots the catalog and strictness when the options are materialized,
+    /// after post-configuration. Later mutations cannot change startup validation.
+    /// To change the catalog at runtime, restart the host.
     /// </para>
     /// </remarks>
     public IList<string> KnownPolicies { get; set; } = [];
@@ -42,4 +44,16 @@ public sealed class FrontComposerAuthorizationOptions {
     /// Information level. The default is <see langword="false"/>.
     /// </summary>
     public bool LogAllowedDecisions { get; set; }
+
+    private (FrozenSet<string> Policies, bool Strict)? _startupCatalog;
+
+    /// <summary>Captures the configured catalog before the options instance is published.</summary>
+    internal void CaptureStartupCatalog() => _startupCatalog ??= GetStartupCatalog();
+
+    /// <summary>Gets the snapshot, deriving it on demand for options supplied outside the Shell options pipeline.</summary>
+    internal (FrozenSet<string> Policies, bool Strict) GetStartupCatalog() =>
+        _startupCatalog ?? ((KnownPolicies ?? [])
+            .Where(static policy => !string.IsNullOrWhiteSpace(policy))
+            .Select(static policy => policy.Trim())
+            .ToFrozenSet(StringComparer.Ordinal), StrictPolicyCatalogValidation);
 }

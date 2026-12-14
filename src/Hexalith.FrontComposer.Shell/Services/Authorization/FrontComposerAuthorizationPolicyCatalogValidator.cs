@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 using Hexalith.FrontComposer.Contracts.Registration;
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
 using Hexalith.FrontComposer.Shell.Options;
@@ -19,19 +21,12 @@ public sealed class FrontComposerAuthorizationPolicyCatalogValidator(
     IFrontComposerRegistry registry,
     IOptions<FrontComposerAuthorizationOptions> options,
     ILogger<FrontComposerAuthorizationPolicyCatalogValidator> logger) : IHostedService {
+    // Options.Create bypasses the Shell options pipeline, so detach its values at construction.
+    private readonly (FrozenSet<string> Policies, bool Strict) _startupCatalog = options.Value.GetStartupCatalog();
+
     /// <inheritdoc/>
     public Task StartAsync(CancellationToken cancellationToken) {
-        FrontComposerAuthorizationOptions value = options.Value;
-
-        // Snapshot once and trim defensively; case-sensitive Ordinal comparer matches the registry.
-        // Coalesce a null KnownPolicies (legitimate when "KnownPolicies": null in appsettings binds null)
-        // to an empty enumerable so validator startup does not NRE.
-        IEnumerable<string> knownPolicies = value.KnownPolicies ?? Enumerable.Empty<string>();
-        var catalog = new HashSet<string>(
-            knownPolicies
-                .Where(static p => !string.IsNullOrWhiteSpace(p))
-                .Select(static p => p.Trim()),
-            StringComparer.Ordinal);
+        var (catalog, strict) = _startupCatalog;
 
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -90,7 +85,7 @@ public sealed class FrontComposerAuthorizationPolicyCatalogValidator(
             return Task.CompletedTask;
         }
 
-        if (value.StrictPolicyCatalogValidation) {
+        if (strict) {
             string payload = string.Join(", ", missing.OrderBy(static x => x, StringComparer.Ordinal));
             throw new InvalidOperationException(
                 "FrontComposer command authorization policy catalog is missing entries for generated command policies: " + payload);
