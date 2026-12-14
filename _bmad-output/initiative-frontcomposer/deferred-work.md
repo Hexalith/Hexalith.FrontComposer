@@ -3002,7 +3002,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of story 2-2-action-density-rules-and-rendering-modes (2026-04-16) — Group A (Contracts) second pass"), 2026-08-27
 location: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md
 reason: **`IconAttribute` target is `AttributeTargets.Class` (unrestricted)** — a non-`[Command]` class receiving `[Icon(...)]` is a silent no-op; parse-time guard is already scheduled for the **Epic 9 analyzer** per the attribute's own `<remarks>`. Mentioned only so the Epic 9 backlog retains the entry. Reconciliation: Row: DW-0390; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC12, AC23, AC29, AC34; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: section: code review of story 2-2-action-density-rules-and-rendering-modes (2026-04-16) — Group A (Contracts) second pass.
-status: open
+status: done 2026-12-14
+resolution: The SourceTools analyzer reports informational HFC1074 at a framework `[Icon]` application on a class that lacks the framework `[Command]` attribute. The analyzer covers aliases and partial declarations. The focused Release tests, identifier seal, and DocFX validation passed. See [verification](plan-dw-1121-diagnose-icon-on-non-command-class.md#verification).
 decision: 2026-11-26 Skipped. C# attribute targets cannot require a companion Command attribute. The recorded analyzer follow-up needs an adopter-facing diagnostic rule and trigger contract.
 
 ### DW-1122: `CommandRenderMode` enum silent-fallthrough risk on consumer `switch` statements without `default`

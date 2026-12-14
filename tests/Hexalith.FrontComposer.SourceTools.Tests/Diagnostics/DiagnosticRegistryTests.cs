@@ -278,6 +278,7 @@ public sealed partial class DiagnosticRegistryTests {
         sourceToolsRows.Select(entry => entry.Id).ShouldContain("HFC1001");
         sourceToolsRows.Select(entry => entry.Id).ShouldContain("HFC1072");
         sourceToolsRows.Select(entry => entry.Id).ShouldContain(FcDiagnosticIds.HFC1073_MetadataOnlyCommandUnsupported);
+        sourceToolsRows.Select(entry => entry.Id).ShouldContain(FcDiagnosticIds.HFC1074_IconRequiresCommand);
 
         foreach (DiagnosticEntry entry in sourceToolsRows) {
             descriptorsById.ShouldContainKey(entry.Id, $"{entry.Id} registry row must have a SourceTools DiagnosticDescriptor.");

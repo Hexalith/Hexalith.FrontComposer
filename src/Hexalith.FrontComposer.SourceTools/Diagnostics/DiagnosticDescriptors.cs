@@ -846,6 +846,17 @@ public static class DiagnosticDescriptors {
         isEnabledByDefault: true);
 
     /// <summary>
+    /// HFC1074: The icon attribute is applied to a class without the command attribute.
+    /// </summary>
+    public static readonly DiagnosticDescriptor IconRequiresCommand = Create(
+        id: FcDiagnosticIds.HFC1074_IconRequiresCommand,
+        title: "Icon attribute requires a command class",
+        messageFormat: "{0}",
+        category: "HexalithFrontComposer",
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
+    /// <summary>
     /// HFC1047: Dev-mode annotation site lacks stable descriptor metadata.
     /// </summary>
     public static readonly DiagnosticDescriptor DevModeAnnotationSiteInvalid = Create(

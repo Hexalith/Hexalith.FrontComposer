@@ -355,6 +355,11 @@ public static class FcDiagnosticIds {
     public const string HFC1073_MetadataOnlyCommandUnsupported = "HFC1073";
 
     /// <summary>
+    /// Build-time Info: the icon attribute is applied to a class without the command attribute.
+    /// </summary>
+    public const string HFC1074_IconRequiresCommand = "HFC1074";
+
+    /// <summary>
     /// Runtime Warning: invalid lifecycle transition dropped to preserve the one-terminal-outcome invariant.
     /// </summary>
     public const string HFC2004_InvalidLifecycleTransitionDropped = "HFC2004";
