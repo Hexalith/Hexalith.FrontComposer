@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
@@ -41,7 +42,7 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
 
         Dictionary<RegistryKey, HashSet<(Type ComponentType, Type FieldType)>> conflicts = [];
         EnumerateSources(sources, conflicts);
-        ReportConflicts(conflicts);
+        Conflicts = ReportConflicts(conflicts);
 
         // GB-P6 — freeze the descriptor snapshot once after constructor enumeration completes
         // so concurrent renders observe a stable immutable view per D16. The underlying
@@ -58,6 +59,9 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
 
     /// <inheritdoc />
     public IReadOnlyCollection<ProjectionSlotDescriptor> Descriptors { get; }
+
+    /// <summary>Gets the registration conflicts captured for development inspection.</summary>
+    internal ImmutableArray<ProjectionSlotConflict> Conflicts { get; }
 
     /// <inheritdoc />
     public ProjectionSlotDescriptor? Resolve(Type projectionType, ProjectionRole? role, string fieldName) {
@@ -266,13 +270,17 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
             });
     }
 
-    private void ReportConflicts(Dictionary<RegistryKey, HashSet<(Type ComponentType, Type FieldType)>> conflicts)
+    private ImmutableArray<ProjectionSlotConflict> ReportConflicts(
+        Dictionary<RegistryKey, HashSet<(Type ComponentType, Type FieldType)>> conflicts)
     {
         if (conflicts.Count == 0)
         {
-            return;
+            return [];
         }
 
+#if DEBUG
+        ImmutableArray<ProjectionSlotConflict>.Builder snapshot = ImmutableArray.CreateBuilder<ProjectionSlotConflict>(conflicts.Count);
+#endif
         // Retain the structured event, but anchor each warning to the same component
         // regardless of which source first made the slot ambiguous.
         foreach (var (key, contenders) in conflicts
@@ -280,6 +288,9 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
             .ThenBy(static pair => pair.Key.Role)
             .ThenBy(static pair => pair.Key.FieldName, StringComparer.Ordinal))
         {
+#if DEBUG
+            snapshot.Add(new ProjectionSlotConflict(key.ProjectionType, key.Role, key.FieldName));
+#endif
             Type[] ordered = [.. contenders.Select(static contender => contender.ComponentType)
                 .OrderBy(static componentType => componentType.ToString(), StringComparer.Ordinal)];
             for (int i = 1; i < ordered.Length; i++)
@@ -296,6 +307,12 @@ public sealed class ProjectionSlotRegistry : IProjectionSlotRegistry {
                 }
             }
         }
+
+#if DEBUG
+        return snapshot.MoveToImmutable();
+#else
+        return [];
+#endif
     }
 
     private static ProjectionSlotDescriptorIssue GetDescriptorIssue(ProjectionSlotDescriptor descriptor)

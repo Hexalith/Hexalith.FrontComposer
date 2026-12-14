@@ -57,6 +57,19 @@
     min-height: 1.25rem;
 }
 
+.fc-devmode-slot-conflicts {
+    max-block-size: 35vh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+}
+
+.fc-devmode-overlay > .fc-devmode-slot-conflicts {
+    position: absolute;
+    inset-inline-end: 1rem;
+    inset-block-end: 1rem;
+    inline-size: min(32rem, calc(100vw - 2rem));
+}
+
 .fc-devmode-drawer ::deep .fc-devmode-source {
     width: 100%;
     min-height: 12rem;

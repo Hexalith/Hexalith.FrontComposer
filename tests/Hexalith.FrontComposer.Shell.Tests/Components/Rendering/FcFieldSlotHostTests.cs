@@ -136,7 +136,183 @@ public sealed class FcFieldSlotHostTests : BunitContext {
         controller.Toggle();
         cut.WaitForAssertion(() => cut.FindAll(".fc-devmode-annotation").ShouldBeEmpty());
     }
+
+    [Theory]
+    [InlineData(ProjectionRole.DetailRecord, "en-US", "role DetailRecord, field Priority", "default rendering")]
+    [InlineData(null, "en-US", "role any, field Priority", "default rendering")]
+    [InlineData(null, "fr-FR", "rôle indifférent et le champ Priority", "rendu par défaut")]
+    public void Overlay_AmbiguousSlot_ShowsConflictWithoutFieldSlotHost(
+        ProjectionRole? registrationRole, string cultureName, string slotLabel, string fallbackLabel)
+    {
+        using CultureScope culture = new(cultureName);
+        DevModeOverlayController controller = new();
+        Services.AddSingleton<IDevModeOverlayController>(controller);
+        ProjectionSlotRegistry registry = new(
+            NullLogger<ProjectionSlotRegistry>.Instance,
+            [new ProjectionSlotDescriptorSource([
+                NewPrioritySlot<EchoPrioritySlot>(registrationRole),
+                NewPrioritySlot<ThrowingPrioritySlot>(registrationRole),
+            ])]);
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(registry));
+
+        // Generated views use this lookup to decide whether to mount the slot host.
+        registry.Resolve(typeof(SlotProjection), ProjectionRole.DetailRecord, nameof(SlotProjection.Priority)).ShouldBeNull();
+        using IRenderedComponent<FcDevModeOverlay> overlay = Render<FcDevModeOverlay>();
+        overlay.Markup.ShouldNotContain(FcDiagnosticIds.HFC1040_ProjectionSlotDuplicate);
+
+        controller.Toggle();
+        overlay.WaitForAssertion(() =>
+        {
+            string message = overlay.FindAll(".fc-devmode-slot-conflict").ShouldHaveSingleItem().TextContent;
+            message.ShouldContain(FcDiagnosticIds.HFC1040_ProjectionSlotDuplicate);
+            message.ShouldContain(typeof(SlotProjection).ToString());
+            message.ShouldContain(slotLabel);
+            message.ShouldContain(fallbackLabel);
+        });
+
+        using IRenderedComponent<FcFieldSlotHost<SlotProjection, int>> field = Render<FcFieldSlotHost<SlotProjection, int>>(parameters => parameters
+            .Add(p => p.Parent, new SlotProjection(7, "Row content"))
+            .Add(p => p.Value, 7)
+            .Add(p => p.Field, NewField(nameof(SlotProjection.Priority)))
+            .Add(p => p.ProjectionRole, ProjectionRole.DetailRecord)
+            .Add(p => p.RenderContext, NewRenderContext())
+            .Add(p => p.RenderDefault, _ => builder => builder.AddContent(0, "Generated slot fallback")));
+
+        field.Markup.ShouldBe("Generated slot fallback");
+        ComponentTreeNode node = GeneratedFieldNode(typeof(SlotProjection), ProjectionRole.DetailRecord, nameof(SlotProjection.Priority));
+        using IDisposable registration = controller.Register(node);
+        controller.Open(node.AnnotationKey).ShouldBeTrue();
+        overlay.WaitForAssertion(() =>
+            overlay.Find(".fc-devmode-drawer .fc-devmode-slot-conflict").TextContent.ShouldContain(FcDiagnosticIds.HFC1040_ProjectionSlotDuplicate));
+        controller.Toggle();
+        overlay.WaitForAssertion(() => overlay.Markup.ShouldNotContain(FcDiagnosticIds.HFC1040_ProjectionSlotDuplicate));
+    }
+
+    [Fact]
+    public void Overlay_AnyRoleConflict_PreservesExactRoleOverride()
+    {
+        using CultureScope culture = new("en-US");
+        DevModeOverlayController controller = new();
+        Services.AddSingleton<IDevModeOverlayController>(controller);
+        ProjectionSlotRegistry registry = new(
+            NullLogger<ProjectionSlotRegistry>.Instance,
+            [new ProjectionSlotDescriptorSource([
+                NewPrioritySlot<EchoPrioritySlot>(role: null),
+                NewPrioritySlot<ThrowingPrioritySlot>(role: null),
+                NewPrioritySlot<EchoPrioritySlot>(ProjectionRole.DetailRecord),
+            ])]);
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(registry));
+
+        controller.Toggle();
+        using IRenderedComponent<FcDevModeOverlay> overlay = Render<FcDevModeOverlay>();
+        string message = overlay.FindAll(".fc-devmode-slot-conflict").ShouldHaveSingleItem().TextContent;
+        message.ShouldContain(FcDiagnosticIds.HFC1040_ProjectionSlotDuplicate);
+        message.ShouldContain($"role any, field {nameof(SlotProjection.Priority)}");
+
+        using IRenderedComponent<FcFieldSlotHost<SlotProjection, int>> field = Render<FcFieldSlotHost<SlotProjection, int>>(parameters => parameters
+            .Add(p => p.Parent, new SlotProjection(7, "Row content"))
+            .Add(p => p.Value, 7)
+            .Add(p => p.Field, NewField(nameof(SlotProjection.Priority)))
+            .Add(p => p.ProjectionRole, ProjectionRole.DetailRecord)
+            .Add(p => p.RenderContext, NewRenderContext())
+            .Add(p => p.RenderDefault, _ => builder => builder.AddContent(0, "Generated slot fallback")));
+
+        field.Markup.ShouldContain("priority=7");
+        field.Markup.ShouldNotContain("Generated slot fallback");
+        field.Find(".fc-devmode-annotation").Click();
+        overlay.WaitForAssertion(() =>
+            overlay.Find(".fc-devmode-drawer .fc-devmode-slot-conflict").TextContent.ShouldContain(FcDiagnosticIds.HFC1040_ProjectionSlotDuplicate));
+    }
+
+    [Theory]
+    [InlineData("Priority\u0001Control", "Priority_Control")]
+    [InlineData(null, "~")]
+    public void Overlay_UnsafeSlotName_BoundsDisplayAndMatchesRawField(string? registrationField, string displayField)
+    {
+        using CultureScope culture = new("en-US");
+        string fieldName = registrationField ?? new string('x', 300);
+        DevModeOverlayController controller = new();
+        Services.AddSingleton<IDevModeOverlayController>(controller);
+        ProjectionSlotRegistry registry = new(
+            NullLogger<ProjectionSlotRegistry>.Instance,
+            [new ProjectionSlotDescriptorSource([
+                NewPrioritySlot<EchoPrioritySlot>(role: null, fieldName),
+                NewPrioritySlot<ThrowingPrioritySlot>(role: null, fieldName),
+            ])]);
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(registry));
+
+        controller.Toggle();
+        using IRenderedComponent<FcDevModeOverlay> overlay = Render<FcDevModeOverlay>();
+        ComponentTreeNode node = GeneratedFieldNode(typeof(SlotProjection), ProjectionRole.DetailRecord, fieldName);
+        using IDisposable registration = controller.Register(node);
+        controller.Open(node.AnnotationKey).ShouldBeTrue();
+        overlay.WaitForAssertion(() =>
+        {
+            string message = overlay.Find(".fc-devmode-drawer .fc-devmode-slot-conflict").TextContent;
+            message.ShouldContain($"field {displayField}.");
+            message.ShouldNotContain(fieldName);
+        });
+    }
+
+    private static ComponentTreeNode GeneratedFieldNode(Type projectionType, ProjectionRole? role, string fieldName)
+    {
+        string projectionName = projectionType.FullName ?? projectionType.Name;
+        return new ComponentTreeNode(
+            AnnotationKey: $"{projectionName}:{role}:{fieldName}",
+            Convention: new ConventionDescriptor("Generated field", "Generated field rendering.", "Use a field slot.", CustomizationLevel.Level3),
+            ContractTypeName: projectionName,
+            CurrentLevel: CustomizationLevel.Level3,
+            OriginatingProjectionTypeName: projectionName,
+            Role: role,
+            FieldAccessor: fieldName,
+            Children: [],
+            RenderEpoch: 0,
+            ComponentTreeContractVersion: ComponentTreeContractVersion.Current,
+            DescriptorHash: "generated-field",
+            SourceComponentIdentity: projectionName);
+    }
 #endif
+
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    [InlineData(null)]
+    public void Overlay_DirectMount_GatesConflictsByBuildAndEnvironment(string? environmentName)
+    {
+        Services.RemoveAll<IHostEnvironment>();
+        if (environmentName is not null)
+        {
+            IHostEnvironment environment = Substitute.For<IHostEnvironment>();
+            environment.EnvironmentName.Returns(environmentName);
+            Services.AddSingleton(environment);
+        }
+
+        IDevModeOverlayController controller = Substitute.For<IDevModeOverlayController>();
+        controller.IsActive.Returns(true);
+        Services.AddSingleton(controller);
+        ListLogger<ProjectionSlotRegistry> logger = new();
+        ProjectionSlotRegistry registry = new(logger, [new ProjectionSlotDescriptorSource([
+            NewPrioritySlot<EchoPrioritySlot>(role: null),
+            NewPrioritySlot<ThrowingPrioritySlot>(role: null),
+        ])]);
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(registry));
+
+        using IRenderedComponent<FcDevModeOverlay> overlay = Render<FcDevModeOverlay>();
+        overlay.Find(".fc-devmode-overlay").ShouldNotBeNull();
+        logger.Entries.ShouldHaveSingleItem().Message.ShouldContain(FcDiagnosticIds.HFC1040_ProjectionSlotDuplicate);
+#if DEBUG
+        registry.Conflicts.ShouldHaveSingleItem();
+        overlay.FindAll(".fc-devmode-slot-conflict").Count.ShouldBe(environmentName == "Development" ? 1 : 0);
+#else
+        registry.Conflicts.ShouldBeEmpty();
+        overlay.FindAll(".fc-devmode-slot-conflict").ShouldBeEmpty();
+#endif
+    }
+
+    private static ProjectionSlotDescriptor NewPrioritySlot<TSlot>(ProjectionRole? role, string fieldName = nameof(SlotProjection.Priority))
+        where TSlot : ComponentBase
+        => new(typeof(SlotProjection), fieldName, typeof(int), role,
+            typeof(TSlot), ProjectionSlotContractVersion.Current);
 
 #if DEBUG
     [Theory]
@@ -163,7 +339,21 @@ public sealed class FcFieldSlotHostTests : BunitContext {
 
     [Fact]
     public void Render_NoDescriptor_FallsBackToRenderDefault() {
+        const ProjectionRole requestedRole = ProjectionRole.StatusOverview;
+#if DEBUG
+        ProjectionSlotRegistry registry = new(
+            NullLogger<ProjectionSlotRegistry>.Instance,
+            [new ProjectionSlotDescriptorSource([
+                NewPrioritySlot<EchoPrioritySlot>(ProjectionRole.DetailRecord),
+                NewPrioritySlot<ThrowingPrioritySlot>(ProjectionRole.DetailRecord),
+            ])]);
+        Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(registry));
+        DevModeOverlayController controller = new();
+        Services.AddSingleton<IDevModeOverlayController>(controller);
+        controller.Toggle();
+#else
         Services.Replace(ServiceDescriptor.Singleton<IProjectionSlotRegistry>(EmptyRegistry()));
+#endif
 
         RenderFragment defaultFragment(FieldSlotContext<SlotProjection, int> ctx) => builder => {
             builder.OpenElement(0, "span");
@@ -176,11 +366,32 @@ public sealed class FcFieldSlotHostTests : BunitContext {
             .Add(p => p.Parent, new SlotProjection(3, "Sue"))
             .Add(p => p.Value, 3)
             .Add(p => p.Field, NewField("Priority"))
+            .Add(p => p.ProjectionRole, requestedRole)
             .Add(p => p.RenderContext, NewRenderContext())
             .Add(p => p.RenderDefault, defaultFragment));
 
         cut.Markup.ShouldContain("data-default=\"true\"");
         cut.Markup.ShouldContain("v=3");
+#if DEBUG
+        using IRenderedComponent<FcDevModeOverlay> overlay = Render<FcDevModeOverlay>();
+        overlay.FindAll(".fc-devmode-slot-conflict").ShouldHaveSingleItem();
+        ComponentTreeNode[] unrelatedFields =
+        [
+            GeneratedFieldNode(typeof(SlotProjection), requestedRole, nameof(SlotProjection.Priority)),
+            GeneratedFieldNode(typeof(SlotProjection), ProjectionRole.DetailRecord, nameof(SlotProjection.Name)),
+            GeneratedFieldNode(typeof(CounterProjection), ProjectionRole.DetailRecord, nameof(SlotProjection.Priority)),
+        ];
+        foreach (ComponentTreeNode node in unrelatedFields)
+        {
+            using IDisposable registration = controller.Register(node);
+            controller.Open(node.AnnotationKey).ShouldBeTrue();
+            overlay.WaitForAssertion(() =>
+            {
+                overlay.Find(".fc-devmode-drawer").ShouldNotBeNull();
+                overlay.Markup.ShouldNotContain(FcDiagnosticIds.HFC1040_ProjectionSlotDuplicate);
+            });
+        }
+#endif
     }
 
     [Fact]

@@ -1,7 +1,14 @@
 @namespace Hexalith.FrontComposer.Shell.Components.DevMode
+@using System.Collections.Immutable
+@using System.Globalization
 @using Hexalith.FrontComposer.Contracts.DevMode
+@using Hexalith.FrontComposer.Contracts.Diagnostics
+@using Hexalith.FrontComposer.Contracts.Rendering
+@using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry
 @using Hexalith.FrontComposer.Shell.Resources.DevMode
 @using Hexalith.FrontComposer.Shell.Services.DevMode
+@using Hexalith.FrontComposer.Shell.Services.Diagnostics
+@using Hexalith.FrontComposer.Shell.Services.ProjectionSlots
 @using Microsoft.AspNetCore.Components.Web
 @using Microsoft.Extensions.DependencyInjection
 @using Microsoft.Extensions.Localization
@@ -28,6 +35,10 @@
                                   aria-label="@Text("CloseButtonLabel", "Close")"
                                   OnClick="Close">@Text("CloseButtonLabel", "Close")</FluentButton>
                 </header>
+                @if (GetSlotConflicts(node) is { IsEmpty: false } conflicts)
+                {
+                    @SlotConflictWarnings(conflicts)
+                }
                 <dl class="fc-devmode-details">
                     <dt>@Text("ConventionLabel", "Convention")</dt>
                     <dd>@node.Convention.Description</dd>
@@ -71,6 +82,10 @@
         else
         {
             <p class="fc-devmode-status" role="status">@Text("EmptyTreeMessage", "Select an annotated element.")</p>
+            @if (SlotConflicts is { IsEmpty: false } conflicts)
+            {
+                @SlotConflictWarnings(conflicts)
+            }
         }
     </div>
 }
@@ -83,6 +98,46 @@
     private string _statusText = string.Empty;
     private ElementReference _drawerRef;
     private string? _lastFocusedKey;
+    private ImmutableArray<ProjectionSlotConflict>? _slotConflicts;
+
+    private ImmutableArray<ProjectionSlotConflict> SlotConflicts
+        => _slotConflicts ??= CustomizationDiagnosticPublisher.IsEnabled(Services)
+            ? (Services.GetService<IProjectionSlotRegistry>() as ProjectionSlotRegistry)?.Conflicts ?? []
+            : [];
+
+    private ImmutableArray<ProjectionSlotConflict> GetSlotConflicts(ComponentTreeNode node)
+        => [.. SlotConflicts.Where(conflict =>
+            string.Equals(conflict.FieldName, node.FieldAccessor, StringComparison.Ordinal)
+            && (conflict.Role is null || conflict.Role == node.Role)
+            && MatchesProjection(conflict.ProjectionType, node.OriginatingProjectionTypeName))];
+
+    private static bool MatchesProjection(Type projectionType, string projectionName)
+    {
+        if (string.Equals(projectionType.FullName ?? projectionType.Name, projectionName, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+#if DEBUG
+        return string.Equals(DevModeOverrideAnnotation.TypeReference(projectionType), projectionName, StringComparison.Ordinal);
+#else
+        return false;
+#endif
+    }
+
+    private RenderFragment<ImmutableArray<ProjectionSlotConflict>> SlotConflictWarnings => conflicts =>
+        @<section class="fc-devmode-slot-conflicts"
+                  aria-label="@Text("SlotConflictsLabel", "Conflicting field slot overrides")"
+                  tabindex="0">
+        <FluentStack Orientation="Orientation.Vertical" VerticalGap="8px">
+            @foreach (ProjectionSlotConflict conflict in conflicts)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Warning" AllowDismiss="false" Class="fc-devmode-slot-conflict">
+                    @FormatSlotConflict(conflict)
+                </FluentMessageBar>
+            }
+        </FluentStack>
+    </section>;
 
     protected override void OnInitialized()
     {
@@ -152,6 +207,15 @@
     }
 
     private void HandleChanged(object? sender, EventArgs args) => InvokeAsync(StateHasChanged);
+
+    private string FormatSlotConflict(ProjectionSlotConflict conflict)
+        => string.Format(
+            CultureInfo.CurrentCulture,
+            Text("SlotConflictMessage", "{0} — Multiple Level 3 overrides for projection {1}, role {2}, field {3}. A lookup that reaches this registration falls back to default rendering."),
+            FcDiagnosticIds.HFC1040_ProjectionSlotDuplicate,
+            FrontComposerTelemetry.SafeTypeName(conflict.ProjectionType.ToString()) ?? "absent",
+            conflict.Role?.ToString() ?? Text("SlotConflictAnyRole", "any"),
+            FrontComposerTelemetry.SafeIdentifierOrAbsent(conflict.FieldName));
 
     private string Text(string key, string fallback)
     {

@@ -3859,7 +3859,8 @@ status: open
 origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group B — Shell Runtime (2026-04-30)"), 2026-08-27
 location: ProjectionSlotRegistry.cs:219-230
 reason: GB-D16 — `Descriptors` property hides ambiguous entries from dev-mode introspection [`ProjectionSlotRegistry.cs:219-230`] — defer to Story 6-5 dev-mode overlay UX; ambiguity is logged via HFC1040 at registration. Reconciliation: Row: DW-0513; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.2; AC coverage: AC5-AC13, AC26-AC29, AC33-AC34; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.2.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.2; Evidence: ProjectionSlotRegistry.cs:219-230.
-status: open
+status: done 2026-12-14
+resolution: The built-in slot registry supplies an immutable conflict snapshot to the active development overlay. HFC1040 identifies the projection, role, and field even when a generated view bypasses the slot host. Default rendering and exact-role precedence still apply. The Debug and Release builds, focused tests, identifier seal, and Fluent conformance passed. See [verification](plan-dw-1244-surface-ambiguous-slots-in-dev-overlay.md#verification).
 decision: 2026-11-29 Skipped. The descriptor collection exposes selectable overrides, and HFC1040 reports ambiguity. Overlay display of conflicts requires an agreed contract.
 
 ### DW-1245: Archived

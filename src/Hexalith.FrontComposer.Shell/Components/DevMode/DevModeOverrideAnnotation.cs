@@ -71,7 +71,10 @@ internal static class DevModeOverrideAnnotation
         builder.CloseComponent();
     }
 
-    private static string TypeReference(Type type)
+    /// <summary>Formats the C# type reference recorded in executed override annotations.</summary>
+    /// <param name="type">The CLR type to format.</param>
+    /// <returns>The qualified C# type reference.</returns>
+    internal static string TypeReference(Type type)
     {
         if (type.IsArray)
         {

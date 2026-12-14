@@ -78,6 +78,15 @@
   <data name="RecommendedOverrideLabel" xml:space="preserve">
     <value>Recommended override</value>
   </data>
+  <data name="SlotConflictAnyRole" xml:space="preserve">
+    <value>any</value>
+  </data>
+  <data name="SlotConflictMessage" xml:space="preserve">
+    <value>{0} — Multiple Level 3 overrides for projection {1}, role {2}, field {3}. A lookup that reaches this registration falls back to default rendering.</value>
+  </data>
+  <data name="SlotConflictsLabel" xml:space="preserve">
+    <value>Conflicting field slot overrides</value>
+  </data>
   <data name="ToggleAriaLabel" xml:space="preserve">
     <value>Toggle developer overlay (Ctrl+Shift+D)</value>
   </data>

@@ -78,6 +78,15 @@
   <data name="RecommendedOverrideLabel" xml:space="preserve">
     <value>Remplacement recommandé</value>
   </data>
+  <data name="SlotConflictAnyRole" xml:space="preserve">
+    <value>indifférent</value>
+  </data>
+  <data name="SlotConflictMessage" xml:space="preserve">
+    <value>{0} — Plusieurs remplacements de niveau 3 pour la projection {1}, le rôle {2} et le champ {3}. Si la recherche aboutit à cette inscription, le rendu par défaut s’applique.</value>
+  </data>
+  <data name="SlotConflictsLabel" xml:space="preserve">
+    <value>Conflits de remplacement de champs</value>
+  </data>
   <data name="ToggleAriaLabel" xml:space="preserve">
     <value>Basculer la superposition développeur (Ctrl+Maj+D)</value>
   </data>
