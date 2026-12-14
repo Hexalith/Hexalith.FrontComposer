@@ -19,6 +19,8 @@ runs:
 
     - name: Build authenticated private mutation tool
       shell: bash
+      env:
+        UseMicrosoftTestingPlatformRunner: 'true'
       run: python3 eng/stryker_compat.py prepare
 
     - name: Run Happy-path worker and prepare native publication
@@ -27,6 +29,7 @@ runs:
       shell: bash
       env:
         WORKER: ${{ steps.params.outputs.worker }}
+        UseMicrosoftTestingPlatformRunner: 'true'
       run: python3 -B .github/happy-sharding/happy_sharding.py capture "$WORKER"
 
     - name: Upload Happy-path native reports and worker receipts
@@ -45,6 +48,8 @@ runs:
     - name: Run error-handling mutation segment
       if: steps.params.outputs.worker == 'error-handling'
       shell: bash
+      env:
+        UseMicrosoftTestingPlatformRunner: 'true'
       working-directory: src/Hexalith.FrontComposer.SourceTools
       run: python3 ../../eng/trace-mutation-run.py -- python3 ../../eng/stryker_compat.py run error-handling
 

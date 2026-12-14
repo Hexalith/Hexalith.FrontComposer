@@ -5,6 +5,7 @@
   "shards": {
     "happy-1": {
       "paths": [
+        "src/Hexalith.FrontComposer.SourceTools/Parsing/EnumDisplayNameEntry.cs",
         "src/Hexalith.FrontComposer.SourceTools/Parsing/FieldTypeMapper.cs",
         "src/Hexalith.FrontComposer.SourceTools/Parsing/NestedProjectionIdentity.cs",
         "src/Hexalith.FrontComposer.SourceTools/Parsing/ProjectionTemplateMarkerInfo.cs",

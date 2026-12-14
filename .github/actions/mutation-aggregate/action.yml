@@ -16,35 +16,62 @@ runs:
         PY
 
     - name: Require reviewed Happy-path control pointer
+      id: control
       shell: bash
-      env:
-        CONTROL_RUN_ID: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_RUN_ID }}
-        CONTROL_ARTIFACT_ID: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_ARTIFACT_ID }}
-        CONTROL_SHA256: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_RECEIPT_SHA256 }}
       run: |
         set -euo pipefail
-        if [[ ! "$CONTROL_RUN_ID" =~ ^[1-9][0-9]*$ ]]; then
-          echo "Missing or invalid repository variable FRONTCOMPOSER_HAPPY_CONTROL_RUN_ID." >&2
-          exit 1
-        fi
-        if [[ ! "$CONTROL_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
-          echo "Missing or invalid repository variable FRONTCOMPOSER_HAPPY_CONTROL_ARTIFACT_ID." >&2
-          exit 1
-        fi
-        if [[ ! "$CONTROL_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
-          echo "Missing or invalid repository variable FRONTCOMPOSER_HAPPY_CONTROL_RECEIPT_SHA256." >&2
-          exit 1
-        fi
+        python3 - <<'PY' >> "$GITHUB_OUTPUT"
+        import json, os, re
+
+        def load_params(name):
+            raw = os.environ.get(name, "").strip()
+            if not raw:
+                return {}
+            data = json.loads(raw)
+            if not isinstance(data, dict):
+                raise SystemExit(f"{name} must be a JSON object.")
+            return data
+
+        qual = load_params("HEXALITH_QUALIFICATION_PARAMETERS")
+        job = load_params("HEXALITH_JOB_PARAMETERS")
+
+        def resolve(json_key, env_key):
+            for source in (qual, job):
+                if json_key in source:
+                    value = source[json_key]
+                    if isinstance(value, bool):
+                        raise SystemExit(f"Invalid boolean value for {json_key}.")
+                    if value is not None and str(value) != "":
+                        return str(value)
+            return os.environ.get(env_key, "")
+
+        run_id = resolve("control_run_id", "FRONTCOMPOSER_HAPPY_CONTROL_RUN_ID")
+        artifact_id = resolve("control_artifact_id", "FRONTCOMPOSER_HAPPY_CONTROL_ARTIFACT_ID")
+        sha256 = resolve("control_sha256", "FRONTCOMPOSER_HAPPY_CONTROL_RECEIPT_SHA256")
+
+        if not re.fullmatch(r"[1-9][0-9]*", run_id):
+            raise SystemExit("Missing or invalid Happy-path control run_id (control_run_id / FRONTCOMPOSER_HAPPY_CONTROL_RUN_ID).")
+        if not re.fullmatch(r"[1-9][0-9]*", artifact_id):
+            raise SystemExit("Missing or invalid Happy-path control artifact_id (control_artifact_id / FRONTCOMPOSER_HAPPY_CONTROL_ARTIFACT_ID).")
+        if not re.fullmatch(r"[0-9a-f]{64}", sha256):
+            raise SystemExit("Missing or invalid Happy-path control sha256 (control_sha256 / FRONTCOMPOSER_HAPPY_CONTROL_RECEIPT_SHA256).")
+
+        print(f"run_id={run_id}")
+        print(f"artifact_id={artifact_id}")
+        print(f"sha256={sha256}")
+        PY
 
     - name: Build authenticated private mutation tool
       shell: bash
+      env:
+        UseMicrosoftTestingPlatformRunner: 'true'
       run: python3 eng/stryker_compat.py prepare
 
     - name: Download reviewed unsharded Happy-path control
       uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
       with:
-        artifact-ids: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_ARTIFACT_ID }}
-        run-id: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_RUN_ID }}
+        artifact-ids: ${{ steps.control.outputs.artifact_id }}
+        run-id: ${{ steps.control.outputs.run_id }}
         github-token: ${{ github.token }}
         repository: ${{ github.repository }}
         path: artifacts/happy-sharding/control
@@ -79,9 +106,10 @@ runs:
       id: derived
       shell: bash
       env:
-        CONTROL_RUN_ID: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_RUN_ID }}
-        CONTROL_ARTIFACT_ID: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_ARTIFACT_ID }}
-        CONTROL_SHA256: ${{ vars.FRONTCOMPOSER_HAPPY_CONTROL_RECEIPT_SHA256 }}
+        CONTROL_RUN_ID: ${{ steps.control.outputs.run_id }}
+        CONTROL_ARTIFACT_ID: ${{ steps.control.outputs.artifact_id }}
+        CONTROL_SHA256: ${{ steps.control.outputs.sha256 }}
+        UseMicrosoftTestingPlatformRunner: 'true'
       run: python3 -B .github/happy-sharding/happy_sharding.py aggregate
 
     - name: Validate strict mutation reports

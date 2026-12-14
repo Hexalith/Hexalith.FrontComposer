@@ -76,7 +76,10 @@ New-Item -ItemType Directory -Force -Path $summaryDir | Out-Null
   "- Replay command: $replayCommand"
 ) | Set-Content -LiteralPath (Join-Path $summaryDir "property-seed-summary.md") -Encoding utf8
 
-$restoreArguments = if ($NoRestore) { @("--no-restore") } else { @() }
+[string[]] $restoreArguments = @()
+if ($NoRestore) {
+  $restoreArguments = @("--no-restore")
+}
 
 dotnet test tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj `
   --configuration Release `
