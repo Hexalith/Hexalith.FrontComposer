@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -348,15 +350,15 @@ public sealed partial class DocsSiteValidationTests {
 
     [Fact]
     public void ProducerFingerprintBaselineCoversRequiredInputs() {
-        string path = Path.Combine(ProjectRoot(), "docs", "validation", "producer-fingerprints.json");
+        string root = ProjectRoot();
+        string path = Path.Combine(root, "docs", "validation", "producer-fingerprints.json");
         File.Exists(path).ShouldBeTrue("Docs validation must compare producer inputs against a checked-in fingerprint baseline.");
 
         using var baseline = JsonDocument.Parse(File.ReadAllText(path));
-        var paths = baseline.RootElement
+        var producers = baseline.RootElement
             .GetProperty("producers")
             .EnumerateArray()
-            .Select(item => item.GetProperty("path").GetString()!)
-            .ToHashSet(StringComparer.Ordinal);
+            .ToLookup(item => item.GetProperty("path").GetString()!, StringComparer.OrdinalIgnoreCase);
 
         foreach (string required in new[] {
             "docs/skills/frontcomposer/index.md",
@@ -365,7 +367,15 @@ public sealed partial class DocsSiteValidationTests {
             "docs/ide-parity-matrix.md",
             "docs/diagnostics/diagnostic-registry.json",
         }) {
-            paths.Contains(required).ShouldBeTrue($"{required} must have a producer fingerprint baseline.");
+            JsonElement producer = producers[required].ShouldHaveSingleItem();
+            producer.GetProperty("path").GetString().ShouldBe(required);
+            // Match Get-FileHashHex in eng/validate-docs.ps1 on Windows and Unix checkouts.
+            string normalized = File.ReadAllText(Path.Combine(root, required))
+                .Replace("\r\n", "\n", StringComparison.Ordinal)
+                .Replace('\r', '\n');
+            string digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
+            digest.Equals(producer.GetProperty("sha256").GetString(), StringComparison.OrdinalIgnoreCase)
+                .ShouldBeTrue($"Review changes to {required} and refresh its producer fingerprint if intentional.");
         }
     }
 

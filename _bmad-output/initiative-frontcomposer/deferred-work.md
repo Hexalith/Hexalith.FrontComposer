@@ -4882,7 +4882,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of story-11-2-diagnostic-registry-and-documentation-governance-follow-ups (2026-05-11)"), 2026-08-27
 location: docs/validation/producer-fingerprints.json
 reason: HFC1601 `helpLinkUri` is fingerprinted in `docs/validation/producer-fingerprints.json`; a future help-link rebase will silently drift the sha256 unless the producer-fingerprint test re-runs. Acceptable tight coupling for now. (blind)
-status: open
+status: done 2026-12-14
+resolution: The test verifies unique canonical producer records and normalized SHA-256 digests, including the registry that owns the HFC1601 help link. See [verification](plan-dw-1395-check-producer-hashes.md).
 
 ### DW-1396: Archived
 
