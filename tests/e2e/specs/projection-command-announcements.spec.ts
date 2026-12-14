@@ -153,6 +153,26 @@ test.describe('Story 13.4: projection and command announcements', () => {
       await expect(status).toHaveText('You are offline. Data cannot be refreshed.');
       await page.context().setOffline(false);
       await expect(status).toBeEmpty();
+
+      // The native browser can mask a terminal server update before its offline callback reaches Blazor.
+      await page.context().setOffline(true);
+      await expect(status).toHaveText('You are offline. Data cannot be refreshed.');
+      const terminalCopy = 'Live updates are unavailable.';
+      await status.evaluate((node, copy) => {
+        node.parentElement!.setAttribute('data-fc-terminal-epoch', '1');
+        node.parentElement!.setAttribute('data-fc-terminal-message', copy);
+        node.setAttribute('data-fc-status-message', copy);
+        node.setAttribute('data-fc-status-revision', '9');
+      }, terminalCopy);
+      await expect(status).toHaveText('You are offline. Data cannot be refreshed.');
+      await page.context().setOffline(false);
+      await expect(status).toHaveText(terminalCopy);
+      await page.context().setOffline(true);
+      await expect(status).toHaveText('You are offline. Data cannot be refreshed.');
+      await page.context().setOffline(false);
+      await expect(status).toBeEmpty();
+      await status.evaluate(node => node.parentElement!.setAttribute('data-fc-terminal-epoch', '2'));
+      await expect(status).toHaveText(terminalCopy);
     } finally {
       await page.context().setOffline(false);
       await page.evaluate(async () => {

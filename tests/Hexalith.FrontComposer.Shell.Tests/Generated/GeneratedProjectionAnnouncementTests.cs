@@ -1364,12 +1364,20 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         dispatched.ShouldNotBeNull();
         Should.Throw<ObjectDisposedException>(() => _ = dispatched.CancellationToken.WaitHandle);
     }
-    [Fact]
-    public async Task PrimaryRetrySuccessThroughGeneratedReducersClearsFailureAndSpeaksLoadedOnce()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrimaryRetrySuccessThroughGeneratedReducersClearsFailureAndSpeaksLoadedOnce(bool terminalDisconnection)
     {
         FakeTimeProvider time = new();
         Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(time));
+        Services.Configure<FcShellOptions>(options => options.ProjectionFallbackPollingIntervalSeconds = 0);
         await InitializeStoreAsync();
+        if (terminalDisconnection)
+        {
+            Services.GetRequiredService<IProjectionConnectionState>()
+                .Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Disconnected, "Closed"));
+        }
         CounterProjection row = new() { Id = "cached-retry-row", Count = 1 };
         IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
         dispatcher.Dispatch(new CounterProjectionLoadedAction("seed", [row]) { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
@@ -1387,8 +1395,17 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
             cut.Find("[data-testid='fc-projection-failure'] fluent-button, [data-testid='fc-projection-failure'] button").Click();
             retry.ShouldNotBeNull().OperatorInitiated.ShouldBeTrue();
             Services.GetRequiredService<IState<CounterProjectionState>>().Value.Items!.Single().Id.ShouldBe(row.Id);
-            await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadedAction(retry.CorrelationId, [row]) { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
+            CounterProjection refreshed = new() { Id = row.Id, Count = 2 };
+            await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadedAction(retry.CorrelationId, [refreshed]) { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
             cut.WaitForAssertion(() => cut.FindAll("[data-testid='fc-projection-failure']").ShouldBeEmpty());
+            Services.GetRequiredService<IState<CounterProjectionState>>().Value.Items!.Single().Count.ShouldBe(refreshed.Count);
+            cut.Find("[data-fc-datagrid]").ShouldNotBeNull();
+            if (terminalDisconnection)
+            {
+                cut.Find("[data-testid='fc-projection-stale-notice']").ShouldNotBeNull();
+                return;
+            }
+
             time.Advance(TimeSpan.FromMilliseconds(249));
             spoken.Count(message => message == "counters loaded.").ShouldBe(0);
             time.Advance(TimeSpan.FromMilliseconds(1));

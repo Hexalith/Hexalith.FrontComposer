@@ -399,14 +399,16 @@ public sealed class ProjectionSubscriptionServiceTests {
     public async Task Closed_WithFallbackDisabled_DoesNotRestart() {
         FakeProjectionHubConnection connection = new();
         TestNotifier notifier = new();
-        TestProjectionConnectionState state = new();
+        FakeTimeProvider time = new();
+        using ProjectionConnectionStateService state = new(time, NullLogger<ProjectionConnectionStateService>.Instance);
         TestRefreshScheduler refresh = new();
         FcShellOptions shellOptions = new() { ProjectionFallbackPollingIntervalSeconds = 0 };
         ProjectionFallbackPollingDriver fallbackDriver = new(
             state,
             refresh,
             new TestOptionsMonitor(shellOptions),
-            NullLogger<ProjectionFallbackPollingDriver>.Instance);
+            NullLogger<ProjectionFallbackPollingDriver>.Instance,
+            time);
         ProjectionSubscriptionService sut = new(
             global::Microsoft.Extensions.Options.Options.Create(new EventStoreOptions {
                 BaseAddress = new Uri("https://eventstore.test"),
@@ -420,16 +422,19 @@ public sealed class ProjectionSubscriptionServiceTests {
             NullLogger<ProjectionSubscriptionService>.Instance,
             fallbackDriver: fallbackDriver,
             shellOptions: global::Microsoft.Extensions.Options.Options.Create(shellOptions),
-            userContextAccessor: new MutableUserContextAccessor("acme", "user-1"));
+            userContextAccessor: new MutableUserContextAccessor("acme", "user-1"),
+            timeProvider: time);
 
         try {
             await sut.SubscribeAsync("orders", "acme", TestContext.Current.CancellationToken);
             connection.JoinedGroups.Clear();
 
-            await connection.RaiseStateAsync(new ProjectionHubConnectionStateChanged(
-                ProjectionHubConnectionState.Closed,
-                new IOException("transport")));
+            ProjectionHubConnectionStateChanged closed = new(ProjectionHubConnectionState.Closed, new IOException("transport"));
+            await connection.RaiseStateAsync(closed);
+            await connection.RaiseStateAsync(closed);
+            time.Advance(TimeSpan.FromMinutes(1));
 
+            refresh.FallbackCalls.ShouldBe(0);
             connection.StartCount.ShouldBe(1);
             connection.JoinedGroups.ShouldBeEmpty();
             state.Current.Status.ShouldBe(ProjectionConnectionStatus.Disconnected);

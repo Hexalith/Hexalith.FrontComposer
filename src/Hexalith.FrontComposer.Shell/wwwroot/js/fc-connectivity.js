@@ -59,6 +59,7 @@ export function watchConnectivity(dotNet, host, offlineMessage) {
     let observation = 0;
     let publication;
     let serverRevision;
+    let spokenTerminalEpoch;
     let browserOffline = !navigator.onLine;
     let awaitingFreshServerEvidence = false;
     let offlineEpisode = browserOffline ? 1 : 0;
@@ -70,6 +71,9 @@ export function watchConnectivity(dotNet, host, offlineMessage) {
         serverRevision = initialStatus.getAttribute("data-fc-status-revision");
         publication = browserOffline && initialCopy === offlineMessage
             ? `offline:${offlineEpisode}` : `server:${serverRevision}`;
+        if (initialCopy && initialCopy === host.getAttribute("data-fc-terminal-message")) {
+            spokenTerminalEpoch = host.getAttribute("data-fc-terminal-epoch");
+        }
     }
 
     const current = () => !host || (host.isConnected
@@ -105,13 +109,22 @@ export function watchConnectivity(dotNet, host, offlineMessage) {
         const revision = status?.getAttribute("data-fc-status-revision");
         const message = status?.getAttribute("data-fc-status-message") ?? "";
         const serverFallback = status?.getAttribute("data-fc-status-fallback") === "true";
+        const terminalEpoch = host.getAttribute("data-fc-terminal-epoch");
+        const terminalMessage = host.getAttribute("data-fc-terminal-message");
         if (browserOffline) {
             publish(offlineMessage, `offline:${offlineEpisode}`);
             serverRevision = revision;
+        } else if (terminalMessage && terminalEpoch !== null && terminalEpoch !== spokenTerminalEpoch) {
+            // A native outage can mask the server's first publication. Present it once when online.
+            spokenTerminalEpoch = terminalEpoch;
+            serverRevision = revision;
+            awaitingFreshServerEvidence = false;
+            publish(terminalMessage, `terminal:${terminalEpoch}`, true);
         } else if (revision !== serverRevision) {
             serverRevision = revision;
             // An offline callback can arrive after online evidence. It cannot resurrect AM-30.
-            if (message !== offlineMessage && (!awaitingFreshServerEvidence || serverFallback)) {
+            if (terminalEpoch === null && message !== terminalMessage && message !== offlineMessage
+                && (!awaitingFreshServerEvidence || serverFallback)) {
                 publish(message, `server:${revision}`, true);
             }
             awaitingFreshServerEvidence = false;
@@ -199,7 +212,9 @@ export function watchConnectivity(dotNet, host, offlineMessage) {
     window.addEventListener("offline", offline);
     const observer = host && scope ? new MutationObserver(present) : null;
     observer?.observe(scope, { subtree: true, childList: true, attributes: true,
-        attributeFilter: ["data-fc-status-revision", "data-fc-status-message", "data-fc-status-fallback", "data-fc-cached-result", "data-fc-server-stale", "data-fc-stale-scope", "data-fc-stale-key", "data-fc-stale-owner"] });
+        attributeFilter: ["data-fc-status-revision", "data-fc-status-message", "data-fc-status-fallback",
+            "data-fc-terminal-epoch", "data-fc-terminal-message", "data-fc-cached-result", "data-fc-server-stale",
+            "data-fc-stale-scope", "data-fc-stale-key", "data-fc-stale-owner"] });
     listeners.set(id, { online, offline, observer, host, binding });
     if (host) {
         bindings.set(host, { id, binding });

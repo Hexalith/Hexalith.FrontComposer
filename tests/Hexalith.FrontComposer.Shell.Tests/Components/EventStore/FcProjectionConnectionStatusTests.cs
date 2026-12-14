@@ -144,18 +144,55 @@ public sealed class FcProjectionConnectionStatusTests : BunitContext {
         Services.AddSingleton(options);
     }
 
-    [Fact]
-    public void Disconnected_RendersInlinePoliteStatusCopy() {
-        IRenderedComponent<FcProjectionConnectionStatus> cut = Render<FcProjectionConnectionStatus>();
+    [Theory]
+    [InlineData("en", "Live updates are unavailable.")]
+    [InlineData("fr", "Les mises à jour en direct sont indisponibles.")]
+    public async Task Disconnected_RendersInlinePoliteStatusCopy(string culture, string expected) {
+        IOptionsMonitor<FcShellOptions> options = Substitute.For<IOptionsMonitor<FcShellOptions>>();
+        options.CurrentValue.Returns(new FcShellOptions { ProjectionFallbackPollingIntervalSeconds = 0 });
+        Services.Replace(ServiceDescriptor.Singleton(options));
+        Services.RemoveAll<IStringLocalizer<FcShellResources>>();
+        Services.AddLocalization();
+        IReconnectionReconciliationCoordinator reconciliation = Substitute.For<IReconnectionReconciliationCoordinator>();
+        Services.AddSingleton(reconciliation);
 
-        _state.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Reconnecting, "TimeoutException"));
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+        IRenderedComponent<FcProjectionConnectionStatus> cut = Render<FcProjectionConnectionStatus>();
+        List<string> spoken = [];
+        using IDisposable subscription = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>()
+            .Subscribe("projection-connection", spoken.Add);
+        ProjectionConnectionTransition closed = new(ProjectionConnectionStatus.Disconnected, "Closed");
+        await cut.InvokeAsync(() => _state.Apply(closed));
 
         cut.WaitForAssertion(() => {
-            cut.Markup.ShouldContain("Reconnecting...");
-            cut.Find("[data-testid='fc-projection-connection-status']").GetAttribute("role").ShouldBe("group");
-            cut.Find("[data-testid='fc-projection-connection-status']").GetAttribute("aria-live").ShouldBe("off");
+            var visible = cut.Find("[data-testid='fc-projection-connection-status']");
+            visible.TextContent.Trim().ShouldBe(expected);
+            visible.GetAttribute("role").ShouldBe("group");
+            visible.GetAttribute("aria-live").ShouldBe("off");
+            var status = cut.Find("[data-testid='fc-surface-status'][role='status'][aria-live='polite']");
+            status.GetAttribute("data-fc-status-message").ShouldBe(expected);
+            status.GetAttribute("data-fc-status-fallback").ShouldBe("false");
+            cut.Find("[data-fc-terminal-epoch='1']").GetAttribute("data-fc-terminal-message").ShouldBe(expected);
             cut.FindAll("[role='dialog']").ShouldBeEmpty();
         });
+
+        await cut.InvokeAsync(() => {
+            _state.Apply(closed);
+            _state.Apply(closed with { FailureCategory = "RepeatedClose" });
+        });
+        cut.Render();
+        await cut.InvokeAsync(() => cut.Instance.OnBrowserConnectivityObserved(false, 1));
+        await cut.InvokeAsync(() => cut.Instance.OnBrowserConnectivityObserved(true, 2));
+        _time.Advance(TimeSpan.FromSeconds(30));
+        spoken.Count(message => message == expected).ShouldBe(1);
+        spoken.Count(message => message.Length > 0).ShouldBe(2);
+        await reconciliation.DidNotReceive().ReconcileAsync(Arg.Any<CancellationToken>());
+
+        await cut.InvokeAsync(() => {
+            _state.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Connected));
+            _state.Apply(closed);
+        });
+        spoken.Count(message => message == expected).ShouldBe(2);
     }
 
     [Fact]

@@ -14,6 +14,7 @@ namespace Hexalith.FrontComposer.Shell.Components.EventStore;
 /// <summary>Inline EventStore projection connection status indicator.</summary>
 public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, IAsyncDisposable {
     private const string AnnouncementSurface = "projection-connection";
+    private const string TerminalDisconnectionCopyKey = "Am32Disconnected";
     private const string ConnectivityModulePath = "./_content/Hexalith.FrontComposer.Shell/js/fc-connectivity.js";
     private readonly string _episodeScope = Guid.NewGuid().ToString("N");
     private IDisposable? _subscription;
@@ -204,13 +205,19 @@ public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, 
         else {
             Announcements.Cancel(AnnouncementSurface, ScopedEpisode("browser-offline", _offlineEpisode));
             _onlineEpisode++;
-            if (ConnectionState.Current.Status is ProjectionConnectionStatus status
-                && status is (ProjectionConnectionStatus.Reconnecting or ProjectionConnectionStatus.Disconnected)) {
+            ProjectionConnectionSnapshot connection = ConnectionState.Current;
+            if (IsTerminalDisconnection(connection.Status)) {
+                AnnounceConnectionStatus(connection);
+                await InvokeAsync(StateHasChanged).ConfigureAwait(true);
+                return;
+            }
+
+            if (connection.Status is ProjectionConnectionStatus.Reconnecting or ProjectionConnectionStatus.Disconnected) {
                 Announcements.Announce(
                     AnnouncementSurface,
                     ScopedEpisode("browser-online-disconnected", _onlineEpisode),
                     "fallback",
-                    AnnouncementLocalizer[ConnectionStatusCopyKey(status)],
+                    AnnouncementLocalizer[ConnectionStatusCopyKey(connection.Status)],
                     immediate: true);
             }
             if (Services.GetService(typeof(IReconnectionReconciliationCoordinator)) is IReconnectionReconciliationCoordinator coordinator) {
@@ -242,11 +249,7 @@ public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, 
                 Announcements.Cancel(AnnouncementSurface, ScopedEpisode("browser-online-disconnected", _onlineEpisode));
             }
             if (!_offline && snapshot.Status is (ProjectionConnectionStatus.Reconnecting or ProjectionConnectionStatus.Disconnected)) {
-                Announcements.Announce(
-                    AnnouncementSurface,
-                    ScopedEpisode("connection", snapshot.Epoch),
-                    snapshot.Status.ToString(),
-                    AnnouncementLocalizer[ConnectionStatusCopyKey(snapshot.Status)]);
+                AnnounceConnectionStatus(snapshot);
             }
             StateHasChanged();
         });
@@ -418,6 +421,20 @@ public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, 
         GC.SuppressFinalize(this);
     }
 
-    private static string ConnectionStatusCopyKey(ProjectionConnectionStatus status)
-        => status == ProjectionConnectionStatus.Disconnected ? "Am06Fallback" : "Am05Reconnecting";
+    private void AnnounceConnectionStatus(ProjectionConnectionSnapshot snapshot) =>
+        Announcements.Announce(
+            AnnouncementSurface,
+            ScopedEpisode("connection", snapshot.Epoch),
+            snapshot.Status.ToString(),
+            AnnouncementLocalizer[ConnectionStatusCopyKey(snapshot.Status)],
+            terminal: IsTerminalDisconnection(snapshot.Status));
+
+    private bool IsTerminalDisconnection(ProjectionConnectionStatus status) =>
+        status is ProjectionConnectionStatus.Disconnected && Options.CurrentValue.ProjectionFallbackPollingIntervalSeconds == 0;
+
+    private string ConnectionStatusCopyKey(ProjectionConnectionStatus status) => status switch {
+        ProjectionConnectionStatus.Disconnected when IsTerminalDisconnection(status) => TerminalDisconnectionCopyKey,
+        ProjectionConnectionStatus.Disconnected => "Am06Fallback",
+        _ => "Am05Reconnecting",
+    };
 }

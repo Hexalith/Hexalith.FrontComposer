@@ -748,6 +748,7 @@
   <data name="Am27NoMatches" xml:space="preserve"><value>Aucun résultat pour les {0} avec ces filtres.</value></data>
   <data name="Am30QueryFailed" xml:space="preserve"><value>Les données n’ont pas pu être chargées.</value></data>
   <data name="Am30Offline" xml:space="preserve"><value>Vous êtes hors ligne. Les données ne peuvent pas être actualisées.</value></data>
+  <data name="Am32Disconnected" xml:space="preserve"><value>Les mises à jour en direct sont indisponibles.</value></data>
   <data name="ProjectionRetry" xml:space="preserve"><value>Réessayer</value></data>
   <data name="IdempotentInfoDefault" xml:space="preserve"><value>Cette action a déjà été confirmée — aucune action nécessaire.</value></data>
   <data name="Am21UpdatedRow" xml:space="preserve"><value>Ligne mise à jour : {0}.</value></data>

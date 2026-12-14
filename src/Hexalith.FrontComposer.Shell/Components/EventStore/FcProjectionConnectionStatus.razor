@@ -8,8 +8,10 @@
 
 @inject IStringLocalizer<FcShellResources> Localizer
 
-<div @ref="_presentationHost" data-fc-connectivity-binding="@_episodeScope">
-<FcSurfaceStatus Surface="projection-connection" BrowserManaged="true" BrowserReady="@(_connectivityWatchId != 0)" ServerFallback="@(_snapshot.Status is ProjectionConnectionStatus.Reconnecting or ProjectionConnectionStatus.Disconnected || _reconciliation.Status is ReconnectionReconciliationStatus.Reconciling)" />
+<div @ref="_presentationHost" data-fc-connectivity-binding="@_episodeScope"
+     data-fc-terminal-epoch="@(IsTerminallyDisconnected ? _snapshot.Epoch : (long?)null)"
+     data-fc-terminal-message="@Localizer[TerminalDisconnectionCopyKey].Value">
+<FcSurfaceStatus Surface="projection-connection" BrowserManaged="true" BrowserReady="@(_connectivityWatchId != 0)" ServerFallback="@HasActiveRecoveryStatus" />
 
 @* Keep the inherited Fluent warning ready for a native offline event while the circuit is unreachable. *@
 <div class="fc-projection-connection-status-host" data-fc-browser-offline hidden="@(!_offline)">
@@ -53,13 +55,18 @@
     // (Reconnecting/Disconnected) wins over reconciliation status.
     private string Message => _offline ? Localizer["Am30Offline"] : _snapshot.Status switch {
         ProjectionConnectionStatus.Reconnecting => Localizer["ReconnectStatusText"],
-        ProjectionConnectionStatus.Disconnected => Localizer["Am06Fallback"],
+        ProjectionConnectionStatus.Disconnected => Localizer[ConnectionStatusCopyKey(_snapshot.Status)],
         _ when _reconciliation.Status is ReconnectionReconciliationStatus.Reconciling => Localizer["ReconciliationStatusText"],
         _ => Localizer[_reconciliation.DataRead ? "Am07Recovery" : "Am07ConnectionRestored"],
     };
 
-    private string CssClass => _snapshot.Status is ProjectionConnectionStatus.Reconnecting or ProjectionConnectionStatus.Disconnected
-        || _reconciliation.Status is ReconnectionReconciliationStatus.Reconciling
+    private bool IsTerminallyDisconnected => IsTerminalDisconnection(_snapshot.Status);
+
+    private bool HasActiveRecoveryStatus => !IsTerminallyDisconnected
+        && (_snapshot.Status is ProjectionConnectionStatus.Reconnecting or ProjectionConnectionStatus.Disconnected
+            || _reconciliation.Status is ReconnectionReconciliationStatus.Reconciling);
+
+    private string CssClass => HasActiveRecoveryStatus
             ? "fc-projection-connection-status fc-projection-connection-status-pulse"
             : "fc-projection-connection-status";
 }
