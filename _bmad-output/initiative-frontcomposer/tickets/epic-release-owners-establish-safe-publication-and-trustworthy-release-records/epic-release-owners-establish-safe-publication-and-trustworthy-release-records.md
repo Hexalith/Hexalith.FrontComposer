@@ -42,3 +42,7 @@ Migration creates no implementation, approval, release authorization or reopened
 ## References
 
 - [Archived v6 breakdown](../../archive-v6/epics.md)
+
+## Notes
+
+- Decision: 2026-12-14 Settled entries 17.6 (`[I · GOV-E]`) and 17.13 (`[A · REL-LEDGER-1]`) as `done` as delivered on 2026-12-07 (`1280d7780`, `0f4130377`) without rewriting their built plan files; commits `d48a3c8aa` and `7e33b1bc0` intentionally removed `tests/eng/test_release_handoff_v3.py`, `tests/eng/test_release_attempt_ledger.py`, and `.github/workflows/quality.yml` as part of `Hexalith.CiCd` adoption while `eng/release_handoff_v3.py`, `eng/release_attempt_ledger.py`, and the `owner-decisions.md` `REL-LEDGER-1` receipt remain intact.

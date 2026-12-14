@@ -3,7 +3,7 @@ title: 'Validate Handoff V3 and Typed Append-Only Attempt State'
 type: feature
 ticket: 6
 created: '2026-12-07'
-status: built
+status: done
 baseline_revision: 'e8a57495aef936c2a5d77450283b8d01f37555ce'
 route: full
 route_source: auto

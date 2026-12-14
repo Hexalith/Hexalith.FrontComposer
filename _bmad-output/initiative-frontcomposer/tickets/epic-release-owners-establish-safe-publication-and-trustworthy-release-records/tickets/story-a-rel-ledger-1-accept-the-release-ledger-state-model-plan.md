@@ -3,7 +3,7 @@ title: 'Accept the Release-Ledger State Model'
 type: chore
 ticket: 13
 created: '2026-12-07'
-status: built
+status: done
 baseline_revision: '650146623aa5e8fd2320130f0560576592deb0ca'
 route: full
 route_source: auto
