@@ -2599,7 +2599,8 @@ decision: 2026-11-26 Skipped. Seconds are the documented configuration unit. The
 origin: migrated from legacy ledger ("Deferred from: code review of story 2-5 full adversarial pass (2026-04-17)"), 2026-08-27
 location: CommandParser.cs
 reason: **`DestructiveNamePattern` regex digit-prefix gap** — class names like `Delete2Items` are not matched; HFC1020 is Info severity so impact is advisory only. `CommandParser.cs` Reconciliation: Row: DW-0327; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.2; AC coverage: AC18, AC21-AC22, AC37; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.2.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.2; Evidence: section: code review of story 2-5 full adversarial pass (2026-04-17).
-status: open
+status: done 2026-12-14
+resolution: HFC1020 recognizes ASCII digits after destructive verbs. Both parser test classes passed 80 tests. The finite mutation validator accepted all 851 reviewed identities and its 47 controls passed.
 decision: 2026-11-26 Skipped. Changing the destructive-name matcher invalidates the CommandParser source seal. It shares the mutation-evidence blocker in DW-1056.
 
 ### DW-1059: Archived

@@ -129,9 +129,13 @@ public class WipeCacheCommand
         hfc1021.Message.ShouldContain("destructive");
     }
 
-    [Fact]
-    public void Parse_BenignNonDestructiveName_DoesNotEmitHFC1020() {
-        CommandParseResult result = CompilationHelper.ParseCommand(NonDestructiveBenignName, "TestDomain.ResetCounterCommand");
+    [Theory]
+    [InlineData("ResetCounterCommand")]
+    [InlineData("RemovedItemsCommand")]
+    [InlineData("Delete٢Items")]
+    public void Parse_BenignNonDestructiveName_DoesNotEmitHFC1020(string commandName) {
+        string source = NonDestructiveBenignName.Replace("ResetCounterCommand", commandName, StringComparison.Ordinal);
+        CommandParseResult result = CompilationHelper.ParseCommand(source, "TestDomain." + commandName);
 
         _ = result.Model.ShouldNotBeNull();
         result.Diagnostics.ShouldNotContain(d => d.Id == "HFC1020");
@@ -148,29 +152,32 @@ public class WipeCacheCommand
     }
 
     [Theory]
-    [InlineData("Delete")]
-    [InlineData("Remove")]
-    [InlineData("Purge")]
-    [InlineData("Wipe")]
-    [InlineData("Erase")]
-    [InlineData("Drop")]
-    [InlineData("Truncate")]
+    [InlineData("DeleteWidgetCommand")]
+    [InlineData("RemoveWidgetCommand")]
+    [InlineData("PurgeWidgetCommand")]
+    [InlineData("WipeWidgetCommand")]
+    [InlineData("EraseWidgetCommand")]
+    [InlineData("DropWidgetCommand")]
+    [InlineData("TruncateWidgetCommand")]
+    [InlineData("Delete2Items")]
+    [InlineData("Remove0ItemsCommand")]
+    [InlineData("Wipe9ItemsCommand")]
     [Trait("Category", "MutationErrorRegression")]
-    public void Parse_CurrentDestructiveVerbPattern_EmitsHFC1020Info(string verb) {
+    public void Parse_CurrentDestructiveVerbPattern_EmitsHFC1020Info(string commandName) {
         string source = $$"""
 using Hexalith.FrontComposer.Contracts.Attributes;
 
 namespace TestDomain;
 
 [Command]
-public class {{verb}}WidgetCommand
+public class {{commandName}}
 {
     public string MessageId { get; set; } = string.Empty;
     public string WidgetId { get; set; } = string.Empty;
 }
 """;
 
-        CommandParseResult result = CompilationHelper.ParseCommand(source, "TestDomain." + verb + "WidgetCommand");
+        CommandParseResult result = CompilationHelper.ParseCommand(source, "TestDomain." + commandName);
 
         _ = result.Model.ShouldNotBeNull();
         DiagnosticInfo diagnostic = result.Diagnostics.Single(d => d.Id == "HFC1020");

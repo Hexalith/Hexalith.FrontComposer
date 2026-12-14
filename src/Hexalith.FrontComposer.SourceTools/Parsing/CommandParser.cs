@@ -44,7 +44,7 @@ public static class CommandParser {
     /// </summary>
     private static readonly System.Text.RegularExpressions.Regex DestructiveNamePattern =
         new(
-            @"^(Delete|Remove|Purge|Erase|Drop|Truncate|Wipe)(?:[A-Z]|Command$)",
+            @"^(Delete|Remove|Purge|Erase|Drop|Truncate|Wipe)(?:[A-Z0-9]|Command$)",
             System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Compiled);
 
     /// <summary>Warning threshold for non-derivable property count.</summary>
