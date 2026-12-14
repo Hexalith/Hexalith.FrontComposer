@@ -1,12 +1,15 @@
+using System.Linq.Expressions;
 using System.Security.Cryptography;
 using System.Text;
 
 using Hexalith.FrontComposer.Contracts.Attributes;
 using Hexalith.FrontComposer.Contracts.Rendering;
+using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Services.ProjectionSlots;
 using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Telemetry;
 
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -28,6 +31,8 @@ public sealed class ProjectionSlotRegistryTests {
 
         resolved.ShouldNotBeNull();
         resolved!.ComponentType.ShouldBe(typeof(DetailPrioritySlot));
+        registry.Resolve((SlotProjection projection) => projection.Priority, ProjectionRole.DetailRecord)
+            .ShouldBeSameAs(resolved);
     }
 
     [Fact]
@@ -44,6 +49,8 @@ public sealed class ProjectionSlotRegistryTests {
 
         resolved.ShouldNotBeNull();
         resolved!.ComponentType.ShouldBe(typeof(AnyPrioritySlot));
+        registry.Resolve<SlotProjection, object?>(projection => projection.Priority, ProjectionRole.Timeline)
+            .ShouldBeSameAs(resolved);
         logger.Entries.ShouldBeEmpty();
     }
 
@@ -53,6 +60,24 @@ public sealed class ProjectionSlotRegistryTests {
             Descriptor("Priority", typeof(int), null, typeof(AnyPrioritySlot)));
 
         registry.Resolve(typeof(SlotProjection), null, "Name").ShouldBeNull();
+        registry.Resolve((SlotProjection projection) => projection.Name).ShouldBeNull();
+    }
+
+    [Fact]
+    public void Resolve_InvalidSelector_ThrowsSameValidationAsRegistration()
+    {
+        Expression<Func<SlotProjection, int>> field = projection => projection.Name.Length;
+        ServiceCollection services = new();
+        IProjectionSlotRegistry registry = NewRegistry();
+
+        ProjectionSlotSelectorException registrationError = Should.Throw<ProjectionSlotSelectorException>(
+            () => services.AddSlotOverride<SlotProjection, int, AnyPrioritySlot>(field));
+        ProjectionSlotSelectorException lookupError = Should.Throw<ProjectionSlotSelectorException>(
+            () => registry.Resolve(field));
+
+        lookupError.Message.ShouldBe(registrationError.Message);
+        lookupError.ParamName.ShouldBe(registrationError.ParamName);
+        lookupError.HelpLink.ShouldBe(registrationError.HelpLink);
     }
 
     [Fact]
@@ -128,7 +153,7 @@ public sealed class ProjectionSlotRegistryTests {
 
         registry.Resolve(typeof(SlotProjection), requestedRole, "Name").ShouldBeNull();
         registry.Resolve(typeof(SlotProjection), requestedRole, "Priority").ShouldBeNull();
-        registry.Resolve(typeof(SlotProjection), requestedRole, "Priority").ShouldBeNull();
+        registry.Resolve((SlotProjection projection) => projection.Priority, requestedRole).ShouldBeNull();
 
         var entries = logger.Entries.Where(static entry => entry.Level == LogLevel.Debug).ToArray();
         entries.Select(static entry => entry.EventId.Id).ShouldBe([6073, 6073]);
@@ -147,6 +172,7 @@ public sealed class ProjectionSlotRegistryTests {
         ProjectionSlotRegistry registry = NewRegistry(canonical, lowercase);
 
         registry.Resolve(typeof(SlotProjection), null, nameof(SlotProjection.Priority)).ShouldBe(canonical);
+        registry.Resolve((SlotProjection projection) => projection.Priority).ShouldBeSameAs(canonical);
         registry.Resolve(typeof(SlotProjection), null, "priority").ShouldBe(lowercase);
         registry.Resolve(typeof(SlotProjection), null, "PRIORITY").ShouldBeNull();
     }
@@ -190,6 +216,7 @@ public sealed class ProjectionSlotRegistryTests {
             Descriptor("Priority", typeof(int), null, typeof(WrongContextSlot)));
 
         registry.Resolve(typeof(SlotProjection), null, "Priority").ShouldBeNull();
+        registry.Resolve((SlotProjection projection) => projection.Priority).ShouldBeNull();
     }
 
     [Theory]

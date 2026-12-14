@@ -12,6 +12,7 @@ namespace Hexalith.FrontComposer.Contracts.Rendering;
 /// rendered fragments, or service-provider scoped values — and <see cref="Descriptors"/> must
 /// expose an immutable snapshot so concurrent renders observe a stable view.
 /// </remarks>
+/// <seealso cref="ProjectionSlotRegistryExtensions"/>
 public interface IProjectionSlotRegistry {
     /// <summary>
     /// Resolves a slot descriptor for a projection role and field. Exact role matches win,

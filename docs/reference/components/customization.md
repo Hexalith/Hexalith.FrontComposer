@@ -61,6 +61,25 @@ The generated `FieldRenderer` used by Level 2 and Level 4 matches the case-sensi
 name. Use `nameof(Projection.Property)` or a property name from `Context.Columns`. An empty,
 unknown, or differently cased name produces an empty fragment without throwing.
 
+### Look up a field slot from hand-authored code
+
+Import `Hexalith.FrontComposer.Contracts.Rendering` to resolve a slot from an injected
+`IProjectionSlotRegistry` using the same direct property selector as `AddSlotOverride`.
+
+```csharp no-compile reason="The lookup uses the adopter-owned OrderProjection and a supplied IProjectionSlotRegistry."
+using Hexalith.FrontComposer.Contracts.Attributes;
+using Hexalith.FrontComposer.Contracts.Rendering;
+
+ProjectionSlotDescriptor? slot = registry.Resolve(
+    (OrderProjection order) => order.Priority, ProjectionRole.DetailRecord);
+```
+
+The registry prefers an exact role match and falls back to the role-agnostic slot when the
+exact key is absent. Omit the role to query the role-agnostic slot directly. The result is
+`null` when no valid slot is selected, including when a duplicate registration is suppressed.
+Invalid expressions such as nested or computed properties throw `ProjectionSlotSelectorException`
+with [HFC1038](../../diagnostics/HFC1038.md).
+
 ## Parameters / slots
 
 The tables describe the public component parameters. Injected services and internal Fluent composition are implementation details.

@@ -3985,7 +3985,8 @@ archived: 2026-12-04
 origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group B — Shell Runtime (2026-04-30)"), 2026-08-27
 location: ProjectionSlotRegistry.cs:202
 reason: GB-D33 — `IProjectionSlotRegistry.Resolve` accepts caller-supplied `fieldName` strings [`ProjectionSlotRegistry.cs:202`] — D1 typed-key principle covers the registration side via `AddSlotOverride`'s `Expression<>`. Resolution side passes `Field.Name` from generated metadata. Reconciliation: Row: DW-0530; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC14-AC16, AC30; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionSlotRegistry.cs:202.
-status: open
+status: done 2026-12-14
+resolution: Added typed field-slot lookup in `Contracts.Rendering`. The extension uses the registration selector to derive the canonical field name and delegates to the registry for role precedence, fallback, and suppression. Both Contracts targets built, 163 focused tests and the identifier seal check passed, and DocFX and package compatibility validation passed. See [verification](plan-dw-1261-add-typed-slot-registry-lookup.md#verification).
 decision: 2026-08-27 Implement change — Implement the behavior requested by DW-1261, update affected contracts and consumers, and add focused regression evidence.
 decision: 2026-11-29 Skipped. A typed runtime lookup needs an agreed public shape and compatibility path for generated and adopter string-based callers.
 
