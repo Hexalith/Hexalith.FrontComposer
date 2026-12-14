@@ -6,8 +6,11 @@ namespace Hexalith.FrontComposer.Shell.Options;
 /// Development-only overlay limits for bounded starter-template generation.
 /// </summary>
 public sealed class FcShellDevModeOptions {
+    /// <summary>Maximum supported component-tree depth.</summary>
+    internal const int MaximumNodeDepth = 512;
+
     /// <summary>Maximum component-tree depth walked while emitting starter metadata.</summary>
-    [Range(8, 512, ErrorMessage = "DevMode.MaxNodeDepth must be between 8 and 512.")]
+    [Range(8, MaximumNodeDepth, ErrorMessage = "DevMode.MaxNodeDepth must be between 8 and 512.")]
     public int MaxNodeDepth { get; set; } = 64;
 
     /// <summary>Maximum children emitted for a single node while walking starter metadata.</summary>

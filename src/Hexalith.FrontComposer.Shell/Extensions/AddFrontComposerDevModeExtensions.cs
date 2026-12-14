@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Hexalith.FrontComposer.Shell.Extensions;
 
@@ -42,9 +43,13 @@ public static class AddFrontComposerDevModeExtensions {
         if (isDevelopment) {
 #if DEBUG
             services.TryAddScoped<IDevModeOverlayController, DevModeOverlayController>();
-            services.TryAddScoped<IRazorEmitter, RazorEmitter>();
+            services.TryAddScoped<IRazorEmitter>(provider => new RazorEmitter(
+                provider.GetService<IOptions<FcShellOptions>>(),
+                provider.GetService<ILogger<RazorEmitter>>(),
+                provider.GetRequiredService<IDevModeAnnotationSnapshotTraversal>()));
             services.TryAddScoped<IClipboardJSModule, ClipboardJSModule>();
             services.TryAddScoped<IDevModeAnnotationSnapshotVisitor, DevModeAnnotationSnapshotVisitor>();
+            services.TryAddScoped<IDevModeAnnotationSnapshotTraversal, DevModeAnnotationSnapshotVisitor>();
             services.TryAddScoped<ICustomizationContractMismatchDiagnosticProvider, CustomizationContractMismatchDiagnosticProvider>();
             services.TryAddSingleton<DevModeRegistrationLogMarker>();
             services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, DevModeRegistrationLogger>());

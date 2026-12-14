@@ -18,11 +18,23 @@ namespace Hexalith.FrontComposer.Shell.Services.DevMode;
 public sealed partial class RazorEmitter : IRazorEmitter {
     private readonly FcShellOptions _options;
     private readonly ILogger<RazorEmitter>? _logger;
+    private readonly IDevModeAnnotationSnapshotTraversal _snapshotTraversal;
 
     /// <summary>Initializes a new instance of the <see cref="RazorEmitter"/> class.</summary>
-    public RazorEmitter(IOptions<FcShellOptions>? options = null, ILogger<RazorEmitter>? logger = null) {
+    public RazorEmitter(IOptions<FcShellOptions>? options = null, ILogger<RazorEmitter>? logger = null)
+        : this(options, logger, DevModeAnnotationSnapshotVisitor.Default)
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="RazorEmitter"/> class with the registered traversal.</summary>
+    internal RazorEmitter(
+        IOptions<FcShellOptions>? options,
+        ILogger<RazorEmitter>? logger,
+        IDevModeAnnotationSnapshotTraversal snapshotTraversal)
+    {
         _options = options?.Value ?? new FcShellOptions();
         _logger = logger;
+        _snapshotTraversal = snapshotTraversal;
     }
 
     /// <inheritdoc />
@@ -142,39 +154,15 @@ public sealed partial class RazorEmitter : IRazorEmitter {
     private void AppendTree(StringBuilder sb, ComponentTreeNode node) {
         _ = sb.AppendLine();
         _ = sb.AppendLine("@* Component tree snapshot:");
-        AppendNode(sb, node, depth: 0, visited: new HashSet<string>(StringComparer.Ordinal));
+        _snapshotTraversal.Visit(
+            node,
+            _options.DevMode.MaxNodeDepth,
+            _options.DevMode.MaxFanOut,
+            (depth, annotationKey, level) => _ = sb.AppendLine(CultureInfo.InvariantCulture, $"{Indent(depth)}- {Comment(annotationKey)} ({level})"),
+            (depth, annotationKey) => _ = sb.AppendLine(CultureInfo.InvariantCulture, $"{Indent(depth)}- Component tree reference already emitted: {Comment(annotationKey)}"),
+            (depth, limit) => _ = sb.AppendLine(CultureInfo.InvariantCulture, $"{Indent(depth)}- Component tree truncated at MaxNodeDepth={limit}"),
+            (depth, limit) => _ = sb.AppendLine(CultureInfo.InvariantCulture, $"{Indent(depth)}- Component tree fan-out truncated after {limit} children"));
         _ = sb.AppendLine("*@");
-    }
-
-    private void AppendNode(StringBuilder sb, ComponentTreeNode node, int depth, HashSet<string> visited) {
-        if (depth >= _options.DevMode.MaxNodeDepth) {
-            _ = sb.AppendLine(CultureInfo.InvariantCulture, $"{Indent(depth)}- Component tree truncated at MaxNodeDepth={_options.DevMode.MaxNodeDepth}");
-            return;
-        }
-
-        string annotationKey = string.IsNullOrWhiteSpace(node.AnnotationKey)
-            ? node.SourceComponentIdentity
-            : node.AnnotationKey;
-        if (!visited.Add(annotationKey)) {
-            _ = sb.AppendLine(CultureInfo.InvariantCulture, $"{Indent(depth)}- Component tree reference already emitted: {Comment(annotationKey)}");
-            return;
-        }
-
-        _ = sb.AppendLine(CultureInfo.InvariantCulture, $"{Indent(depth)}- {Comment(annotationKey)} ({node.CurrentLevel})");
-        int count = 0;
-        if (node.Children.IsDefaultOrEmpty) {
-            return;
-        }
-
-        foreach (ComponentTreeNode child in node.Children) {
-            if (count >= _options.DevMode.MaxFanOut) {
-                _ = sb.AppendLine(CultureInfo.InvariantCulture, $"{Indent(depth + 1)}- Component tree fan-out truncated after {_options.DevMode.MaxFanOut} children");
-                return;
-            }
-
-            AppendNode(sb, child, depth + 1, visited);
-            count++;
-        }
     }
 
     private static string RegistrationRoleArgument(ProjectionRole? role, string prefix)

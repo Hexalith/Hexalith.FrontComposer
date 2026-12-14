@@ -1,9 +1,21 @@
 using System.Collections.Immutable;
+using System.Globalization;
 
 using Hexalith.FrontComposer.Contracts;
 using Hexalith.FrontComposer.Contracts.Attributes;
 using Hexalith.FrontComposer.Contracts.DevMode;
+#if DEBUG
+using Hexalith.FrontComposer.Shell.Extensions;
+#endif
 using Hexalith.FrontComposer.Shell.Services.DevMode;
+
+#if DEBUG
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+#endif
+using Microsoft.Extensions.Options;
+
+using NSubstitute;
 
 using Shouldly;
 
@@ -27,7 +39,79 @@ public sealed class RazorEmitterTests {
         source.ShouldContain(contextText);
         source.ShouldContain(registrationText);
         source.ShouldContain("Generated DataGrid");
+        source.ShouldContain($"@* Component tree snapshot:{Environment.NewLine}- counter-grid ({level}){Environment.NewLine}*@");
     }
+
+    [Fact]
+    public void EmitStarterTemplate_SuppliedSnapshotVisitor_RendersVisitorOutput()
+    {
+        const int MaxNodeDepth = 12;
+        const int MaxFanOut = 9;
+        ComponentTreeNode node = CreateNode(CustomizationLevel.Level2);
+        IOptions<FcShellOptions> options = Microsoft.Extensions.Options.Options.Create(new FcShellOptions
+        {
+            DevMode = new FcShellDevModeOptions { MaxNodeDepth = MaxNodeDepth, MaxFanOut = MaxFanOut },
+        });
+        IDevModeAnnotationSnapshotTraversal traversal = Substitute.For<IDevModeAnnotationSnapshotTraversal>();
+        traversal.When(v => v.Visit(
+                node,
+                MaxNodeDepth,
+                MaxFanOut,
+                Arg.Any<Action<int, string, CustomizationLevel>>(),
+                Arg.Any<Action<int, string>>(),
+                Arg.Any<Action<int, int>>(),
+                Arg.Any<Action<int, int>>()))
+            .Do(call => call.Arg<Action<int, string, CustomizationLevel>>()(0, "visitor-node", CustomizationLevel.Level2));
+
+#if DEBUG
+        IHostEnvironment environment = Substitute.For<IHostEnvironment>();
+        environment.EnvironmentName.Returns(Environments.Development);
+        ServiceCollection services = [];
+        services.AddSingleton(options);
+        services.AddScoped(_ => traversal);
+        services.AddFrontComposerDevMode(environment);
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+        IRazorEmitter emitter = scope.ServiceProvider.GetRequiredService<IRazorEmitter>();
+#else
+        RazorEmitter emitter = new(options, logger: null, snapshotTraversal: traversal);
+#endif
+
+        string source = emitter.EmitStarterTemplate(node, CustomizationLevel.Level2);
+
+        source.ShouldContain($"@* Component tree snapshot:{Environment.NewLine}- visitor-node (Level2){Environment.NewLine}*@");
+    }
+
+#if DEBUG
+    [Fact]
+    public void EmitStarterTemplate_LegacyMarkerDependsOnEmitter_ResolvesBothServices()
+    {
+        IHostEnvironment environment = Substitute.For<IHostEnvironment>();
+        environment.EnvironmentName.Returns(Environments.Development);
+        IDevModeAnnotationSnapshotVisitor marker = Substitute.For<IDevModeAnnotationSnapshotVisitor>();
+        IRazorEmitter? emitterSeenByMarker = null;
+        bool markerActivated = false;
+        ServiceCollection services = [];
+        services.AddScoped<IDevModeAnnotationSnapshotVisitor>(provider =>
+        {
+            markerActivated.ShouldBeFalse();
+            markerActivated = true;
+            emitterSeenByMarker = provider.GetRequiredService<IRazorEmitter>();
+            return marker;
+        });
+        services.AddFrontComposerDevMode(environment);
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        IRazorEmitter emitter = scope.ServiceProvider.GetRequiredService<IRazorEmitter>();
+        string source = emitter.EmitStarterTemplate(CreateNode(CustomizationLevel.Level2), CustomizationLevel.Level2);
+
+        markerActivated.ShouldBeFalse();
+        source.ShouldContain($"@* Component tree snapshot:{Environment.NewLine}- counter-grid (Level2){Environment.NewLine}*@");
+        scope.ServiceProvider.GetRequiredService<IDevModeAnnotationSnapshotVisitor>().ShouldBeSameAs(marker);
+        emitterSeenByMarker.ShouldBeSameAs(emitter);
+    }
+#endif
 
     [Theory]
     [InlineData(CustomizationLevel.Level3)]
@@ -74,19 +158,12 @@ public sealed class RazorEmitterTests {
         // and first-level children (depth 1) render; depth 2 (grandchild) hits the truncation
         // sentinel. MaxFanOut=1 caps the first level to one child, so child-b is replaced by the
         // fan-out truncation marker.
-        FcShellOptions options = new() {
-            DevMode = new FcShellDevModeOptions {
-                MaxNodeDepth = 8,
-                MaxFanOut = 8,
-            },
-        };
         FcShellOptions narrow = new() {
             DevMode = new FcShellDevModeOptions {
                 MaxNodeDepth = 2,
                 MaxFanOut = 1,
             },
         };
-        _ = options;
         RazorEmitter emitter = new(Microsoft.Extensions.Options.Options.Create(narrow));
         ComponentTreeNode node = CreateNode(
             CustomizationLevel.Level2,
@@ -97,11 +174,41 @@ public sealed class RazorEmitterTests {
 
         string source = emitter.EmitStarterTemplate(node, CustomizationLevel.Level2);
 
-        source.ShouldContain("child-a");
-        source.ShouldContain("Component tree truncated at MaxNodeDepth=2");
-        source.ShouldContain("Component tree fan-out truncated after 1 children");
+        source.ShouldContain(string.Join(
+            Environment.NewLine,
+            "@* Component tree snapshot:",
+            "- counter-grid (Level2)",
+            "  - child-a (Level1)",
+            "    - Component tree truncated at MaxNodeDepth=2",
+            "  - Component tree fan-out truncated after 1 children",
+            "*@"));
         source.ShouldNotContain("child-b");
         source.ShouldNotContain("grandchild");
+    }
+
+    [Fact]
+    public void Visit_RequestedDepthExceedsSupportedLimit_TruncatesAtSupportedLimit()
+    {
+        ComponentTreeNode root = CreateNode(CustomizationLevel.Level1, annotationKey: "leaf");
+        for (int index = 0; index < 600; index++)
+        {
+            root = CreateNode(CustomizationLevel.Level1, annotationKey: index.ToString(CultureInfo.InvariantCulture), children: [root]);
+        }
+
+        int visited = 0;
+        List<(int Depth, int Limit)> depthLimits = [];
+        DevModeAnnotationSnapshotVisitor visitor = new();
+        visitor.Visit(
+            root,
+            int.MaxValue,
+            maxFanOut: 1,
+            (_, _, _) => visited++,
+            (_, _) => { },
+            (depth, limit) => depthLimits.Add((depth, limit)),
+            (_, _) => { });
+
+        visited.ShouldBe(512);
+        depthLimits.ShouldHaveSingleItem().ShouldBe((512, 512));
     }
 
     [Theory]
@@ -110,20 +217,30 @@ public sealed class RazorEmitterTests {
     [InlineData("  ", "CounterProjection.* @Default")]
     public void EmitStarterTemplate_RecordsRepeatedChildGraphsWithoutReemittingSubtree(string annotationKey, string expectedLabel) {
         RazorEmitter emitter = new();
-        ComponentTreeNode repeated = CreateNode(CustomizationLevel.Level1, annotationKey: annotationKey) with {
+        ComponentTreeNode repeated = CreateNode(
+            CustomizationLevel.Level1,
+            annotationKey: annotationKey,
+            children: [CreateNode(CustomizationLevel.Default, annotationKey: "first-child")]) with {
             SourceComponentIdentity = "CounterProjection.*@Default",
         };
         ComponentTreeNode node = CreateNode(
             CustomizationLevel.Level2,
             children: [
                 repeated,
-                repeated,
+                repeated with { Children = [CreateNode(CustomizationLevel.Default, annotationKey: "repeated-child")] },
             ]);
 
         string source = emitter.EmitStarterTemplate(node, CustomizationLevel.Level2);
 
-        source.ShouldContain($"Component tree reference already emitted: {expectedLabel}");
-        CountOccurrences(source, $"- {expectedLabel} (Level1)").ShouldBe(1);
+        source.ShouldContain(string.Join(
+            Environment.NewLine,
+            "@* Component tree snapshot:",
+            "- counter-grid (Level2)",
+            $"  - {expectedLabel} (Level1)",
+            "    - first-child (Default)",
+            $"  - Component tree reference already emitted: {expectedLabel}",
+            "*@"));
+        source.ShouldNotContain("repeated-child");
     }
 
     [Fact]
@@ -167,15 +284,4 @@ public sealed class RazorEmitterTests {
             DescriptorHash: "sha256:abc",
             SourceComponentIdentity: "CounterProjection.Default",
             StaleReasons: staleReasons);
-
-    private static int CountOccurrences(string value, string match) {
-        int count = 0;
-        int index = 0;
-        while ((index = value.IndexOf(match, index, StringComparison.Ordinal)) >= 0) {
-            count++;
-            index += match.Length;
-        }
-
-        return count;
-    }
 }
