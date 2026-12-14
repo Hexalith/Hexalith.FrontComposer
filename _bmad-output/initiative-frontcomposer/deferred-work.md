@@ -3022,7 +3022,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of story 2-2-action-density-rules-and-rendering-modes (2026-04-16) — Group A (Contracts) second pass"), 2026-08-27
 location: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md
 reason: **`IInlinePopover.ClosePopoverAsync()` takes no `CancellationToken`** — circuit teardown cannot abort a stuck close; fold into Shell-layer wrapper when it gains `ILogger`. Low priority. Reconciliation: Row: DW-0393; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: section: code review of story 2-2-action-density-rules-and-rendering-modes (2026-04-16) — Group A (Contracts) second pass.
-status: open
+status: done 2026-12-14
+resolution: Disposal cancels registry waits and prevents late opens. The observer for late failures does not capture circuit context. Legacy popovers retain control of their underlying close tasks. See [verification](plan-dw-1124-cancel-stale-popover-close.md).
 decision: 2026-11-26 Skipped. The ledger explicitly holds this open. Cancelable close requires a compatibility design for the published IInlinePopover interface and its existing implementations.
 decision: 2026-08-27 Keep open
 

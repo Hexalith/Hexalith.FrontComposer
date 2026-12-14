@@ -10,7 +10,8 @@ namespace Hexalith.FrontComposer.Shell.Services;
 /// invariant. When a renderer opens its popover, the registry asks any currently-open popover to close.
 /// Registered as <c>Scoped</c> so each Blazor circuit gets its own instance.
 /// </summary>
-public sealed partial class InlinePopoverRegistry {
+public sealed partial class InlinePopoverRegistry : IDisposable {
+    private readonly TaskCompletionSource _teardown = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _gate = new();
     private readonly ILogger<InlinePopoverRegistry> _logger;
     // Blazor owns the renderer lifetime, including removal while a popover is open.
@@ -29,22 +30,54 @@ public sealed partial class InlinePopoverRegistry {
         _logger = logger ?? NullLogger<InlinePopoverRegistry>.Instance;
     }
 
+    /// <summary>Releases pending close waits when the circuit scope is disposed.</summary>
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _currentlyOpen = null;
+            _ = _teardown.TrySetCanceled();
+        }
+    }
+
     /// <summary>
     /// Records <paramref name="popover"/> as the newly-open popover after closing any previously
     /// open one.
     /// </summary>
+    /// <exception cref="OperationCanceledException">The circuit was disposed or the previous close was canceled.</exception>
     public async Task OpenAsync(IInlinePopover popover) {
         ArgumentNullException.ThrowIfNull(popover);
 
         IInlinePopover? previous = null;
         lock (_gate) {
+            if (_teardown.Task.IsCanceled)
+            {
+                throw new OperationCanceledException();
+            }
+
             _ = _currentlyOpen?.TryGetTarget(out previous);
             _currentlyOpen = new WeakReference<IInlinePopover>(popover);
         }
 
         if (previous is not null && !ReferenceEquals(previous, popover)) {
             try {
-                await previous.ClosePopoverAsync().ConfigureAwait(false);
+                Task close = previous.ClosePopoverAsync();
+                if (!close.IsCompleted && await Task.WhenAny(close, _teardown.Task).ConfigureAwait(false) == _teardown.Task)
+                {
+                    // The legacy close has no token. Observe a late fault without rooting
+                    // the circuit's execution context while the component finishes.
+                    using (ExecutionContext.SuppressFlow())
+                    {
+                        _ = close.ContinueWith(static task => { _ = task.Exception; },
+                            CancellationToken.None,
+                            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                            TaskScheduler.Default);
+                    }
+
+                    throw new OperationCanceledException();
+                }
+
+                await close.ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OperationCanceledException && !ExceptionGuard.IsFatal(exception)) {
                 try {
@@ -54,6 +87,11 @@ public sealed partial class InlinePopoverRegistry {
                     // The new popover can open even if the logging provider fails.
                 }
             }
+        }
+
+        if (_teardown.Task.IsCanceled)
+        {
+            throw new OperationCanceledException();
         }
     }
 

@@ -173,6 +173,80 @@ public sealed class InlinePopoverRegistryTests {
         await popover.Received(2).DismissOnReconnectAsync().ConfigureAwait(true);
     }
 
+    /// <summary>Disposing the circuit releases a pending open without waiting for the legacy close.</summary>
+    [Fact]
+    public async Task OpenAsync_CircuitDisposedDuringClose_CancelsWaitAndRejectsLateOpens()
+    {
+        CapturingLogger<InlinePopoverRegistry> logger = new();
+        ServiceCollection services = [];
+        _ = services.AddSingleton<ILogger<InlinePopoverRegistry>>(logger);
+        _ = services.AddHexalithFrontComposerQuickstart();
+        using ServiceProvider provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        using IServiceScope scope = provider.CreateScope();
+        InlinePopoverRegistry registry = scope.ServiceProvider.GetRequiredService<InlinePopoverRegistry>();
+        IInlinePopover first = Substitute.For<IInlinePopover>();
+        IInlinePopover second = Substitute.For<IInlinePopover>();
+        TaskCompletionSource close = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        first.ClosePopoverAsync().Returns(close.Task);
+
+        await registry.OpenAsync(first).ConfigureAwait(true);
+        Task opening = registry.OpenAsync(second);
+        opening.IsCompleted.ShouldBeFalse();
+
+        scope.Dispose();
+
+        _ = await Should.ThrowAsync<OperationCanceledException>(
+            () => opening.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)).ConfigureAwait(true);
+        opening.IsCanceled.ShouldBeTrue();
+        close.Task.IsCompleted.ShouldBeFalse();
+        close.SetException(new InvalidOperationException("Late close failure"));
+        _ = await Should.ThrowAsync<OperationCanceledException>(() => registry.OpenAsync(first)).ConfigureAwait(true);
+        await second.DidNotReceive().ClosePopoverAsync().ConfigureAwait(true);
+        logger.Entries.ShouldBeEmpty();
+        GC.KeepAlive(first);
+    }
+
+    /// <summary>A pending legacy close must not retain the disposed circuit through the late fault observer.</summary>
+    [Fact]
+    public void OpenAsync_ClosePendingAfterTeardown_DoesNotRetainCircuitContext()
+    {
+        TaskCompletionSource close = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        WeakReference<object> marker = AttachDetachedObserver(close.Task);
+
+        GC.Collect();
+
+        marker.TryGetTarget(out _).ShouldBeFalse();
+        close.Task.IsCompleted.ShouldBeFalse();
+        close.SetException(new InvalidOperationException("Late close failure"));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference<object> AttachDetachedObserver(Task pendingClose)
+    {
+        using InlinePopoverRegistry registry = new();
+        IInlinePopover first = Substitute.For<IInlinePopover>();
+        IInlinePopover second = Substitute.For<IInlinePopover>();
+        first.ClosePopoverAsync().Returns(_ =>
+        {
+            // Complete teardown before WhenAny so no worker stack still owns the context at collection.
+            registry.Dispose();
+            return pendingClose;
+        });
+        registry.OpenAsync(first).IsCompletedSuccessfully.ShouldBeTrue();
+
+        AsyncLocal<object?> circuit = new() { Value = new object() };
+        try
+        {
+            registry.OpenAsync(second).IsCanceled.ShouldBeTrue();
+            GC.KeepAlive(first);
+            return new WeakReference<object>(circuit.Value!);
+        }
+        finally
+        {
+            circuit.Value = null;
+        }
+    }
+
     [Fact]
     public async Task OpenAsync_PreviousCloseIsCanceled_PropagatesCancellation() {
         CapturingLogger<InlinePopoverRegistry> logger = new();
