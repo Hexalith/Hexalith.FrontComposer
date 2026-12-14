@@ -286,7 +286,12 @@ public sealed class PendingCommandOutcomeResolver : IPendingCommandOutcomeCoordi
 
     /// <inheritdoc />
     public PendingCommandOutcomeResolutionResult ResolveForEntry(
-        PendingCommandOutcomeObservation observation, PendingCommandEntry expectedEntry) {
+        PendingCommandOutcomeObservation observation, PendingCommandEntry expectedEntry)
+        => ResolveForEntry(observation, expectedEntry, admit: null);
+
+    /// <summary>Resolves provider evidence with admission at the terminal commit boundary.</summary>
+    internal PendingCommandOutcomeResolutionResult ResolveForEntry(
+        PendingCommandOutcomeObservation observation, PendingCommandEntry expectedEntry, Func<bool>? admit) {
         ArgumentNullException.ThrowIfNull(observation);
         ArgumentNullException.ThrowIfNull(expectedEntry);
 
@@ -299,7 +304,7 @@ public sealed class PendingCommandOutcomeResolver : IPendingCommandOutcomeCoordi
             }
 
             EnforceScopeBoundaryLocked();
-            result = ApplyObservation(observation, out publication, expectedEntry);
+            result = ApplyObservation(observation, out publication, expectedEntry, admit);
         }
 
         TryPublishIndicator(publication);
@@ -371,7 +376,8 @@ public sealed class PendingCommandOutcomeResolver : IPendingCommandOutcomeCoordi
     private PendingCommandOutcomeResolutionResult ApplyObservation(
         PendingCommandOutcomeObservation observation,
         out NewItemIndicatorEntry? publication,
-        PendingCommandEntry? expectedEntry = null) {
+        PendingCommandEntry? expectedEntry = null,
+        Func<bool>? admit = null) {
         publication = null;
         if (string.IsNullOrWhiteSpace(observation.MessageId)) {
             FrontComposerHotPathLog.PendingOutcomeMissingIdentity(
@@ -387,6 +393,12 @@ public sealed class PendingCommandOutcomeResolver : IPendingCommandOutcomeCoordi
 
         PendingCommandOutcomeObservation canonicalObservation = observation with { MessageId = canonicalMessageId };
         if (_terminalResolver is not null) {
+            // A custom resolver owns its mutation boundary. Check admission before
+            // invoking it through the public captured-entry contract.
+            if (admit is not null && !admit()) {
+                return new PendingCommandOutcomeResolutionResult(PendingCommandOutcomeResolutionStatus.Unknown);
+            }
+
             PendingCommandOutcomeResolutionResult delegated = expectedEntry is null
                 ? _terminalResolver.Resolve(canonicalObservation)
                 : ((IPendingCommandCapturedEntryResolver)_terminalResolver).ResolveForEntry(canonicalObservation, expectedEntry);
@@ -420,7 +432,7 @@ public sealed class PendingCommandOutcomeResolver : IPendingCommandOutcomeCoordi
         PendingCommandTerminalObservation terminal = ToTerminalObservation(canonicalObservation, canonicalMessageId!);
         PendingCommandOutcomeResolutionResult result = PendingCommandOutcomeResolutionResult.From(
             expectedEntry is not null && _pendingCommands is PendingCommandStateService concrete
-                ? concrete.ResolveTerminalIfCurrent(terminal, expectedEntry)
+                ? concrete.ResolveTerminalIfCurrent(terminal, expectedEntry, admit)
                 : _pendingCommands.ResolveTerminal(terminal));
         try {
             publication = DecideNewItemIndicator(canonicalObservation, result);

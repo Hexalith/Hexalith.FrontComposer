@@ -188,7 +188,13 @@ public sealed class PendingCommandStateService : IPendingCommandStateService {
         PendingCommandTerminalObservation observation, PendingCommandEntry expectedEntry)
         => ResolveTerminalCore(observation, expectedEntry);
 
-    private PendingCommandResolutionResult ResolveTerminalCore(PendingCommandTerminalObservation observation, PendingCommandEntry? expectedEntry) {
+    /// <summary>Resolves the captured entry after a final admission check under the mutation lock.</summary>
+    internal PendingCommandResolutionResult ResolveTerminalIfCurrent(
+        PendingCommandTerminalObservation observation, PendingCommandEntry expectedEntry, Func<bool>? admit)
+        => ResolveTerminalCore(observation, expectedEntry, admit);
+
+    private PendingCommandResolutionResult ResolveTerminalCore(
+        PendingCommandTerminalObservation observation, PendingCommandEntry? expectedEntry, Func<bool>? admit = null) {
         ArgumentNullException.ThrowIfNull(observation);
 
         if (!TryNormalizeUlid(observation.MessageId, out string? canonicalMessageId, out string? reason)) {
@@ -222,12 +228,11 @@ public sealed class PendingCommandStateService : IPendingCommandStateService {
                 return PendingCommandResolutionResult.UnknownMessageId();
             }
 
-            if (entry.Status != PendingCommandStatus.Pending) {
+            duplicate = entry.Status != PendingCommandStatus.Pending;
+            if (duplicate) {
                 terminal = entry with {
                     DuplicateTerminalObservations = entry.DuplicateTerminalObservations + 1,
                 };
-                _byMessageId[canonicalMessageId] = terminal;
-                duplicate = true;
             }
             else {
                 DateTimeOffset terminalAt = _time.GetUtcNow();
@@ -239,8 +244,16 @@ public sealed class PendingCommandStateService : IPendingCommandStateService {
                     RejectionDataImpact = exhausted ? null : observation.RejectionDataImpact,
                     TerminalAt = terminalAt,
                 };
-                _byMessageId[canonicalMessageId] = terminal;
-                duplicate = false;
+            }
+
+            // Pending readers stay behind this lock through the write. An admitted
+            // observation can be ordered at this check relative to an epoch advance.
+            if (admit is not null && !admit()) {
+                return PendingCommandResolutionResult.UnknownMessageId();
+            }
+            _byMessageId[canonicalMessageId] = terminal;
+
+            if (!duplicate) {
                 CancelAcceptanceDeadlineLocked(canonicalMessageId);
 
                 // P2-P6 — purge insertion order under the same lock that wrote the terminal status.

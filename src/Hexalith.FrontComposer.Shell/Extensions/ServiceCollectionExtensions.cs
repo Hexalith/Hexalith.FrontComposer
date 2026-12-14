@@ -493,6 +493,7 @@ public static class ServiceCollectionExtensions {
             sp.GetService<ILogger<PendingCommandPollingCoordinator>>(),
             sp.GetService<TimeProvider>()) {
             OptionsMonitor = sp.GetService<IOptionsMonitor<FcShellOptions>>(),
+            ConnectionState = sp.GetRequiredService<IProjectionConnectionState>(),
         });
         services.TryAddScoped<PendingCommandPollingDriver>();
 

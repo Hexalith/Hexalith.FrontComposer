@@ -7,6 +7,7 @@ using Hexalith.FrontComposer.Contracts.Lifecycle;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Infrastructure.EventStore;
 using Hexalith.FrontComposer.Shell.State.PendingCommands;
+using Hexalith.FrontComposer.Shell.State.ProjectionConnection;
 using Hexalith.FrontComposer.Shell.Tests.Infrastructure;
 using Hexalith.FrontComposer.Shell.Tests.Infrastructure.EventStore;
 using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Tenancy;
@@ -323,6 +324,94 @@ public sealed class PendingCommandPollingCoordinatorTests {
         lifecycle.DidNotReceive().Transition(SecondCorrelationId, CommandLifecycleState.Confirmed, message, false);
         lifecycle.DidNotReceive().Transition(SecondCorrelationId, CommandLifecycleState.DegradedExhausted, message, false);
         held.TrySetResult(null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PollOnce_QueryOutlivesConnectionEpoch_IgnoresTerminalAndRevisitsPendingEntry(bool reconnected)
+    {
+        const string message = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        FakeTimeProvider time = new();
+        IOptions<FcShellOptions> options = Microsoft.Extensions.Options.Options.Create(new FcShellOptions());
+        ILifecycleStateService lifecycle = CreateLifecycle();
+        using PendingCommandStateService state = new(options, lifecycle, new FixedUserContext(), time);
+        using ProjectionConnectionStateService connection = new(time, NullLogger<ProjectionConnectionStateService>.Instance);
+        state.Register(Registration(CorrelationId, message, time.GetUtcNow()));
+        PendingCommandEntry original = state.GetByMessageId(message).ShouldNotBeNull();
+        TaskCompletionSource<PendingCommandOutcomeObservation?> held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int queries = 0;
+        IPendingCommandStatusQuery query = new CallbackStatusQuery((entry, _) => ++queries == 1
+            ? new(held.Task)
+            : ValueTask.FromResult<PendingCommandOutcomeObservation?>(new(
+                PendingCommandOutcomeSource.FallbackPolling, PendingCommandTerminalOutcome.Confirmed, entry.MessageId)));
+        using PendingCommandOutcomeResolver resolver = new(state);
+        PendingCommandPollingCoordinator polling = new(state, resolver, query, options, timeProvider: time) {
+            ConnectionState = connection,
+        };
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+
+        Task<int> tick = polling.PollOnceAsync(cancellationToken);
+        queries.ShouldBe(1);
+        tick.IsCompleted.ShouldBeFalse();
+        connection.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Reconnecting));
+        if (reconnected)
+        {
+            connection.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Connected));
+        }
+
+        held.SetResult(new(PendingCommandOutcomeSource.FallbackPolling, PendingCommandTerminalOutcome.Rejected, message));
+        (await tick.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken)).ShouldBe(0);
+        state.GetByMessageId(message).ShouldBeSameAs(original);
+        lifecycle.DidNotReceive().Transition(CorrelationId, CommandLifecycleState.Rejected, message, false);
+
+        (await polling.PollOnceAsync(cancellationToken)).ShouldBe(1);
+        queries.ShouldBe(2);
+        state.GetByMessageId(message).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.Confirmed);
+        lifecycle.GetState(CorrelationId).ShouldBe(CommandLifecycleState.Confirmed);
+    }
+
+    [Fact]
+    public async Task PollOnce_EpochAdvancesDuringCommitPreparation_DiscardsTerminal()
+    {
+        const string message = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        FakeTimeProvider time = new();
+        TimeProvider stateClock = Substitute.For<TimeProvider>();
+        stateClock.GetUtcNow().Returns(time.GetUtcNow());
+        IOptions<FcShellOptions> options = Microsoft.Extensions.Options.Options.Create(new FcShellOptions());
+        ILifecycleStateService lifecycle = CreateLifecycle();
+        using PendingCommandStateService state = new(options, lifecycle, new FixedUserContext(), stateClock);
+        using ProjectionConnectionStateService connection = new(time, NullLogger<ProjectionConnectionStateService>.Instance);
+        state.Register(Registration(CorrelationId, message, time.GetUtcNow()));
+        PendingCommandEntry original = state.GetByMessageId(message).ShouldNotBeNull();
+        using PendingCommandOutcomeResolver resolver = new(state);
+        PendingCommandPollingCoordinator polling = new(state, resolver, new RecordingFixedStatusQuery(message), options, timeProvider: time) {
+            ConnectionState = connection,
+        };
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TaskCompletionSource preparingCommit = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim allowCommit = new();
+        stateClock.GetUtcNow().Returns(_ => {
+            preparingCommit.TrySetResult();
+            allowCommit.Wait(cancellationToken);
+            return time.GetUtcNow();
+        });
+
+        Task<int> tick = Task.Run(() => polling.PollOnceAsync(cancellationToken), cancellationToken);
+        try
+        {
+            // This clock read prepares TerminalAt while the pending-state mutation lock is held.
+            await preparingCommit.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+            connection.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Reconnecting));
+        }
+        finally
+        {
+            allowCommit.Set();
+        }
+
+        (await tick.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken)).ShouldBe(0);
+        state.GetByMessageId(message).ShouldBeSameAs(original);
+        lifecycle.DidNotReceive().Transition(CorrelationId, CommandLifecycleState.Confirmed, message, false);
     }
 
     [Fact]
@@ -1271,31 +1360,44 @@ public sealed class PendingCommandPollingCoordinatorTests {
         lifecycle.DidNotReceive().Transition(CorrelationId, CommandLifecycleState.Confirmed, message, false);
     }
 
-    [Fact]
-    public async Task ConfirmedQueryAfterTheClockPassesTheBudgetClosesAsExhaustedWhileTheDeadlineTimerStaysQueued()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConfirmedQueryAfterTheClockPassesTheBudgetClosesAsExhaustedWhileTheDeadlineTimerStaysQueued(bool reconnects)
     {
         const string message = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
         DateTimeOffset start = new(2026, 4, 26, 12, 0, 0, TimeSpan.Zero);
         QueuedTimerTimeProvider time = new() { UtcNow = start };
         ILifecycleStateService lifecycle = CreateLifecycle();
-        PendingCommandStateService state = new(Microsoft.Extensions.Options.Options.Create(new FcShellOptions()), lifecycle,
+        using PendingCommandStateService state = new(Microsoft.Extensions.Options.Options.Create(new FcShellOptions()), lifecycle,
             new FixedUserContext(), time, NullLogger<PendingCommandStateService>.Instance);
+        using ProjectionConnectionStateService connection = new(time, NullLogger<ProjectionConnectionStateService>.Instance);
         state.Register(Registration(CorrelationId, message, start));
         int queuedDeadlineTimers = time.Callbacks.Count;
         queuedDeadlineTimers.ShouldBeGreaterThan(0);
-        IPendingCommandStatusQuery query = new CallbackStatusQuery((_, _) => {
-            time.UtcNow = start.AddMilliseconds(120_000);
-            return ValueTask.FromResult<PendingCommandOutcomeObservation?>(new(
-                PendingCommandOutcomeSource.FallbackPolling,
-                PendingCommandTerminalOutcome.Confirmed,
-                message));
-        });
-        PendingCommandPollingCoordinator sut = new(state, new PendingCommandOutcomeResolver(state), query,
-            Microsoft.Extensions.Options.Options.Create(new FcShellOptions()), NullLogger<PendingCommandPollingCoordinator>.Instance, time);
+        TaskCompletionSource<PendingCommandOutcomeObservation?> held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IPendingCommandStatusQuery query = new CallbackStatusQuery((_, _) => new(held.Task));
+        using PendingCommandOutcomeResolver resolver = new(state);
+        PendingCommandPollingCoordinator sut = new(state, resolver, query,
+            Microsoft.Extensions.Options.Options.Create(new FcShellOptions()), NullLogger<PendingCommandPollingCoordinator>.Instance, time) {
+            ConnectionState = connection,
+        };
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
 
-        (await sut.PollOnceAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
+        Task<int> poll = sut.PollOnceAsync(cancellationToken);
+        time.Callbacks.Count.ShouldBe(queuedDeadlineTimers + 1);
+        poll.IsCompleted.ShouldBeFalse();
+        if (reconnects)
+        {
+            connection.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Reconnecting));
+        }
 
-        time.Callbacks.Count.ShouldBe(queuedDeadlineTimers);
+        // The query already entered its wait. Advance the clock without delivering either timer.
+        time.UtcNow = start.AddMilliseconds(120_000);
+        held.SetResult(new(PendingCommandOutcomeSource.FallbackPolling, PendingCommandTerminalOutcome.Confirmed, message));
+        (await poll.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken)).ShouldBe(1);
+
+        time.Callbacks.Count.ShouldBe(queuedDeadlineTimers + 1);
         state.GetByMessageId(message).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.DegradedExhausted);
         lifecycle.DidNotReceive().Transition(CorrelationId, CommandLifecycleState.Confirmed, message, false);
     }

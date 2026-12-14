@@ -1,5 +1,6 @@
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
 using Hexalith.FrontComposer.Shell.Services;
+using Hexalith.FrontComposer.Shell.State.ProjectionConnection;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -24,6 +25,9 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
 
     /// <summary>Provides live configuration for the shell's circuit-scoped coordinator.</summary>
     internal IOptionsMonitor<FcShellOptions>? OptionsMonitor { get; init; }
+
+    /// <summary>Provides the circuit's generation for provider-backed status queries.</summary>
+    internal IProjectionConnectionState? ConnectionState { get; init; }
 
     private FcShellOptions CurrentOptions => OptionsMonitor?.CurrentValue ?? _options.Value;
 
@@ -159,8 +163,8 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
         }
 
         try {
-            PendingCommandOutcomeObservation? observation = await QueryBeforeDeadlineAsync(entry, cancellationToken)
-                .ConfigureAwait(false);
+            (PendingCommandOutcomeObservation? observation, long? queryEpoch) =
+                await QueryBeforeDeadlineAsync(entry, cancellationToken).ConfigureAwait(false);
 
             if (!IsCurrentPending(entry)) {
                 return 0;
@@ -177,7 +181,8 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
                 return 0;
             }
 
-            PendingCommandOutcomeResolutionResult result = ResolveForEntry(entry, observation);
+            Func<bool>? admit = queryEpoch is null ? null : () => queryEpoch == ConnectionState?.Current.Epoch;
+            PendingCommandOutcomeResolutionResult result = ResolveForEntry(entry, observation, admit);
             switch (result.Status) {
                 case PendingCommandOutcomeResolutionStatus.Resolved:
                     return 1;
@@ -273,8 +278,16 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
     }
 
     private PendingCommandOutcomeResolutionResult ResolveForEntry(
-        PendingCommandEntry entry, PendingCommandOutcomeObservation observation) {
+        PendingCommandEntry entry, PendingCommandOutcomeObservation observation, Func<bool>? admit = null) {
         if (!IsCurrentPending(entry)) {
+            return new PendingCommandOutcomeResolutionResult(PendingCommandOutcomeResolutionStatus.Unknown);
+        }
+
+        if (_resolver is PendingCommandOutcomeResolver frameworkResolver) {
+            return frameworkResolver.ResolveForEntry(observation, entry, admit);
+        }
+
+        if (admit is not null && !admit()) {
             return new PendingCommandOutcomeResolutionResult(PendingCommandOutcomeResolutionStatus.Unknown);
         }
 
@@ -286,22 +299,25 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
         return elapsed.TotalMilliseconds >= options.MaxPendingCommandPollingDurationMs;
     }
 
-    private async Task<PendingCommandOutcomeObservation?> QueryBeforeDeadlineAsync(
+    private async Task<(PendingCommandOutcomeObservation? Observation, long? Epoch)> QueryBeforeDeadlineAsync(
         PendingCommandEntry entry, CancellationToken cancellationToken) {
         CancellationTokenSource queryCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Task<PendingCommandOutcomeObservation?>? query = null;
         try {
             if (!CurrentOptions.IsPendingCommandPollingEnabled) {
-                return null;
+                return (null, null);
             }
 
+            long? queryEpoch = ConnectionState?.Current.Epoch;
             query = _statusQuery.QueryAsync(entry, queryCancellation.Token).AsTask();
             TimeSpan remaining = TimeSpan.FromMilliseconds(_options.Value.MaxPendingCommandPollingDurationMs)
                 - (_timeProvider.GetUtcNow() - entry.SubmittedAt);
             if (remaining <= TimeSpan.Zero) {
                 throw new TimeoutException();
             }
-            return await query.WaitAsync(remaining, _timeProvider, cancellationToken).ConfigureAwait(false);
+            PendingCommandOutcomeObservation? observation = await query
+                .WaitAsync(remaining, _timeProvider, cancellationToken).ConfigureAwait(false);
+            return (observation, queryEpoch);
         }
         finally {
             // Provider cancellation callbacks may block. End local polling at the deadline and
