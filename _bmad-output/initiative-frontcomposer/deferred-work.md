@@ -2029,7 +2029,8 @@ archived: 2026-11-29
 origin: migrated from legacy ledger ("Deferred from: code review of 5-6-build-time-infrastructure-enforcement-and-observability — Pass-1 follow-up (2026-04-27 bmad-code-review)"), 2026-08-27
 location: ProjectionConnectionState.cs:181
 reason: **F52 — Connection rate-limit window hardcoded `TimeSpan.FromSeconds(30)`** [`ProjectionConnectionState.cs:181`] — Spec line 312 explicitly allows magic literal as implementation choice. Defer to `FcShellOptions` knob if operator tuning becomes a need. Reconciliation: Row: DW-0244; Final classification 2026-05-13: split-to-named-story; Decision owner: Story 11.3; AC coverage: AC1-AC4, AC24-AC25, AC36; Score: impact=variable; risk=variable; cost=medium/high; adjacency=split; Rationale: Outside Story 11.6 bounded Shell/sample release-readiness scope; routed to Story 11.3.; Validation/evidence: not impacted in Story 11.6; historical source row preserved; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Evidence: ProjectionConnectionState.cs:181.
-status: open
+status: done 2026-12-14
+resolution: ProjectionConnectionLogWindowMs applies to reconnect log rollover and idle expiry. Validated durations are 1 through 3600000 ms, with a default of 30000 ms and preserved legacy factory activation. The final focused Release lane passed 82 tests.
 decision: 2026-11-25 Skipped. The fixed window is a supported default. The requested configuration depends on a recorded operator tuning need.
 
 ### DW-976: Archived

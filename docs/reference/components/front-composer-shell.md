@@ -75,6 +75,12 @@ pairs when you change shell options or upgrade.
 For example, `LocalStorageMaxEntries = 100` is within its range but fails against the default
 `MaxETagCacheEntries` of 200; lower both together.
 
+Set `FcShellOptions.ProjectionConnectionLogWindowMs` through your existing shell options configuration
+to control how long the shell suppresses repeated `Reconnecting` logs with the same failure category.
+The allowed range is **1 to 3,600,000 milliseconds**, and the default is **30,000 milliseconds**.
+The shell reports pending suppression counts when the window expires or when a `Connected` or
+`Disconnected` transition logs immediately.
+
 ## Parameters / slots
 
 The shell exposes a **locked 12-parameter surface**. The original header/navigation/content/footer

@@ -1,9 +1,12 @@
 using System.Diagnostics;
 
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
+using Hexalith.FrontComposer.Shell.Options;
 using Hexalith.FrontComposer.Shell.Services;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Hexalith.FrontComposer.Shell.State.ProjectionConnection;
 
@@ -12,21 +15,26 @@ namespace Hexalith.FrontComposer.Shell.State.ProjectionConnection;
 /// Story 11.15 (M19 cluster 5): the handler-list / current-and-replay / fault-isolation /
 /// idempotent-unsubscribe mechanics are delegated to the shared <see cref="SnapshotPublisher{T}"/>
 /// primitive. This service retains its distinct semantics: reconnect-attempt accumulation (P6),
-/// logical-state dedup (P9), rate-limited transition logging with 30-second buckets + F16 eviction,
+/// logical-state dedup (P9), rate-limited transition logging with configurable buckets + F16 eviction,
 /// telemetry, sensitive-value bounding, and the F07 dispose flush.
 /// </remarks>
+/// <param name="timeProvider">The circuit clock and timer provider.</param>
+/// <param name="logger">The connection state logger.</param>
+/// <param name="shellOptions">The shell options, or <see langword="null"/> to use the default window.</param>
+[method: ActivatorUtilitiesConstructor]
 public sealed class ProjectionConnectionStateService(
     TimeProvider timeProvider,
-    ILogger<ProjectionConnectionStateService> logger) : IProjectionConnectionState, IDisposable, IAsyncDisposable {
+    ILogger<ProjectionConnectionStateService> logger,
+    IOptions<FcShellOptions>? shellOptions = null) : IProjectionConnectionState, IDisposable, IAsyncDisposable {
     /// <summary>F16 — cap on distinct bucket keys to prevent unbounded growth under churning
     /// failure categories. When the cap is hit, the oldest bucket is evicted (its suppressed
     /// count is preserved on the next visible log via the closing flush).</summary>
     private const int MaxLogBuckets = 16;
-    private static readonly TimeSpan _logWindow = TimeSpan.FromSeconds(30);
 
     /// <summary>Serializes suppression accounting, expiry scheduling, and the disposal flush.</summary>
     private readonly object _logSync = new();
     private readonly Dictionary<string, ConnectionLogBucket> _logBuckets = new(StringComparer.Ordinal);
+    private readonly TimeSpan _logWindow = GetLogWindow(shellOptions);
     private readonly SnapshotPublisher<ProjectionConnectionSnapshot> _publisher = new(
         new ProjectionConnectionSnapshot(
             ProjectionConnectionStatus.Connected,
@@ -38,6 +46,13 @@ public sealed class ProjectionConnectionStateService(
     // Disposal writes under both locks so admission and accounting can read under their respective locks.
     private bool _disposed;
     private ITimer? _logExpiryTimer;
+
+    /// <summary>Initializes a projection connection state service with the default log suppression window.</summary>
+    /// <param name="timeProvider">The circuit clock and timer provider.</param>
+    /// <param name="logger">The connection state logger.</param>
+    public ProjectionConnectionStateService(TimeProvider timeProvider, ILogger<ProjectionConnectionStateService> logger)
+        : this(timeProvider, logger, shellOptions: null) {
+    }
 
     /// <inheritdoc />
     public ProjectionConnectionSnapshot Current => _publisher.Current;
@@ -116,6 +131,16 @@ public sealed class ProjectionConnectionStateService(
         => a.Status == b.Status
             && a.ReconnectAttempt == b.ReconnectAttempt
             && string.Equals(a.LastFailureCategory, b.LastFailureCategory, StringComparison.Ordinal);
+
+    private static TimeSpan GetLogWindow(IOptions<FcShellOptions>? shellOptions) {
+        int windowMs = shellOptions?.Value.ProjectionConnectionLogWindowMs ?? FcShellOptions.DefaultProjectionConnectionLogWindowMs;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(windowMs, nameof(FcShellOptions.ProjectionConnectionLogWindowMs));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            windowMs,
+            FcShellOptions.MaxProjectionConnectionLogWindowMs,
+            nameof(FcShellOptions.ProjectionConnectionLogWindowMs));
+        return TimeSpan.FromMilliseconds(windowMs);
+    }
 
     private (int SuppressedCount, bool EmitLog)? AccountForTransition(ProjectionConnectionSnapshot snapshot) {
         bool flush = snapshot.Status is ProjectionConnectionStatus.Connected or ProjectionConnectionStatus.Disconnected;

@@ -15,6 +15,12 @@ namespace Hexalith.FrontComposer.Shell.Options;
 /// to surface misconfiguration at startup rather than at first use.
 /// </remarks>
 public sealed class FcShellOptions {
+    /// <summary>The default projection connection log suppression window in milliseconds.</summary>
+    internal const int DefaultProjectionConnectionLogWindowMs = 30_000;
+
+    /// <summary>The maximum projection connection log suppression window in milliseconds.</summary>
+    internal const int MaxProjectionConnectionLogWindowMs = 3_600_000;
+
     /// <summary>
     /// Gets or sets the adopter-facing application title rendered by the shell header when
     /// <c>FrontComposerShell.AppTitle</c> is not set. Default: <see langword="null"/>, which falls
@@ -232,6 +238,14 @@ public sealed class FcShellOptions {
     /// </summary>
     [Range(1_000, 30_000, ErrorMessage = "ProjectionReconnectedNoticeDurationMs must be between 1000 and 30000.")]
     public int ProjectionReconnectedNoticeDurationMs { get; set; } = 3_000;
+
+    /// <summary>
+    /// Gets or sets the window in milliseconds for suppressing repeated Reconnecting transitions
+    /// with the same failure category. Connected and Disconnected transitions log immediately
+    /// and include pending suppression counts. Default: 30 000 ms.
+    /// </summary>
+    [Range(1, MaxProjectionConnectionLogWindowMs, ErrorMessage = "ProjectionConnectionLogWindowMs must be between 1 and 3600000.")]
+    public int ProjectionConnectionLogWindowMs { get; set; } = DefaultProjectionConnectionLogWindowMs;
 
     /// <summary>
     /// Bounded fallback polling interval while the EventStore projection hub is reconnecting or

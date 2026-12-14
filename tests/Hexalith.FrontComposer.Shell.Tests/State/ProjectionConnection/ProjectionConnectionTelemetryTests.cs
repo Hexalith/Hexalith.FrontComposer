@@ -1,7 +1,11 @@
+using Hexalith.FrontComposer.Shell.Extensions;
+using Hexalith.FrontComposer.Shell.Options;
 using Hexalith.FrontComposer.Shell.State.ProjectionConnection;
 using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Telemetry;
 
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
 using NSubstitute;
@@ -70,6 +74,75 @@ public sealed class ProjectionConnectionTelemetryTests {
         AssertTransition(logger.Entries[3], "Connected", 0, "none", 0);
     }
 
+    [Theory]
+    [InlineData(2_500)]
+    [InlineData(3_600_000)]
+    public void ReconnectingLogs_WithConfiguredWindow_ReportSuppressionAtIdleExpiry(int windowMs) {
+        FakeTimeProvider time = new(new DateTimeOffset(2026, 04, 26, 12, 0, 0, TimeSpan.Zero));
+        CapturingLogger<ProjectionConnectionStateService> logger = new();
+        ServiceCollection services = [];
+        _ = services.AddSingleton<TimeProvider>(time);
+        _ = services.AddSingleton<ILogger<ProjectionConnectionStateService>>(logger);
+        _ = services.AddHexalithFrontComposer();
+        _ = services.Configure<FcShellOptions>(options => options.ProjectionConnectionLogWindowMs = windowMs);
+        using ServiceProvider provider = services.BuildServiceProvider(validateScopes: true);
+        using IServiceScope scope = provider.CreateScope();
+        IProjectionConnectionState sut = scope.ServiceProvider.GetRequiredService<IProjectionConnectionState>();
+
+        sut.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Reconnecting, "Timeout", ReconnectAttempt: 1));
+        int elapsedMs = windowMs / 2;
+        time.Advance(TimeSpan.FromMilliseconds(elapsedMs));
+        sut.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Reconnecting, "Timeout"));
+
+        time.Advance(TimeSpan.FromMilliseconds(windowMs - elapsedMs - 1));
+        logger.Entries.Count.ShouldBe(1);
+
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        logger.Entries.Count.ShouldBe(2);
+        AssertTransition(logger.Entries[1], "Reconnecting", 2, "Timeout", 1, expired: true);
+        sut.Current.Status.ShouldBe(ProjectionConnectionStatus.Reconnecting);
+    }
+
+    [Theory]
+    [InlineData(null, 30_000)]
+    [InlineData(2_500, 2_500)]
+    public void Factory_WithOriginalArguments_UsesConfiguredOrDefaultWindow(int? configuredWindowMs, int expectedWindowMs) {
+        FakeTimeProvider time = new();
+        CapturingLogger<ProjectionConnectionStateService> logger = new();
+        ServiceCollection services = [];
+        if (configuredWindowMs is int windowMs) {
+            _ = services.Configure<FcShellOptions>(options => options.ProjectionConnectionLogWindowMs = windowMs);
+        }
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        ObjectFactory factory = ActivatorUtilities.CreateFactory(
+            typeof(ProjectionConnectionStateService),
+            [typeof(TimeProvider), typeof(ILogger<ProjectionConnectionStateService>)]);
+        using ProjectionConnectionStateService sut = (ProjectionConnectionStateService)factory(provider, [time, logger]);
+
+        sut.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Reconnecting, "Timeout", ReconnectAttempt: 1));
+        sut.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Reconnecting, "Timeout"));
+        time.Advance(TimeSpan.FromMilliseconds(expectedWindowMs - 1));
+        logger.Entries.Count.ShouldBe(1);
+
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        logger.Entries.Count.ShouldBe(2);
+        AssertTransition(logger.Entries[1], "Reconnecting", 2, "Timeout", 1, expired: true);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3_600_001)]
+    public void Constructor_WithOutOfRangeDirectOptions_Throws(int windowMs) {
+        IOptions<FcShellOptions> options = Microsoft.Extensions.Options.Options.Create(
+            new FcShellOptions { ProjectionConnectionLogWindowMs = windowMs });
+
+        ArgumentOutOfRangeException exception = Should.Throw<ArgumentOutOfRangeException>(
+            () => new ProjectionConnectionStateService(new FakeTimeProvider(), new CapturingLogger<ProjectionConnectionStateService>(), options));
+
+        exception.ParamName.ShouldBe(nameof(FcShellOptions.ProjectionConnectionLogWindowMs));
+    }
+
     [Fact]
     public void ReconnectingLogs_WithStaggeredBuckets_ReportEachAtItsOwnExpiry() {
         FakeTimeProvider time = new(new DateTimeOffset(2026, 04, 26, 12, 0, 0, TimeSpan.Zero));
@@ -92,9 +165,11 @@ public sealed class ProjectionConnectionTelemetryTests {
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ReconnectingLogs_TimerDisposalFails_StillDrainsOnceOnRolloverOrDisposal(bool dispose) {
+    [InlineData(false, 30_000)]
+    [InlineData(true, 30_000)]
+    [InlineData(false, 2_500)]
+    public void ReconnectingLogs_TimerDisposalFails_StillDrainsOnceOnRolloverOrDisposal(bool dispose, int windowMs) {
+        TimeSpan window = TimeSpan.FromMilliseconds(windowMs);
         DateTimeOffset now = new(2026, 04, 26, 12, 0, 0, TimeSpan.Zero);
         long timestamp = 0;
         TimeProvider time = Substitute.For<TimeProvider>();
@@ -105,19 +180,20 @@ public sealed class ProjectionConnectionTelemetryTests {
         timer.When(static value => value.Dispose()).Do(_ => throw new InvalidOperationException("Timer disposal failed."));
         TimerCallback? callback = null;
         object? state = null;
-        time.CreateTimer(Arg.Any<TimerCallback>(), Arg.Any<object>(), TimeSpan.FromSeconds(30), Timeout.InfiniteTimeSpan)
+        time.CreateTimer(Arg.Any<TimerCallback>(), Arg.Any<object>(), window, Timeout.InfiniteTimeSpan)
             .Returns(call => {
                 callback = call.Arg<TimerCallback>();
                 state = call.ArgAt<object>(1);
                 return timer;
             });
         CapturingLogger<ProjectionConnectionStateService> logger = new();
-        using ProjectionConnectionStateService sut = new(time, logger);
+        FcShellOptions options = new() { ProjectionConnectionLogWindowMs = windowMs };
+        using ProjectionConnectionStateService sut = new(time, logger, Microsoft.Extensions.Options.Options.Create(options));
 
         sut.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Reconnecting, "Timeout", ReconnectAttempt: 1));
         _ = time.DidNotReceiveWithAnyArgs().CreateTimer(default!, default, default, default);
         sut.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Reconnecting, "Timeout"));
-        timestamp = TimeSpan.FromSeconds(30).Ticks;
+        timestamp = window.Ticks;
         if (dispose) {
             sut.Dispose();
         }
