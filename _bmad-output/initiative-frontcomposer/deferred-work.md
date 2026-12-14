@@ -1197,7 +1197,8 @@ archived: 2026-11-29
 origin: migrated from legacy ledger ("Deferred from: code review of 8-4a-projection-rendering-sanitized-taxonomy-and-snapshot pass 2 (2026-05-04)"), 2026-08-27
 location: src/Hexalith.FrontComposer.Mcp/Invocation/FrontComposerMcpProjectionDescriptorSnapshot.cs:285
 reason: **R2-D11 — Snapshot `CopyParameter` always uses `StringComparer.Ordinal` for `BadgeMappings`** [`src/Hexalith.FrontComposer.Mcp/Invocation/FrontComposerMcpProjectionDescriptorSnapshot.cs:285`] — If a future descriptor builds BadgeMappings with `OrdinalIgnoreCase`, the snapshot silently changes lookup semantics; today public surface uses Ordinal so no breakage. **Owner:** v1.x snapshot-copy hardening. Sources: edge. Reconciliation: Row: DW-0118; Final classification 2026-05-14: split-to-named-story; Target owner: Story 11.7 EventStore/release-governance follow-up; Decision owner: Story 12.2 release certification; Rationale: row is adjacent to MCP certification or non-runtime scope and is not required to block MCP v1 release after Story 11.5 evidence; Downstream MCP impact: none or contract-adjacent as recorded in the Story 12.2 release-owner summary; Close trigger: Story 11.7 EventStore/release-governance follow-up lands or explicitly accepts the row with its own evidence; Evidence: Story 11.5 row-scoped matrix, Story 12.1 routing update, and Story 12.2 inventory/validation; Previous owner was Story 11.5.
-status: open
+status: done 2026-12-14
+resolution: Detached badge mappings retain standard ordinal case behavior on supported dictionaries and builders. Opaque wrappers keep the ordinal fallback. See [verification](plan-dw-849-preserve-badge-lookups.md).
 decision: 2026-11-24 Skipped. Generated maps use ordinal keys. Supporting host-supplied comparers requires a defined snapshot contract because IReadOnlyDictionary does not expose a comparer.
 
 ### DW-850: Archived

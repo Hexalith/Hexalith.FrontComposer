@@ -1,3 +1,7 @@
+using System.Collections.Concurrent;
+using System.Collections.Frozen;
+using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Reflection;
@@ -1073,6 +1077,77 @@ public sealed class McpMarkdownProjectionRendererTests {
         result.Category.ShouldBe(FrontComposerMcpFailureCategory.DownstreamFailed);
         result.ContentType.ShouldBeNull();
         result.Document.ShouldBeNull();
+    }
+
+    /// <summary>
+    /// Verifies case-insensitive badge lookup survives snapshotting and subsequent source mutations.
+    /// </summary>
+    [Fact]
+    public void ProjectionSnapshot_CaseInsensitiveBadges_RendersAfterSourceMutation()
+    {
+        StringComparer comparer = StringComparer.OrdinalIgnoreCase;
+        Dictionary<string, string> original = new(comparer) { ["needsreview"] = "Warning" };
+        IReadOnlyDictionary<string, string>[] mappings =
+        [
+            original,
+            new ConcurrentDictionary<string, string>(original, comparer),
+            new OrderedDictionary<string, string>(original, comparer),
+            new SortedDictionary<string, string>(original, comparer),
+            new SortedList<string, string>(original, comparer),
+            original.ToFrozenDictionary(comparer),
+            original.ToImmutableDictionary(comparer),
+            original.ToImmutableSortedDictionary(comparer),
+            original.ToImmutableDictionary(comparer).ToBuilder(),
+            original.ToImmutableSortedDictionary(comparer).ToBuilder(),
+        ];
+
+        foreach (IReadOnlyDictionary<string, string> mapping in mappings)
+        {
+            McpResourceDescriptor descriptor = FlagsDescriptor(badgeMappings: mapping);
+            McpResourceDescriptor snapshot = FrontComposerMcpProjectionDescriptorSnapshot.FromDescriptor(descriptor).ToDescriptor();
+            mapping[nameof(InvoiceReviewFlags.NeedsReview)].ShouldBe("Warning");
+            snapshot.Fields[^1].BadgeMappings.ShouldNotBeNull()[nameof(InvoiceReviewFlags.NeedsReview)].ShouldBe("Warning");
+            if (mapping is IDictionary<string, string> { IsReadOnly: false } mutable)
+            {
+                mutable.Clear();
+            }
+
+            McpProjectionRenderResult result = McpMarkdownProjectionRenderer.Render(
+                new McpProjectionRenderRequest(
+                    snapshot,
+                    [new FlaggedInvoiceProjection("INV-1", null, InvoiceReviewFlags.NeedsReview)],
+                    TotalCount: 1),
+                new FrontComposerMcpOptions(),
+                TestContext.Current.CancellationToken);
+
+            result.IsSuccess.ShouldBeTrue();
+            result.Document!.Text.ShouldContain("Warning: Needs Review");
+        }
+    }
+
+    /// <summary>
+    /// Verifies ordinal keys stay distinct and opaque dictionaries retain the ordinal fallback.
+    /// </summary>
+    [Fact]
+    public void ProjectionSnapshot_OrdinalAndOpaqueMaps_UsesOrdinalLookups()
+    {
+        Dictionary<string, string> ordinal = new(StringComparer.Ordinal)
+        {
+            ["NeedsReview"] = "Warning",
+            ["needsreview"] = "Danger",
+        };
+        McpResourceDescriptor descriptor = FlagsDescriptor(badgeMappings: ordinal);
+        IReadOnlyDictionary<string, string> copy = FrontComposerMcpProjectionDescriptorSnapshot
+            .FromDescriptor(descriptor).Fields[^1].BadgeMappings.ShouldNotBeNull();
+        copy["NeedsReview"].ShouldBe("Warning");
+        copy["needsreview"].ShouldBe("Danger");
+
+        Dictionary<string, string> source = new(StringComparer.OrdinalIgnoreCase) { ["needsreview"] = "Warning" };
+        descriptor = FlagsDescriptor(badgeMappings: new ReadOnlyDictionary<string, string>(source));
+        copy = FrontComposerMcpProjectionDescriptorSnapshot.FromDescriptor(descriptor).Fields[^1].BadgeMappings.ShouldNotBeNull();
+        source.Clear();
+        copy["needsreview"].ShouldBe("Warning");
+        copy.ContainsKey("NeedsReview").ShouldBeFalse();
     }
 
     [Fact]

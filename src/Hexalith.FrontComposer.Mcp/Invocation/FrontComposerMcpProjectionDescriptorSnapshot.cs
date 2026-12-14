@@ -1,3 +1,7 @@
+using System.Collections.Concurrent;
+using System.Collections.Frozen;
+using System.Collections.Immutable;
+
 using Hexalith.FrontComposer.Contracts.Mcp;
 using Hexalith.FrontComposer.Contracts.Schema;
 
@@ -48,10 +52,34 @@ internal sealed record FrontComposerMcpProjectionDescriptorSnapshot(
             EnumValues = parameter.EnumValues.ToArray(),
             BadgeMappings = parameter.BadgeMappings is null
                 ? null
-                : new Dictionary<string, string>(parameter.BadgeMappings, StringComparer.Ordinal),
+                : new Dictionary<string, string>(parameter.BadgeMappings, BadgeComparer(parameter.BadgeMappings)),
             EnumDisplayNames = parameter.EnumDisplayNames is null
                 ? null
                 : new Dictionary<string, string>(parameter.EnumDisplayNames, StringComparer.Ordinal),
         };
+
+    private static StringComparer BadgeComparer(IReadOnlyDictionary<string, string> mappings)
+    {
+        // IReadOnlyDictionary has no comparer contract. Retain only known ordinal semantics
+        // so the snapshot never holds a host-provided comparer or probes for alternate keys.
+        object? comparer = mappings switch
+        {
+            Dictionary<string, string> map => map.Comparer,
+            ConcurrentDictionary<string, string> map => map.Comparer,
+            OrderedDictionary<string, string> map => map.Comparer,
+            SortedDictionary<string, string> map => map.Comparer,
+            SortedList<string, string> map => map.Comparer,
+            FrozenDictionary<string, string> map => map.Comparer,
+            ImmutableDictionary<string, string> map => map.KeyComparer,
+            ImmutableSortedDictionary<string, string> map => map.KeyComparer,
+            ImmutableDictionary<string, string>.Builder map => map.KeyComparer,
+            ImmutableSortedDictionary<string, string>.Builder map => map.KeyComparer,
+            _ => null,
+        };
+
+        return StringComparer.IsWellKnownOrdinalComparer(comparer as IEqualityComparer<string?>, out bool ignoreCase) && ignoreCase
+            ? StringComparer.OrdinalIgnoreCase
+            : StringComparer.Ordinal;
+    }
 }
 
