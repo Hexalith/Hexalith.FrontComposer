@@ -18,7 +18,14 @@ namespace Hexalith.FrontComposer.Shell.Components.Layout;
 /// other tier it renders <c>FluentLayoutHamburger</c>, which opens the responsive navigation drawer.
 /// </summary>
 public partial class FcHamburgerToggle : FluxorComponent, IAsyncDisposable {
+    // A null Fluent ChildContent falls back to the rail, duplicating its DOM in the closed drawer.
+    private static readonly RenderFragment _emptyDrawer = _ => { };
+
     private FluentLayoutHamburger? _hamburger;
+    private FluentLayoutHamburger? _registeredHamburger;
+
+    /// <summary>Content shown in the responsive navigation drawer.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
 
     [Inject] private IState<FrontComposerNavigationState> NavState { get; set; } = default!;
 
@@ -39,8 +46,10 @@ public partial class FcHamburgerToggle : FluxorComponent, IAsyncDisposable {
     /// <inheritdoc />
     protected override void OnAfterRender(bool firstRender) {
         base.OnAfterRender(firstRender);
-        if (firstRender && _hamburger is not null) {
-            HamburgerCoordinator?.Register(_hamburger);
+        FluentLayoutHamburger? hamburger = IsDesktop ? null : _hamburger;
+        if (!ReferenceEquals(_registeredHamburger, hamburger)) {
+            _registeredHamburger = hamburger;
+            HamburgerCoordinator?.Register(hamburger);
         }
     }
 

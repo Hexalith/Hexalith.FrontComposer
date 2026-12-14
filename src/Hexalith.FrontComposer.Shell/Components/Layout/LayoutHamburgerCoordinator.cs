@@ -1,4 +1,5 @@
 using Microsoft.FluentUI.AspNetCore.Components;
+using Microsoft.JSInterop;
 
 namespace Hexalith.FrontComposer.Shell.Components.Layout;
 
@@ -9,15 +10,13 @@ namespace Hexalith.FrontComposer.Shell.Components.Layout;
 /// </summary>
 /// <remarks>
 /// The coordinator is an instance-per-shell field cascaded as a fixed value. <see cref="FcHamburgerToggle"/>
-/// registers its <c>@ref</c> on first render and unregisters on dispose, so <see cref="ShowAsync"/>
-/// is a no-op when no toggle is currently rendered (Desktop tier with no manual collapse).
+/// registers its drawer as the rendered viewport changes and unregisters on disposal.
 /// </remarks>
 internal class LayoutHamburgerCoordinator {
     private FluentLayoutHamburger? _hamburger;
 
     /// <summary>
-    /// Registers the current hamburger instance. Called once by <see cref="FcHamburgerToggle"/> on
-    /// first render when the toggle is visible; cleared with <see langword="null"/> on toggle dispose.
+    /// Registers the hamburger currently rendered by <see cref="FcHamburgerToggle"/>.
     /// </summary>
     /// <param name="hamburger">The layout hamburger currently rendered by the shell, or <see langword="null"/> to clear.</param>
     internal void Register(FluentLayoutHamburger? hamburger)
@@ -30,5 +29,19 @@ internal class LayoutHamburgerCoordinator {
     internal virtual Task ShowAsync() {
         FluentLayoutHamburger? hamburger = _hamburger;
         return hamburger is null ? Task.CompletedTask : hamburger.ShowAsync();
+    }
+
+    /// <summary>Closes an open navigation drawer.</summary>
+    internal virtual async Task HideAsync() {
+        if (_hamburger is not { } hamburger) {
+            return;
+        }
+
+        try {
+            await hamburger.HideAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException or OperationCanceledException) {
+            // The browser or the component has already disconnected.
+        }
     }
 }

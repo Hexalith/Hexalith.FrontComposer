@@ -49,6 +49,8 @@ public partial class FrontComposerNavigation : FluxorComponent, IAsyncDisposable
 
     [Inject] private IJSRuntime JS { get; set; } = default!;
 
+    [CascadingParameter] private LayoutHamburgerCoordinator? HamburgerCoordinator { get; set; }
+
     [Inject] private IState<FrontComposerNavigationState> NavState { get; set; } = default!;
 
     [Inject] private IState<FrontComposerCapabilityDiscoveryState> DiscoveryState { get; set; } = default!;
@@ -62,14 +64,21 @@ public partial class FrontComposerNavigation : FluxorComponent, IAsyncDisposable
     /// </summary>
     private string? _activeNavHref;
     private IJSObjectReference? _menuModule;
+    private ElementReference _navigationRoot;
 
-    private string RailWidth => ShouldRenderIconOnlyRail() ? "48px" : "72px";
+    private bool IsDrawer => NavState.Value.CurrentViewport is ViewportTier.Tablet or ViewportTier.Phone;
 
-    private string RailWidthValue => ShouldRenderIconOnlyRail() ? "48" : "72";
+    private Orientation TileOrientation => IsDrawer ? Orientation.Horizontal : Orientation.Vertical;
 
-    private string RailClass => ShouldRenderIconOnlyRail()
-        ? "fc-navigation-rail fc-navigation-rail--icon-only"
-        : "fc-navigation-rail fc-navigation-rail--labeled";
+    private string RailWidth => IsDrawer ? "100%" : $"{RailWidthValue}px";
+
+    private string? RailWidthValue => IsDrawer ? null : ShouldRenderIconOnlyRail() ? "48" : "72";
+
+    private string RailClass => IsDrawer
+        ? "fc-navigation-rail fc-navigation-rail--drawer"
+        : ShouldRenderIconOnlyRail()
+            ? "fc-navigation-rail fc-navigation-rail--icon-only"
+            : "fc-navigation-rail fc-navigation-rail--labeled";
 
     /// <inheritdoc />
     protected override void OnInitialized() {
@@ -515,11 +524,9 @@ public partial class FrontComposerNavigation : FluxorComponent, IAsyncDisposable
                 : null;
     }
 
-    private void HandleContextTileActivated(string boundedContext, string? soleDestinationHref) {
+    private Task HandleContextTileActivatedAsync(string boundedContext, string href) {
         Dispatcher.Dispatch(new CapabilityVisitedAction(CapabilityIds.ForBoundedContext(boundedContext)));
-        if (!string.IsNullOrWhiteSpace(soleDestinationHref)) {
-            NavigateSafely(soleDestinationHref);
-        }
+        return NavigateSafelyAsync(href);
     }
 
     private EventCallback<MouseEventArgs> ContextTileClickCallback(string boundedContext, string? soleDestinationHref) {
@@ -530,7 +537,7 @@ public partial class FrontComposerNavigation : FluxorComponent, IAsyncDisposable
         string href = soleDestinationHref;
         return EventCallback.Factory.Create<MouseEventArgs>(
             this,
-            _ => HandleContextTileActivated(boundedContext, href));
+            _ => HandleContextTileActivatedAsync(boundedContext, href));
     }
 
     private async Task OpenContextFlyoutAsync(string menuId, string anchorId) {
@@ -549,24 +556,33 @@ public partial class FrontComposerNavigation : FluxorComponent, IAsyncDisposable
     private async Task<IJSObjectReference> EnsureMenuModuleAsync()
         => _menuModule ??= await JS.InvokeAsync<IJSObjectReference>("import", MenuModulePath).ConfigureAwait(false);
 
-    private void HandleProjectionMenuItemClicked(string boundedContext, string projectionFqn, string route) {
+    private Task HandleProjectionMenuItemClickedAsync(string boundedContext, string projectionFqn, string route) {
         HandleNavItemClicked(boundedContext, CapabilityIds.ForProjection(boundedContext, projectionFqn));
-        NavigateSafely(route);
+        return NavigateSafelyAsync(route);
     }
 
-    private void HandleNavEntryMenuItemClicked(FrontComposerNavEntry entry) {
+    private Task HandleNavEntryMenuItemClickedAsync(FrontComposerNavEntry entry) {
         ArgumentNullException.ThrowIfNull(entry);
         if (!entry.Enabled || string.IsNullOrWhiteSpace(entry.Href)) {
-            return;
+            return Task.CompletedTask;
         }
 
         Dispatcher.Dispatch(new CapabilityVisitedAction(CapabilityIds.ForBoundedContext(entry.BoundedContext)));
-        NavigateSafely(entry.Href);
+        return NavigateSafelyAsync(entry.Href);
     }
 
-    private void NavigateSafely(string route) {
+    private async Task NavigateSafelyAsync(string route) {
         try {
-            NavigationFailure.BeginAttempt(Navigation.ToAbsoluteUri(route).AbsoluteUri);
+            string target = Navigation.ToAbsoluteUri(route).AbsoluteUri;
+            if (IsDrawer && HamburgerCoordinator is not null) {
+                if (!string.Equals(Navigation.Uri, target, StringComparison.Ordinal)) {
+                    await SuppressDrawerFocusReturnAsync().ConfigureAwait(true);
+                }
+
+                await HamburgerCoordinator.HideAsync().ConfigureAwait(true);
+            }
+
+            NavigationFailure.BeginAttempt(target);
             Navigation.NavigateTo(route);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or UriFormatException) {
@@ -574,4 +590,15 @@ public partial class FrontComposerNavigation : FluxorComponent, IAsyncDisposable
         }
     }
 
+    private async Task SuppressDrawerFocusReturnAsync() {
+        try {
+            IJSObjectReference? module = await EnsureMenuModuleAsync().ConfigureAwait(true);
+            if (module is not null) {
+                await module.InvokeVoidAsync("suppressDrawerFocusReturn", _navigationRoot).ConfigureAwait(true);
+            }
+        }
+        catch (Exception ex) when (ex is JSException or ObjectDisposedException or OperationCanceledException or InvalidOperationException) {
+            // Route navigation can proceed if the browser is disconnected.
+        }
+    }
 }

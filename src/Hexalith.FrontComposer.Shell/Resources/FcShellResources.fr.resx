@@ -539,6 +539,9 @@
   <data name="PendingCommandSummaryPendingTemplate" xml:space="preserve">
     <value>{0} est toujours en attente. EventStore l'a acceptée et FrontComposer vérifie son statut.</value>
   </data>
+  <data name="PendingCommandSummaryPendingPollingDisabledTemplate" xml:space="preserve">
+    <value>{0} est toujours en attente. EventStore l'a acceptée. Le résultat reste à confirmer.</value>
+  </data>
   <data name="PendingCommandSummaryConfirmedTemplate" xml:space="preserve">
     <value>{0}&#160;: confirmée.</value>
   </data>
@@ -553,6 +556,9 @@
   </data>
   <data name="PendingCommandSummaryExhaustedTemplate" xml:space="preserve">
     <value>{0}&#160;: délai de vérification écoulé. Vérifiez les données actuelles avant toute nouvelle tentative.</value>
+  </data>
+  <data name="PendingCommandSummaryExhaustedPollingDisabledTemplate" xml:space="preserve">
+    <value>{0}&#160;: aucune confirmation reçue. Vérifiez les données actuelles avant toute nouvelle tentative.</value>
   </data>
   <data name="PendingCommandSummaryRejectedTitleTemplate" xml:space="preserve">
     <value>{0} a échoué</value>

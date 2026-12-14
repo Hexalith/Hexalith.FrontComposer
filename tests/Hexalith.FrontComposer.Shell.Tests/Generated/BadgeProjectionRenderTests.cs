@@ -40,6 +40,8 @@ public sealed class BadgeProjectionRenderTests : GeneratedComponentTestBase {
             cut.Markup.ShouldContain("data-testid=\"fc-status-icon\"");
             cut.Markup.ShouldContain("aria-label=\"Status: Pending\"");
             cut.Markup.ShouldContain("aria-label=\"Status: Approved\"");
+            cut.Find("[aria-label='Status: Pending'] .fc-status-icon__label").TextContent.ShouldBe("Pending");
+            cut.Find("[aria-label='Status: Approved'] .fc-status-icon__label").TextContent.ShouldBe("Approved");
             cut.Markup.ShouldContain("data-fc-badge-slot=\"Warning\"");
             cut.Markup.ShouldContain("data-fc-badge-slot=\"Success\"");
             cut.Markup.ShouldNotContain("data-testid=\"fc-status-badge\"");

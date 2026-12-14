@@ -285,6 +285,84 @@ test.describe('FrontComposer accessibility and visual specimens', () => {
     expect(samples.policyDenialText.background).toBe('rgb(255, 244, 206)');
   });
 
+  for (const forcedColors of ['none', 'active'] as const) {
+    test(`generated status cells display their text at rest with forced colors ${forcedColors}`, async ({ page }, testInfo) => {
+      await page.emulateMedia({ forcedColors });
+      const route = getSpecimenRoute('type');
+      await page.goto(`${route.path}?accessibilityScenarios=true`);
+      await expect(page.locator('.fc-shell-root')).toHaveAttribute('data-fc-interactive', 'true');
+
+      const grid = page.getByTestId('fc-badge-grid').locator('table.fc-projection-grid');
+      await expect(grid).toHaveCSS('table-layout', 'fixed');
+      const cells = grid.locator('tbody td').filter({ has: page.getByTestId('fc-status-icon') });
+      await expect(cells).toHaveCount(6);
+      await expect(grid.locator('fluent-badge')).toHaveCount(0);
+      for (const label of ['Neutral', 'Info', 'Success', 'Warning', 'Danger', 'Accent']) {
+        const status = cells.locator(`[data-fc-badge-slot="${label}"]`);
+        await expect(status).toHaveAttribute('role', 'img');
+        await expect(status).toHaveAccessibleName(new RegExp(`^Status\\s*: ${label}$`, 'u'));
+        const visibleLabel = status.locator('.fc-status-icon__label');
+        await expect(visibleLabel).toBeVisible();
+        await expect(visibleLabel).toHaveText(label);
+        await expect(status.locator('svg')).toBeVisible();
+        await expect(status).not.toBeFocused();
+      }
+      await expect(grid.locator('fluent-tooltip:visible')).toHaveCount(0);
+
+      if (forcedColors === 'active') {
+        const paint = await grid.evaluate(table => {
+          const probe = document.createElement('span');
+          probe.style.color = 'CanvasText';
+          document.body.append(probe);
+          const canvasText = getComputedStyle(probe).color;
+          probe.remove();
+          return {
+            active: matchMedia('(forced-colors: active)').matches,
+            adjustment: getComputedStyle(table).getPropertyValue('forced-color-adjust'),
+            canvasText,
+            labels: [...table.querySelectorAll('.fc-status-icon__label')].map(label => getComputedStyle(label).color),
+            glyphs: [...table.querySelectorAll('.fc-status-icon svg path')].map(path => getComputedStyle(path).fill),
+          };
+        });
+        expect(paint.active).toBe(true);
+        if (paint.adjustment) {
+          expect(paint.labels).toEqual(Array(6).fill(paint.canvasText));
+          expect(paint.glyphs).toEqual(Array(6).fill(paint.canvasText));
+        } else {
+          expect(testInfo.project.name).toBe('webkit');
+          await testInfo.attach('forced-palette-capability-limit', {
+            body: 'WebKit exposes the forced-colors media query but does not implement forced-color-adjust/authored-color replacement.',
+            contentType: 'text/plain',
+          });
+        }
+      }
+
+      const warning = cells.locator('[data-fc-badge-slot="Warning"]');
+      const geometry = await warning.evaluate(status => {
+        const label = status.querySelector('.fc-status-icon__label')!;
+        const icon = status.querySelector('svg')!;
+        const originalGlyphWidth = icon.getBoundingClientRect().width;
+        // Hold the generated column and its styles steady while exercising an unbroken long label.
+        label.textContent = 'AwaitingConfirmationFromEventStore'.repeat(4);
+        const cell = status.closest('td')!.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const lines = [...range.getClientRects()];
+        return {
+          lineCount: lines.length,
+          withinCell: lines.every(line => line.left >= cell.left - 1 && line.right <= cell.right + 1
+            && line.top >= cell.top - 1 && line.bottom <= cell.bottom + 1),
+          originalGlyphWidth,
+          glyphWidth: icon.getBoundingClientRect().width,
+        };
+      });
+      expect(geometry.lineCount).toBeGreaterThan(1);
+      expect(geometry.withinCell).toBe(true);
+      expect(geometry.originalGlyphWidth).toBeGreaterThan(0);
+      expect(geometry.glyphWidth).toBe(geometry.originalGlyphWidth);
+    });
+  }
+
   // Touch activation (AC2) requires a touch-enabled browser context. The desktop projects
   // (chromium/firefox/webkit) run with hasTouch=false, so locator.tap() would throw
   // "The page does not support tap"; scope just this test to a touch-capable context.

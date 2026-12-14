@@ -626,9 +626,9 @@ public sealed class FrontComposerShellTests : LayoutComponentTestBase {
                 "data-testid=\"fc-shell-navigation\"",
                 Case.Sensitive,
                 $"Navigation pane must be hidden at {tier} — navigation appears only through the hamburger drawer (AC5 / dev-notes §39).");
-            Should.Throw<Bunit.Rendering.ComponentNotFoundException>(
-                () => cut.FindComponent<FrontComposerNavigation>(),
-                $"FrontComposerNavigation must not render at {tier}.");
+            cut.FindAll("#fc-nav, a[href='#fc-nav']").ShouldBeEmpty();
+            cut.FindAll("fluent-drawer [data-testid='fc-nav-context-Counter']").Count.ShouldBe(1);
+            cut.FindComponents<FrontComposerNavigation>().Count.ShouldBe(1);
         });
     }
 
@@ -647,7 +647,7 @@ public sealed class FrontComposerShellTests : LayoutComponentTestBase {
         IRenderedComponent<FrontComposerShell> cut = Render<FrontComposerShell>(parameters =>
         {
             parameters.AddChildContent("<h1>Body</h1>");
-            if (customNavigation) { parameters.Add(shell => shell.Navigation, builder => builder.AddMarkupContent(0, "<nav>Custom rail</nav>")); }
+            if (customNavigation) { parameters.Add(shell => shell.Navigation, builder => builder.AddMarkupContent(0, "<nav data-testid=adopter-navigation>Custom rail</nav>")); }
         });
         foreach (ViewportTier tier in new[] { ViewportTier.Desktop, ViewportTier.Phone, ViewportTier.Tablet, ViewportTier.CompactDesktop, ViewportTier.Phone, ViewportTier.Desktop })
         {
@@ -655,6 +655,10 @@ public sealed class FrontComposerShellTests : LayoutComponentTestBase {
             bool mounted = tier is ViewportTier.Desktop or ViewportTier.CompactDesktop;
             cut.WaitForAssertion(() =>
             {
+                string item = customNavigation ? "[data-testid=adopter-navigation]" : "[data-testid='fc-nav-context-Counter']";
+                cut.FindAll(item).Count.ShouldBe(1);
+                string navigationSurface = mounted ? "#fc-nav" : "fluent-drawer";
+                cut.FindAll($"{navigationSurface} {item}").Count.ShouldBe(1);
                 cut.FindAll("#fc-nav").Count.ShouldBe(mounted ? 1 : 0);
                 cut.FindAll(".fc-skip-link[href$='#fc-nav']").Count.ShouldBe(mounted ? 1 : 0);
                 cut.FindAll(".fc-skip-link[href$='#fc-main-content']").Count.ShouldBe(1);

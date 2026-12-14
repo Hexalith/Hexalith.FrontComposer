@@ -6,6 +6,7 @@ using Hexalith.FrontComposer.Shell.Components.EventStore;
 using Hexalith.FrontComposer.Shell.State.PendingCommands;
 using Hexalith.FrontComposer.Shell.Tests.Components.Layout;
 
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 using Shouldly;
@@ -13,9 +14,12 @@ using Shouldly;
 namespace Hexalith.FrontComposer.Shell.Tests.Components.EventStore;
 
 public sealed class FcPendingCommandSummaryTests : LayoutComponentTestBase {
+    private readonly IConfigurationRoot _configuration = new ConfigurationBuilder().AddInMemoryCollection().Build();
+
     public FcPendingCommandSummaryTests() {
         CultureInfo.CurrentUICulture = new CultureInfo("en");
         CultureInfo.CurrentCulture = new CultureInfo("en");
+        Services.Configure<FcShellOptions>(_configuration);
         EnsureStoreInitialized();
     }
 
@@ -81,6 +85,38 @@ public sealed class FcPendingCommandSummaryTests : LayoutComponentTestBase {
         cut.Render(p => p.Add(c => c.Entries, callerEntries));
         cut.Markup.ShouldContain("PlaceOrder is still pending");
         cut.Markup.ShouldNotContain("Increment is still pending");
+    }
+
+    [Theory]
+    [InlineData(nameof(FcShellOptions.PendingCommandPollingIntervalMs))]
+    [InlineData(nameof(FcShellOptions.MaxPendingCommandPollingPerTick))]
+    public void MountedSummary_PollingOptionsChange_UpdatesBothEntries(string disabledOption) {
+        PendingCommandEntry[] entries = [
+            Entry("pending", PendingCommandStatus.Pending),
+            Entry("expired", PendingCommandStatus.DegradedExhausted),
+        ];
+        IRenderedComponent<FcPendingCommandSummary> cut = Render<FcPendingCommandSummary>(p => p.Add(c => c.Entries, entries));
+        cut.FindAll(".fc-pending-command-summary__row").Select(node => node.TextContent).ShouldBe([
+            "Increment is still pending. EventStore accepted it and FrontComposer is checking status.",
+            "Increment: status check expired. Review the current data before retrying.",
+        ]);
+
+        _configuration[disabledOption] = "0";
+        _configuration.Reload();
+        cut.WaitForAssertion(() => {
+            cut.Find("[data-testid='fc-pending-command-summary']").GetAttribute("aria-live").ShouldBe("off");
+            cut.FindAll(".fc-pending-command-summary__row").Select(node => node.TextContent).ShouldBe([
+                "Increment is still pending. EventStore accepted it. The outcome remains unconfirmed.",
+                "Increment: confirmation was not received. Review the current data before retrying.",
+            ]);
+        });
+
+        _configuration[disabledOption] = "1";
+        _configuration.Reload();
+        cut.WaitForAssertion(() => cut.Markup.ShouldContain("FrontComposer is checking status."));
+        cut.Instance.Dispose();
+        _configuration[disabledOption] = "0";
+        Should.NotThrow(_configuration.Reload);
     }
 
     [Fact]

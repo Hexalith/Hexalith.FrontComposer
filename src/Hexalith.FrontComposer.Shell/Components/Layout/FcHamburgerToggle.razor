@@ -37,6 +37,7 @@
            localized label from data-fc-dialog-label to the drawer host, which names its dialog. *@
         <FluentLayoutHamburger Visible="true"
                                @ref="_hamburger"
+                               ChildContent="@(ChildContent ?? _emptyDrawer)"
                                IconTitle="@Localizer["HamburgerToggleAriaLabel"].Value"
                                PanelHeader="@Localizer["NavMenuAriaLabel"].Value"
                                data-fc-dialog-label="@Localizer["NavMenuAriaLabel"].Value"

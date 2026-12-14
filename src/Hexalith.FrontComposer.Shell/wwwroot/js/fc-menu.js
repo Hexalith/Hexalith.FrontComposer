@@ -1,3 +1,5 @@
+export { suppressDrawerFocusReturn } from './fc-focus.js';
+
 export function openMenu(menuId, anchorId) {
     if (!menuId) {
         return false;

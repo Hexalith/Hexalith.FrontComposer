@@ -11,6 +11,7 @@ using Fluxor;
 using Hexalith.FrontComposer.Shell.Components.Layout;
 using Hexalith.FrontComposer.Shell.State.Navigation;
 
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 
 using Shouldly;
@@ -80,6 +81,30 @@ public sealed class FcHamburgerToggleTests : LayoutComponentTestBase {
             cut.Find("[data-testid=fc-hamburger-toggle]").GetAttribute("role").ShouldBe("group",
                 "Fluent sets aria-expanded on the wrapper, which needs a supporting role without adding a second button.");
         });
+    }
+
+    [Fact]
+    public async Task Hamburger_ViewportChanges_UpdatesDrawerRegistration() {
+        IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
+        dispatcher.Dispatch(new ViewportTierChangedAction(ViewportTier.Desktop));
+        LayoutHamburgerCoordinator coordinator = new();
+        IRenderedComponent<CascadingValue<LayoutHamburgerCoordinator>> cut = Render<CascadingValue<LayoutHamburgerCoordinator>>(p => p
+            .Add(c => c.Value, coordinator)
+            .AddChildContent<FcHamburgerToggle>(toggle => toggle.AddChildContent("<nav>Drawer content</nav>")));
+
+        const string show = "Microsoft.FluentUI.Blazor.Components.Dialog.Show";
+        await cut.InvokeAsync(coordinator.ShowAsync);
+        JSInterop.Invocations[show].ShouldBeEmpty();
+
+        dispatcher.Dispatch(new ViewportTierChangedAction(ViewportTier.Phone));
+        cut.WaitForAssertion(() => cut.Find("fluent-drawer nav").TextContent.ShouldBe("Drawer content"));
+        await cut.InvokeAsync(coordinator.ShowAsync);
+        JSInterop.Invocations[show].Count.ShouldBe(1);
+
+        dispatcher.Dispatch(new ViewportTierChangedAction(ViewportTier.Desktop));
+        cut.WaitForAssertion(() => cut.FindAll("fluent-drawer").ShouldBeEmpty());
+        await cut.InvokeAsync(coordinator.ShowAsync);
+        JSInterop.Invocations[show].Count.ShouldBe(1);
     }
 
     [Theory]

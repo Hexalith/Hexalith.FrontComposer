@@ -80,13 +80,15 @@ public sealed class PendingCommandPollingDriverTests {
         }
     }
 
-    [Fact]
-    public async Task Driver_DoesNotPoll_WhenCommandIntervalIsZero() {
+    [Theory]
+    [InlineData(0, 25)]
+    [InlineData(1_000, 0)]
+    public async Task Driver_EitherPollingSettingZero_DoesNotPoll(int interval, int budget) {
         FakeTimeProvider time = new(new DateTimeOffset(2026, 6, 4, 12, 0, 0, TimeSpan.Zero));
         TestPendingPolling pending = new();
         PendingCommandPollingDriver sut = new(
             pending,
-            new StaticOptionsMonitor(new FcShellOptions { PendingCommandPollingIntervalMs = 0 }),
+            new StaticOptionsMonitor(new FcShellOptions { PendingCommandPollingIntervalMs = interval, MaxPendingCommandPollingPerTick = budget }),
             time,
             NullLogger<PendingCommandPollingDriver>.Instance);
         try {
@@ -100,6 +102,43 @@ public sealed class PendingCommandPollingDriverTests {
         finally {
             await sut.DisposeAsync().ConfigureAwait(true);
         }
+    }
+
+    [Theory]
+    [InlineData(0, 25)]
+    [InlineData(1_000, 0)]
+    public async Task Driver_PollingOptionsChange_StopsAndRestartsTimer(int interval, int budget) {
+        FakeTimeProvider time = new();
+        TestPendingPolling pending = new();
+        FcShellOptions enabled = new();
+        FcShellOptions disabled = new() {
+            PendingCommandPollingIntervalMs = interval,
+            MaxPendingCommandPollingPerTick = budget,
+        };
+        FcShellOptions current = enabled;
+        var monitor = Substitute.For<IOptionsMonitor<FcShellOptions>>();
+        monitor.CurrentValue.Returns(_ => current);
+        Action<FcShellOptions, string?>? changed = null;
+        monitor.OnChange(Arg.Do<Action<FcShellOptions, string?>>(callback => changed = callback))
+            .Returns(Substitute.For<IDisposable>());
+
+        PendingCommandPollingDriver driver = new(pending, monitor, time, NullLogger<PendingCommandPollingDriver>.Instance);
+        await using var driverLifetime = driver.ConfigureAwait(true);
+        driver.Start();
+        time.Advance(TimeSpan.FromSeconds(1));
+        await pending.WaitForCallsAsync(1);
+
+        current = disabled;
+        changed.ShouldNotBeNull()(current, null);
+        time.Advance(TimeSpan.FromSeconds(10));
+        pending.Calls.ShouldBe(1);
+
+        current = enabled;
+        changed(current, null);
+        time.Advance(TimeSpan.FromMilliseconds(999));
+        pending.Calls.ShouldBe(1);
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        SpinWait.SpinUntil(() => pending.Calls == 2, TimeSpan.FromSeconds(2)).ShouldBeTrue();
     }
 
     [Fact]

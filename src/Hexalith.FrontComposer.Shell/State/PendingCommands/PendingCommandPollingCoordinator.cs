@@ -22,6 +22,11 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
     private readonly List<PendingCommandEntry> _pollingOrder = [];
     private int _singleSlotTurn;
 
+    /// <summary>Provides live configuration for the shell's circuit-scoped coordinator.</summary>
+    internal IOptionsMonitor<FcShellOptions>? OptionsMonitor { get; init; }
+
+    private FcShellOptions CurrentOptions => OptionsMonitor?.CurrentValue ?? _options.Value;
+
     public PendingCommandPollingCoordinator(
         IPendingCommandStateService pendingCommands,
         IPendingCommandOutcomeResolver resolver,
@@ -43,12 +48,13 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
 
     /// <inheritdoc />
     public async Task<int> PollOnceAsync(CancellationToken cancellationToken = default) {
-        int budget = Math.Max(0, _options.Value.MaxPendingCommandPollingPerTick);
-        if (budget == 0) {
+        FcShellOptions options = CurrentOptions;
+        if (!options.IsPendingCommandPollingEnabled) {
             return 0;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        int budget = options.MaxPendingCommandPollingPerTick;
         int processed = 0;
         bool hasPendingTransport = _pendingCommands.Snapshot()
             .Any(static entry => entry.Status == PendingCommandStatus.Pending);
@@ -285,6 +291,10 @@ public sealed class PendingCommandPollingCoordinator : IPendingCommandPollingCoo
         CancellationTokenSource queryCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Task<PendingCommandOutcomeObservation?>? query = null;
         try {
+            if (!CurrentOptions.IsPendingCommandPollingEnabled) {
+                return null;
+            }
+
             query = _statusQuery.QueryAsync(entry, queryCancellation.Token).AsTask();
             TimeSpan remaining = TimeSpan.FromMilliseconds(_options.Value.MaxPendingCommandPollingDurationMs)
                 - (_timeProvider.GetUtcNow() - entry.SubmittedAt);

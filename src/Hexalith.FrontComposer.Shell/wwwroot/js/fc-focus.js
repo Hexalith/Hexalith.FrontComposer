@@ -1090,6 +1090,15 @@ export function preserveRouteFocusAfterOverlay(openedRoute) {
     setTimeout(() => document.removeEventListener('focusin', onFocus, true), 3000);
 }
 
+// Fluent schedules a delayed return to the opener after HideAsync. A navigation
+// close hands focus to the route heading instead; Escape keeps the normal return.
+export function suppressDrawerFocusReturn(navigation) {
+    const drawer = navigation?.closest('fluent-drawer');
+    if (drawer) {
+        drawer.previousActiveElement = null;
+    }
+}
+
 export function focusRouteHeading(routeKey, routeFocusOwner, preservePaletteFocus = false, ownedActivation = false, canonicalAlias = false) {
     const path = normalizePath(new URL(routeKey, document.baseURI).pathname);
     if (pendingTabFocus && pendingTabFocus.path !== path) {

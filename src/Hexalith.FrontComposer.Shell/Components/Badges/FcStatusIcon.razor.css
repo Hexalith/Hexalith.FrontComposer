@@ -1,2 +1,29 @@
 /* The tooltip invoker is a pointer target, including touch, and retains its 16px Fluent icon. */
-span { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 24px; min-block-size: 24px; }
+.fc-status-icon {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-inline-size: 24px;
+    min-block-size: 24px;
+    max-inline-size: 100%;
+}
+
+.fc-status-icon ::deep svg {
+    flex-shrink: 0;
+}
+
+.fc-status-icon__label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+@media (forced-colors: active) {
+    .fc-status-icon__label {
+        color: CanvasText;
+    }
+
+    .fc-status-icon ::deep svg {
+        forced-color-adjust: none;
+        fill: CanvasText !important; /* FluentIcon sets its semantic fill inline. */
+    }
+}

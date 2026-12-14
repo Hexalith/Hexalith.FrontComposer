@@ -296,6 +296,10 @@ public sealed class FcShellOptions {
     [Range(0, 1_000, ErrorMessage = "MaxPendingCommandPollingPerTick must be between 0 and 1000.")]
     public int MaxPendingCommandPollingPerTick { get; set; } = 25;
 
+    /// <summary>Whether command-status requests are enabled.</summary>
+    internal bool IsPendingCommandPollingEnabled =>
+        PendingCommandPollingIntervalMs > 0 && MaxPendingCommandPollingPerTick > 0;
+
     /// <summary>
     /// Gets or sets development-only overlay and starter-template generation options.
     /// </summary>

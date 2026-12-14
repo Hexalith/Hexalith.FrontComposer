@@ -25,7 +25,7 @@ public partial class FcStatusIcon : ComponentBase {
     [EditorRequired]
     public BadgeSlot Slot { get; set; }
 
-    /// <summary>Gets or sets the status label shown in the tooltip and accessible name.</summary>
+    /// <summary>Gets or sets the visible status label used in the tooltip and accessible name.</summary>
     [Parameter]
     [EditorRequired]
     public string Label { get; set; } = string.Empty;

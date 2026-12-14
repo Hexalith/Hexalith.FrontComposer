@@ -3,7 +3,9 @@ using Bunit;
 using Hexalith.FrontComposer.Contracts;
 using Hexalith.FrontComposer.Contracts.Lifecycle;
 using Hexalith.FrontComposer.Contracts.Rendering;
+using Hexalith.FrontComposer.Shell.Components.EventStore;
 using Hexalith.FrontComposer.Shell.Components.Lifecycle;
+using Hexalith.FrontComposer.Shell.Infrastructure.PendingCommands;
 using Hexalith.FrontComposer.Shell.Options;
 using Hexalith.FrontComposer.Shell.Services.Lifecycle;
 using Hexalith.FrontComposer.Shell.Services.Announcements;
@@ -240,6 +242,80 @@ public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase 
 
         lifecycle.Transition(DefaultCorrelationId, CommandLifecycleState.Confirmed, "01HVTESTULID");
         lifecycle.GetState(DefaultCorrelationId).ShouldBe(CommandLifecycleState.DegradedExhausted);
+    }
+
+    [Theory]
+    [InlineData(0, 25)]
+    [InlineData(1_000, 0)]
+    public async Task LifecycleWrapper_PollingDisabled_AnnouncesAtAcknowledgementThresholds(int interval, int budget) {
+        const string correlation = "01CPZ3NDEKTSV4RRFFQ69G5FAV";
+        const string message = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        const int deadline = 17_000;
+        const string degraded = "Confirmation is taking longer than expected. Review status or continue working.";
+        const string exhausted = "Confirmation was not received. Review status later or continue working.";
+        Services.Configure<FcShellOptions>(options => {
+            options.PendingCommandPollingIntervalMs = interval;
+            options.MaxPendingCommandPollingPerTick = budget;
+            options.MaxPendingCommandPollingDurationMs = deadline;
+        });
+
+        using LifecycleStateService lifecycle = new(Microsoft.Extensions.Options.Options.Create(new LifecycleOptions()), FakeTime);
+        RegisterLifecycleService(lifecycle);
+        IUserContextAccessor user = Substitute.For<IUserContextAccessor>();
+        user.TenantId.Returns("tenant-a");
+        user.UserId.Returns("user-a");
+        Services.AddSingleton<IPendingCommandStateService>(sp => new PendingCommandStateService(
+            sp.GetRequiredService<IOptions<FcShellOptions>>(), lifecycle, user, FakeTime));
+
+        IPendingCommandStateService pending = Services.GetRequiredService<IPendingCommandStateService>();
+        var statusQuery = Substitute.For<IPendingCommandStatusQuery>();
+        var coordinator = new PendingCommandPollingCoordinator(pending, new PendingCommandOutcomeResolver(pending),
+            statusQuery, Services.GetRequiredService<IOptions<FcShellOptions>>(), timeProvider: FakeTime);
+        PendingCommandPollingDriver driver = new(coordinator,
+            Services.GetRequiredService<IOptionsMonitor<FcShellOptions>>(), FakeTime, NullLogger<PendingCommandPollingDriver>.Instance);
+        await using var driverLifetime = driver.ConfigureAwait(true);
+        driver.Start();
+
+        ISurfaceAnnouncementCoordinator announcements = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        List<string> spoken = [];
+        using IDisposable subscription = announcements.Subscribe("lifecycle:" + correlation, spoken.Add);
+        IRenderedComponent<FcLifecycleWrapper> wrapper = Render<FcLifecycleWrapper>(p => p.Add(c => c.CorrelationId, correlation));
+        IRenderedComponent<FcPendingCommandSummary> summary = Render<FcPendingCommandSummary>();
+
+        lifecycle.Transition(correlation, CommandLifecycleState.Submitting, message);
+        // Keep a gap between submission and acceptance so both assertions pin the acknowledgement clock.
+        FakeTime.Advance(TimeSpan.FromMilliseconds(500));
+        lifecycle.Transition(correlation, CommandLifecycleState.Acknowledged, message);
+        pending.Register(new(correlation, message, "Counter.Increment", "Counter.Count", "counter-counts",
+            "counter-1", null, null, FakeTime.GetUtcNow())).Status.ShouldBe(PendingCommandRegistrationStatus.Registered);
+
+        summary.WaitForAssertion(() => {
+            summary.Find("[data-testid='fc-pending-command-summary']").GetAttribute("aria-live").ShouldBe("off");
+            summary.Find(".fc-pending-command-summary__row").TextContent
+                .ShouldBe("Increment is still pending. EventStore accepted it. The outcome remains unconfirmed.");
+        });
+        (await coordinator.PollOnceAsync(Xunit.TestContext.Current.CancellationToken)).ShouldBe(0);
+        FakeTime.Advance(TimeSpan.FromMilliseconds(9_999));
+        lifecycle.GetState(correlation).ShouldBe(CommandLifecycleState.Acknowledged);
+        spoken.ShouldNotContain(degraded);
+
+        FakeTime.Advance(TimeSpan.FromMilliseconds(1));
+        wrapper.WaitForAssertion(() => wrapper.Find("[data-testid='fc-surface-status']").TextContent.ShouldBe(degraded));
+        spoken.Count(text => text == degraded).ShouldBe(1);
+
+        (await coordinator.PollOnceAsync(Xunit.TestContext.Current.CancellationToken)).ShouldBe(0);
+        FakeTime.Advance(TimeSpan.FromMilliseconds(deadline - 10_001));
+        lifecycle.GetState(correlation).ShouldBe(CommandLifecycleState.Degraded);
+        spoken.ShouldNotContain(exhausted);
+
+        FakeTime.Advance(TimeSpan.FromMilliseconds(1));
+        wrapper.WaitForAssertion(() => wrapper.Find("[data-testid='fc-surface-status']").TextContent.ShouldBe(exhausted));
+        summary.WaitForAssertion(() => summary.Find(".fc-pending-command-summary__row").TextContent
+            .ShouldBe("Increment: confirmation was not received. Review the current data before retrying."));
+        FakeTime.Advance(TimeSpan.FromSeconds(1));
+        spoken.Count(text => text == degraded).ShouldBe(1);
+        spoken.Count(text => text == exhausted).ShouldBe(1);
+        await statusQuery.DidNotReceiveWithAnyArgs().QueryAsync(default!, Xunit.TestContext.Current.CancellationToken);
     }
 
     [Fact]

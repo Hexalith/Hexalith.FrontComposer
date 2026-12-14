@@ -56,6 +56,68 @@ test.describe('Story 8.5: navigation rail responsive behavior @p0 @smoke', () =>
     await expect(page.getByTestId('fc-account-menu')).toBeVisible();
   });
 
+  for (const { name, width, fromDesktop } of [
+    { name: 'cold phone', width: 320, fromDesktop: false },
+    { name: 'cold tablet', width: 900, fromDesktop: false },
+    { name: 'desktop resized to phone', width: 320, fromDesktop: true },
+  ]) {
+    test(`drawer keyboard navigation works on ${name} @p0`, async ({ page, tenant }) => {
+      expect(tenant.tenantId).toBeTruthy();
+      await page.setViewportSize({ width: fromDesktop ? 1440 : width, height: 900 });
+      const shell = new ShellPage(page);
+      await shell.goto();
+      if (fromDesktop) {
+        await expect(shell.fullNav).toBeVisible();
+        await shell.resizeTo(width);
+      }
+      await expect(shell.navigationPane).toHaveCount(0);
+      await expect(page.locator('#fc-nav, a[href="#fc-nav"]')).toHaveCount(0);
+
+      const toggle = shell.hamburgerToggle.getByRole('button', { name: 'Toggle navigation' });
+      const drawer = page.getByRole('dialog', { name: 'Primary navigation', exact: true });
+      const drawerBody = page.locator('fluent-drawer[hamburger]');
+      const modules = drawerBody.getByTestId(/^fc-nav-context-/u);
+      const current = drawerBody.locator('[data-testid^="fc-nav-context-"][aria-current="page"]');
+      const counter = drawerBody.getByTestId('fc-nav-context-Counter');
+      const heading = page.getByRole('main').getByRole('heading', { level: 1 });
+      const openDrawer = async () => {
+        await toggle.press('Enter');
+        await expect(drawer).toHaveCount(1);
+        const moduleIds = await modules.evaluateAll(items => items.map(item => item.getAttribute('data-testid')));
+        expect(moduleIds).toEqual([...new Set(moduleIds)]);
+        await expect(counter).toHaveCount(1);
+        await expect(drawerBody.getByTestId('fc-nav-context-Specimens')).toHaveCount(1);
+      };
+
+      await openDrawer();
+      await expect(counter).toBeVisible();
+      await counter.press('Enter');
+      await expect(page).toHaveURL(/\/counter$/u);
+      await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(drawer).toBeHidden();
+      await expect(heading).toBeFocused();
+
+      await openDrawer();
+      await expect(current).toHaveCount(1);
+      await expect(counter).toHaveAttribute('aria-current', 'page');
+      await drawerBody.getByTestId('fc-nav-flyout-trigger-Counter').press('Enter');
+      const projection = drawerBody.getByTestId('fc-nav-flyout-projection-Counter-CounterProjection');
+      await expect(projection).toBeVisible();
+      await projection.press('Enter');
+      await expect(page).toHaveURL(/\/counter\/counter-projection$/u);
+      await expect(page.getByRole('tab', { name: 'Projection', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(drawer).toBeHidden();
+      await expect(heading).toBeFocused();
+
+      await openDrawer();
+      await expect(current).toHaveCount(1);
+      await expect(counter).toHaveAttribute('aria-current', 'page');
+      await page.keyboard.press('Escape');
+      await expect(drawer).toBeHidden();
+      await expect(toggle).toBeFocused();
+    });
+  }
+
   // F11 — boundary coverage. Catches off-by-one in `matchMedia` queries (e.g., `(min-width: 1366px)`
   // vs `(min-width: 1367px)`). The interior-width test above can't see this class of bug.
   const boundaryCases = [

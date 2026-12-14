@@ -54,7 +54,7 @@ public sealed class PendingCommandPollingDriver : IAsyncDisposable {
                 dueTime: Timeout.InfiniteTimeSpan,
                 period: Timeout.InfiniteTimeSpan);
             _optionsChangeRegistration = _options.OnChange((_, _) => ApplyInterval());
-            ApplyIntervalLocked(_options.CurrentValue.PendingCommandPollingIntervalMs);
+            ApplyIntervalLocked(_options.CurrentValue);
         }
     }
 
@@ -108,26 +108,26 @@ public sealed class PendingCommandPollingDriver : IAsyncDisposable {
                 return;
             }
 
-            ApplyIntervalLocked(_options.CurrentValue.PendingCommandPollingIntervalMs);
+            ApplyIntervalLocked(_options.CurrentValue);
         }
     }
 
-    private void ApplyIntervalLocked(int intervalMs) {
+    private void ApplyIntervalLocked(FcShellOptions options) {
         if (_timer is null) {
             return;
         }
 
-        if (intervalMs <= 0) {
+        if (!options.IsPendingCommandPollingEnabled) {
             _ = _timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             return;
         }
 
-        var interval = TimeSpan.FromMilliseconds(intervalMs);
+        var interval = TimeSpan.FromMilliseconds(options.PendingCommandPollingIntervalMs);
         _ = _timer.Change(interval, interval);
     }
 
     private void Tick(object? _) {
-        if (_disposed != 0 || _options.CurrentValue.PendingCommandPollingIntervalMs <= 0) {
+        if (_disposed != 0 || !_options.CurrentValue.IsPendingCommandPollingEnabled) {
             return;
         }
 

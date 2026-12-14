@@ -20,6 +20,12 @@
    the registry has ≥1 renderable manifest (ADR-035), FcHamburgerToggle always precedes optional HeaderStart content, FcLayoutBreakpointWatcher mounts alongside FcSystemThemeWatcher, skip-to-navigation
    link renders immediately after Story 3-1's SkipToContent link (AC6 / D16). *@
 
+@code {
+    private RenderFragment NavigationContent => Navigation ?? _defaultNavigation;
+
+    private readonly RenderFragment _defaultNavigation = @<FrontComposerNavigation />;
+}
+
 <HeadContent>
     <link rel="stylesheet" href="@ShellStylesheetPath" />
     <link rel="stylesheet" href="@DensityStylesheetPath" />
@@ -49,14 +55,14 @@
        aria-labelledby). IsFixed: the coordinator instance is stable; its values mutate and the shell
        re-renders via the Changed subscription. *@
     <CascadingValue Value="_contentLabelCoordinator" IsFixed="true">
-        <FluentLayout GlobalScrollbar="@IsSubCompactDesktopViewport">
+        <FluentLayout GlobalScrollbar="@IsSubCompactDesktopViewport" MobileBreakdownWidth="1023">
             <FluentLayoutItem Area="@LayoutArea.Header" Height="auto" Padding="@Padding.All0" role="banner">
                 <FluentStack Horizontal="true" VerticalAlignment="VerticalAlignment.Center" Class="fc-shell-header"
                              HorizontalAlignment="HorizontalAlignment.SpaceBetween"
                              VerticalGap="4px" Wrap="true" Style="min-height: 48px; min-width: 0; padding: 4px 12px; background: var(--colorNeutralBackground2); color: var(--colorNeutralForeground1); border-block-end: 1px solid var(--colorNeutralStroke2);">
                     <FluentStack Horizontal="true" VerticalAlignment="VerticalAlignment.Center"
                                  Wrap="true" Width="fit-content" Class="fc-shell-header-start" VerticalGap="4px" Style="min-width: 0; flex: 1 1 auto;" HorizontalGap="@HeaderStartHorizontalGap">
-                        <FcHamburgerToggle />
+                        <FcHamburgerToggle ChildContent="@(HasNavigation && IsSubCompactDesktopViewport ? NavigationContent : null)" />
                         @HeaderStart
                         @if (ShouldRenderHeaderLogo)
                         {
@@ -112,14 +118,7 @@
                 @* FluentLayout copies ChildContent into its hamburger drawer. Keep the
                    target on the owning item so that hidden copy cannot duplicate its id. *@
                 <FluentLayoutItem Area="@LayoutArea.Navigation" Width="@NavigationWidth" data-testid="fc-shell-navigation" id="fc-nav" tabindex="-1">
-                        @if (Navigation is not null)
-                        {
-                            @Navigation
-                        }
-                        else
-                        {
-                            <FrontComposerNavigation />
-                        }
+                    @NavigationContent
                 </FluentLayoutItem>
             }
 

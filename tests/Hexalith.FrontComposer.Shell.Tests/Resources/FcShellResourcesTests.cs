@@ -14,6 +14,19 @@ namespace Hexalith.FrontComposer.Shell.Tests.Resources;
 /// Story 3-1 Task 10.7 (D12 / AC7) — resource parity + culture round-trip tests.
 /// </summary>
 public sealed class FcShellResourcesTests {
+    [Theory]
+    [InlineData("PendingCommandSummaryPendingPollingDisabledTemplate",
+        "{0} is still pending. EventStore accepted it. The outcome remains unconfirmed.",
+        "{0} est toujours en attente. EventStore l'a acceptée. Le résultat reste à confirmer.")]
+    [InlineData("PendingCommandSummaryExhaustedPollingDisabledTemplate",
+        "{0}: confirmation was not received. Review the current data before retrying.",
+        "{0} : aucune confirmation reçue. Vérifiez les données actuelles avant toute nouvelle tentative.")]
+    public void PendingSummaryTemplates_PollingDisabled_ResolveInEnglishAndFrench(string key, string en, string fr) {
+        ResourceManager manager = new(typeof(FcShellResources));
+        manager.GetString(key, CultureInfo.GetCultureInfo("en")).ShouldBe(en);
+        manager.GetString(key, CultureInfo.GetCultureInfo("fr")).ShouldBe(fr);
+    }
+
     [Fact]
     public void Am16WarningRetainsApprovedEnglishAndFrenchCopy()
     {

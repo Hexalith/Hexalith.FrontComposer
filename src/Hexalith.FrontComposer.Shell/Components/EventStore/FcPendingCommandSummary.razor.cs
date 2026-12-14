@@ -4,7 +4,9 @@ using Hexalith.FrontComposer.Shell.Resources;
 using Hexalith.FrontComposer.Shell.State.PendingCommands;
 
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Options;
 
 namespace Hexalith.FrontComposer.Shell.Components.EventStore;
 
@@ -15,6 +17,14 @@ public partial class FcPendingCommandSummary : ComponentBase, IDisposable {
 
     [Inject]
     private IPendingCommandStateService? PendingCommandState { get; set; }
+
+    [Inject]
+    private IServiceProvider Services { get; set; } = default!;
+
+    private IOptionsMonitor<FcShellOptions>? _options;
+    private IDisposable? _optionsChangeRegistration;
+
+    private bool PollingEnabled => _options?.CurrentValue.IsPendingCommandPollingEnabled ?? true;
 
     /// <summary>
     /// Entries to summarize. An empty list falls back to the scoped state service when
@@ -84,12 +94,16 @@ public partial class FcPendingCommandSummary : ComponentBase, IDisposable {
         ArgumentNullException.ThrowIfNull(entry);
 
         string template = entry.Status switch {
-            PendingCommandStatus.Pending => Localizer["PendingCommandSummaryPendingTemplate"].Value,
+            PendingCommandStatus.Pending => Localizer[PollingEnabled
+                ? "PendingCommandSummaryPendingTemplate"
+                : "PendingCommandSummaryPendingPollingDisabledTemplate"].Value,
             PendingCommandStatus.Confirmed => Localizer["PendingCommandSummaryConfirmedTemplate"].Value,
             PendingCommandStatus.IdempotentConfirmed => Localizer["PendingCommandSummaryAlreadyAppliedTemplate"].Value,
             PendingCommandStatus.NeedsReview => Localizer["PendingCommandSummaryNeedsReviewTemplate"].Value,
             PendingCommandStatus.Warning => Localizer["PendingCommandSummaryWarningTemplate"].Value,
-            PendingCommandStatus.DegradedExhausted => Localizer["PendingCommandSummaryExhaustedTemplate"].Value,
+            PendingCommandStatus.DegradedExhausted => Localizer[PollingEnabled
+                ? "PendingCommandSummaryExhaustedTemplate"
+                : "PendingCommandSummaryExhaustedPollingDisabledTemplate"].Value,
             _ => Localizer["PendingCommandSummaryConfirmedTemplate"].Value,
         };
 
@@ -140,6 +154,8 @@ public partial class FcPendingCommandSummary : ComponentBase, IDisposable {
     }
 
     protected override void OnInitialized() {
+        _options = Services.GetService<IOptionsMonitor<FcShellOptions>>();
+        _optionsChangeRegistration = _options?.OnChange((_, _) => RequestRender());
         if (PendingCommandState is not null) {
             PendingCommandState.Changed += OnPendingCommandStateChanged;
         }
@@ -147,6 +163,7 @@ public partial class FcPendingCommandSummary : ComponentBase, IDisposable {
 
     public void Dispose() {
         _disposed = true;
+        _optionsChangeRegistration?.Dispose();
         if (PendingCommandState is not null) {
             PendingCommandState.Changed -= OnPendingCommandStateChanged;
         }
@@ -154,7 +171,9 @@ public partial class FcPendingCommandSummary : ComponentBase, IDisposable {
         GC.SuppressFinalize(this);
     }
 
-    private void OnPendingCommandStateChanged(object? sender, EventArgs e) {
+    private void OnPendingCommandStateChanged(object? sender, EventArgs e) => RequestRender();
+
+    private void RequestRender() {
         if (_disposed) {
             return;
         }

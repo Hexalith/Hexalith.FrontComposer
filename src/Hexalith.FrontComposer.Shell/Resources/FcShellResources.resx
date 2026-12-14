@@ -626,6 +626,9 @@
     <value>{0} is still pending. EventStore accepted it and FrontComposer is checking status.</value>
     <comment>Story 4.5 AC5 — active pending entry; {0} = command type display name.</comment>
   </data>
+  <data name="PendingCommandSummaryPendingPollingDisabledTemplate" xml:space="preserve">
+    <value>{0} is still pending. EventStore accepted it. The outcome remains unconfirmed.</value>
+  </data>
   <data name="PendingCommandSummaryConfirmedTemplate" xml:space="preserve">
     <value>{0}: confirmed.</value>
     <comment>Story 5-5 — confirmed entry; {0} = command type display name.</comment>
@@ -643,6 +646,9 @@
   </data>
   <data name="PendingCommandSummaryExhaustedTemplate" xml:space="preserve">
     <value>{0}: status check expired. Review the current data before retrying.</value>
+  </data>
+  <data name="PendingCommandSummaryExhaustedPollingDisabledTemplate" xml:space="preserve">
+    <value>{0}: confirmation was not received. Review the current data before retrying.</value>
   </data>
   <data name="PendingCommandSummaryRejectedTitleTemplate" xml:space="preserve">
     <value>{0} failed</value>

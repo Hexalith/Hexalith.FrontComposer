@@ -486,7 +486,9 @@ public static class ServiceCollectionExtensions {
             sp.GetRequiredService<IPendingCommandStatusQuery>(),
             sp.GetRequiredService<IOptions<FcShellOptions>>(),
             sp.GetService<ILogger<PendingCommandPollingCoordinator>>(),
-            sp.GetService<TimeProvider>()));
+            sp.GetService<TimeProvider>()) {
+            OptionsMonitor = sp.GetService<IOptionsMonitor<FcShellOptions>>(),
+        });
         services.TryAddScoped<PendingCommandPollingDriver>();
 
         // Story 5-2 D8 — fail-fast default IAuthRedirector. Scoped because adopter

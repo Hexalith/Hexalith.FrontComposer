@@ -16,7 +16,7 @@ namespace Hexalith.FrontComposer.Shell.Tests.Components.Badges;
 
 /// <summary>
 /// Story 8.7 — generated projection status indicators render as colored icons with
-/// contextual accessible names and tooltip labels, not visible FluentBadge pills.
+/// visible labels, contextual accessible names, and a supplementary tooltip.
 /// </summary>
 public sealed class FcStatusIconTests : LayoutComponentTestBase {
     public FcStatusIconTests() {
@@ -71,6 +71,9 @@ public sealed class FcStatusIconTests : LayoutComponentTestBase {
             cut.Markup.ShouldContain("data-testid=\"fc-status-icon\"", Case.Insensitive);
             cut.Markup.ShouldContain("tabindex=\"0\"", Case.Insensitive);
             cut.Markup.ShouldContain("role=\"img\"", Case.Insensitive);
+            cut.Find(".fc-status-icon__label").TextContent.ShouldBe("Pending");
+            cut.Find(".fc-status-icon__label").GetAttribute("aria-hidden").ShouldBe("true");
+            cut.Find(".fc-status-icon svg").GetAttribute("aria-hidden").ShouldBe("true");
             cut.Markup.ShouldContain($"data-fc-badge-slot=\"{slot}\"", Case.Insensitive);
             cut.Markup.ShouldNotContain("fluent-badge", Case.Insensitive);
             cut.Markup.ShouldNotContain("data-testid=\"fc-status-badge\"", Case.Insensitive);

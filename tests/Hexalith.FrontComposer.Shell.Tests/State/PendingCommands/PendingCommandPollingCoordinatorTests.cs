@@ -12,6 +12,7 @@ using Hexalith.FrontComposer.Shell.Tests.Infrastructure.EventStore;
 using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Tenancy;
 
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
 using NSubstitute;
@@ -578,10 +579,16 @@ public sealed class PendingCommandPollingCoordinatorTests {
         query.MessageIds.ShouldBe([olderMessage]);
     }
 
-    [Fact]
-    public async Task PollOnce_ZeroCapDisablesPendingPolling() {
-        PendingCommandStateService state = new(
-            Microsoft.Extensions.Options.Options.Create(new FcShellOptions { MaxPendingCommandPollingPerTick = 0 }),
+    [Theory]
+    [InlineData(0, 25)]
+    [InlineData(1_000, 0)]
+    public async Task PollOnce_EitherPollingSettingZero_DoesNotQuery(int interval, int budget) {
+        var options = Microsoft.Extensions.Options.Options.Create(new FcShellOptions {
+            PendingCommandPollingIntervalMs = interval,
+            MaxPendingCommandPollingPerTick = budget,
+        });
+        using PendingCommandStateService state = new(
+            options,
             CreateLifecycle(),
             new FixedUserContext(),
             new FakeTimeProvider(),
@@ -593,7 +600,7 @@ public sealed class PendingCommandPollingCoordinatorTests {
             state,
             new PendingCommandOutcomeResolver(state),
             query,
-            Microsoft.Extensions.Options.Options.Create(new FcShellOptions { MaxPendingCommandPollingPerTick = 0 }),
+            options,
             NullLogger<PendingCommandPollingCoordinator>.Instance,
             new FakeTimeProvider());
 
@@ -601,6 +608,56 @@ public sealed class PendingCommandPollingCoordinatorTests {
 
         processed.ShouldBe(0);
         await query.DidNotReceiveWithAnyArgs().QueryAsync(default!, TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData(0, 25)]
+    [InlineData(1_000, 0)]
+    public async Task PollOnce_DisabledDuringReservedBatch_SkipsLaterRequests(int interval, int budget) {
+        const string firstMessage = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+        const string secondMessage = "01BRZ3NDEKTSV4RRFFQ69G5FAV";
+        FakeTimeProvider time = new();
+        FcShellOptions enabled = new();
+        FcShellOptions disabled = new() {
+            PendingCommandPollingIntervalMs = interval,
+            MaxPendingCommandPollingPerTick = budget,
+        };
+        FcShellOptions current = enabled;
+        var monitor = Substitute.For<IOptionsMonitor<FcShellOptions>>();
+        monitor.CurrentValue.Returns(_ => current);
+        var options = Microsoft.Extensions.Options.Options.Create(enabled);
+        using PendingCommandStateService state = new(options, CreateLifecycle(), new FixedUserContext(), time);
+        state.Register(Registration(CorrelationId, firstMessage, time.GetUtcNow()));
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        state.Register(Registration(SecondCorrelationId, secondMessage, time.GetUtcNow()));
+
+        List<string> requests = [];
+        TaskCompletionSource<PendingCommandOutcomeObservation?> firstResponse = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        CallbackStatusQuery query = new((entry, _) => {
+            requests.Add(entry.MessageId);
+            if (entry.MessageId == firstMessage) {
+                current = disabled;
+                return new(firstResponse.Task);
+            }
+
+            return ValueTask.FromResult<PendingCommandOutcomeObservation?>(new(
+                PendingCommandOutcomeSource.FallbackPolling, PendingCommandTerminalOutcome.Confirmed, entry.MessageId));
+        });
+        PendingCommandPollingCoordinator sut = new(state, new PendingCommandOutcomeResolver(state), query, options, timeProvider: time) {
+            OptionsMonitor = monitor,
+        };
+
+        Task<int> tick = sut.PollOnceAsync(TestContext.Current.CancellationToken);
+        firstResponse.SetResult(new(PendingCommandOutcomeSource.FallbackPolling, PendingCommandTerminalOutcome.Confirmed, firstMessage));
+        (await tick.ConfigureAwait(true)).ShouldBe(1);
+        requests.ShouldBe([firstMessage]);
+        state.GetByMessageId(firstMessage).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.Confirmed);
+        state.GetByMessageId(secondMessage).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.Pending);
+
+        current = enabled;
+        (await sut.PollOnceAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
+        requests.ShouldBe([firstMessage, secondMessage]);
+        state.GetByMessageId(secondMessage).ShouldNotBeNull().Status.ShouldBe(PendingCommandStatus.Confirmed);
     }
 
     [Fact]

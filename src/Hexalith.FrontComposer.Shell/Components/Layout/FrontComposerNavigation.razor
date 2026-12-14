@@ -24,7 +24,7 @@
         @<FluentMenuItem Role="@MenuItemRole.MenuItem"
                          Disabled="@(!entry.Enabled)"
                          IconStart="@ResolveNavEntryIcon(entry.Icon, IsHrefActive(entry.Href))"
-                         OnClick="@(_ => HandleNavEntryMenuItemClicked(entry))"
+                         OnClick="@(_ => HandleNavEntryMenuItemClickedAsync(entry))"
                          data-testid="@NavEntryTestId(entry)"
                          data-href="@(entry.Enabled ? entry.Href : null)"
                          aria-current="@(IsHrefActive(entry.Href) ? "page" : null)">
@@ -61,6 +61,7 @@
    FluentStack keeps the vertical stack/gap so Fluent still owns the layout primitive. *@
 <div class="@RailClass"
      style="width: @RailWidth"
+     @ref="_navigationRoot"
      data-testid="fc-navigation-rail"
      data-rail-width="@RailWidthValue"
      role="navigation"
@@ -100,10 +101,10 @@
                                   tabindex="0"
                                   OnClick="@ContextTileClickCallback(manifest.BoundedContext, ModuleRouteCatalog.BuildRoute(manifest))">
                     <FluentStack Class="fc-navigation-rail__tile-content"
-                                 Orientation="Orientation.Vertical"
+                                 Orientation="@TileOrientation"
                                  HorizontalAlignment="HorizontalAlignment.Center"
                                  VerticalAlignment="VerticalAlignment.Center"
-                                 VerticalGap="2px"
+                                 VerticalGap="2px" HorizontalGap="4px"
                                  Width="100%">
                         <FluentIcon Value="@ResolveNavEntryIcon(manifest.Icon, activeContext)" Color="Color.Primary" />
                         @if (!iconOnly)
@@ -164,7 +165,7 @@
                         <FluentMenuItem @key="route"
                                         Role="@MenuItemRole.MenuItem"
                                         IconStart="@ResolveNavEntryIcon(manifest.Icon, activeProjection)"
-                                        OnClick="@(_ => HandleProjectionMenuItemClicked(manifest.BoundedContext, projectionFqn, route))"
+                                        OnClick="@(_ => HandleProjectionMenuItemClickedAsync(manifest.BoundedContext, projectionFqn, route))"
                                         data-testid="@($"fc-nav-flyout-projection-{manifest.BoundedContext}-{label}")"
                                         data-href="@route"
                                         aria-current="@(activeProjection ? "page" : null)">
@@ -231,10 +232,10 @@
                                       tabindex="0"
                                       OnClick="@(_ => OpenContextFlyoutAsync(menuId, anchorId))">
                         <FluentStack Class="fc-navigation-rail__tile-content"
-                                     Orientation="Orientation.Vertical"
+                                     Orientation="@TileOrientation"
                                      HorizontalAlignment="HorizontalAlignment.Center"
                                      VerticalAlignment="VerticalAlignment.Center"
-                                     VerticalGap="2px"
+                                     VerticalGap="2px" HorizontalGap="4px"
                                      Width="100%">
                             <FluentIcon Value="@ResolveNavEntryIcon(null, activeContext)" Color="Color.Primary" />
                             @if (!iconOnly)
@@ -273,10 +274,10 @@
                           tabindex="0"
                           OnClick="@ContextTileClickCallback(orphanBc, soleHref)">
                 <FluentStack Class="fc-navigation-rail__tile-content"
-                             Orientation="Orientation.Vertical"
+                             Orientation="@TileOrientation"
                              HorizontalAlignment="HorizontalAlignment.Center"
                              VerticalAlignment="VerticalAlignment.Center"
-                             VerticalGap="2px"
+                             VerticalGap="2px" HorizontalGap="4px"
                              Width="100%">
                     <FluentIcon Value="@ResolveNavEntryIcon(null, activeContext)" Color="Color.Primary" />
                     @if (!iconOnly)

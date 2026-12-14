@@ -10,6 +10,15 @@
     border-inline-end: 1px solid var(--colorNeutralStroke2);
 }
 
+.fc-navigation-rail--drawer {
+    height: auto;
+    border-inline-end: 0;
+}
+
+.fc-navigation-rail--drawer ::deep .fc-navigation-rail__label {
+    overflow-wrap: anywhere;
+}
+
 ::deep .fc-navigation-rail__tile {
     position: relative;
     width: 100%;

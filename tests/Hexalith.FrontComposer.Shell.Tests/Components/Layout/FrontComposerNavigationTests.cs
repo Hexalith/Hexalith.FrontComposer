@@ -64,6 +64,48 @@ public sealed class FrontComposerNavigationTests : LayoutComponentTestBase {
         JSInterop.Invocations.Any(call => call.Identifier == "openMenu").ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData(ViewportTier.Phone, false)]
+    [InlineData(ViewportTier.Tablet, true)]
+    public async Task Drawer_AuthorizedModuleActivation_ClosesBeforeNavigation(ViewportTier tier, bool useMenu) {
+        Authorization.SetAuthorized("operator");
+        _registry.GetManifests().Returns([new DomainManifest("Counter", "Counter", ["Counter.Domain.Projections.CounterView"], [])]);
+        _navRegistry.GetNavEntries().Returns([
+            new FrontComposerNavEntry("Restricted", "Private", "/private", RequiredPolicy: "PrivatePolicy"),
+            new FrontComposerNavEntry("Counter", "Hidden", "/counter/hidden", RequiredPolicy: "PrivatePolicy"),
+            new FrontComposerNavEntry("Counter", "Reports", "/counter/reports"),
+        ]);
+        Services.GetRequiredService<IDispatcher>().Dispatch(new ViewportTierChangedAction(tier));
+        NavigationManager navigation = Services.GetRequiredService<NavigationManager>();
+        const string hide = "Microsoft.FluentUI.Blazor.Components.Dialog.Hide";
+        string startingUri = navigation.Uri;
+        _ = JSInterop.SetupVoid(hide, _ => {
+            navigation.Uri.ShouldBe(startingUri);
+            return true;
+        }).SetVoidResult();
+        IRenderedComponent<CascadingValue<LayoutHamburgerCoordinator>> cut = Render<CascadingValue<LayoutHamburgerCoordinator>>(p => p
+            .Add(c => c.Value, new LayoutHamburgerCoordinator())
+            .AddChildContent<FcHamburgerToggle>(toggle => toggle.AddChildContent<FrontComposerNavigation>()));
+
+        IElement drawer = cut.Find(".fc-navigation-rail--drawer");
+        drawer.GetAttribute("style").ShouldBe("width: 100%");
+        drawer.QuerySelectorAll("[data-testid='fc-nav-context-Counter']").Length.ShouldBe(1);
+        drawer.QuerySelector("[data-testid='fc-nav-context-Restricted']").ShouldBeNull();
+        drawer.QuerySelector("[data-href='/counter/hidden']").ShouldBeNull();
+
+        string destination = useMenu ? "/counter/reports" : "/counter";
+        string selector = useMenu ? "[data-href='/counter/reports']" : "[data-testid='fc-nav-context-Counter']";
+        IElement destinationElement = cut.Find(selector);
+        if (useMenu) {
+            await destinationElement.TriggerEventAsync("onmenuitemchange", new MenuItemEventArgs { Id = destinationElement.Id });
+        }
+        else {
+            await destinationElement.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        }
+        JSInterop.Invocations[hide].Count.ShouldBe(1);
+        navigation.Uri.ShouldEndWith(destination);
+    }
+
     [Fact]
     public void DesktopExpanded_RendersUnifiedLabeledRail_WithoutLegacyFluentNavTree() {
         _registry.GetManifests().Returns([
