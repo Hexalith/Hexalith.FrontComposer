@@ -350,6 +350,11 @@ public static class FcDiagnosticIds {
     public const string HFC1070_TrimAotReflectionCatalogWarning = "HFC1070";
 
     /// <summary>
+    /// Build-time Error: the command symbol has no source declaration.
+    /// </summary>
+    public const string HFC1073_MetadataOnlyCommandUnsupported = "HFC1073";
+
+    /// <summary>
     /// Runtime Warning: invalid lifecycle transition dropped to preserve the one-terminal-outcome invariant.
     /// </summary>
     public const string HFC2004_InvalidLifecycleTransitionDropped = "HFC2004";

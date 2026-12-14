@@ -1,4 +1,9 @@
+using Hexalith.FrontComposer.Contracts.Diagnostics;
 using Hexalith.FrontComposer.SourceTools.Parsing;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 using Shouldly;
 
@@ -82,6 +87,55 @@ public class WipeCacheCommand
     public string MessageId { get; set; } = string.Empty;
     public string Key { get; set; } = string.Empty;
 }";
+
+    [Fact]
+    public void Parse_MetadataOnlyCommand_ReportsErrorAtSyntaxAnchor()
+    {
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        CSharpCompilation library = CompilationHelper.CreateCompilation(NonDestructiveBenignName, assemblyName: "ReferencedCommands");
+        using MemoryStream image = new();
+        var emitResult = library.Emit(image, cancellationToken: cancellationToken);
+        emitResult.Success.ShouldBeTrue(string.Join(Environment.NewLine, emitResult.Diagnostics));
+        PortableExecutableReference reference = MetadataReference.CreateFromImage(image.ToArray());
+
+        string source = NonDestructiveBenignName.Replace("ResetCounterCommand", "LocalCounterCommand", StringComparison.Ordinal) + """
+
+            internal static class CommandConsumer {
+                public static System.Type ReferencedCommand => typeof(ResetCounterCommand);
+            }
+            """;
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation(source, additionalReferences: [reference]);
+        compilation.GetDiagnostics(cancellationToken).Where(item => item.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
+        INamedTypeSymbol metadataCommand = compilation.GetTypeByMetadataName("TestDomain.ResetCounterCommand").ShouldNotBeNull();
+        metadataCommand.DeclaringSyntaxReferences.ShouldBeEmpty();
+        metadataCommand.GetAttributes().Select(attribute => attribute.AttributeClass?.Name).ShouldContain("CommandAttribute");
+        TypeOfExpressionSyntax anchor = compilation.SyntaxTrees.Single().GetRoot(cancellationToken)
+            .DescendantNodes().OfType<TypeOfExpressionSyntax>().Single();
+
+        CommandParseResult result = CommandParser.Parse(metadataCommand, anchor, compilation, cancellationToken);
+
+        result.Model.ShouldBeNull();
+        DiagnosticInfo diagnostic = result.Diagnostics.Single();
+        FileLinePositionSpan anchorSpan = anchor.GetLocation().GetLineSpan();
+        diagnostic.Id.ShouldBe(FcDiagnosticIds.HFC1073_MetadataOnlyCommandUnsupported);
+        diagnostic.Severity.ShouldBe("Error");
+        diagnostic.Message.ShouldBe(
+            "What: Metadata-only command is unsupported. "
+            + "Expected: A [Command] type declared in source. "
+            + "Got: Command 'ResetCounterCommand' has no source declaration. "
+            + "Fix: Pass a [Command] type declared in source. "
+            + "DocsLink: https://hexalith.github.io/FrontComposer/diagnostics/HFC1073");
+        diagnostic.FilePath.ShouldBe(anchorSpan.Path);
+        diagnostic.Line.ShouldBe(anchorSpan.StartLinePosition.Line);
+        diagnostic.Column.ShouldBe(anchorSpan.StartLinePosition.Character);
+
+        GeneratorDriverRunResult generation = CSharpGeneratorDriver.Create(new FrontComposerGenerator())
+            .RunGenerators(compilation, cancellationToken).GetRunResult();
+        generation.Diagnostics.ShouldNotContain(item => item.Id == FcDiagnosticIds.HFC1073_MetadataOnlyCommandUnsupported);
+        var generated = generation.Results.Single().GeneratedSources;
+        generated.ShouldContain(item => item.HintName == "TestDomain.LocalCounterCommand.CommandForm.g.razor.cs");
+        generated.ShouldNotContain(item => item.HintName.Contains("ResetCounterCommand", StringComparison.Ordinal));
+    }
 
     [Fact]
     public void Parse_DestructiveAttribute_SetsIsDestructive() {

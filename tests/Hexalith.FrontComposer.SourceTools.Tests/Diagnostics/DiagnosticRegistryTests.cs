@@ -259,10 +259,9 @@ public sealed partial class DiagnosticRegistryTests {
     }
 
     [Fact]
-    public void SourceToolsHfc1001ThroughHfc1072_SeverityChannelsStayAligned() {
-        // Story 7.3: the registry remains the catalog authority; this test derives the covered
-        // HFC1001-HFC1072 rows from that registry and pins the four build/documentation channels
-        // that must agree whenever a SourceTools descriptor row exists.
+    public void SourceToolsBuildDiagnostics_SeverityChannelsStayAligned() {
+        // Story 7.3: derive the build-time SourceTools diagnostics from the registry and
+        // keep the descriptor, release row, registry, and published help severity aligned.
         DiagnosticRegistry registry = LoadRegistry();
         var descriptorsById = DiagnosticDescriptorFields().ToDictionary(d => d.Id, Ordinal);
         Dictionary<string, string> releaseRowSeverityById = LoadReleaseRowSeverityMap();
@@ -272,15 +271,13 @@ public sealed partial class DiagnosticRegistryTests {
         DiagnosticEntry[] sourceToolsRows = registry.Diagnostics
             .Where(entry => entry.OwnerPackage == "SourceTools")
             .Where(entry => entry.Lifecycle is "active" or "reserved")
-            .Where(entry => {
-                int numericId = int.Parse(entry.Id[3..], NumberStyles.None, CultureInfo.InvariantCulture);
-                return numericId is >= 1001 and <= 1072;
-            })
+            .Where(entry => entry.ReleaseRow != "runtime-only")
             .OrderBy(entry => entry.Id, Ordinal)
             .ToArray();
 
         sourceToolsRows.Select(entry => entry.Id).ShouldContain("HFC1001");
         sourceToolsRows.Select(entry => entry.Id).ShouldContain("HFC1072");
+        sourceToolsRows.Select(entry => entry.Id).ShouldContain(FcDiagnosticIds.HFC1073_MetadataOnlyCommandUnsupported);
 
         foreach (DiagnosticEntry entry in sourceToolsRows) {
             descriptorsById.ShouldContainKey(entry.Id, $"{entry.Id} registry row must have a SourceTools DiagnosticDescriptor.");

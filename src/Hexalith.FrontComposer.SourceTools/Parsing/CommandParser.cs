@@ -71,7 +71,7 @@ public static class CommandParser {
     }
 
     /// <summary>
-    /// Parses a [Command]-annotated type symbol into a command IR plus any diagnostics.
+    /// Parses a source-declared [Command] type symbol into a command IR plus any diagnostics.
     /// </summary>
     public static CommandParseResult Parse(
         INamedTypeSymbol typeSymbol,
@@ -97,15 +97,15 @@ public static class CommandParser {
             return EmptyResult;
         }
 
+        if (typeSymbol.DeclaringSyntaxReferences.IsDefaultOrEmpty)
+        {
+            return RejectMetadataCommand(typeSymbol, targetNode);
+        }
+
         List<DiagnosticInfo> diagnostics = [];
         string filePath = targetNode.SyntaxTree.FilePath ?? string.Empty;
         Microsoft.CodeAnalysis.Text.LinePosition linePos = targetNode.GetLocation().GetLineSpan().StartLinePosition;
-
         ValidateTypeKind(typeSymbol, targetNode, diagnostics, filePath, linePos);
-
-        // HFC1014: nested [Command] types are unsupported (Story 2-2 Task 1.3b). A command's ContainingSymbol
-        // must be a namespace, not a class/struct/record. Emit early and halt parsing — nested generation would
-        // break the route-emission invariant {namespace.{CommandTypeName}Page} if the class lived inside another.
         if (typeSymbol.ContainingType is not null) {
             diagnostics.Add(new DiagnosticInfo(
                 "HFC1014",
@@ -910,5 +910,24 @@ public static class CommandParser {
             (SpecialType.System_Single, SpecialType.System_Double) => true,
             _ => false,
         };
+    }
+
+    private static CommandParseResult RejectMetadataCommand(INamedTypeSymbol typeSymbol, SyntaxNode targetNode)
+    {
+        const string id = Contracts.Diagnostics.FcDiagnosticIds.HFC1073_MetadataOnlyCommandUnsupported;
+        string helpLink = string.Format(System.Globalization.CultureInfo.InvariantCulture, Contracts.Diagnostics.FcDiagnosticLinks.Format, id);
+        FileLinePositionSpan position = targetNode.GetLocation().GetLineSpan();
+        DiagnosticInfo diagnostic = new(
+            id,
+            "What: Metadata-only command is unsupported. "
+            + "Expected: A [Command] type declared in source. "
+            + $"Got: Command '{typeSymbol.Name}' has no source declaration. "
+            + "Fix: Pass a [Command] type declared in source. "
+            + $"DocsLink: {helpLink}",
+            "Error",
+            position.Path,
+            position.StartLinePosition.Line,
+            position.StartLinePosition.Character);
+        return new CommandParseResult(null, new EquatableArray<DiagnosticInfo>(ImmutableArray.Create(diagnostic)));
     }
 }

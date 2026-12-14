@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
 
+using Hexalith.FrontComposer.Contracts.Diagnostics;
 using Hexalith.FrontComposer.SourceTools.Diagnostics;
 using Hexalith.FrontComposer.SourceTools.Drift;
 using Hexalith.FrontComposer.SourceTools.Emitters;
@@ -482,6 +483,7 @@ public sealed class FrontComposerGenerator : IIncrementalGenerator {
         "HFC1068" => DiagnosticDescriptors.GeneratedUiDriftTruncated,
         "HFC1069" => DiagnosticDescriptors.GeneratedUiDriftRedactionSuppressed,
         "HFC1070" => DiagnosticDescriptors.TrimAotReflectionCatalogWarning,
+        FcDiagnosticIds.HFC1073_MetadataOnlyCommandUnsupported => DiagnosticDescriptors.MetadataOnlyCommandUnsupported,
         _ => new DiagnosticDescriptor(
             id,
             "FrontComposer Diagnostic",

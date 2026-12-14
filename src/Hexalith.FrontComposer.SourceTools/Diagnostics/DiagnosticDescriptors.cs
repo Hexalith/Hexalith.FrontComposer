@@ -835,6 +835,17 @@ public static class DiagnosticDescriptors {
         isEnabledByDefault: true);
 
     /// <summary>
+    /// HFC1073: The command parser received a symbol without a source declaration.
+    /// </summary>
+    public static readonly DiagnosticDescriptor MetadataOnlyCommandUnsupported = Create(
+        id: FcDiagnosticIds.HFC1073_MetadataOnlyCommandUnsupported,
+        title: "Metadata-only command is unsupported",
+        messageFormat: "{0}",
+        category: "HexalithFrontComposer",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    /// <summary>
     /// HFC1047: Dev-mode annotation site lacks stable descriptor metadata.
     /// </summary>
     public static readonly DiagnosticDescriptor DevModeAnnotationSiteInvalid = Create(
