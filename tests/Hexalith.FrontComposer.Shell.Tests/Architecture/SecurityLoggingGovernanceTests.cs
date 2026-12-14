@@ -373,6 +373,7 @@ public sealed class SecurityLoggingGovernanceTests
             5621,
             5622,
             5623,
+            5624,
             5630,
             5631,
             5640,

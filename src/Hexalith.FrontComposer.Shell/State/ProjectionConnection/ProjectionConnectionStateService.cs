@@ -22,8 +22,9 @@ public sealed class ProjectionConnectionStateService(
     /// failure categories. When the cap is hit, the oldest bucket is evicted (its suppressed
     /// count is preserved on the next visible log via the closing flush).</summary>
     private const int MaxLogBuckets = 16;
+    private static readonly TimeSpan _logWindow = TimeSpan.FromSeconds(30);
 
-    /// <summary>Serializes suppression accounting and the disposal flush.</summary>
+    /// <summary>Serializes suppression accounting, expiry scheduling, and the disposal flush.</summary>
     private readonly object _logSync = new();
     private readonly Dictionary<string, ConnectionLogBucket> _logBuckets = new(StringComparer.Ordinal);
     private readonly SnapshotPublisher<ProjectionConnectionSnapshot> _publisher = new(
@@ -36,6 +37,7 @@ public sealed class ProjectionConnectionStateService(
 
     // Disposal writes under both locks so admission and accounting can read under their respective locks.
     private bool _disposed;
+    private ITimer? _logExpiryTimer;
 
     /// <inheritdoc />
     public ProjectionConnectionSnapshot Current => _publisher.Current;
@@ -103,14 +105,8 @@ public sealed class ProjectionConnectionStateService(
             snapshot.LastFailureCategory,
             snapshot.ReconnectAttempt,
             accounting.SuppressedCount);
-        if (accounting.EmitLog && logger.IsEnabled(LogLevel.Information)) {
-            string status = snapshot.Status.ToString();
-            FrontComposerLog.ProjectionConnectionChanged(
-                logger,
-                status,
-                snapshot.ReconnectAttempt,
-                snapshot.LastFailureCategory ?? "none",
-                accounting.SuppressedCount);
+        if (accounting.EmitLog) {
+            LogConnectionChange(snapshot, accounting.SuppressedCount);
         }
 
         deliver();
@@ -123,7 +119,7 @@ public sealed class ProjectionConnectionStateService(
 
     private (int SuppressedCount, bool EmitLog)? AccountForTransition(ProjectionConnectionSnapshot snapshot) {
         bool flush = snapshot.Status is ProjectionConnectionStatus.Connected or ProjectionConnectionStatus.Disconnected;
-        DateTimeOffset now = flush ? default : timeProvider.GetUtcNow();
+        long now = flush ? default : timeProvider.GetTimestamp();
         lock (_logSync) {
             if (_disposed) {
                 return null;
@@ -135,7 +131,7 @@ public sealed class ProjectionConnectionStateService(
 
             string key = string.Concat(snapshot.Status, "|", snapshot.LastFailureCategory ?? "none");
             if (!_logBuckets.TryGetValue(key, out ConnectionLogBucket? bucket)
-                || now - bucket.WindowStartedAt >= TimeSpan.FromSeconds(30)) {
+                || timeProvider.GetElapsedTime(bucket.WindowStartedAt, now) >= _logWindow) {
                 int suppressed = bucket?.SuppressedCount ?? 0;
                 // F16 — evict the oldest bucket when the cap is hit so churning failure
                 // categories cannot grow the dictionary unbounded. The evicted bucket's
@@ -143,10 +139,8 @@ public sealed class ProjectionConnectionStateService(
                 // never lose the suppression signal.
                 if (bucket is null && _logBuckets.Count >= MaxLogBuckets) {
                     KeyValuePair<string, ConnectionLogBucket> oldest = default;
-                    DateTimeOffset oldestStart = DateTimeOffset.MaxValue;
                     foreach (KeyValuePair<string, ConnectionLogBucket> entry in _logBuckets) {
-                        if (entry.Value.WindowStartedAt < oldestStart) {
-                            oldestStart = entry.Value.WindowStartedAt;
+                        if (oldest.Key is null || entry.Value.WindowStartedAt < oldest.Value.WindowStartedAt) {
                             oldest = entry;
                         }
                     }
@@ -157,12 +151,123 @@ public sealed class ProjectionConnectionStateService(
                     }
                 }
 
-                _logBuckets[key] = new ConnectionLogBucket(now, 0);
+                _logBuckets[key] = new ConnectionLogBucket(now);
+                if (suppressed > 0) {
+                    ScheduleLogExpiry(now);
+                }
+
                 return (suppressed, true);
             }
 
+            bucket.LastSuppressed = snapshot;
             bucket.SuppressedCount++;
+            if (bucket.SuppressedCount == 1 || _logExpiryTimer is null) {
+                ScheduleLogExpiry(now);
+            }
+
             return (bucket.SuppressedCount, false);
+        }
+    }
+
+    // Called under _logSync. Only buckets with pending counts need a wake-up.
+    private void ScheduleLogExpiry(long now) {
+        TimeSpan? earliest = null;
+        foreach (ConnectionLogBucket bucket in _logBuckets.Values) {
+            if (bucket.SuppressedCount > 0) {
+                TimeSpan remaining = _logWindow - timeProvider.GetElapsedTime(bucket.WindowStartedAt, now);
+                if (earliest is null || remaining < earliest.Value) {
+                    earliest = remaining;
+                }
+            }
+        }
+
+        if (earliest is not { } delay) {
+            StopLogExpiry();
+            return;
+        }
+
+        // A provider can invoke a zero-delay callback inline. Keep reporting outside the lock.
+        TimeSpan dueTime = delay < TimeSpan.FromMilliseconds(1) ? TimeSpan.FromMilliseconds(1) : delay;
+        try {
+            if (_logExpiryTimer is null) {
+                _logExpiryTimer = timeProvider.CreateTimer(
+                    static state => ((ProjectionConnectionStateService)state!).ReportExpiredLogBuckets(),
+                    this,
+                    dueTime,
+                    Timeout.InfiniteTimeSpan);
+            }
+            else if (!_logExpiryTimer.Change(dueTime, Timeout.InfiniteTimeSpan)) {
+                StopLogExpiry();
+            }
+        }
+        catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
+            // Keep pending counts available to the next suppression or flush.
+            StopLogExpiry();
+        }
+    }
+
+    private void ReportExpiredLogBuckets() {
+        List<(ProjectionConnectionSnapshot Snapshot, int Count)>? expired = null;
+        lock (_logSync) {
+            if (_disposed || _logExpiryTimer is null) {
+                return;
+            }
+
+            long now = timeProvider.GetTimestamp();
+            foreach ((string key, ConnectionLogBucket bucket) in _logBuckets) {
+                if (bucket.LastSuppressed is { } snapshot
+                    && timeProvider.GetElapsedTime(bucket.WindowStartedAt, now) >= _logWindow) {
+                    (expired ??= []).Add((snapshot, bucket.SuppressedCount));
+                    // Dictionary removal preserves its active enumerator on .NET.
+                    _ = _logBuckets.Remove(key);
+                }
+            }
+
+            ScheduleLogExpiry(now);
+        }
+
+        if (expired is not null) {
+            foreach ((ProjectionConnectionSnapshot snapshot, int count) in expired) {
+                try {
+                    if (logger.IsEnabled(LogLevel.Information)) {
+                        string status = snapshot.Status.ToString();
+                        FrontComposerLog.ProjectionConnectionSuppressionExpired(
+                            logger,
+                            status,
+                            snapshot.ReconnectAttempt,
+                            snapshot.LastFailureCategory ?? "none",
+                            count);
+                    }
+                }
+                catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
+                    // A logging provider failure on the timer thread must not stop the circuit
+                    // or prevent reporting the other drained buckets.
+                }
+            }
+        }
+    }
+
+    private void LogConnectionChange(ProjectionConnectionSnapshot snapshot, int suppressedCount) {
+        if (logger.IsEnabled(LogLevel.Information)) {
+            string status = snapshot.Status.ToString();
+            FrontComposerLog.ProjectionConnectionChanged(
+                logger,
+                status,
+                snapshot.ReconnectAttempt,
+                snapshot.LastFailureCategory ?? "none",
+                suppressedCount);
+        }
+    }
+
+    // Called under _logSync. A queued callback rechecks the active buckets after taking the lock.
+    private void StopLogExpiry() {
+        ITimer? timer = _logExpiryTimer;
+        _logExpiryTimer = null;
+        try {
+            timer?.Dispose();
+        }
+        catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
+            // A cleanup fault must leave suppression reporting and snapshot delivery intact.
         }
     }
 
@@ -182,14 +287,8 @@ public sealed class ProjectionConnectionStateService(
             }
         });
 
-        if (flush.Suppressed > 0 && logger.IsEnabled(LogLevel.Information)) {
-            string status = flush.Current.Status.ToString();
-            FrontComposerLog.ProjectionConnectionChanged(
-                logger,
-                status,
-                flush.Current.ReconnectAttempt,
-                flush.Current.LastFailureCategory ?? "none",
-                flush.Suppressed);
+        if (flush.Suppressed > 0) {
+            LogConnectionChange(flush.Current, flush.Suppressed);
         }
     }
 
@@ -200,6 +299,7 @@ public sealed class ProjectionConnectionStateService(
 
     // Called under _logSync. The loop avoids an enumerator allocation on the transition path (F15).
     private int DrainLogBuckets() {
+        StopLogExpiry();
         int suppressed = 0;
         foreach (ConnectionLogBucket bucket in _logBuckets.Values) {
             suppressed += bucket.SuppressedCount;
@@ -228,8 +328,9 @@ public sealed class ProjectionConnectionStateService(
         return new string(buffer[..written]);
     }
 
-    private sealed class ConnectionLogBucket(DateTimeOffset windowStartedAt, int suppressedCount) {
-        public DateTimeOffset WindowStartedAt { get; } = windowStartedAt;
-        public int SuppressedCount { get; set; } = suppressedCount;
+    private sealed class ConnectionLogBucket(long windowStartedAt) {
+        public long WindowStartedAt { get; } = windowStartedAt;
+        public int SuppressedCount { get; set; }
+        public ProjectionConnectionSnapshot? LastSuppressed { get; set; }
     }
 }

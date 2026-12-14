@@ -109,6 +109,17 @@ internal static partial class FrontComposerLog {
     public static partial void ProjectionRejoinFailed(ILogger logger, string projectionType, string failureCategory);
 
     [LoggerMessage(
+        EventId = 5624,
+        Level = LogLevel.Information,
+        Message = "EventStore projection connection suppression window expired. Status={Status}, Attempt={Attempt}, FailureCategory={FailureCategory}, SuppressedCount={SuppressedCount}")]
+    public static partial void ProjectionConnectionSuppressionExpired(
+        ILogger logger,
+        string status,
+        int attempt,
+        string failureCategory,
+        int suppressedCount);
+
+    [LoggerMessage(
         EventId = 5630,
         Level = LogLevel.Warning,
         Message = "Pending command polling failed. FailureCategory={FailureCategory} MessageId={MessageId}")]
