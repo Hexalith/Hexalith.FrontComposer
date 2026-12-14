@@ -4072,7 +4072,8 @@ archived: 2026-12-04
 origin: migrated from legacy ledger ("Deferred from: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30)"), 2026-08-27
 location: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md
 reason: GC-D12 — Hot-reload / rebuild gate evidence is supporting only (no automated test) — AC12 explicitly accepts CI build/test gates as primary verification per Spec line 53 and Dev Agent Record line 551; supporting evidence policy honored. Reconciliation: Row: DW-0544; Final classification 2026-05-13: accepted-with-risk; Decision owner: Story 11.6 release owner; AC coverage: AC17-AC20, AC35; Score: impact=low/medium; risk=low; cost=medium/high; adjacency=accepted; Rationale: Low release-readiness risk or existing lower-level evidence is sufficient for this release pass.; Validation/evidence: focused Story 11.6 Shell/Counter validation plus historical source row; revisit on matching regression or adopter request; Matrix: _bmad-output/implementation-artifacts/11-6-row-evidence-matrix.md; Previous owner was Story 11.6; Related: Story 11.7; Evidence: section: code review of 6-3-level-3-slot-level-field-replacement, Group C — Counter Sample (2026-04-30).
-status: open
+status: done 2026-12-14
+resolution: A disposable Counter.Web build verifies that the changed Razor slot literal replaces its predecessor in the compiled assembly. See [verification](plan-dw-1275-verify-counter-slot-rebuild.md).
 
 ### DW-1276: Archived
 
