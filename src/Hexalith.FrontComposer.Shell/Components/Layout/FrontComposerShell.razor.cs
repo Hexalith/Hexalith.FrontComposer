@@ -109,6 +109,7 @@ public partial class FrontComposerShell : FluxorComponent, IAsyncDisposable {
 
     private ElementReference _startupFailureHeading;
     private bool _locationTrackingRegistered;
+    private bool _locationTrackingDetached;
     private int _locationChangeVersion;
     private readonly object _locationTrackingSync = new();
     private bool _sessionRestoreAttempted;
@@ -585,7 +586,11 @@ public partial class FrontComposerShell : FluxorComponent, IAsyncDisposable {
                 await ApplyThemeAsync().ConfigureAwait(true);
                 await RegisterBeforeUnloadAsync().ConfigureAwait(true);
                 await RegisterKeyboardInteropAsync().ConfigureAwait(true);
-                RegisterLocationTracking();
+                if (!TryRegisterLocationTracking())
+                {
+                    return;
+                }
+
                 DispatchStorageReadyIfScopeAvailable();
                 SyncCurrentBoundedContext(NavigationManager.Uri);
                 await Registrar.RegisterShellDefaultsAsync().ConfigureAwait(true);
@@ -707,10 +712,10 @@ public partial class FrontComposerShell : FluxorComponent, IAsyncDisposable {
 
     /// <inheritdoc />
     public new async ValueTask DisposeAsync() {
-        // P14 (Pass-6): serialize the field write + event -= against HandleLocationChanged's
-        // exception-recovery path. Both paths write _locationTrackingRegistered and detach the
-        // handler; without the lock a racing call could observe true → both call -= (idempotent
-        // but fragile) → leave the field in a transient inconsistent state.
+        // DW-985: serialize registration, teardown, and HandleLocationChanged's
+        // IsLocationTrackingRegistered() reads under _locationTrackingSync so queued or
+        // racing location-changed notifications observe detachment immediately and never
+        // dispatch after teardown starts.
         DetachLocationTracking();
 
         // FC-LYT (Story 1.2) — drop the coordinator subscription so the shell is not rooted by it.
@@ -823,46 +828,79 @@ public partial class FrontComposerShell : FluxorComponent, IAsyncDisposable {
         return _keyboardModule;
     }
 
-    private void RegisterLocationTracking() {
-        lock (_locationTrackingSync) {
-            if (_locationTrackingRegistered) {
-                return;
+    private bool IsLocationTrackingRegistered()
+    {
+        lock (_locationTrackingSync)
+        {
+            return _locationTrackingRegistered;
+        }
+    }
+
+    private bool TryRegisterLocationTracking()
+    {
+        lock (_locationTrackingSync)
+        {
+            if (_locationTrackingDetached)
+            {
+                return false;
+            }
+
+            if (_locationTrackingRegistered)
+            {
+                return true;
             }
 
             _locationTrackingRegistered = true;
             NavigationManager.LocationChanged += HandleLocationChanged;
+            return true;
         }
     }
 
-    private void DetachLocationTracking() {
-        lock (_locationTrackingSync) {
-            if (!_locationTrackingRegistered) {
+    private void DetachLocationTracking()
+    {
+        lock (_locationTrackingSync)
+        {
+            _locationTrackingDetached = true;
+            if (!_locationTrackingRegistered)
+            {
                 return;
             }
 
             _locationTrackingRegistered = false;
+            _ = Interlocked.Increment(ref _locationChangeVersion);
             NavigationManager.LocationChanged -= HandleLocationChanged;
         }
     }
 
-    private async void HandleLocationChanged(object? sender, LocationChangedEventArgs e) {
+    private async void HandleLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        if (!IsLocationTrackingRegistered())
+        {
+            return;
+        }
+
         int version = Interlocked.Increment(ref _locationChangeVersion);
-        try {
-            await InvokeAsync(() => {
-                // The renderer can process a queued notification after another navigation.
-                if (_locationTrackingRegistered
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                // The renderer can process a queued notification after another navigation or teardown.
+                if (IsLocationTrackingRegistered()
                     && version == Volatile.Read(ref _locationChangeVersion)
-                    && string.Equals(e.Location, NavigationManager.Uri, StringComparison.Ordinal)) {
+                    && string.Equals(e.Location, NavigationManager.Uri, StringComparison.Ordinal))
+                {
                     NavigationFailure.ObserveLocation(e.Location);
                     SyncCurrentBoundedContext(e.Location);
                 }
             }).ConfigureAwait(false);
         }
-        catch (InvalidOperationException) {
+        catch (InvalidOperationException)
+        {
             // A circuit can dispose its renderer or dispatcher before shell disposal runs.
             DetachLocationTracking();
         }
-        catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
+        catch (Exception ex) when (!ExceptionGuard.IsFatal(ex))
+        {
             await DispatchExceptionAsync(ex).ConfigureAwait(false);
         }
     }
