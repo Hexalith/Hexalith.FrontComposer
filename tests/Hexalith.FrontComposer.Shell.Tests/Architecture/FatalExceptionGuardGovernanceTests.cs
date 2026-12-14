@@ -24,7 +24,8 @@ public sealed partial class FatalExceptionGuardGovernanceTests {
     // DW-1831 guards clock reads for indicator-decision horizon eviction.
     // DW-1257 guards deferred source and descriptor enumeration in ProjectionSlotRegistry.
     // DW-1256 guards each conflict diagnostic so nonfatal logger failures cannot abort slot registration.
-    private const int ExpectedCatchFilterCount = 101;
+    // DW-962 guards suppression timer scheduling, expiry logging, and timer disposal.
+    private const int ExpectedCatchFilterCount = 104;
     private const string ExceptionGuardPath = "Services/ExceptionGuard.cs";
     private static readonly HashSet<string> FatalTypeNames = new(StringComparer.Ordinal) {
         nameof(OutOfMemoryException),
