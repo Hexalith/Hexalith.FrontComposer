@@ -5137,7 +5137,7 @@ origin: migrated from legacy ledger ("Deferred from: code review of 12-2-mcp-led
 location: System.Text.Json
 reason: **W2 — 35 `accepted-constraint` rows are bulk-filled with identical risk/regression-guard metadata:** Concrete mismatch confirmed: DW-0590 (System.Text.Json last-wins duplicate-key behavior) is not covered by any of the four named regression-guard test classes — `grep duplicate.*[Pp]ropert` returns zero hits across the cited test files. Violates AC17. Owner: Story 12.2.1 follow-up.
 status: done 2026-12-08
-resolution: Reconciled all 35 rows in the [risk and regression lookup](story-12-2-mcp-constraint-evidence.md), including the exact duplicate-member rejection boundary and explicit evidence limits.
+resolution: Reconciled all 35 rows in the [risk and regression lookup](tickets/epic-adopters-launch-an-operations-ready-domain-shell/legacy-evidence/story-12-2-mcp-constraint-evidence.md), including the exact duplicate-member rejection boundary and explicit evidence limits.
 
 ### DW-1438: Archived
 
@@ -5170,7 +5170,7 @@ origin: migrated from legacy ledger ("Deferred from: code review of 12-2-mcp-led
 location: Watcher
 reason: **W6 — Spec-required matrix sub-fields missing on every accepted-constraint row:** T5.5 names four sub-fields (`Watcher`, `Artifact to update`, `Release-note impact`, `Package-promotion impact`) that need row-specific values across 35 rows. Plus `target story or gate` is absent on every row (T5.5 row-level requirement). Owner: Story 12.2.1 follow-up.
 status: done 2026-12-08
-resolution: Added the [T5.5 trigger matrix](story-12-2-mcp-constraint-trigger-matrix.md) for all 35 historical constraints, with specific watchers, artifacts, review targets, release-note impact, and promotion impact.
+resolution: Added the [T5.5 trigger matrix](tickets/epic-adopters-launch-an-operations-ready-domain-shell/legacy-evidence/story-12-2-mcp-constraint-trigger-matrix.md) for all 35 historical constraints, with specific watchers, artifacts, review targets, release-note impact, and promotion impact.
 
 ### DW-1442: AC18 / D13: 8 accepted-constraint rows have team-level `Decision owner: MCP v1.x contract-hardening owner`: L10 forbids generic / team-only owners. Each of the 8 rows needs a named release artifact / story decision. Owner: Story 12.2.1 follow-up.
 
@@ -5178,7 +5178,7 @@ origin: migrated from legacy ledger ("Deferred from: code review of 12-2-mcp-led
 location: n/a
 reason: **W7 — AC18 / D13: 8 accepted-constraint rows have team-level `Decision owner: MCP v1.x contract-hardening owner`:** L10 forbids generic / team-only owners. Each of the 8 rows needs a named release artifact / story decision. Owner: Story 12.2.1 follow-up.
 status: done 2026-12-08
-resolution: Mapped the eight team-only entries to concrete story and successor decision artifacts in the [decision-owner lookup](story-12-2-mcp-decision-owners.md), without changing historical dispositions or current successor states.
+resolution: Mapped the eight team-only entries to concrete story and successor decision artifacts in the [decision-owner lookup](tickets/epic-adopters-launch-an-operations-ready-domain-shell/legacy-evidence/story-12-2-mcp-decision-owners.md), without changing historical dispositions or current successor states.
 decision: 2026-08-27 Implement the change — Implement the behavior requested by DW-1442, update affected contracts and consumers, and add focused regression evidence.
 
 ### DW-1443: Archived
@@ -5193,7 +5193,7 @@ origin: migrated from legacy ledger ("Deferred from: code review of 12-2-mcp-led
 location: n/a
 reason: **W9 — Release Owner Summary is one ~9KB paragraph instead of structured tables:** Embedded comma-separated 205-row-ID lists defeat the row-addressable property the story claims to enforce. Cosmetic restructure deferred until W1–W7 rework lands so the summary can be regenerated against final row-state. Owner: Story 12.2.1 follow-up.
 status: done 2026-12-08
-resolution: Published a [structured release-owner index](story-12-2-mcp-release-owner-summary.md) covering the exact 205 historical rows and their recorded risk, release-note, validation, and authority boundaries without rewriting the original certification.
+resolution: Published a [structured release-owner index](tickets/epic-adopters-launch-an-operations-ready-domain-shell/legacy-evidence/story-12-2-mcp-release-owner-summary.md) covering the exact 205 historical rows and their recorded risk, release-note, validation, and authority boundaries without rewriting the original certification.
 
 ### DW-1445: Archived
 

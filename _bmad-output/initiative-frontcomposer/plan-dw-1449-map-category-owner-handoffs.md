@@ -12,7 +12,7 @@ review: quick
 review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
-context: ['AGENTS.md', '_bmad-output/initiative-frontcomposer/story-12-2-mcp-release-owner-summary.md']
+context: ['AGENTS.md', '_bmad-output/initiative-frontcomposer/tickets/epic-adopters-launch-an-operations-ready-domain-shell/legacy-evidence/story-12-2-mcp-release-owner-summary.md']
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

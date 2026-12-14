@@ -56,12 +56,12 @@ They were not rerun to assemble this documentation index.
 
 [historical-summary]: https://github.com/Hexalith/Hexalith.FrontComposer/blob/bf9636639c1acb5ca60b485e06ac2e17e0b2f85f/_bmad-output/implementation-artifacts/deferred-work.md#L77
 [historical-evidence]: https://github.com/Hexalith/Hexalith.FrontComposer/blob/bf9636639c1acb5ca60b485e06ac2e17e0b2f85f/_bmad-output/implementation-artifacts/12-2-mcp-ledger-closure-and-contract-snapshot-decisions.md#dev-agent-record
-[ledger]: deferred-work.md
+[ledger]: ../../../deferred-work.md
 [resolved]: story-12-2-resolved-mcp-evidence.md
 [constraints]: story-12-2-mcp-constraint-evidence.md
 [triggers]: story-12-2-mcp-constraint-trigger-matrix.md
 [owners]: story-12-2-mcp-decision-owners.md
 [category-handoffs]: story-12-2-mcp-category-owner-handoffs.md
-[splits]: tickets/epic-adopters-launch-an-operations-ready-domain-shell/legacy-evidence/story-12-2-split-row-handoff.md#inventory-on-december-3-2026
-[publication]: ../../docs/release-trusted-publishing.md#publication-must-stay-halted
-[retirement]: ../../README.md#legacy-compatibility-surfaces
+[splits]: story-12-2-split-row-handoff.md#inventory-on-december-3-2026
+[publication]: ../../../../../docs/release-trusted-publishing.md#publication-must-stay-halted
+[retirement]: ../../../../../README.md#legacy-compatibility-surfaces

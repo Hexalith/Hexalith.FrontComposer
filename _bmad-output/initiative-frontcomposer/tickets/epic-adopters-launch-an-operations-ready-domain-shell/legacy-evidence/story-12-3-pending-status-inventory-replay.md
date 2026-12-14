@@ -13,7 +13,7 @@ IDs extracted from each snapshot, joined by LF without a trailing LF, produces
 That verifies the historical membership and order. The hash does not cover
 contents, dispositions, unnumbered prose, or the exact commands run in May.
 For interpretation of the separate disposition totals, see the
-[historical reconciliation crosswalk](deferred-work-historical-outcomes.md).
+[historical reconciliation crosswalk](../../../deferred-work-historical-outcomes.md).
 
 | Snapshot | Source | Why this revision |
 | --- | --- | --- |
