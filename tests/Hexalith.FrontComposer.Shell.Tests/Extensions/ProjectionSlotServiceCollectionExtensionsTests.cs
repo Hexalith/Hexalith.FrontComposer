@@ -11,6 +11,8 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
+using NSubstitute;
+
 using Shouldly;
 
 namespace Hexalith.FrontComposer.Shell.Tests.Extensions;
@@ -76,6 +78,95 @@ public sealed class ProjectionSlotServiceCollectionExtensionsTests {
         IProjectionSlotRegistry registry = provider.GetRequiredService<IProjectionSlotRegistry>();
         registry.Resolve(typeof(SlotProjection), null, nameof(SlotProjection.Priority)).ShouldBeNull();
         registry.Resolve(typeof(SlotProjection), ProjectionRole.DetailRecord, nameof(SlotProjection.Priority))?.ComponentType.ShouldBe(typeof(SecondPrioritySlot));
+    }
+
+    /// <summary>Concurrent first resolutions must see the final conflict and all valid slots on one singleton.</summary>
+    [Fact]
+    public async Task Resolve_ConcurrentFirstRequests_PublishesOnlyCompleteSlotRegistry()
+    {
+        const string field = nameof(SlotProjection.Priority);
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        TimeSpan timeout = TimeSpan.FromSeconds(15);
+        TaskCompletionSource registering = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Thread?[] contenders = new Thread?[3];
+        bool observedContention = false;
+        int enumerations = 0;
+
+        bool AllReadersWaiting()
+        {
+            cancellation.ThrowIfCancellationRequested();
+            for (int i = 0; i < contenders.Length; i++)
+            {
+                Thread? reader = Volatile.Read(ref contenders[i]);
+                if (reader is null || (reader.ThreadState & ThreadState.WaitSleepJoin) == 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // Pause inside the constructor after the initial exact slot is registered but before
+        // its conflicting descriptor and the final Timeline slot have been processed.
+        IEnumerable<ProjectionSlotDescriptor> ConflictingDescriptors()
+        {
+            Interlocked.Increment(ref enumerations);
+            registering.TrySetResult();
+            // The dedicated readers publish their threads only around GetRequiredService.
+            // Wait for actual blocking inside DI, not merely a signal before the call.
+            observedContention = SpinWait.SpinUntil(AllReadersWaiting, timeout);
+
+            yield return new ProjectionSlotDescriptor(typeof(SlotProjection), field, typeof(int),
+                ProjectionRole.DetailRecord, typeof(SecondPrioritySlot), ProjectionSlotContractVersion.Current);
+        }
+
+        ServiceCollection services = NewServices();
+        _ = services.AddSlotOverride<SlotProjection, int, AnyPrioritySlot>(p => p.Priority);
+        _ = services.AddSlotOverride<SlotProjection, int, AnyPrioritySlot>(p => p.Priority, ProjectionRole.DetailRecord);
+        var delayed = Substitute.For<IReadOnlyList<ProjectionSlotDescriptor>>();
+        delayed.GetEnumerator().Returns(_ => ConflictingDescriptors().GetEnumerator());
+        _ = services.AddSingleton(ProjectionSlotDescriptorSource.FromRawDescriptors(delayed));
+        _ = services.AddSlotOverride<SlotProjection, int, SecondPrioritySlot>(p => p.Priority, ProjectionRole.Timeline);
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        IProjectionSlotRegistry ResolveAndCheck(int index)
+        {
+            if (index >= 0)
+            {
+                Volatile.Write(ref contenders[index], Thread.CurrentThread);
+            }
+
+            IProjectionSlotRegistry registry = provider.GetRequiredService<IProjectionSlotRegistry>();
+            if (index >= 0)
+            {
+                Volatile.Write(ref contenders[index], null);
+            }
+
+            registry.Resolve(typeof(SlotProjection), ProjectionRole.DetailRecord, field).ShouldBeNull();
+            registry.Resolve(typeof(SlotProjection), ProjectionRole.Timeline, field)
+                .ShouldNotBeNull().ComponentType.ShouldBe(typeof(SecondPrioritySlot));
+            registry.Resolve(typeof(SlotProjection), ProjectionRole.ActionQueue, field)
+                .ShouldNotBeNull().ComponentType.ShouldBe(typeof(AnyPrioritySlot));
+            registry.Descriptors.Count.ShouldBe(2);
+            registry.Descriptors.ShouldContain(new ProjectionSlotDescriptor(typeof(SlotProjection), field, typeof(int),
+                null, typeof(AnyPrioritySlot), ProjectionSlotContractVersion.Current));
+            registry.Descriptors.ShouldContain(new ProjectionSlotDescriptor(typeof(SlotProjection), field, typeof(int),
+                ProjectionRole.Timeline, typeof(SecondPrioritySlot), ProjectionSlotContractVersion.Current));
+            return registry;
+        }
+
+        Task<IProjectionSlotRegistry> first = Task.Run(() => ResolveAndCheck(-1), cancellation);
+        await registering.Task.WaitAsync(timeout, cancellation).ConfigureAwait(true);
+        Task<IProjectionSlotRegistry>[] readers = Enumerable.Range(0, contenders.Length)
+            .Select(index => Task.Factory.StartNew(() => ResolveAndCheck(index),
+                cancellation, TaskCreationOptions.LongRunning, TaskScheduler.Default))
+            .ToArray();
+        IProjectionSlotRegistry[] results = await Task.WhenAll(readers.Prepend(first)).ConfigureAwait(true);
+
+        observedContention.ShouldBeTrue();
+        enumerations.ShouldBe(1);
+        results.ShouldAllBe(registry => ReferenceEquals(registry, results[0]));
     }
 
     [Fact]
