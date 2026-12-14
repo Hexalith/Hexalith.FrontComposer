@@ -33,6 +33,8 @@ public partial class FcHamburgerToggle : FluxorComponent, IAsyncDisposable {
 
     [Inject] private IUlidFactory UlidFactory { get; set; } = default!;
 
+    [CascadingParameter(Name = "FcDrawerNavigation")] private bool DrawerNavigation { get; set; }
+
     [CascadingParameter] private LayoutHamburgerCoordinator? HamburgerCoordinator { get; set; }
 
     /// <summary>
@@ -41,7 +43,7 @@ public partial class FcHamburgerToggle : FluxorComponent, IAsyncDisposable {
     /// rendered at every viewport tier now, so visibility is proven by the presence of the
     /// <c>data-testid="fc-hamburger-toggle"</c> marker in both branches.
     /// </summary>
-    internal bool IsDesktop => NavState.Value.CurrentViewport == ViewportTier.Desktop;
+    internal bool IsDesktop => !DrawerNavigation && NavState.Value.CurrentViewport == ViewportTier.Desktop;
 
     /// <inheritdoc />
     protected override void OnAfterRender(bool firstRender) {

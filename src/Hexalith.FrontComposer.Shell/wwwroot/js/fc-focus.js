@@ -1222,7 +1222,9 @@ export function focusRouteHeading(routeKey, routeFocusOwner, preservePaletteFocu
             tabRetainsFocus = true;
             pendingTabFocus = null;
         }
-        const samePageQueryUpdate = lastFocusedRoute !== null
+        // Preserve focus for in-page filters, but honor explicit shell navigation
+        // when it clears a query and reuses the same heading.
+        const samePageQueryUpdate = !ownedActivation && lastFocusedRoute !== null
             && normalizePath(new URL(lastFocusedRoute, document.baseURI).pathname) === path
             && lastFocusedHeading === heading;
         const replacementOnConfirmedRoute = lastFocusedRoute === routeKey && lastFocusedHeading !== heading;

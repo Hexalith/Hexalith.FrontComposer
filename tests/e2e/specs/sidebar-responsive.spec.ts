@@ -118,6 +118,46 @@ test.describe('Story 8.5: navigation rail responsive behavior @p0 @smoke', () =>
     });
   }
 
+  test('drawer keyboard navigation focuses the reused heading after clearing a query', async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 900 });
+    const shell = new ShellPage(page);
+    await page.goto('/counter?filter=active');
+    await shell.shellRoot.waitFor();
+    const heading = page.getByRole('main').getByRole('heading', { level: 1 });
+    await expect(heading).toBeFocused();
+    await shell.hamburgerToggle.getByRole('button').press('Enter');
+    const drawer = page.getByRole('dialog', { name: 'Primary navigation' });
+    await expect(drawer).toBeVisible();
+    await page.locator('fluent-drawer[hamburger]').getByTestId('fc-nav-context-Counter').press('Enter');
+    await expect(page).toHaveURL(/\/counter$/u);
+    await expect(drawer).toBeHidden();
+    await expect(heading).toBeFocused();
+  });
+
+  for (const width of [1024, 1440]) {
+    test(`drawer keyboard navigation follows a constrained layout at viewport ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const shell = new ShellPage(page);
+      await shell.goto();
+      await expect(shell.navigationPane).toBeVisible();
+      const constraint = await page.addStyleTag({ content: '.fc-shell-root { max-width: 960px; }' });
+      await expect(shell.navigationPane).toHaveCount(0);
+      await expect(page.locator('a[href="#fc-nav"]')).toHaveCount(0);
+      await shell.hamburgerToggle.getByRole('button').press('Enter');
+      const drawer = page.getByRole('dialog', { name: 'Primary navigation' });
+      await expect(drawer).toBeVisible();
+      const counter = page.getByTestId('fc-nav-context-Counter');
+      await expect(counter).toHaveCount(1);
+      await expect(counter).toHaveText(/Counter/u);
+      await counter.press('Enter');
+      await expect(drawer).toBeHidden();
+      await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeFocused();
+      await constraint.evaluate(element => { element.parentNode?.removeChild(element); });
+      await expect(shell.navigationPane).toBeVisible();
+      await expect(counter).toHaveCount(1);
+    });
+  }
+
   // F11 — boundary coverage. Catches off-by-one in `matchMedia` queries (e.g., `(min-width: 1366px)`
   // vs `(min-width: 1367px)`). The interior-width test above can't see this class of bug.
   const boundaryCases = [

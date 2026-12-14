@@ -49,6 +49,8 @@ public partial class FrontComposerNavigation : FluxorComponent, IAsyncDisposable
 
     [Inject] private IJSRuntime JS { get; set; } = default!;
 
+    [CascadingParameter(Name = "FcDrawerNavigation")] private bool DrawerNavigation { get; set; }
+
     [CascadingParameter] private LayoutHamburgerCoordinator? HamburgerCoordinator { get; set; }
 
     [Inject] private IState<FrontComposerNavigationState> NavState { get; set; } = default!;
@@ -64,9 +66,10 @@ public partial class FrontComposerNavigation : FluxorComponent, IAsyncDisposable
     /// </summary>
     private string? _activeNavHref;
     private IJSObjectReference? _menuModule;
+    private bool _disposed;
     private ElementReference _navigationRoot;
 
-    private bool IsDrawer => NavState.Value.CurrentViewport is ViewportTier.Tablet or ViewportTier.Phone;
+    private bool IsDrawer => DrawerNavigation || NavState.Value.CurrentViewport is ViewportTier.Tablet or ViewportTier.Phone;
 
     private Orientation TileOrientation => IsDrawer ? Orientation.Horizontal : Orientation.Vertical;
 
@@ -192,6 +195,7 @@ public partial class FrontComposerNavigation : FluxorComponent, IAsyncDisposable
 
     /// <inheritdoc />
     public new async ValueTask DisposeAsync() {
+        _disposed = true;
         Navigation.LocationChanged -= HandleLocationChanged;
         if (_menuModule is not null) {
             try {
@@ -434,6 +438,10 @@ public partial class FrontComposerNavigation : FluxorComponent, IAsyncDisposable
         => HandleNavItemClicked(boundedContext, capabilityId);
 
     private bool ShouldRenderIconOnlyRail() {
+        if (IsDrawer) {
+            return false;
+        }
+
         FrontComposerNavigationState snapshot = NavState.Value;
         return snapshot.CurrentViewport == ViewportTier.CompactDesktop
             || (snapshot.CurrentViewport == ViewportTier.Desktop && snapshot.SidebarCollapsed);
@@ -553,8 +561,24 @@ public partial class FrontComposerNavigation : FluxorComponent, IAsyncDisposable
     }
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "BL0016", Justification = "OpenContextFlyoutAsync owns the Fluent-menu fallback for this import and its invocation failures.")]
-    private async Task<IJSObjectReference> EnsureMenuModuleAsync()
-        => _menuModule ??= await JS.InvokeAsync<IJSObjectReference>("import", MenuModulePath).ConfigureAwait(false);
+    private async Task<IJSObjectReference?> EnsureMenuModuleAsync()
+    {
+        if (!_disposed && _menuModule is null)
+        {
+            // Resume on the renderer so a resize or another activation can safely win the race.
+            IJSObjectReference? module = await JS.InvokeAsync<IJSObjectReference>("import", MenuModulePath).ConfigureAwait(true);
+            if (!_disposed && _menuModule is null)
+            {
+                _menuModule = module;
+            }
+            else if (module is not null)
+            {
+                await module.DisposeAsync().ConfigureAwait(true);
+            }
+        }
+
+        return _disposed ? null : _menuModule;
+    }
 
     private Task HandleProjectionMenuItemClickedAsync(string boundedContext, string projectionFqn, string route) {
         HandleNavItemClicked(boundedContext, CapabilityIds.ForProjection(boundedContext, projectionFqn));
@@ -579,7 +603,14 @@ public partial class FrontComposerNavigation : FluxorComponent, IAsyncDisposable
                     await SuppressDrawerFocusReturnAsync().ConfigureAwait(true);
                 }
 
+                if (_disposed) {
+                    return;
+                }
+
                 await HamburgerCoordinator.HideAsync().ConfigureAwait(true);
+                if (_disposed) {
+                    return;
+                }
             }
 
             NavigationFailure.BeginAttempt(target);

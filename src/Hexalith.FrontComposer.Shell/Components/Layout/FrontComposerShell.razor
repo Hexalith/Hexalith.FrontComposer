@@ -21,6 +21,10 @@
    link renders immediately after Story 3-1's SkipToContent link (AC6 / D16). *@
 
 @code {
+    // Fluent hides the rail when the layout itself is narrow, even in a wide viewport.
+    private bool _mobileLayout;
+    private bool UseDrawer => _mobileLayout || IsSubCompactDesktopViewport;
+
     private RenderFragment NavigationContent => Navigation ?? _defaultNavigation;
 
     private readonly RenderFragment _defaultNavigation = @<FrontComposerNavigation />;
@@ -39,7 +43,7 @@
     <Fluxor.Blazor.Web.StoreInitializer />
     <a class="fc-skip-link" href="@MainContentHref" data-enhance-nav="false"
        @onclick="FocusMainContentAsync" @onclick:preventDefault="true">@Localizer["SkipToContentLabel"].Value</a>
-    @if (HasNavigation && !IsSubCompactDesktopViewport)
+    @if (HasNavigation && !UseDrawer)
     {
         <a class="fc-skip-link" href="@NavigationHref" data-enhance-nav="false"
            @onclick="FocusNavigationAsync" @onclick:preventDefault="true">@Localizer["SkipToNavigationLabel"].Value</a>
@@ -55,14 +59,17 @@
        aria-labelledby). IsFixed: the coordinator instance is stable; its values mutate and the shell
        re-renders via the Changed subscription. *@
     <CascadingValue Value="_contentLabelCoordinator" IsFixed="true">
-        <FluentLayout GlobalScrollbar="@IsSubCompactDesktopViewport" MobileBreakdownWidth="1023">
+        <FluentLayout GlobalScrollbar="@UseDrawer" MobileBreakdownWidth="1023"
+                      OnBreakpointEnter="@(mobile => _mobileLayout = mobile)">
             <FluentLayoutItem Area="@LayoutArea.Header" Height="auto" Padding="@Padding.All0" role="banner">
                 <FluentStack Horizontal="true" VerticalAlignment="VerticalAlignment.Center" Class="fc-shell-header"
                              HorizontalAlignment="HorizontalAlignment.SpaceBetween"
                              VerticalGap="4px" Wrap="true" Style="min-height: 48px; min-width: 0; padding: 4px 12px; background: var(--colorNeutralBackground2); color: var(--colorNeutralForeground1); border-block-end: 1px solid var(--colorNeutralStroke2);">
                     <FluentStack Horizontal="true" VerticalAlignment="VerticalAlignment.Center"
                                  Wrap="true" Width="fit-content" Class="fc-shell-header-start" VerticalGap="4px" Style="min-width: 0; flex: 1 1 auto;" HorizontalGap="@HeaderStartHorizontalGap">
-                        <FcHamburgerToggle ChildContent="@(HasNavigation && IsSubCompactDesktopViewport ? NavigationContent : null)" />
+                        <CascadingValue Name="FcDrawerNavigation" Value="@UseDrawer">
+                            <FcHamburgerToggle ChildContent="@(HasNavigation && UseDrawer ? NavigationContent : null)" />
+                        </CascadingValue>
                         @HeaderStart
                         @if (ShouldRenderHeaderLogo)
                         {
@@ -113,7 +120,7 @@
                 </FluentStack>
             </FluentLayoutItem>
 
-            @if (HasNavigation && !IsSubCompactDesktopViewport)
+            @if (HasNavigation && !UseDrawer)
             {
                 @* FluentLayout copies ChildContent into its hamburger drawer. Keep the
                    target on the owning item so that hidden copy cannot duplicate its id. *@

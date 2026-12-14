@@ -23,6 +23,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Localization;
 using Microsoft.FluentUI.AspNetCore.Components;
+using Microsoft.JSInterop;
 
 using NSubstitute;
 
@@ -65,9 +66,10 @@ public sealed class FrontComposerNavigationTests : LayoutComponentTestBase {
     }
 
     [Theory]
-    [InlineData(ViewportTier.Phone, false)]
-    [InlineData(ViewportTier.Tablet, true)]
-    public async Task Drawer_AuthorizedModuleActivation_ClosesBeforeNavigation(ViewportTier tier, bool useMenu) {
+    [InlineData(ViewportTier.Phone, false, false)]
+    [InlineData(ViewportTier.Tablet, true, false)]
+    [InlineData(ViewportTier.Phone, false, true)]
+    public async Task Drawer_AuthorizedModuleActivation_ClosesBeforeNavigation(ViewportTier tier, bool useMenu, bool disposeDuringImport) {
         Authorization.SetAuthorized("operator");
         _registry.GetManifests().Returns([new DomainManifest("Counter", "Counter", ["Counter.Domain.Projections.CounterView"], [])]);
         _navRegistry.GetNavEntries().Returns([
@@ -96,6 +98,25 @@ public sealed class FrontComposerNavigationTests : LayoutComponentTestBase {
         string destination = useMenu ? "/counter/reports" : "/counter";
         string selector = useMenu ? "[data-href='/counter/reports']" : "[data-testid='fc-nav-context-Counter']";
         IElement destinationElement = cut.Find(selector);
+        if (disposeDuringImport) {
+            // bUnit's SetupModule completes imports immediately. Hold this import across teardown.
+            HeldRouteFocusRuntime runtime = new();
+            typeof(FrontComposerNavigation).GetProperty("JS", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .SetValue(cut.FindComponent<FrontComposerNavigation>().Instance, runtime);
+
+            IJSObjectReference module = Substitute.For<IJSObjectReference>();
+            Task click = destinationElement.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+            cut.WaitForAssertion(() => runtime.ImportAttempts.ShouldBe(1));
+            await DisposeComponentsAsync();
+            runtime.Import.SetResult(module);
+            await click.ConfigureAwait(true);
+
+            await module.Received(1).DisposeAsync();
+            JSInterop.Invocations.Any(call => call.Identifier == hide).ShouldBeFalse();
+            navigation.Uri.ShouldBe(startingUri);
+            return;
+        }
+
         if (useMenu) {
             await destinationElement.TriggerEventAsync("onmenuitemchange", new MenuItemEventArgs { Id = destinationElement.Id });
         }

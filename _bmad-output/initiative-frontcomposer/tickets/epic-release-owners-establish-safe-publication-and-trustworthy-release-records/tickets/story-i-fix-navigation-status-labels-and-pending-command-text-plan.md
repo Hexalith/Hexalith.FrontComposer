@@ -115,6 +115,9 @@ The preserved plan baseline predates the working tree at the start of this build
 | R4 and R5 live polling option changes during a batch | medium | patch | Each entry in the reserved batch can start a request using the batch's initial settings after the monitor has disabled polling. |
 | R1 through R5 tested source attribution | low | verification record | The bases were recorded but the per-run patch identities were absent. This is an evidence omission. Record the captured hashes for the tested working copies. |
 | R1 and R2 archived Counter route description | false | rejected | The approved frozen plan explicitly assigns `/counter` to the Module tile and `/counter/counter-projection` to the separate menu item. The implementations and browser assertions meet that current decision. |
+| R1 and R2 query-only drawer activation | medium | patch | Chromium reproduced loss of focus when selecting Counter from `/counter?filter=active`. Explicit shell navigation now focuses the reused heading while ordinary in-page updates preserve focus. |
+| R1 and R2 constrained layout | high | patch | At both 1024 and 1440 px, constraining the shell to 960 px left the only populated rail hidden. The shell now uses Fluent’s mobile breakpoint callback alongside the viewport tier to move navigation into the drawer and restore it on expansion. |
+| R1 and R2 late menu import | medium | patch | The drawer can unmount while its import awaits a response. The continuation now releases a late reference and stops before closing another drawer or navigating from a disposed component. |
 
 ## Design Notes
 
@@ -123,6 +126,13 @@ The preserved plan baseline predates the working tree at the start of this build
 - **FL-2 single fix point:** All four projection roles (`Default`, `StatusOverview`, `DetailRecord`, `ActionQueue`/`Timeline`) emit `FcStatusIcon` via `ColumnEmitter.EmitBadgeSwitch`, so adding the visible `@Label` span inside `FcStatusIcon` fixes every generated status surface uniformly without churning SourceTools Verify snapshots.
 
 ## Verification
+
+### Resumed Quick review
+
+- Tested the six changed product and test files in a disposable copy of `3c1f5781c394ec56e04edae8e2619fe5dc7683d1`. The output of `git diff --binary` had SHA-256 `56880bac58236573d5124261f4d96085b6e5795c06ef5cff7fb215d77c8bc392`. Other workspace changes were excluded. These checks ran locally with no hosted CI run.
+- Before the fixes, the three new Chromium cases failed on query-only activation and a 960 px shell at 1024 and 1440 px viewport widths. After the fixes, the focused commands below passed 403 Shell cases, one inventory check and 12 Chromium cases with zero failures. Both Release builds had zero warnings and errors. The new disposal case extends an existing theory, so the identifier inventory is unchanged.
+- The six-spec Playwright command below with `--workers=6` passed 1,086 cases with zero failures and three existing browser-specific skips. All 18 drawer route cases, six generated status checks and 18 visual comparisons passed. Counter.Web used the test host settings on a dedicated local port. `npm run typecheck` passed on Node 24.22.1.
+- The Release solution command below passed all 9,211 tests in eight modules with zero failures and zero skips. The first attempt had 35 setup-related failures. The rerun used the same patch with the pinned Builds Git history, a separate temporary directory for test consumers and normal SIGINT handling. No test filters or dependency pins changed.
 
 ### Focused local results
 
