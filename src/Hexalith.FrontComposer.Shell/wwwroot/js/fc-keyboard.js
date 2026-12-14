@@ -237,8 +237,16 @@ export function isEditableElementActive() {
 }
 
 export function registerShellKeyFilter(element) {
-    if (!element || element.__fcShellKeyFilter) {
+    if (!element || typeof element.addEventListener !== "function") {
         return;
+    }
+
+    // DW-995: an abrupt circuit reconnect can re-register on the same shell root
+    // without DisposeAsync / unregisterShellKeyFilter running first. Tear down the
+    // prior listeners, observers, pending frame, and closure state before attaching
+    // fresh ones so no stale state or duplicate listeners/observers remain.
+    if (element.__fcShellKeyFilter) {
+        unregisterShellKeyFilter(element);
     }
 
     // Keep the route heading's announcement, but restore forward access to bypass links
@@ -354,6 +362,7 @@ export function registerShellKeyFilter(element) {
     element.__fcShellStopHeadingVisibilityWatch = () => {
         pendingInitialFocus = null;
         watchHeadingVisibility(null);
+        intersectionObserver.disconnect();
     };
     const resizeSizes = new Map();
     // Initial focus must reveal even an offscreen heading; only queued resize recovery
@@ -629,6 +638,7 @@ export function unregisterShellKeyFilter(element) {
     element.__fcShellFocusResize = null;
     element.__fcShellStopFocusResizeWatch = null;
     cancelAnimationFrame(element.__fcShellFocusFrame);
+    element.__fcShellFocusFrame = 0;
     element.__fcShellFocusVisibility = null;
     element.__fcShellSkipPointer = null;
     element.__fcShellKeyFilter = null;

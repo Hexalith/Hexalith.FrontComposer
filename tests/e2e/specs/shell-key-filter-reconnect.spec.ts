@@ -1,0 +1,351 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { Page } from '@playwright/test';
+
+import { expect, test } from '../fixtures/index.js';
+
+const KEYBOARD_MODULE_SOURCE = readFileSync(
+  resolve(import.meta.dirname, '../../../src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js'),
+  'utf8',
+);
+
+const FIXTURE_ORIGIN = 'http://fc-keyboard.local';
+const FIXTURE_HTML = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Shell key filter reconnect fixture</title></head>
+<body>
+  <div class="fc-shell-root" id="shell-root">
+    <a class="fc-skip-link" href="#fc-main-content">Skip to content</a>
+    <button id="neutral-btn" type="button">Neutral</button>
+    <main id="fc-main-content" tabindex="-1">
+      <h1 id="route-heading" tabindex="-1">Counter</h1>
+      <input id="editable-input" type="text" />
+    </main>
+  </div>
+</body>
+</html>`;
+
+async function mountKeyboardFixture(page: Page): Promise<void> {
+  await page.route(`${FIXTURE_ORIGIN}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/fc-keyboard.js') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/javascript; charset=utf-8',
+        body: KEYBOARD_MODULE_SOURCE,
+      });
+      return;
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      body: FIXTURE_HTML,
+    });
+  });
+
+  await page.goto(`${FIXTURE_ORIGIN}/`);
+}
+
+test.describe('DW-995: registerShellKeyFilter teardown and reset on reconnect', () => {
+  test('re-registering over an already-marked shell root detaches prior listeners, observers, and pending frames with zero leaks', async ({ page }) => {
+    await mountKeyboardFixture(page);
+
+    const result = await page.evaluate(async () => {
+      type ListenerKey = { type: string; listener: EventListenerOrEventListenerObject; capture: boolean };
+      const normalizeCapture = (options?: boolean | EventListenerOptions): boolean =>
+        typeof options === 'boolean' ? options : Boolean(options?.capture);
+
+      const root = document.getElementById('shell-root') as HTMLElement & Record<string, unknown>;
+      const heading = document.getElementById('route-heading') as HTMLElement;
+
+      const rootActive: ListenerKey[] = [];
+      const windowActive: ListenerKey[] = [];
+
+      const track = (
+        target: EventTarget,
+        bucket: ListenerKey[],
+      ): (() => void) => {
+        const origAdd = target.addEventListener.bind(target);
+        const origRemove = target.removeEventListener.bind(target);
+        target.addEventListener = ((
+          type: string,
+          listener: EventListenerOrEventListenerObject | null,
+          options?: boolean | AddEventListenerOptions,
+        ) => {
+          if (listener) {
+            const capture = normalizeCapture(options);
+            const exists = bucket.some((entry) => entry.type === type && entry.listener === listener && entry.capture === capture);
+            if (!exists) bucket.push({ type, listener, capture });
+          }
+          origAdd(type, listener, options);
+        }) as typeof target.addEventListener;
+        target.removeEventListener = ((
+          type: string,
+          listener: EventListenerOrEventListenerObject | null,
+          options?: boolean | EventListenerOptions,
+        ) => {
+          if (listener) {
+            const capture = normalizeCapture(options);
+            const index = bucket.findIndex((entry) => entry.type === type && entry.listener === listener && entry.capture === capture);
+            if (index >= 0) bucket.splice(index, 1);
+          }
+          origRemove(type, listener, options);
+        }) as typeof target.removeEventListener;
+        return () => {
+          target.addEventListener = origAdd;
+          target.removeEventListener = origRemove;
+        };
+      };
+
+      const intersectionRecords: Array<{ observed: number; disconnected: number }> = [];
+      const resizeRecords: Array<{ observed: number; disconnected: number }> = [];
+      const observerState = new WeakMap<object, { observed: number; disconnected: number }>();
+      const OriginalIO = window.IntersectionObserver;
+      const OriginalRO = window.ResizeObserver;
+
+      class TrackedIntersectionObserver extends OriginalIO {
+        constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          super(callback, options);
+          const record = { observed: 0, disconnected: 0 };
+          observerState.set(this, record);
+          intersectionRecords.push(record);
+        }
+        override observe(target: Element): void {
+          observerState.get(this)!.observed++;
+          super.observe(target);
+        }
+        override disconnect(): void {
+          observerState.get(this)!.disconnected++;
+          super.disconnect();
+        }
+      }
+
+      class TrackedResizeObserver extends OriginalRO {
+        constructor(callback: ResizeObserverCallback) {
+          super(callback);
+          const record = { observed: 0, disconnected: 0 };
+          observerState.set(this, record);
+          resizeRecords.push(record);
+        }
+        override observe(target: Element, options?: ResizeObserverOptions): void {
+          observerState.get(this)!.observed++;
+          super.observe(target, options);
+        }
+        override disconnect(): void {
+          observerState.get(this)!.disconnected++;
+          super.disconnect();
+        }
+      }
+
+      const originalRaf = window.requestAnimationFrame.bind(window);
+      const originalCaf = window.cancelAnimationFrame.bind(window);
+      let nextFrameId = 1000;
+      const pendingFrames = new Map<number, FrameRequestCallback>();
+      const cancelledFrames: number[] = [];
+
+      const restoreRoot = track(root, rootActive);
+      const restoreWindow = track(window, windowActive);
+      window.IntersectionObserver = TrackedIntersectionObserver as unknown as typeof IntersectionObserver;
+      window.ResizeObserver = TrackedResizeObserver as unknown as typeof ResizeObserver;
+      window.requestAnimationFrame = (callback: FrameRequestCallback): number => {
+        const id = ++nextFrameId;
+        pendingFrames.set(id, callback);
+        return id;
+      };
+      window.cancelAnimationFrame = (id: number): void => {
+        if (pendingFrames.delete(id)) {
+          cancelledFrames.push(id);
+        }
+      };
+
+      try {
+        const moduleUrl = '/fc-keyboard.js';
+        const keyboard = await import(moduleUrl);
+
+        // Initial registration with focused heading, triggering IO, RO, and a pending rAF.
+        heading.focus();
+        keyboard.registerShellKeyFilter(root);
+        heading.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+        const firstKeyHandler = root.__fcShellKeyFilter;
+        const firstFocusHandler = root.__fcShellFocusVisibility;
+        const firstPendingFrame = root.__fcShellFocusFrame as number;
+        const afterFirstRootCount = rootActive.length;
+        const afterFirstWindowCount = windowActive.length;
+
+        // Re-register directly (abrupt circuit reconnect without prior unregister).
+        keyboard.registerShellKeyFilter(root);
+        const secondKeyHandler = root.__fcShellKeyFilter;
+        const secondFocusHandler = root.__fcShellFocusVisibility;
+        const firstKeyHandlerDetached = !rootActive.some((entry) => entry.listener === firstKeyHandler);
+        const secondKeyHandlerAttached = rootActive.some((entry) => entry.listener === secondKeyHandler);
+        const firstFrameCancelledOnReconnect = cancelledFrames.includes(firstPendingFrame);
+        const afterSecondRootCount = rootActive.length;
+        const afterSecondWindowCount = windowActive.length;
+        const firstIoDisconnectedAfterSecond = intersectionRecords[0]?.disconnected ?? 0;
+        const firstRoDisconnectedAfterSecond = resizeRecords[0]?.disconnected ?? 0;
+
+        // Third consecutive registration with no focused heading verifies idle observer teardown and zero accumulation.
+        heading.blur();
+        keyboard.registerShellKeyFilter(root);
+        const thirdKeyHandler = root.__fcShellKeyFilter;
+        const afterThirdRootCount = rootActive.length;
+        const afterThirdWindowCount = windowActive.length;
+        const secondIoDisconnectedAfterThird = intersectionRecords[1]?.disconnected ?? 0;
+        const secondRoDisconnectedAfterThird = resizeRecords[1]?.disconnected ?? 0;
+
+        // Single unregister removes all active listeners, observers, and markers.
+        keyboard.unregisterShellKeyFilter(root);
+        const afterUnregisterRootCount = rootActive.length;
+        const afterUnregisterWindowCount = windowActive.length;
+        const thirdIoDisconnectedAfterUnregister = intersectionRecords[2]?.disconnected ?? 0;
+        const thirdRoDisconnectedAfterUnregister = resizeRecords[2]?.disconnected ?? 0;
+        const markersCleared = [
+          '__fcShellKeyFilter',
+          '__fcShellFocusVisibility',
+          '__fcShellFocusVisibilityExit',
+          '__fcShellSkipPointer',
+          '__fcShellFocusResize',
+          '__fcShellCancelResizedFocus',
+          '__fcShellStopFocusResizeWatch',
+          '__fcShellStopHeadingVisibilityWatch',
+        ].every((key) => root[key] === null) && root.__fcShellFocusFrame === 0;
+
+        return {
+          afterFirstRootCount,
+          afterFirstWindowCount,
+          afterSecondRootCount,
+          afterSecondWindowCount,
+          afterThirdRootCount,
+          afterThirdWindowCount,
+          afterUnregisterRootCount,
+          afterUnregisterWindowCount,
+          handlersReplacedOnSecond: firstKeyHandler !== secondKeyHandler && firstFocusHandler !== secondFocusHandler,
+          firstKeyHandlerDetached,
+          secondKeyHandlerAttached,
+          handlersReplacedOnThird: secondKeyHandler !== thirdKeyHandler,
+          firstFrameCancelledOnReconnect,
+          observerCounts: {
+            ioCreated: intersectionRecords.length,
+            roCreated: resizeRecords.length,
+            firstIoObserved: intersectionRecords[0]?.observed ?? 0,
+            firstRoObserved: resizeRecords[0]?.observed ?? 0,
+            firstIoDisconnectedAfterSecond,
+            firstRoDisconnectedAfterSecond,
+            secondIoDisconnectedAfterThird,
+            secondRoDisconnectedAfterThird,
+            thirdIoDisconnectedAfterUnregister,
+            thirdRoDisconnectedAfterUnregister,
+          },
+          markersCleared,
+        };
+      } finally {
+        restoreRoot();
+        restoreWindow();
+        window.IntersectionObserver = OriginalIO;
+        window.ResizeObserver = OriginalRO;
+        window.requestAnimationFrame = originalRaf;
+        window.cancelAnimationFrame = originalCaf;
+      }
+    });
+
+    expect(result.afterFirstRootCount).toBe(5);
+    expect(result.afterFirstWindowCount).toBe(1);
+    expect(result.afterSecondRootCount).toBe(5);
+    expect(result.afterSecondWindowCount).toBe(1);
+    expect(result.afterThirdRootCount).toBe(5);
+    expect(result.afterThirdWindowCount).toBe(1);
+    expect(result.afterUnregisterRootCount).toBe(0);
+    expect(result.afterUnregisterWindowCount).toBe(0);
+    expect(result.handlersReplacedOnSecond).toBe(true);
+    expect(result.firstKeyHandlerDetached).toBe(true);
+    expect(result.secondKeyHandlerAttached).toBe(true);
+    expect(result.handlersReplacedOnThird).toBe(true);
+    expect(result.firstFrameCancelledOnReconnect).toBe(true);
+    expect(result.observerCounts.ioCreated).toBe(3);
+    expect(result.observerCounts.roCreated).toBe(3);
+    expect(result.observerCounts.firstIoObserved).toBeGreaterThan(0);
+    expect(result.observerCounts.firstRoObserved).toBeGreaterThan(0);
+    expect(result.observerCounts.firstIoDisconnectedAfterSecond).toBeGreaterThan(0);
+    expect(result.observerCounts.firstRoDisconnectedAfterSecond).toBeGreaterThan(0);
+    expect(result.observerCounts.secondIoDisconnectedAfterThird).toBeGreaterThan(0);
+    expect(result.observerCounts.secondRoDisconnectedAfterThird).toBeGreaterThan(0);
+    expect(result.observerCounts.thirdIoDisconnectedAfterUnregister).toBeGreaterThan(0);
+    expect(result.observerCounts.thirdRoDisconnectedAfterUnregister).toBeGreaterThan(0);
+    expect(result.markersCleared).toBe(true);
+  });
+
+  test('re-registering resets stale pointer and pending-Tab closure state and preserves shortcut filtering', async ({ page }) => {
+    await mountKeyboardFixture(page);
+
+    const outcome = await page.evaluate(async () => {
+      const moduleUrl = '/fc-keyboard.js';
+      const keyboard = await import(moduleUrl);
+      const root = document.getElementById('shell-root') as HTMLElement;
+      const heading = document.getElementById('route-heading') as HTMLElement;
+      const skipLink = root.querySelector(':scope > a.fc-skip-link[href]') as HTMLElement;
+      const neutralBtn = document.getElementById('neutral-btn') as HTMLElement;
+      const input = document.getElementById('editable-input') as HTMLInputElement;
+
+      // Scenario A: pre-reconnect pointerdown on the heading clears announcedHeading and records pointerHeading.
+      heading.focus();
+      keyboard.registerShellKeyFilter(root);
+      heading.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      heading.focus();
+
+      // Reconnect re-registers without prior unregister; announcedHeading must be freshly re-initialized.
+      keyboard.registerShellKeyFilter(root);
+      const tabAfterPointerReconnect = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+      heading.dispatchEvent(tabAfterPointerReconnect);
+      const focusedSkipAfterPointerReconnect = document.activeElement === skipLink && tabAfterPointerReconnect.defaultPrevented;
+
+      // Scenario B: pre-reconnect Tab leaves tabFocusPending = true without a matching focusin.
+      neutralBtn.focus();
+      neutralBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+
+      // Reconnect re-registers without prior unregister; tabFocusPending must be reset to false so route heading focusin announces.
+      keyboard.registerShellKeyFilter(root);
+      heading.focus();
+      const tabAfterPendingTabReconnect = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+      heading.dispatchEvent(tabAfterPendingTabReconnect);
+      const focusedSkipAfterPendingTabReconnect = document.activeElement === skipLink && tabAfterPendingTabReconnect.defaultPrevented;
+
+      // Shortcut filter remains active and single-attached after reconnect:
+      // Ctrl+K prevents default; bare letter in editable input stops propagation.
+      neutralBtn.focus();
+      const ctrlK = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true });
+      neutralBtn.dispatchEvent(ctrlK);
+
+      let documentSawBareLetter = false;
+      const spy = () => { documentSawBareLetter = true; };
+      document.addEventListener('keydown', spy);
+      input.focus();
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', bubbles: true, cancelable: true }));
+      document.removeEventListener('keydown', spy);
+
+      // Guard and idempotent teardown checks.
+      keyboard.registerShellKeyFilter(null);
+      keyboard.registerShellKeyFilter(undefined);
+      keyboard.registerShellKeyFilter({});
+      keyboard.unregisterShellKeyFilter(null);
+      keyboard.unregisterShellKeyFilter(undefined);
+      keyboard.unregisterShellKeyFilter(root);
+      keyboard.unregisterShellKeyFilter(root);
+
+      return {
+        focusedSkipAfterPointerReconnect,
+        focusedSkipAfterPendingTabReconnect,
+        ctrlKPrevented: ctrlK.defaultPrevented,
+        bareLetterStopped: !documentSawBareLetter,
+      };
+    });
+
+    expect(outcome).toEqual({
+      focusedSkipAfterPointerReconnect: true,
+      focusedSkipAfterPendingTabReconnect: true,
+      ctrlKPrevented: true,
+      bareLetterStopped: true,
+    });
+  });
+});
