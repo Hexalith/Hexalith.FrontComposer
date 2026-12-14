@@ -1,4 +1,8 @@
+using System.Linq.Expressions;
+using System.Reflection;
+
 using Hexalith.FrontComposer.Contracts.Attributes;
+using Hexalith.FrontComposer.Contracts.Diagnostics;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Services.ProjectionSlots;
@@ -224,6 +228,118 @@ public sealed class ProjectionSlotServiceCollectionExtensionsTests {
         source.Descriptors.Single().ComponentType.ShouldBe(typeof(AnyPrioritySlot));
     }
 
+    [Fact]
+    public void AddSlotOverrideRejectsWriteOnlyAndNonPublicPropertiesBeforeRegisteringServices()
+    {
+        ServiceCollection services = [];
+        PropertyInfo writeOnlyProperty = new WriteOnlyDelegatingPropertyInfo(
+            typeof(RestrictedSlotProjection).GetProperty(
+                nameof(RestrictedSlotProjection.WriteOnly),
+                BindingFlags.Instance | BindingFlags.Public)!);
+        ParameterExpression parameter = Expression.Parameter(typeof(RestrictedSlotProjection), "projection");
+        Expression<Func<RestrictedSlotProjection, string>> writeOnlySelector = Expression.Lambda<Func<RestrictedSlotProjection, string>>(
+            Expression.Property(parameter, writeOnlyProperty),
+            parameter);
+
+        AssertHfc1038Rejection(Should.Throw<ProjectionSlotSelectorException>(() =>
+            services.AddSlotOverride<RestrictedSlotProjection, string, RestrictedStringSlot>(writeOnlySelector)));
+        AssertHfc1038Rejection(Should.Throw<ProjectionSlotSelectorException>(() =>
+            services.AddSlotOverride(writeOnlySelector, typeof(RestrictedStringSlot))));
+
+        AssertHfc1038Rejection(Should.Throw<ProjectionSlotSelectorException>(() =>
+            services.AddSlotOverride<RestrictedSlotProjection, string, RestrictedStringSlot>(
+                RestrictedSlotProjection.CreatePrivateGetterSelector())));
+        AssertHfc1038Rejection(Should.Throw<ProjectionSlotSelectorException>(() =>
+            services.AddSlotOverride(
+                RestrictedSlotProjection.CreatePrivateGetterSelector(),
+                typeof(RestrictedStringSlot))));
+
+        AssertHfc1038Rejection(Should.Throw<ProjectionSlotSelectorException>(() =>
+            services.AddSlotOverride<RestrictedSlotProjection, string, RestrictedStringSlot>(
+                projection => projection.InternalGetter)));
+        AssertHfc1038Rejection(Should.Throw<ProjectionSlotSelectorException>(() =>
+            services.AddSlotOverride<RestrictedSlotProjection, string>(
+                projection => projection.InternalGetter,
+                typeof(RestrictedStringSlot))));
+
+        AssertHfc1038Rejection(Should.Throw<ProjectionSlotSelectorException>(() =>
+            services.AddSlotOverride<RestrictedSlotProjection, int, RestrictedIntSlot>(
+                projection => projection.InternalPriority)));
+        AssertHfc1038Rejection(Should.Throw<ProjectionSlotSelectorException>(() =>
+            services.AddSlotOverride<RestrictedSlotProjection, int>(
+                projection => projection.InternalPriority,
+                typeof(RestrictedIntSlot))));
+
+        services.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AddSlotOverrideAcceptsInheritedGetOnlyAndInitOnlyPublicProperties()
+    {
+        ServiceCollection services = NewServices();
+        _ = services.AddSlotOverride<DerivedSlotProjection, string, DerivedStringSlot>(
+            projection => projection.InheritedTitle);
+        _ = services.AddSlotOverride<DerivedSlotProjection, string, DerivedStringSlot>(
+            projection => projection.ReadOnlySummary);
+        _ = services.AddSlotOverride<DerivedSlotProjection, int, DerivedIntSlot>(
+            projection => projection.InitOnlyPriority);
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        IProjectionSlotRegistry registry = provider.GetRequiredService<IProjectionSlotRegistry>();
+
+        registry.Resolve(typeof(DerivedSlotProjection), null, nameof(BaseSlotProjection.InheritedTitle))
+            ?.ComponentType.ShouldBe(typeof(DerivedStringSlot));
+        registry.Resolve(typeof(DerivedSlotProjection), null, nameof(DerivedSlotProjection.ReadOnlySummary))
+            ?.ComponentType.ShouldBe(typeof(DerivedStringSlot));
+        registry.Resolve(typeof(DerivedSlotProjection), null, nameof(DerivedSlotProjection.InitOnlyPriority))
+            ?.ComponentType.ShouldBe(typeof(DerivedIntSlot));
+    }
+
+    private static void AssertHfc1038Rejection(ProjectionSlotSelectorException exception)
+    {
+        const string expectedLink = "https://hexalith.github.io/FrontComposer/diagnostics/HFC1038";
+        exception.Message.ShouldStartWith(FcDiagnosticIds.HFC1038_ProjectionSlotSelectorInvalid);
+        exception.Message.ShouldContain(expectedLink);
+        exception.HelpLink.ShouldBe(expectedLink);
+    }
+
+    private sealed class WriteOnlyDelegatingPropertyInfo(PropertyInfo inner) : PropertyInfo
+    {
+        public override PropertyAttributes Attributes => inner.Attributes;
+
+        public override bool CanRead => true;
+
+        public override bool CanWrite => inner.CanWrite;
+
+        public override Type? DeclaringType => inner.DeclaringType;
+
+        public override string Name => inner.Name;
+
+        public override Type PropertyType => inner.PropertyType;
+
+        public override Type? ReflectedType => inner.ReflectedType;
+
+        public override MethodInfo[] GetAccessors(bool nonPublic) => inner.GetAccessors(nonPublic);
+
+        public override object[] GetCustomAttributes(bool inherit) => inner.GetCustomAttributes(inherit);
+
+        public override object[] GetCustomAttributes(Type attributeType, bool inherit) => inner.GetCustomAttributes(attributeType, inherit);
+
+        public override MethodInfo? GetGetMethod(bool nonPublic) => inner.GetGetMethod(nonPublic);
+
+        public override ParameterInfo[] GetIndexParameters() => inner.GetIndexParameters();
+
+        public override MethodInfo? GetSetMethod(bool nonPublic) => inner.GetSetMethod(nonPublic);
+
+        public override object? GetValue(object? obj, BindingFlags invokeAttr, Binder? binder, object?[]? index, System.Globalization.CultureInfo? culture)
+            => inner.GetValue(obj, invokeAttr, binder, index, culture);
+
+        public override bool IsDefined(Type attributeType, bool inherit) => inner.IsDefined(attributeType, inherit);
+
+        public override void SetValue(object? obj, object? value, BindingFlags invokeAttr, Binder? binder, object?[]? index, System.Globalization.CultureInfo? culture)
+            => inner.SetValue(obj, value, invokeAttr, binder, index, culture);
+    }
+
     private static ServiceCollection NewServices() {
         ServiceCollection services = [];
         _ = services.AddSingleton<Microsoft.Extensions.Logging.ILoggerFactory>(NullLoggerFactory.Instance);
@@ -233,6 +349,39 @@ public sealed class ProjectionSlotServiceCollectionExtensionsTests {
 
     public sealed record SlotProjection(int Priority);
 
+    public class BaseSlotProjection
+    {
+        public string InheritedTitle { get; init; } = "Title";
+    }
+
+    public sealed class DerivedSlotProjection : BaseSlotProjection
+    {
+        public string ReadOnlySummary => InheritedTitle;
+
+        public int InitOnlyPriority { get; init; }
+    }
+
+    public sealed class RestrictedSlotProjection
+    {
+        private string _writeOnly = string.Empty;
+
+        public string ReadOnlyMirror => _writeOnly;
+
+        public string WriteOnly
+        {
+            set => _writeOnly = value;
+        }
+
+        public string PrivateGetter { private get; set; } = "Secret";
+
+        public string InternalGetter { internal get; set; } = "Internal";
+
+        internal int InternalPriority { get; init; }
+
+        public static Expression<Func<RestrictedSlotProjection, string>> CreatePrivateGetterSelector()
+            => projection => projection.PrivateGetter;
+    }
+
     public sealed class AnyPrioritySlot : ComponentBase {
         [Parameter]
         public FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
@@ -241,5 +390,29 @@ public sealed class ProjectionSlotServiceCollectionExtensionsTests {
     public sealed class SecondPrioritySlot : ComponentBase {
         [Parameter]
         public FieldSlotContext<SlotProjection, int> Context { get; set; } = default!;
+    }
+
+    public sealed class RestrictedStringSlot : ComponentBase
+    {
+        [Parameter]
+        public FieldSlotContext<RestrictedSlotProjection, string> Context { get; set; } = default!;
+    }
+
+    public sealed class RestrictedIntSlot : ComponentBase
+    {
+        [Parameter]
+        public FieldSlotContext<RestrictedSlotProjection, int> Context { get; set; } = default!;
+    }
+
+    public sealed class DerivedStringSlot : ComponentBase
+    {
+        [Parameter]
+        public FieldSlotContext<DerivedSlotProjection, string> Context { get; set; } = default!;
+    }
+
+    public sealed class DerivedIntSlot : ComponentBase
+    {
+        [Parameter]
+        public FieldSlotContext<DerivedSlotProjection, int> Context { get; set; } = default!;
     }
 }
