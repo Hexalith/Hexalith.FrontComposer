@@ -255,6 +255,22 @@ internal static partial class FrontComposerMcpLog {
     private static string? ReadString(JsonObject? payload, string property)
         => payload?[property] is JsonValue value && value.TryGetValue(out string? text) ? text : null;
 
+    /// <summary>Reports a non-empty status overview with no usable grouping field.</summary>
+    internal static void StatusGroupingSkipped(ILogger? logger)
+    {
+        try
+        {
+            if (logger is not null)
+            {
+                LogStatusGroupingSkipped(logger);
+            }
+        }
+        catch (Exception ex) when (IsNonFatalLoggingFailure(ex))
+        {
+            // Diagnostics must not replace the title and total fallback.
+        }
+    }
+
     private static bool IsNonFatalLoggingFailure(Exception exception) {
         while (exception is not (OutOfMemoryException or StackOverflowException or AccessViolationException)) {
             if (exception is AggregateException aggregate) {
@@ -382,6 +398,10 @@ internal static partial class FrontComposerMcpLog {
     [LoggerMessage(EventId = 8320, EventName = "McpCommandRejectionObserved", Level = LogLevel.Trace,
         Message = "MCP domain rejection observed. RejectionDigest={RejectionDigest}. CorrelationIdDigest={CorrelationIdDigest}.")]
     private static partial void LogCommandRejectionObserved(ILogger logger, string rejectionDigest, string correlationIdDigest);
+
+    [LoggerMessage(EventId = 8321, EventName = "McpStatusGroupingSkipped", Level = LogLevel.Warning,
+        Message = "MCP status overview omitted grouping because no supported badge or enum field was available.")]
+    private static partial void LogStatusGroupingSkipped(ILogger logger);
 
     [LoggerMessage(EventId = 8318, EventName = "McpSchemaDecision", Level = LogLevel.Information,
         Message = "MCP schema negotiation decision {Category} {MessageKey} {DocsCode} {DecisionKind}.")]

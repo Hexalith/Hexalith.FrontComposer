@@ -38,7 +38,10 @@ public static class FrontComposerMcpServiceCollectionExtensions {
         services.TryAddScoped<FrontComposerMcpCommandInvoker>();
         services.TryAddScoped<FrontComposerMcpProjectionReader>();
         services.TryAddScoped<ISchemaBaselineProvider>(_ => new InMemorySchemaBaselineProvider());
-        services.TryAddSingleton<IFrontComposerMcpProjectionRenderer, DefaultFrontComposerMcpProjectionRenderer>();
+        services.TryAddSingleton<IFrontComposerMcpProjectionRenderer>(sp => new DefaultFrontComposerMcpProjectionRenderer
+        {
+            Logger = sp.GetService<ILogger<DefaultFrontComposerMcpProjectionRenderer>>(),
+        });
         services.TryAddSingleton<FrontComposerMcpApiKeyCredentialStore>();
         services.TryAddSingleton<FrontComposerMcpLifecycleStore>();
         services.TryAddScoped<FrontComposerMcpLifecycleTracker>();

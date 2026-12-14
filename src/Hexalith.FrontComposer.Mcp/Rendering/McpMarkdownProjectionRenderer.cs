@@ -11,6 +11,8 @@ using System.Text.RegularExpressions;
 
 using Hexalith.FrontComposer.Contracts.Mcp;
 
+using Microsoft.Extensions.Logging;
+
 namespace Hexalith.FrontComposer.Mcp.Rendering;
 
 /// <summary>Renders bounded Markdown for MCP projection resources.</summary>
@@ -27,7 +29,15 @@ public static class McpMarkdownProjectionRenderer {
     public static McpProjectionRenderResult Render(
         McpProjectionRenderRequest request,
         FrontComposerMcpOptions options,
-        CancellationToken cancellationToken = default) {
+        CancellationToken cancellationToken = default)
+        => RenderCore(request, options, null, cancellationToken);
+
+    /// <summary>Renders the same document with optional host diagnostics.</summary>
+    internal static McpProjectionRenderResult RenderCore(
+        McpProjectionRenderRequest request,
+        FrontComposerMcpOptions options,
+        ILogger? logger,
+        CancellationToken cancellationToken) {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(options);
 
@@ -51,7 +61,7 @@ public static class McpMarkdownProjectionRenderer {
                 McpProjectionRenderStrategy.Default or McpProjectionRenderStrategy.ActionQueue or McpProjectionRenderStrategy.DetailRecord
                     => RenderTableDocument(descriptor, fields, request.Items, request.TotalCount, roleText, request.IsTruncated || fieldsTruncated, request.SafeCommandSuggestions, request.SafeCommandSuggestionPairs, options, cancellationToken),
                 McpProjectionRenderStrategy.StatusOverview
-                    => RenderStatusOverviewDocument(descriptor, fields, request.Items, request.TotalCount, request.IsTruncated || fieldsTruncated, request.SafeCommandSuggestions, request.SafeCommandSuggestionPairs, options, cancellationToken),
+                    => RenderStatusOverviewDocument(descriptor, logger, request.Items, request.TotalCount, request.IsTruncated || fieldsTruncated, request.SafeCommandSuggestions, request.SafeCommandSuggestionPairs, options, cancellationToken),
                 McpProjectionRenderStrategy.Timeline
                     => RenderTimelineDocument(descriptor, fields, request.Items, request.TotalCount, request.IsTruncated || fieldsTruncated, request.SafeCommandSuggestions, request.SafeCommandSuggestionPairs, options, cancellationToken),
                 _ => throw new FrontComposerMcpException(FrontComposerMcpFailureCategory.UnsupportedRender),
@@ -136,7 +146,7 @@ public static class McpMarkdownProjectionRenderer {
 
     private static RenderedMarkdown RenderStatusOverviewDocument(
         McpResourceDescriptor descriptor,
-        IReadOnlyList<McpParameterDescriptor> fields,
+        ILogger? logger,
         IReadOnlyList<object> items,
         long totalCount,
         bool requestIsTruncated,
@@ -172,6 +182,7 @@ public static class McpMarkdownProjectionRenderer {
         McpParameterDescriptor? statusField = renderableFields.FirstOrDefault(f => f.BadgeMappings is { Count: > 0 })
             ?? renderableFields.FirstOrDefault(f => string.Equals(f.TypeName, "Enum", StringComparison.Ordinal));
         if (statusField is null) {
+            FrontComposerMcpLog.StatusGroupingSkipped(logger);
             AppendTruncationMarkerIfNeeded(sb, options, requestIsTruncated);
             return BoundDocument(sb, options, markerAlreadyEmitted: requestIsTruncated);
         }

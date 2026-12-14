@@ -74,10 +74,11 @@ public sealed class FailClosedLoggingGovernanceTests
             8318,
             8319,
             8320,
+            8321,
         ]);
 
         LoggerEvent[] failClosedEvents = [.. events.Where(static entry => entry.Path.EndsWith("/FrontComposerMcpLog.cs", StringComparison.Ordinal))];
-        failClosedEvents.Select(static entry => entry.EventId).Order().ShouldBe(Enumerable.Range(8310, 11));
+        failClosedEvents.Select(static entry => entry.EventId).Order().ShouldBe(Enumerable.Range(8310, 12));
         foreach (LoggerEvent entry in failClosedEvents.Where(static entry => entry.EventId >= 8315))
         {
             entry.EventName.ShouldNotBeNullOrWhiteSpace($"{entry.Location} must declare an explicit EventName");
