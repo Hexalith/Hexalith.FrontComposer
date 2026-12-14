@@ -1008,6 +1008,317 @@ public sealed class BadgeCountServiceTests {
         logger.Entries.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task DisposeAsyncCancelsInFlightRefreshAsynchronouslyAndTearsDownResources()
+    {
+        TimeSpan timeout = TimeSpan.FromSeconds(10);
+        CancellationToken token = Ct;
+        TaskCompletionSource callbackRegistered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource callbackEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<int> readGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim releaseCallback = new(false);
+        int readerCalls = 0;
+
+        StubReader reader = new(async (projectionType, ct) =>
+        {
+            _ = projectionType;
+            _ = Interlocked.Increment(ref readerCalls);
+            using CancellationTokenRegistration registration = ct.Register(() =>
+            {
+                callbackEntered.TrySetResult();
+                releaseCallback.Wait(token);
+                readGate.TrySetCanceled(ct);
+            });
+            callbackRegistered.TrySetResult();
+            return await readGate.Task;
+        });
+
+        StubNotifier notifier = new();
+        IProjectionFallbackRefreshScheduler scheduler = Substitute.For<IProjectionFallbackRefreshScheduler>();
+        IDisposable laneRegistration = Substitute.For<IDisposable>();
+        _ = scheduler.RegisterLane(Arg.Any<ProjectionFallbackLane>()).Returns(laneRegistration);
+
+        using ServiceProvider provider = new ServiceCollection()
+            .AddSingleton<IFrontComposerTenantContextAccessor>(new TestTenantContextAccessor())
+            .AddSingleton<IProjectionChangeNotifier>(notifier)
+            .AddSingleton(scheduler)
+            .BuildServiceProvider();
+        BadgeCountService sut = new(
+            new StubCatalog(typeof(ProjectionAlpha)),
+            reader,
+            provider,
+            EnabledLoggerSubstitute.Create<BadgeCountService>(),
+            new FakeTimeProvider());
+
+        int completedCount = 0;
+        bool errored = false;
+        using IDisposable subscription = sut.CountChanged.Subscribe(
+            onNext: static _ => { },
+            onError: _ => errored = true,
+            onCompleted: () => Interlocked.Increment(ref completedCount));
+
+        notifier.NotifyChanged("Missing.DisposeAsync.Tracked, Phantom.Assembly");
+        sut.UnresolvedTypeCount.ShouldBe(1);
+
+        Task initTask = sut.InitializeAsync(token);
+        await callbackRegistered.Task.WaitAsync(timeout, token);
+
+        ValueTask disposeTask = sut.DisposeAsync();
+        try
+        {
+            disposeTask.IsCompleted.ShouldBeFalse("DisposeAsync should invoke cancellation callbacks asynchronously via CancelAsync");
+            await callbackEntered.Task.WaitAsync(timeout, token);
+            completedCount.ShouldBe(0);
+            laneRegistration.DidNotReceive().Dispose();
+        }
+        finally
+        {
+            releaseCallback.Set();
+            await disposeTask.AsTask().WaitAsync(timeout, token);
+            await initTask.WaitAsync(timeout, token);
+        }
+
+        completedCount.ShouldBe(1);
+        errored.ShouldBeFalse();
+        laneRegistration.Received(1).Dispose();
+        sut.UnresolvedTypeCount.ShouldBe(0);
+
+        notifier.NotifyChanged(typeof(ProjectionAlpha).AssemblyQualifiedName!);
+        notifier.NotifyChanged("Missing.DisposeAsync.AfterDispose, Phantom.Assembly");
+        readerCalls.ShouldBe(1);
+        sut.UnresolvedTypeCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task DisposeAsyncAndDisposeInterleavingsAreIdempotentAndCompleteObserverOnce()
+    {
+        TimeSpan timeout = TimeSpan.FromSeconds(10);
+        CancellationToken token = Ct;
+
+        // 1. Repeated DisposeAsync followed by Dispose.
+        {
+            IProjectionFallbackRefreshScheduler scheduler = Substitute.For<IProjectionFallbackRefreshScheduler>();
+            IDisposable laneRegistration = Substitute.For<IDisposable>();
+            _ = scheduler.RegisterLane(Arg.Any<ProjectionFallbackLane>()).Returns(laneRegistration);
+            using ServiceProvider provider = new ServiceCollection()
+                .AddSingleton<IFrontComposerTenantContextAccessor>(new TestTenantContextAccessor())
+                .AddSingleton(scheduler)
+                .BuildServiceProvider();
+            BadgeCountService sut = new(
+                new StubCatalog(typeof(ProjectionAlpha)),
+                new StubReader(static (_, _) => new ValueTask<int>(1)),
+                provider,
+                EnabledLoggerSubstitute.Create<BadgeCountService>(),
+                new FakeTimeProvider());
+            int completedCount = 0;
+            using IDisposable subscription = sut.CountChanged.Subscribe(
+                onNext: static _ => { },
+                onCompleted: () => Interlocked.Increment(ref completedCount));
+
+            await sut.InitializeAsync(token);
+            await sut.DisposeAsync();
+            await sut.DisposeAsync();
+            sut.Dispose();
+
+            completedCount.ShouldBe(1);
+            laneRegistration.Received(1).Dispose();
+        }
+
+        // 2. Dispose followed by DisposeAsync.
+        {
+            IProjectionFallbackRefreshScheduler scheduler = Substitute.For<IProjectionFallbackRefreshScheduler>();
+            IDisposable laneRegistration = Substitute.For<IDisposable>();
+            _ = scheduler.RegisterLane(Arg.Any<ProjectionFallbackLane>()).Returns(laneRegistration);
+            using ServiceProvider provider = new ServiceCollection()
+                .AddSingleton<IFrontComposerTenantContextAccessor>(new TestTenantContextAccessor())
+                .AddSingleton(scheduler)
+                .BuildServiceProvider();
+            BadgeCountService sut = new(
+                new StubCatalog(typeof(ProjectionAlpha)),
+                new StubReader(static (_, _) => new ValueTask<int>(2)),
+                provider,
+                EnabledLoggerSubstitute.Create<BadgeCountService>(),
+                new FakeTimeProvider());
+            int completedCount = 0;
+            using IDisposable subscription = sut.CountChanged.Subscribe(
+                onNext: static _ => { },
+                onCompleted: () => Interlocked.Increment(ref completedCount));
+
+            await sut.InitializeAsync(token);
+            sut.Dispose();
+            await sut.DisposeAsync();
+            await sut.DisposeAsync();
+
+            completedCount.ShouldBe(1);
+            laneRegistration.Received(1).Dispose();
+        }
+
+        // 3. Concurrent DisposeAsync and Dispose calls racing together.
+        {
+            IProjectionFallbackRefreshScheduler scheduler = Substitute.For<IProjectionFallbackRefreshScheduler>();
+            IDisposable laneRegistration = Substitute.For<IDisposable>();
+            _ = scheduler.RegisterLane(Arg.Any<ProjectionFallbackLane>()).Returns(laneRegistration);
+            TaskCompletionSource<int> readGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource callbackRegistered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            StubReader reader = new(async (_, ct) =>
+            {
+                using CancellationTokenRegistration registration = ct.Register(() => readGate.TrySetCanceled(ct));
+                callbackRegistered.TrySetResult();
+                return await readGate.Task;
+            });
+            using ServiceProvider provider = new ServiceCollection()
+                .AddSingleton<IFrontComposerTenantContextAccessor>(new TestTenantContextAccessor())
+                .AddSingleton(scheduler)
+                .BuildServiceProvider();
+            BadgeCountService sut = new(
+                new StubCatalog(typeof(ProjectionAlpha)),
+                reader,
+                provider,
+                EnabledLoggerSubstitute.Create<BadgeCountService>(),
+                new FakeTimeProvider());
+            int completedCount = 0;
+            bool errored = false;
+            using IDisposable subscription = sut.CountChanged.Subscribe(
+                onNext: static _ => { },
+                onError: _ => errored = true,
+                onCompleted: () => Interlocked.Increment(ref completedCount));
+
+            Task initTask = sut.InitializeAsync(token);
+            await callbackRegistered.Task.WaitAsync(timeout, token);
+
+            using ManualResetEventSlim startGate = new(false);
+            Task[] callers = Enumerable.Range(0, 8)
+                .Select(index => Task.Run(async () =>
+                {
+                    startGate.Wait(token);
+                    if ((index & 1) == 0)
+                    {
+                        await sut.DisposeAsync();
+                    }
+                    else
+                    {
+                        sut.Dispose();
+                    }
+                }, token))
+                .ToArray();
+
+            startGate.Set();
+            await Task.WhenAll(callers).WaitAsync(timeout, token);
+            await initTask.WaitAsync(timeout, token);
+
+            completedCount.ShouldBe(1);
+            errored.ShouldBeFalse();
+            laneRegistration.Received(1).Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task DisposeAsyncCompletesTeardownWhenCancellationCallbackThrows()
+    {
+        TimeSpan timeout = TimeSpan.FromSeconds(10);
+        CancellationToken token = Ct;
+        TaskCompletionSource callbackRegistered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<int> readGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        StubReader reader = new(async (_, ct) =>
+        {
+            using CancellationTokenRegistration registration = ct.Register(() =>
+            {
+                readGate.TrySetCanceled(ct);
+                throw new InvalidOperationException("cancellation callback boom");
+            });
+            callbackRegistered.TrySetResult();
+            return await readGate.Task;
+        });
+
+        StubNotifier notifier = new();
+        IProjectionFallbackRefreshScheduler scheduler = Substitute.For<IProjectionFallbackRefreshScheduler>();
+        IDisposable laneRegistration = Substitute.For<IDisposable>();
+        _ = scheduler.RegisterLane(Arg.Any<ProjectionFallbackLane>()).Returns(laneRegistration);
+
+        using ServiceProvider provider = new ServiceCollection()
+            .AddSingleton<IFrontComposerTenantContextAccessor>(new TestTenantContextAccessor())
+            .AddSingleton<IProjectionChangeNotifier>(notifier)
+            .AddSingleton(scheduler)
+            .BuildServiceProvider();
+        BadgeCountService sut = new(
+            new StubCatalog(typeof(ProjectionAlpha)),
+            reader,
+            provider,
+            EnabledLoggerSubstitute.Create<BadgeCountService>(),
+            new FakeTimeProvider());
+
+        int completedCount = 0;
+        bool errored = false;
+        using IDisposable subscription = sut.CountChanged.Subscribe(
+            onNext: static _ => { },
+            onError: _ => errored = true,
+            onCompleted: () => Interlocked.Increment(ref completedCount));
+
+        notifier.NotifyChanged("Missing.ThrowingCallback.Tracked, Phantom.Assembly");
+        sut.UnresolvedTypeCount.ShouldBe(1);
+
+        Task initTask = sut.InitializeAsync(token);
+        await callbackRegistered.Task.WaitAsync(timeout, token);
+
+        Exception thrown = await Should.ThrowAsync<Exception>(() => sut.DisposeAsync().AsTask());
+        thrown.ToString().ShouldContain("cancellation callback boom");
+        await initTask.WaitAsync(timeout, token);
+
+        completedCount.ShouldBe(1);
+        errored.ShouldBeFalse();
+        laneRegistration.Received(1).Dispose();
+        sut.UnresolvedTypeCount.ShouldBe(0);
+
+        // Subsequent disposal remains idempotent and clean.
+        await sut.DisposeAsync();
+        sut.Dispose();
+        completedCount.ShouldBe(1);
+        laneRegistration.Received(1).Dispose();
+    }
+
+    [Fact]
+    public async Task DisposeAsyncDuringCountNotificationCompletesAfterEveryObserverReceivesCount()
+    {
+        using ServiceProvider provider = EmptyProvider();
+        BadgeCountService sut = new(
+            new StubCatalog(typeof(ProjectionAlpha)),
+            new StubReader(static (_, _) => new ValueTask<int>(1)),
+            provider,
+            EnabledLoggerSubstitute.Create<BadgeCountService>(),
+            new FakeTimeProvider());
+        TimeSpan timeout = TimeSpan.FromSeconds(10);
+        CancellationToken token = Ct;
+        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        ConcurrentQueue<string> notifications = new();
+        using IDisposable first = sut.CountChanged.Subscribe(_ =>
+        {
+            entered.TrySetResult();
+            release.Wait(token);
+        });
+        using IDisposable second = sut.CountChanged.Subscribe(
+            onNext: _ => notifications.Enqueue("count"),
+            onCompleted: () => notifications.Enqueue("completed"));
+
+        Task initialize = Task.Run(() => sut.InitializeAsync(token), token);
+        Task? dispose = null;
+        try
+        {
+            await entered.Task.WaitAsync(timeout, token);
+            dispose = sut.DisposeAsync().AsTask();
+            await dispose.WaitAsync(timeout, token);
+            notifications.ShouldBeEmpty();
+        }
+        finally
+        {
+            release.Set();
+            await Task.WhenAll(initialize, dispose ?? Task.CompletedTask).WaitAsync(timeout, token);
+        }
+
+        notifications.ShouldBe(["count", "completed"]);
+    }
+
     private static int CountLoggedAtLevel(ILogger logger, LogLevel level, string fragment) {
         int count = 0;
         foreach (NSubstitute.Core.ICall call in logger.ReceivedCalls()) {

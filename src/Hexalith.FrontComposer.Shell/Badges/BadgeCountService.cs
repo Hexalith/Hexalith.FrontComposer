@@ -72,6 +72,7 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
     private readonly Subject<BadgeCountChangedArgs> _subject = new();
     private readonly HashSet<string> _unresolvedTypes = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _lifetimeCts = new();
+    private readonly CancellationToken _lifetimeToken;
     private readonly Lock _unresolvedSync = new();
     private readonly Lock _catalogLookupSync = new();
     private readonly ConcurrentDictionary<Type, IDisposable> _reconciliationRegistrations = new();
@@ -117,6 +118,7 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
         _reader = reader;
         _logger = logger;
         _timeProvider = timeProvider;
+        _lifetimeToken = _lifetimeCts.Token;
         _notifier = serviceProvider.GetService<IProjectionChangeNotifier>();
         _reconciliationScheduler = serviceProvider.GetService<IProjectionFallbackRefreshScheduler>();
         _userContextAccessor = serviceProvider.GetService<IUserContextAccessor>();
@@ -287,7 +289,7 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
             _timeProvider);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken,
-            _lifetimeCts.Token,
+            _lifetimeToken,
             timeoutCts.Token);
 
         IReadOnlyList<Type> types;
@@ -322,56 +324,99 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
     }
 
     /// <inheritdoc />
-    public ValueTask DisposeAsync() {
-        Dispose();
-        return ValueTask.CompletedTask;
-    }
-
-    /// <inheritdoc />
-    public void Dispose() {
-        if (Interlocked.Exchange(ref _disposedFlag, 1) != 0) {
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposedFlag, 1) != 0)
+        {
             return;
         }
 
         _notifier?.ProjectionChanged -= OnProjectionChanged;
 
-        try {
-            _lifetimeCts.Cancel();
+        try
+        {
+            await _lifetimeCts.CancelAsync().ConfigureAwait(false);
         }
-        catch (ObjectDisposedException) {
+        catch (ObjectDisposedException)
+        {
             // Already disposed by a racing thread — ignore.
         }
+        finally
+        {
+            DisposeResources();
+        }
+    }
 
-        _lifetimeCts.Dispose();
-        foreach (IDisposable registration in _reconciliationRegistrations.Values) {
-            registration.Dispose();
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposedFlag, 1) != 0)
+        {
+            return;
         }
 
-        _reconciliationRegistrations.Clear();
+        _notifier?.ProjectionChanged -= OnProjectionChanged;
 
-        lock (_unresolvedSync)
+        try
         {
-            _unresolvedTypes.Clear();
-            _unresolvedTypes.TrimExcess();
+            _lifetimeCts.Cancel();
         }
-
-        lock (_catalogLookupSync)
+        catch (ObjectDisposedException)
         {
-            Volatile.Write(ref _catalogLookup, null);
+            // Already disposed by a racing thread — ignore.
         }
-
-        lock (_notificationGate)
+        finally
         {
-            if (_notificationDepth != 0)
+            DisposeResources();
+        }
+    }
+
+    private void DisposeResources()
+    {
+        try
+        {
+            _lifetimeCts.Dispose();
+            foreach (IDisposable registration in _reconciliationRegistrations.Values)
             {
-                // A subscriber can call Dispose inside OnNext. Let the last admitted
-                // notification finish without making teardown wait for a callback.
-                _completionPending = true;
-                return;
+                registration.Dispose();
             }
         }
+        finally
+        {
+            _reconciliationRegistrations.Clear();
 
-        CompleteNotifications();
+            lock (_unresolvedSync)
+            {
+                _unresolvedTypes.Clear();
+                _unresolvedTypes.TrimExcess();
+            }
+
+            lock (_catalogLookupSync)
+            {
+                Volatile.Write(ref _catalogLookup, null);
+            }
+
+            bool shouldComplete;
+            lock (_notificationGate)
+            {
+                if (_notificationDepth != 0)
+                {
+                    // A subscriber can call Dispose inside OnNext. Let the last admitted
+                    // notification finish without making teardown wait for a callback.
+                    _completionPending = true;
+                    shouldComplete = false;
+                }
+                else
+                {
+                    shouldComplete = true;
+                }
+            }
+
+            if (shouldComplete)
+            {
+                CompleteNotifications();
+            }
+        }
     }
 
     private void CompleteNotifications()
@@ -573,7 +618,7 @@ public sealed class BadgeCountService : IBadgeCountService, IDisposable, IAsyncD
                 return;
             }
             long scopeGeneration = Volatile.Read(ref _scopeGeneration);
-            int count = await _reader.GetCountAsync(resolved, _lifetimeCts.Token).ConfigureAwait(false);
+            int count = await _reader.GetCountAsync(resolved, _lifetimeToken).ConfigureAwait(false);
             if (IsDisposed || !IsCurrent(scope)) {
                 return;
             }
