@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Hexalith.FrontComposer.Contracts.Communication;
@@ -24,15 +25,24 @@ namespace Hexalith.FrontComposer.Contracts.Communication;
 /// </param>
 /// <param name="Metadata">Opaque, bounded metadata key/value pairs carried alongside the change.</param>
 public sealed record ProjectionChangedDetail(
-    [property: JsonPropertyName("projectionType")]
+    [property: JsonPropertyName("projectionType"), JsonRequired]
     string ProjectionType,
-    [property: JsonPropertyName("tenantId")]
+    [property: JsonPropertyName("tenantId"), JsonRequired]
     string TenantId,
     [property: JsonPropertyName("groupScope")]
     string? GroupScope,
-    IReadOnlyDictionary<string, string> Metadata) {
+    IReadOnlyDictionary<string, string> Metadata) : IJsonOnDeserialized
+{
     /// <summary>Opaque, bounded metadata key/value pairs; never null. Empty when absent.</summary>
     [JsonPropertyName("metadata")]
     public IReadOnlyDictionary<string, string> Metadata { get; init; }
         = Metadata ?? new Dictionary<string, string>(System.StringComparer.Ordinal);
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        if (ProjectionType is null || TenantId is null)
+        {
+            throw new JsonException("The 'projectionType' and 'tenantId' properties must be non-null strings.");
+        }
+    }
 }

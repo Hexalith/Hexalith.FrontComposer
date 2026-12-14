@@ -1,9 +1,17 @@
+using System.IO.Pipelines;
+using System.Net;
+using System.Text;
+
+using Hexalith.FrontComposer.Contracts.Communication;
 using Hexalith.FrontComposer.Shell.Infrastructure.EventStore;
 
+using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Http.Connections.Client;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+
+using NSubstitute;
 
 using Shouldly;
 
@@ -75,6 +83,53 @@ public sealed class SignalRProjectionHubConnectionFactoryTests
         ProjectionHubWireContract.JoinGroupScoped.ShouldBe("JoinGroupScoped");
         ProjectionHubWireContract.LeaveGroup.ShouldBe("LeaveGroup");
         ProjectionHubWireContract.LeaveGroupScoped.ShouldBe("LeaveGroupScoped");
+    }
+
+    [Theory]
+    [InlineData("""["counter","tenant-a","conversation-1",{"etag":"v1"}]""", "conversation-1", "v1")]
+    [InlineData("""["counter","tenant-a",null,null]""", null, null)]
+    public async Task OnProjectionChangedDetail_PositionalInvocation_MapsProjectionDetailAsync(
+        string arguments,
+        string? expectedScope,
+        string? expectedETag)
+    {
+        using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        CancellationToken cancellationToken = timeout.Token;
+        Pipe incoming = new();
+        Pipe outgoing = new();
+        IDuplexPipe transport = Substitute.For<IDuplexPipe>();
+        transport.Input.Returns(incoming.Reader);
+        transport.Output.Returns(outgoing.Writer);
+        DefaultConnectionContext context = new() { Transport = transport };
+        IConnectionFactory transportFactory = Substitute.For<IConnectionFactory>();
+        _ = SubstituteExtensions.Returns(
+            transportFactory.ConnectAsync(Arg.Any<EndPoint>(), Arg.Any<CancellationToken>()),
+            context);
+        SignalRProjectionHubConnectionFactory sut = new(
+            logger: null,
+            (builder, _) => builder.Services.AddSingleton(transportFactory));
+        await using IProjectionHubConnection connection = sut.Create(
+            new Uri("https://eventstore.test/hubs/projection-changes"),
+            accessTokenProvider: null);
+        TaskCompletionSource<ProjectionChangedDetail> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable registration = connection.OnProjectionChangedDetail(detail =>
+        {
+            _ = received.TrySetResult(detail);
+            return Task.CompletedTask;
+        });
+
+        _ = await incoming.Writer.WriteAsync("{}\u001e"u8.ToArray(), cancellationToken);
+        await connection.StartAsync(cancellationToken);
+        string invocation = $$"""{"type":1,"target":"ProjectionChangedDetail","arguments":{{arguments}}}""";
+        _ = await incoming.Writer.WriteAsync(Encoding.UTF8.GetBytes(invocation + '\u001e'), cancellationToken);
+
+        ProjectionChangedDetail detail = await received.Task.WaitAsync(cancellationToken);
+        detail.ProjectionType.ShouldBe("counter");
+        detail.TenantId.ShouldBe("tenant-a");
+        detail.GroupScope.ShouldBe(expectedScope);
+        detail.Metadata.Count.ShouldBe(expectedETag is null ? 0 : 1);
+        detail.Metadata.GetValueOrDefault("etag").ShouldBe(expectedETag);
     }
 
     [Fact]

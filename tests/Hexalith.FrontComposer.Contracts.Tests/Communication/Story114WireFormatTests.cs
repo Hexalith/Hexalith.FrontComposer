@@ -50,6 +50,16 @@ public sealed class Story114WireFormatTests {
         explicitNull.Metadata.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("""{"tenantId":"tenant-a"}""")]
+    [InlineData("""{"projectionType":null,"tenantId":"tenant-a"}""")]
+    [InlineData("""{"projectionType":"counter"}""")]
+    [InlineData("""{"projectionType":"counter","tenantId":null}""")]
+    public void ProjectionChangedDetail_RequiredJsonMembersMissingOrNull_ThrowsJsonException(string json)
+    {
+        _ = Should.Throw<JsonException>(() => JsonSerializer.Deserialize<ProjectionChangedDetail>(json));
+    }
+
     [Fact]
     public void CommandResult_JsonShape_UsesPinnedMembersAndStatusConstants() {
         CommandResult result = new(
@@ -68,10 +78,11 @@ public sealed class Story114WireFormatTests {
         roundTrip.ShouldBe(result);
     }
 
-    [Fact]
-    public void CommandResult_JsonShape_AllowsMissingOptionalMembers() {
-        const string json = """{"messageId":"01HX0000000000000000000001","status":"Rejected","unexpected":"ignored"}""";
-
+    [Theory]
+    [InlineData("""{"messageId":"01HX0000000000000000000001","status":"Rejected","unexpected":"ignored"}""")]
+    [InlineData("""{"messageId":"01HX0000000000000000000001","status":"Rejected","correlationId":null,"location":null,"retryAfter":null}""")]
+    public void CommandResult_OptionalJsonMembersMissingOrNull_PreservesDefaults(string json)
+    {
         CommandResult result = JsonSerializer.Deserialize<CommandResult>(json, JsonOptions)!;
 
         result.MessageId.ShouldBe("01HX0000000000000000000001");
@@ -79,6 +90,16 @@ public sealed class Story114WireFormatTests {
         result.CorrelationId.ShouldBeNull();
         result.Location.ShouldBeNull();
         result.RetryAfter.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("""{"status":"Accepted"}""")]
+    [InlineData("""{"messageId":null,"status":"Accepted"}""")]
+    [InlineData("""{"messageId":"01HX0000000000000000000001"}""")]
+    [InlineData("""{"messageId":"01HX0000000000000000000001","status":null}""")]
+    public void CommandResult_RequiredJsonMembersMissingOrNull_ThrowsJsonException(string json)
+    {
+        _ = Should.Throw<JsonException>(() => JsonSerializer.Deserialize<CommandResult>(json));
     }
 
     [Fact]

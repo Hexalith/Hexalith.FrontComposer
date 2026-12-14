@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Hexalith.FrontComposer.Contracts.Communication;
@@ -11,13 +12,22 @@ namespace Hexalith.FrontComposer.Contracts.Communication;
 /// <param name="Location">Optional status-resource location returned by EventStore.</param>
 /// <param name="RetryAfter">Optional server retry hint returned by EventStore.</param>
 public record CommandResult(
-    [property: JsonPropertyName("messageId")]
+    [property: JsonPropertyName("messageId"), JsonRequired]
     string MessageId,
-    [property: JsonPropertyName("status")]
+    [property: JsonPropertyName("status"), JsonRequired]
     string Status,
     [property: JsonPropertyName("correlationId")]
     string? CorrelationId = null,
     [property: JsonPropertyName("location")]
     Uri? Location = null,
     [property: JsonPropertyName("retryAfter")]
-    TimeSpan? RetryAfter = null);
+    TimeSpan? RetryAfter = null) : IJsonOnDeserialized
+{
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        if (MessageId is null || Status is null)
+        {
+            throw new JsonException("The 'messageId' and 'status' properties must be non-null strings.");
+        }
+    }
+}
