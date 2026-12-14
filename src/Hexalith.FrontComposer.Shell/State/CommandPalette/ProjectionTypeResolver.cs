@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
@@ -8,34 +7,45 @@ namespace Hexalith.FrontComposer.Shell.State.CommandPalette;
 /// Resolves projection type names emitted by the registry into runtime <see cref="Type"/>
 /// instances for the optional badge-count contract.
 /// </summary>
-internal static class ProjectionTypeResolver {
-    private static readonly ConcurrentDictionary<string, Type?> _cache = new(StringComparer.Ordinal);
+internal static class ProjectionTypeResolver
+{
+    /// <summary>
+    /// Maximum number of distinct unresolved type names cached for the current assembly-load
+    /// generation before oldest entries are evicted.
+    /// </summary>
+    internal const int MaxNegativeCacheEntries = 512;
+
+    private static readonly ProjectionTypeLookupCache _cache = new(ResolveCore, MaxNegativeCacheEntries);
+
+    static ProjectionTypeResolver()
+    {
+        // Invalidate cached misses whenever a new assembly enters the AppDomain so plug-in,
+        // lazy-loaded, or hot-reloaded adopter assemblies become visible without a restart.
+        AppDomain.CurrentDomain.AssemblyLoad += static (_, _) => _cache.NotifyAssemblyLoaded();
+    }
+
+    /// <summary>
+    /// Gets the current assembly-load generation observed by the resolver.
+    /// </summary>
+    internal static long AssemblyLoadGeneration => _cache.AssemblyLoadGeneration;
+
+    /// <summary>
+    /// Gets the number of active negative-lookup entries cached for the current assembly-load
+    /// generation.
+    /// </summary>
+    internal static int NegativeCacheCount => _cache.NegativeCacheCount;
+
+    /// <summary>
+    /// Advances the assembly-load generation, invalidating cached negative lookups.
+    /// </summary>
+    internal static void NotifyAssemblyLoaded() => _cache.NotifyAssemblyLoaded();
 
     /// <summary>
     /// Resolves a projection type name by scanning the already-loaded application assemblies.
     /// </summary>
     /// <param name="typeName">The fully qualified projection type name.</param>
     /// <returns>The resolved runtime type when available; otherwise <see langword="null"/>.</returns>
-    public static Type? Resolve(string? typeName) {
-        if (string.IsNullOrWhiteSpace(typeName)) {
-            return null;
-        }
-
-        // Cache only positive resolutions. Negative results must remain re-tryable so
-        // plug-in / lazy-loaded / hot-reloaded adopter assemblies loaded after the first
-        // palette open become visible on the next lookup without a process restart.
-        if (_cache.TryGetValue(typeName, out Type? cached) && cached is not null) {
-            return cached;
-        }
-
-        Type? resolved = ResolveCore(typeName);
-        if (resolved is not null) {
-            // Pass-5 P9 — atomic add preserves the first writer's result under concurrent resolves.
-            _ = _cache.TryAdd(typeName, resolved);
-        }
-
-        return resolved;
-    }
+    public static Type? Resolve(string? typeName) => _cache.Resolve(typeName);
 
     [UnconditionalSuppressMessage(
         "Trimming",
