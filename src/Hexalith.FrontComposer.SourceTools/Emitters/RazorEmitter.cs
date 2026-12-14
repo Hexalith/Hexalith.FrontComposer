@@ -455,6 +455,13 @@ public static class RazorEmitter {
                 slotSelected = slotVariable;
             }
 
+            string relativeNowArgument = string.Empty;
+            if (col.DisplayFormat == FieldDisplayFormat.RelativeTime) {
+                string slotNow = "__slotNow" + i.ToString(CultureInfo.InvariantCulture);
+                _ = sb.AppendLine("                DateTimeOffset? " + slotNow + " = " + slotSelected + " ? TimeProvider.GetUtcNow() : null;");
+                relativeNowArgument = ", relativeNow: " + slotNow;
+            }
+
             _ = sb.AppendLine("                return " + slotSelected);
             _ = sb.AppendLine("                    ? RenderSlotField(row,");
             _ = sb.AppendLine("                        fieldName: " + fieldNameLiteral + ",");
@@ -464,7 +471,7 @@ public static class RazorEmitter {
             _ = sb.AppendLine("                        isFieldReadOnly: false,");
             _ = sb.AppendLine("                        description: " + SlotStringLiteral(col.Description) + ",");
             _ = sb.AppendLine("                        value: row." + col.PropertyName + ",");
-            _ = sb.AppendLine("                        renderDefault: __ctx => RenderTemplateDefaultField(__ctx.Parent, " + fieldNameLiteral + "))");
+            _ = sb.AppendLine("                        renderDefault: __ctx => RenderTemplateDefaultField(__ctx.Parent, " + fieldNameLiteral + relativeNowArgument + ")" + relativeNowArgument + ")");
             _ = sb.AppendLine("                    : RenderTemplateDefaultField(row, " + fieldNameLiteral + ");");
         }
 
@@ -508,7 +515,8 @@ public static class RazorEmitter {
             ? "    private "
             : "    private static ";
         _ = sb.AppendLine(defaultFieldModifier + "global::Microsoft.AspNetCore.Components.RenderFragment RenderTemplateDefaultField(" + model.TypeReference
-            + " row, string columnPropertyName" + (stockGridOwnsUnsupportedMarkers ? ", bool includeUnsupportedAnnotation = true" : string.Empty) + ")");
+            + " row, string columnPropertyName" + (stockGridOwnsUnsupportedMarkers ? ", bool includeUnsupportedAnnotation = true" : string.Empty)
+            + (HasRelativeTimeColumns(model) ? ", DateTimeOffset? relativeNow = null" : string.Empty) + ")");
         _ = sb.AppendLine("    {");
         _ = sb.Append(defaultFieldBody);
         _ = sb.AppendLine("    }");
@@ -806,7 +814,8 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        bool isFieldReadOnly,");
         _ = sb.AppendLine("        string? description,");
         _ = sb.AppendLine("        TField? value,");
-        _ = sb.AppendLine("        global::Microsoft.AspNetCore.Components.RenderFragment<global::Hexalith.FrontComposer.Contracts.Rendering.FieldSlotContext<" + model.TypeReference + ", TField>> renderDefault)");
+        _ = sb.AppendLine("        global::Microsoft.AspNetCore.Components.RenderFragment<global::Hexalith.FrontComposer.Contracts.Rendering.FieldSlotContext<" + model.TypeReference + ", TField>> renderDefault"
+            + (HasRelativeTimeColumns(model) ? ", DateTimeOffset? relativeNow = null" : string.Empty) + ")");
         _ = sb.AppendLine("    {");
         // GD-DN3 (review of Story 6-3 Group D, 2026-05-01, resolved option 3) — Synthesize a
         // sentinel RenderContext when the cascading parameter is absent. The framework does not
@@ -835,7 +844,7 @@ public static class RazorEmitter {
         _ = sb.AppendLine("                Format: format,");
         _ = sb.AppendLine("                Order: order,");
         _ = sb.AppendLine("                IsReadOnly: isFieldReadOnly,");
-        _ = sb.AppendLine("                Hints: null,");
+        EmitSlotHints(sb, model);
         _ = sb.AppendLine("                Description: description);");
         bool emitsRowIdentityCascade = RoleBodyHelpers.IsGridRenderingStrategy(model.Strategy)
             && RoleBodyHelpers.ResolveItemKeyAccessorExpression(model) != "(object)x";
@@ -869,6 +878,124 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        };");
         _ = sb.AppendLine("    }");
         _ = sb.AppendLine();
+        EmitStatusSlotResolvers(sb, model);
+        if (HasBadgeMappings(model)) {
+            _ = sb.AppendLine("    private static global::Hexalith.FrontComposer.Contracts.Rendering.RenderHints StatusRenderHints(global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot? badgeSlot, bool isSortable, bool isFilterable)");
+            _ = sb.AppendLine("        => new(BadgeSlot: badgeSlot, Icon: global::Hexalith.FrontComposer.Shell.Components.Badges.FcStatusIcon.GetIconName(badgeSlot), IsSortable: isSortable, IsFilterable: isFilterable);");
+            _ = sb.AppendLine();
+        }
+        if (model.Columns.Any(UsesCurrencyFormat)) {
+            EmitCurrencyCodeResolver(sb);
+        }
+    }
+
+    private static void EmitSlotHints(StringBuilder sb, RazorModel model) {
+        bool isGrid = RoleBodyHelpers.IsGridRenderingStrategy(model.Strategy);
+        ColumnModel? sortColumn = model.Strategy == ProjectionRenderStrategy.ActionQueue
+            ? RoleBodyHelpers.ResolveActionQueueSortColumn(model)
+            : null;
+        ColumnModel? groupedStatusColumn = model.Strategy == ProjectionRenderStrategy.StatusOverview
+            ? RoleBodyHelpers.ResolveStatusEnumColumn(model)
+            : null;
+        List<string> cases = [];
+        foreach (ColumnModel col in model.Columns) {
+            bool hasBadge = col.BadgeMappings.Count > 0;
+            bool usesCurrency = UsesCurrencyFormat(col);
+            bool usesDateFormat = col.TypeCategory == TypeCategory.DateTime;
+            // Report the generated view's affordances consistently in its grid, detail and template fields.
+            bool isSortable = col == sortColumn && col.TypeCategory != TypeCategory.Unsupported;
+            bool isFilterable = groupedStatusColumn is not null ? col == groupedStatusColumn : isGrid && col.SupportsFilter && hasBadge;
+            if (!hasBadge && !usesCurrency && !usesDateFormat && !isSortable && !isFilterable) {
+                continue;
+            }
+
+            List<string> hints = [];
+            if (usesCurrency) {
+                hints.Add("CurrencyCode: ResolveCurrencyCode(CultureInfo.CurrentCulture)");
+            }
+
+            if (usesDateFormat) {
+                string dateFormat = col.DisplayFormat == FieldDisplayFormat.RelativeTime
+                    ? "RelativeTimeDateFormat(value, relativeNow ?? TimeProvider.GetUtcNow(), " + (col.RelativeTimeWindowDays ?? 7).ToString(CultureInfo.InvariantCulture) + ")"
+                    : "format ?? \"d\"";
+                hints.Add("DateFormat: " + dateFormat);
+            }
+
+            string sortable = isSortable ? "true" : "false";
+            string filterable = isFilterable ? "true" : "false";
+            string expression;
+            if (hasBadge) {
+                expression = "StatusRenderHints(StatusSlotFor" + col.PropertyName + "(value?.ToString()), isSortable: " + sortable + ", isFilterable: " + filterable + ")";
+            }
+            else {
+                hints.Add("IsSortable: " + sortable);
+                hints.Add("IsFilterable: " + filterable);
+                expression = "new(" + string.Join(", ", hints) + ")";
+            }
+
+            cases.Add(SlotStringLiteral(col.PropertyName) + " => " + expression + ",");
+        }
+
+        const string noHints = "new global::Hexalith.FrontComposer.Contracts.Rendering.RenderHints(IsSortable: false, IsFilterable: false)";
+        if (cases.Count == 0) {
+            _ = sb.AppendLine("                Hints: " + noHints + ",");
+            return;
+        }
+
+        _ = sb.AppendLine("                Hints: fieldName switch");
+        _ = sb.AppendLine("                {");
+        foreach (string hintCase in cases) {
+            _ = sb.AppendLine("                    " + hintCase);
+        }
+
+        _ = sb.AppendLine("                    _ => " + noHints + ",");
+        _ = sb.AppendLine("                },");
+    }
+
+    private static bool UsesCurrencyFormat(ColumnModel col)
+        => col.TypeCategory == TypeCategory.Numeric && col.DisplayFormat == FieldDisplayFormat.Currency;
+
+    private static void EmitCurrencyCodeResolver(StringBuilder sb) {
+        _ = sb.AppendLine("    private static string? ResolveCurrencyCode(CultureInfo culture)");
+        _ = sb.AppendLine("    {");
+        _ = sb.AppendLine("        if (culture.IsNeutralCulture || culture.Name.Length == 0)");
+        _ = sb.AppendLine("        {");
+        _ = sb.AppendLine("            return null;");
+        _ = sb.AppendLine("        }");
+        _ = sb.AppendLine();
+        _ = sb.AppendLine("        try");
+        _ = sb.AppendLine("        {");
+        _ = sb.AppendLine("            var region = new global::System.Globalization.RegionInfo(culture.Name);");
+        // XXX denotes no currency. A culture with an overridden currency symbol cannot identify an ISO currency.
+        _ = sb.AppendLine("            return region.ISOCurrencySymbol != \"XXX\" && region.CurrencySymbol == culture.NumberFormat.CurrencySymbol");
+        _ = sb.AppendLine("                ? region.ISOCurrencySymbol");
+        _ = sb.AppendLine("                : null;");
+        _ = sb.AppendLine("        }");
+        _ = sb.AppendLine("        catch (global::System.ArgumentException)");
+        _ = sb.AppendLine("        {");
+        _ = sb.AppendLine("            return null;");
+        _ = sb.AppendLine("        }");
+        _ = sb.AppendLine("    }");
+        _ = sb.AppendLine();
+    }
+
+    private static void EmitStatusSlotResolvers(StringBuilder sb, RazorModel model) {
+        foreach (ColumnModel col in model.Columns) {
+            if (col.BadgeMappings.Count == 0) {
+                continue;
+            }
+
+            _ = sb.AppendLine("    private static global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot? StatusSlotFor" + col.PropertyName + "(string? value)");
+            _ = sb.AppendLine("        => value switch");
+            _ = sb.AppendLine("        {");
+            foreach (BadgeMappingEntry mapping in col.BadgeMappings) {
+                _ = sb.AppendLine("            \"" + RoleBodyHelpers.EscapeString(mapping.EnumMemberName) + "\" => global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot." + mapping.Slot + ",");
+            }
+
+            _ = sb.AppendLine("            _ => null,");
+            _ = sb.AppendLine("        };");
+            _ = sb.AppendLine();
+        }
     }
 
     private static string SlotStringLiteral(string? value)
@@ -1030,10 +1157,10 @@ public static class RazorEmitter {
             if (col.DisplayFormat == FieldDisplayFormat.RelativeTime) {
                 int windowDays = col.RelativeTimeWindowDays ?? 7;
                 if (col.IsNullable) {
-                    _ = sb.AppendLine(indent + builderName + ".AddContent(" + seqVariable + "++, " + propertyAccess + ".HasValue ? FormatRelativeTime(" + propertyAccess + ".Value, TimeProvider.GetUtcNow(), " + windowDays.ToString(CultureInfo.InvariantCulture) + ") : \"\\u2014\");");
+                    _ = sb.AppendLine(indent + builderName + ".AddContent(" + seqVariable + "++, " + propertyAccess + ".HasValue ? FormatRelativeTime(" + propertyAccess + ".Value, relativeNow ?? TimeProvider.GetUtcNow(), " + windowDays.ToString(CultureInfo.InvariantCulture) + ") : \"\\u2014\");");
                 }
                 else {
-                    _ = sb.AppendLine(indent + builderName + ".AddContent(" + seqVariable + "++, FormatRelativeTime(" + propertyAccess + ", TimeProvider.GetUtcNow(), " + windowDays.ToString(CultureInfo.InvariantCulture) + "));");
+                    _ = sb.AppendLine(indent + builderName + ".AddContent(" + seqVariable + "++, FormatRelativeTime(" + propertyAccess + ", relativeNow ?? TimeProvider.GetUtcNow(), " + windowDays.ToString(CultureInfo.InvariantCulture) + "));");
                 }
 
                 return;
@@ -1788,22 +1915,6 @@ public static class RazorEmitter {
             _ = sb.AppendLine("        return false;");
             _ = sb.AppendLine("    }");
             _ = sb.AppendLine();
-            foreach (ColumnModel col in model.Columns) {
-                if (col.BadgeMappings.Count == 0) {
-                    continue;
-                }
-
-                _ = sb.AppendLine("    private static global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot? StatusSlotFor" + col.PropertyName + "(string? value)");
-                _ = sb.AppendLine("        => value switch");
-                _ = sb.AppendLine("        {");
-                foreach (BadgeMappingEntry mapping in col.BadgeMappings) {
-                    _ = sb.AppendLine("            \"" + RoleBodyHelpers.EscapeString(mapping.EnumMemberName) + "\" => global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot." + mapping.Slot + ",");
-                }
-
-                _ = sb.AppendLine("            _ => null,");
-                _ = sb.AppendLine("        };");
-                _ = sb.AppendLine();
-            }
         }
         string projectionTypeExpression;
         if (model.IsNestedProjection) {
@@ -2101,11 +2212,17 @@ public static class RazorEmitter {
             // DateTimeOffset, which carries an explicit offset.
             _ = sb.AppendLine("    private static string FormatRelativeTime(DateTime value, DateTimeOffset now, int relativeWindowDays)");
             _ = sb.AppendLine("    {");
+            _ = sb.AppendLine("        return TryNormalizeRelativeTimestamp(value, out var timestamp)");
+            _ = sb.AppendLine("            ? FormatRelativeTime(timestamp, now, relativeWindowDays)");
+            _ = sb.AppendLine("            : value.ToString(\"d\", CultureInfo.CurrentCulture);");
+            _ = sb.AppendLine("    }");
+            _ = sb.AppendLine();
+            _ = sb.AppendLine("    private static bool TryNormalizeRelativeTimestamp(DateTime value, out DateTimeOffset timestamp)");
+            _ = sb.AppendLine("    {");
             // Story 6-1 review F2 — Local-kind DateTime extremes (DateTime.MinValue in positive-
             // offset locales, MaxValue in negative-offset locales) overflow the DateTimeOffset
             // range; guard with try/catch and fall back to absolute "d" format so the column
             // keeps rendering (D5 fail-soft).
-            _ = sb.AppendLine("        DateTimeOffset timestamp;");
             _ = sb.AppendLine("        try");
             _ = sb.AppendLine("        {");
             _ = sb.AppendLine("            timestamp = value.Kind switch");
@@ -2114,38 +2231,18 @@ public static class RazorEmitter {
             _ = sb.AppendLine("                DateTimeKind.Local => new DateTimeOffset(value).ToUniversalTime(),");
             _ = sb.AppendLine("                _ => new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc), TimeSpan.Zero),");
             _ = sb.AppendLine("            };");
+            _ = sb.AppendLine("            return true;");
             _ = sb.AppendLine("        }");
             _ = sb.AppendLine("        catch (ArgumentOutOfRangeException)");
             _ = sb.AppendLine("        {");
-            _ = sb.AppendLine("            return value.ToString(\"d\", CultureInfo.CurrentCulture);");
+            _ = sb.AppendLine("            timestamp = default;");
+            _ = sb.AppendLine("            return false;");
             _ = sb.AppendLine("        }");
-            _ = sb.AppendLine("        return FormatRelativeTime(timestamp, now, relativeWindowDays);");
             _ = sb.AppendLine("    }");
             _ = sb.AppendLine();
             _ = sb.AppendLine("    private static string FormatRelativeTime(DateTimeOffset value, DateTimeOffset now, int relativeWindowDays)");
             _ = sb.AppendLine("    {");
-            _ = sb.AppendLine("        DateTimeOffset timestamp = value.ToUniversalTime();");
-            _ = sb.AppendLine("        DateTimeOffset utcNow = now.ToUniversalTime();");
-            // Story 6-1 review F2 — `utcNow - timestamp` overflows TimeSpan when the operands
-            // are at opposite extremes (DateTimeOffset.MinValue vs MaxValue spans ~700K days,
-            // TimeSpan caps at ~10675 days). Fall back to absolute date when arithmetic overflows.
-            _ = sb.AppendLine("        TimeSpan delta;");
-            _ = sb.AppendLine("        long distanceTicks;");
-            _ = sb.AppendLine("        try");
-            _ = sb.AppendLine("        {");
-            _ = sb.AppendLine("            delta = utcNow - timestamp;");
-            _ = sb.AppendLine("            distanceTicks = delta.Duration().Ticks;");
-            _ = sb.AppendLine("        }");
-            _ = sb.AppendLine("        catch (OverflowException)");
-            _ = sb.AppendLine("        {");
-            _ = sb.AppendLine("            return value.ToString(\"d\", CultureInfo.CurrentCulture);");
-            _ = sb.AppendLine("        }");
-            _ = sb.AppendLine("        bool future = delta.Ticks < 0;");
-            // DW-956 — use exact integer-tick comparisons and division to eliminate floating-point
-            // boundary flicker at 1m/1h/1d and guard relativeWindowDays against tick multiplication overflow.
-            _ = sb.AppendLine("        if (relativeWindowDays < 0");
-            _ = sb.AppendLine("            || (relativeWindowDays <= long.MaxValue / TimeSpan.TicksPerDay");
-            _ = sb.AppendLine("                && distanceTicks > (long)relativeWindowDays * TimeSpan.TicksPerDay))");
+            _ = sb.AppendLine("        if (!TryGetRelativeTimeDistance(value, now, relativeWindowDays, out long distanceTicks, out bool future))");
             _ = sb.AppendLine("        {");
             _ = sb.AppendLine("            return value.ToString(\"d\", CultureInfo.CurrentCulture);");
             _ = sb.AppendLine("        }");
@@ -2167,6 +2264,37 @@ public static class RazorEmitter {
             _ = sb.AppendLine("        }");
             _ = sb.AppendLine();
             _ = sb.AppendLine("        return (distanceTicks / TimeSpan.TicksPerDay).ToString(CultureInfo.InvariantCulture) + \"d\" + suffix;");
+            _ = sb.AppendLine("    }");
+            _ = sb.AppendLine();
+            _ = sb.AppendLine("    private static string? RelativeTimeDateFormat<TField>(TField? value, DateTimeOffset now, int relativeWindowDays)");
+            _ = sb.AppendLine("        => value switch");
+            _ = sb.AppendLine("        {");
+            _ = sb.AppendLine("            DateTime date => TryNormalizeRelativeTimestamp(date, out var timestamp)");
+            _ = sb.AppendLine("                && TryGetRelativeTimeDistance(timestamp, now, relativeWindowDays, out _, out _) ? null : \"d\",");
+            _ = sb.AppendLine("            DateTimeOffset offset => TryGetRelativeTimeDistance(offset, now, relativeWindowDays, out _, out _) ? null : \"d\",");
+            _ = sb.AppendLine("            _ => null,");
+            _ = sb.AppendLine("        };");
+            _ = sb.AppendLine();
+            _ = sb.AppendLine("    private static bool TryGetRelativeTimeDistance(DateTimeOffset value, DateTimeOffset now, int relativeWindowDays, out long distanceTicks, out bool future)");
+            _ = sb.AppendLine("    {");
+            _ = sb.AppendLine("        try");
+            _ = sb.AppendLine("        {");
+            _ = sb.AppendLine("            var delta = now.ToUniversalTime() - value.ToUniversalTime();");
+            _ = sb.AppendLine("            distanceTicks = delta.Duration().Ticks;");
+            _ = sb.AppendLine("            future = delta.Ticks < 0;");
+            _ = sb.AppendLine("        }");
+            _ = sb.AppendLine("        catch (OverflowException)");
+            _ = sb.AppendLine("        {");
+            _ = sb.AppendLine("            distanceTicks = 0;");
+            _ = sb.AppendLine("            future = false;");
+            _ = sb.AppendLine("            return false;");
+            _ = sb.AppendLine("        }");
+            _ = sb.AppendLine();
+            // DW-956 — exact tick comparisons avoid rounding at the window boundary and
+            // the limit check guards the window length multiplication against overflow.
+            _ = sb.AppendLine("        return !(relativeWindowDays < 0");
+            _ = sb.AppendLine("            || (relativeWindowDays <= long.MaxValue / TimeSpan.TicksPerDay");
+            _ = sb.AppendLine("                && distanceTicks > (long)relativeWindowDays * TimeSpan.TicksPerDay));");
             _ = sb.AppendLine("    }");
             _ = sb.AppendLine();
         }

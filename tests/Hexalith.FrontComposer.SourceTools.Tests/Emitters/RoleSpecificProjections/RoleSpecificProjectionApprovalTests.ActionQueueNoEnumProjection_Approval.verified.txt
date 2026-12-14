@@ -455,7 +455,11 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
                 Format: format,
                 Order: order,
                 IsReadOnly: isFieldReadOnly,
-                Hints: null,
+                Hints: fieldName switch
+                {
+                    "Id" => new(IsSortable: true, IsFilterable: false),
+                    _ => new global::Hexalith.FrontComposer.Contracts.Rendering.RenderHints(IsSortable: false, IsFilterable: false),
+                },
                 Description: description);
             var __pendingCommandRowIdentity = PendingCommandRowIdentityFor(row);
             builder.OpenComponent<global::Microsoft.AspNetCore.Components.CascadingValue<global::Hexalith.FrontComposer.Shell.State.PendingCommands.PendingCommandRowIdentity?>>(0);

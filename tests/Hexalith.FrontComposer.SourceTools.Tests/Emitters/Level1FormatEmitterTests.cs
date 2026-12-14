@@ -16,6 +16,7 @@ public sealed class Level1FormatEmitterTests {
         string source = RazorEmitter.Emit(Model(Col("Amount", "Amount", TypeCategory.Numeric, "C", displayFormat: FieldDisplayFormat.Currency)));
 
         source.ShouldContain(".ToString(\"C\", CultureInfo.CurrentCulture)");
+        source.ShouldContain("\"Amount\" => new(CurrencyCode: ResolveCurrencyCode(CultureInfo.CurrentCulture), IsSortable: false, IsFilterable: false)");
         source.ShouldContain("\"Class\", \"fc-col-numeric\"");
         source.ShouldNotContain("SortBy\", (Expression<Func<OrderProjection, string?>>)");
     }
@@ -33,6 +34,8 @@ public sealed class Level1FormatEmitterTests {
 
         source.ShouldContain("var relativeNow = TimeProvider.GetUtcNow();");
         source.ShouldContain("FormatRelativeTime(x.LastChanged, relativeNow, 7)");
+        source.ShouldContain("DateFormat: RelativeTimeDateFormat(value, relativeNow ?? TimeProvider.GetUtcNow(), 7)");
+        source.ShouldContain("relativeNow: relativeNow");
     }
 
     [Fact]

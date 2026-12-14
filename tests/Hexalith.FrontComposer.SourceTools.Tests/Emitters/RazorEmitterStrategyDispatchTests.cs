@@ -132,6 +132,31 @@ public class RazorEmitterStrategyDispatchTests {
         output.ShouldNotContain("Convert.ToInt64");
     }
 
+    [Theory]
+    [InlineData(ProjectionRenderStrategy.StatusOverview, false)]
+    [InlineData(ProjectionRenderStrategy.Default, true)]
+    [InlineData(ProjectionRenderStrategy.ActionQueue, true)]
+    [InlineData(ProjectionRenderStrategy.Dashboard, true)]
+    public void FieldSlotHints_MultipleStatusFields_FollowViewFilter(ProjectionRenderStrategy strategy, bool secondaryFilterable) {
+        EquatableArray<BadgeMappingEntry> badges = new(ImmutableArray.Create(new BadgeMappingEntry("Pending", "Warning")));
+        RazorModel model = new(
+            "OrderProjection",
+            "TestDomain",
+            "Orders",
+            new EquatableArray<ColumnModel>(ImmutableArray.Create(
+                Col("Status", "Status", TypeCategory.Enum, badges: badges, enumMemberNames: _defaultStatusOrder),
+                Col("ShippingStatus", "Shipping status", TypeCategory.Enum, badges: badges, enumMemberNames: _defaultStatusOrder))),
+            strategy,
+            _noWhenStates);
+
+        string output = RazorEmitter.Emit(model);
+
+        string isSortable = strategy == ProjectionRenderStrategy.ActionQueue ? "true" : "false";
+        string secondFilter = secondaryFilterable ? "true" : "false";
+        output.ShouldContain($"\"Status\" => StatusRenderHints(StatusSlotForStatus(value?.ToString()), isSortable: {isSortable}, isFilterable: true)");
+        output.ShouldContain($"\"ShippingStatus\" => StatusRenderHints(StatusSlotForShippingStatus(value?.ToString()), isSortable: false, isFilterable: {secondFilter})");
+    }
+
     [Fact]
     public void DetailRecordStrategyEmitsFluentCard() {
         string output = RazorEmitter.Emit(BuildModel(ProjectionRenderStrategy.DetailRecord));

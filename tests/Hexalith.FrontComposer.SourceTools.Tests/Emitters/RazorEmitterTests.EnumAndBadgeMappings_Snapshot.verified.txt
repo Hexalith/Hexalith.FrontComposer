@@ -402,7 +402,11 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
                 Format: format,
                 Order: order,
                 IsReadOnly: isFieldReadOnly,
-                Hints: null,
+                Hints: fieldName switch
+                {
+                    "Status" => StatusRenderHints(StatusSlotForStatus(value?.ToString()), isSortable: false, isFilterable: true),
+                    _ => new global::Hexalith.FrontComposer.Contracts.Rendering.RenderHints(IsSortable: false, IsFilterable: false),
+                },
                 Description: description);
             builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcFieldSlotHost<OrderProjection, TField>>(0);
             builder.AddAttribute(1, "Parent", row);
@@ -414,6 +418,17 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
             builder.CloseComponent();
         };
     }
+
+    private static global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot? StatusSlotForStatus(string? value)
+        => value switch
+        {
+            "Active" => global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot.Success,
+            "Inactive" => global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot.Neutral,
+            _ => null,
+        };
+
+    private static global::Hexalith.FrontComposer.Contracts.Rendering.RenderHints StatusRenderHints(global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot? badgeSlot, bool isSortable, bool isFilterable)
+        => new(BadgeSlot: badgeSlot, Icon: global::Hexalith.FrontComposer.Shell.Components.Badges.FcStatusIcon.GetIconName(badgeSlot), IsSortable: isSortable, IsFilterable: isFilterable);
 
     private string? _pendingLoadingGroup;
     private string? _activeFailureGroup;
@@ -977,14 +992,6 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
 
         return false;
     }
-
-    private static global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot? StatusSlotForStatus(string? value)
-        => value switch
-        {
-            "Active" => global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot.Success,
-            "Inactive" => global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot.Neutral,
-            _ => null,
-        };
 
     private static string ProjectionTypeFromViewKey()
     {

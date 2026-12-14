@@ -37,6 +37,7 @@ public sealed class FcStatusIconTests : LayoutComponentTestBase {
 
         color.ShouldBe(expectedColor);
         icon.Name.ShouldBe(expectedIconName);
+        FcStatusIcon.GetIconName(slot).ShouldBe(icon.Name);
     }
 
     [Fact]

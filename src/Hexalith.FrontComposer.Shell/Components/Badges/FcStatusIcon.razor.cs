@@ -38,6 +38,14 @@ public partial class FcStatusIcon : ComponentBase {
     [Inject]
     private IStringLocalizer<FcShellResources> Localizer { get; set; } = default!;
 
+    /// <summary>Gets the Fluent icon name used to render a status slot.</summary>
+    /// <param name="slot">The selected semantic status slot.</param>
+    /// <returns>The stock icon name, or <see langword="null"/> when no icon is mapped.</returns>
+    public static string? GetIconName(BadgeSlot? slot)
+        => slot is { } selected && StatusIconTable.Mapping.TryGetValue(selected, out var glyph)
+            ? glyph.IconFactory().Name
+            : null;
+
     /// <inheritdoc />
     protected override void OnParametersSet() {
         (_icon, _color) = StatusIconTable.Resolve(Slot);

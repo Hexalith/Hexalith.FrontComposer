@@ -349,7 +349,12 @@ public partial class TimelineProjectionView : ComponentBase, IDisposable
                 Format: format,
                 Order: order,
                 IsReadOnly: isFieldReadOnly,
-                Hints: null,
+                Hints: fieldName switch
+                {
+                    "OccurredAt" => new(DateFormat: format ?? "d", IsSortable: false, IsFilterable: false),
+                    "Severity" => StatusRenderHints(StatusSlotForSeverity(value?.ToString()), isSortable: false, isFilterable: false),
+                    _ => new global::Hexalith.FrontComposer.Contracts.Rendering.RenderHints(IsSortable: false, IsFilterable: false),
+                },
                 Description: description);
             builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcFieldSlotHost<TimelineProjection, TField>>(0);
             builder.AddAttribute(1, "Parent", row);
@@ -361,6 +366,18 @@ public partial class TimelineProjectionView : ComponentBase, IDisposable
             builder.CloseComponent();
         };
     }
+
+    private static global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot? StatusSlotForSeverity(string? value)
+        => value switch
+        {
+            "Info" => global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot.Neutral,
+            "Warning" => global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot.Warning,
+            "Critical" => global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot.Danger,
+            _ => null,
+        };
+
+    private static global::Hexalith.FrontComposer.Contracts.Rendering.RenderHints StatusRenderHints(global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot? badgeSlot, bool isSortable, bool isFilterable)
+        => new(BadgeSlot: badgeSlot, Icon: global::Hexalith.FrontComposer.Shell.Components.Badges.FcStatusIcon.GetIconName(badgeSlot), IsSortable: isSortable, IsFilterable: isFilterable);
 
     private string? _pendingLoadingGroup;
     private string? _activeFailureGroup;

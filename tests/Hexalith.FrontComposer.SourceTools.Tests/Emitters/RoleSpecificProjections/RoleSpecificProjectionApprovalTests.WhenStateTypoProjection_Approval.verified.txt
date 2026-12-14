@@ -507,7 +507,11 @@ public partial class WhenStateTypoProjectionView : ComponentBase, IAsyncDisposab
                 Format: format,
                 Order: order,
                 IsReadOnly: isFieldReadOnly,
-                Hints: null,
+                Hints: fieldName switch
+                {
+                    "Status" => StatusRenderHints(StatusSlotForStatus(value?.ToString()), isSortable: true, isFilterable: true),
+                    _ => new global::Hexalith.FrontComposer.Contracts.Rendering.RenderHints(IsSortable: false, IsFilterable: false),
+                },
                 Description: description);
             var __pendingCommandRowIdentity = PendingCommandRowIdentityFor(row);
             builder.OpenComponent<global::Microsoft.AspNetCore.Components.CascadingValue<global::Hexalith.FrontComposer.Shell.State.PendingCommands.PendingCommandRowIdentity?>>(0);
@@ -526,6 +530,18 @@ public partial class WhenStateTypoProjectionView : ComponentBase, IAsyncDisposab
             builder.CloseComponent();
         };
     }
+
+    private static global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot? StatusSlotForStatus(string? value)
+        => value switch
+        {
+            "Pending" => global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot.Neutral,
+            "Submitted" => global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot.Info,
+            "Approved" => global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot.Success,
+            _ => null,
+        };
+
+    private static global::Hexalith.FrontComposer.Contracts.Rendering.RenderHints StatusRenderHints(global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot? badgeSlot, bool isSortable, bool isFilterable)
+        => new(BadgeSlot: badgeSlot, Icon: global::Hexalith.FrontComposer.Shell.Components.Badges.FcStatusIcon.GetIconName(badgeSlot), IsSortable: isSortable, IsFilterable: isFilterable);
 
     private string? _pendingLoadingGroup;
     private string? _activeFailureGroup;
@@ -1089,15 +1105,6 @@ public partial class WhenStateTypoProjectionView : ComponentBase, IAsyncDisposab
 
         return false;
     }
-
-    private static global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot? StatusSlotForStatus(string? value)
-        => value switch
-        {
-            "Pending" => global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot.Neutral,
-            "Submitted" => global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot.Info,
-            "Approved" => global::Hexalith.FrontComposer.Contracts.Attributes.BadgeSlot.Success,
-            _ => null,
-        };
 
     private static string ProjectionTypeFromViewKey()
     {

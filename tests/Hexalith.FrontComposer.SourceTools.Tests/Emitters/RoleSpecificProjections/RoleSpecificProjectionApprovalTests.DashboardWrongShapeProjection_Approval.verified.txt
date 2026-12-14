@@ -452,7 +452,11 @@ public partial class DashboardWrongShapeProjectionView : ComponentBase, IAsyncDi
                 Format: format,
                 Order: order,
                 IsReadOnly: isFieldReadOnly,
-                Hints: null,
+                Hints: fieldName switch
+                {
+                    "RecordedAt" => new(DateFormat: format ?? "d", IsSortable: false, IsFilterable: false),
+                    _ => new global::Hexalith.FrontComposer.Contracts.Rendering.RenderHints(IsSortable: false, IsFilterable: false),
+                },
                 Description: description);
             var __pendingCommandRowIdentity = PendingCommandRowIdentityFor(row);
             builder.OpenComponent<global::Microsoft.AspNetCore.Components.CascadingValue<global::Hexalith.FrontComposer.Shell.State.PendingCommands.PendingCommandRowIdentity?>>(0);

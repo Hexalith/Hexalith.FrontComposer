@@ -1,9 +1,20 @@
 #pragma warning disable CA2007
+using System.Globalization;
+
 using Bunit;
 
 using Fluxor;
 
+using Hexalith.FrontComposer.Contracts.Attributes;
+using Hexalith.FrontComposer.Contracts.Lifecycle;
+using Hexalith.FrontComposer.Contracts.Rendering;
+using Hexalith.FrontComposer.Shell.Extensions;
+using Hexalith.FrontComposer.Shell.Services.ProjectionTemplates;
+using Hexalith.FrontComposer.Shell.Tests.Services.ProjectionSlots;
+
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
 
 using Shouldly;
 
@@ -70,6 +81,92 @@ public sealed class BadgeProjectionRenderTests : GeneratedComponentTestBase {
             cut.Markup.ShouldNotContain("data-testid=\"fc-status-icon\"");
             cut.Markup.ShouldNotContain("aria-label=\"Status: Cancelled\"");
             cut.Markup.ShouldNotContain("aria-label=\"Status: Unknown\"");
+        });
+    }
+
+    [Theory]
+    [InlineData(false, "en-US", "USD")]
+    [InlineData(true, "en-US", "USD")]
+    [InlineData(false, "fr-FR", "EUR")]
+    [InlineData(true, "fr-FR", "EUR")]
+    [InlineData(false, "", null)]
+    [InlineData(true, "en", null)]
+    [InlineData(false, "en-US", null, "custom")]
+    public async Task GeneratedFieldSlots_StockAndTemplate_RenderApplicableHints(
+        bool useTemplate, string cultureName, string? currencyCode, string? currencySymbol = null) {
+        CultureInfo culture = new(cultureName);
+        if (currencySymbol is not null) {
+            culture.NumberFormat.CurrencySymbol = currencySymbol;
+        }
+
+        using CultureScope _ = new(culture);
+        DateTimeOffset now = new(2026, 12, 14, 12, 0, 0, TimeSpan.Zero);
+        Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(new FakeTimeProvider(now)));
+        if (useTemplate) {
+            Services.AddSingleton(new ProjectionTemplateAssemblySource([
+                new ProjectionTemplateDescriptor(typeof(BadgeProjection), null, typeof(BadgeFieldRendererTemplate),
+                    ProjectionTemplateContractVersion.Current),
+            ]));
+        }
+
+        Services.AddSlotOverride<BadgeProjection, ReviewState?, ProjectionSlotFieldTestComponent<BadgeProjection, ReviewState?>>(row => row.Status);
+        Services.AddSlotOverride<BadgeProjection, DateOnly, ProjectionSlotFieldTestComponent<BadgeProjection, DateOnly>>(row => row.ReviewedOn);
+        Services.AddSlotOverride<BadgeProjection, DateTimeOffset?, ProjectionSlotFieldTestComponent<BadgeProjection, DateTimeOffset?>>(row => row.LastChanged);
+        Services.AddSlotOverride<BadgeProjection, decimal, ProjectionSlotFieldTestComponent<BadgeProjection, decimal>>(row => row.Amount);
+
+        await InitializeStoreAsync();
+        BadgeProjection[] rows = [
+            new() { Name = "Mapped warning", Status = ReviewState.Pending, LastChanged = now.AddDays(-7) },
+            new() { Name = "Mapped success", Status = ReviewState.Approved, LastChanged = now.AddDays(-7).AddTicks(-1) },
+            new() { Name = "Unannotated", Status = ReviewState.Cancelled },
+            new() { Name = "Unrecognized", Status = (ReviewState)42 },
+            new() { Name = "Missing", Status = null },
+        ];
+        Services.GetRequiredService<IDispatcher>().Dispatch(new BadgeProjectionLoadedAction(
+            Services.GetRequiredService<IUlidFactory>().NewUlid(), rows) {
+            ScopeTenantId = "test-tenant",
+            ScopeUserId = "test-user",
+        });
+
+        IRenderedComponent<BadgeProjectionView> cut = await RenderVirtualizedAsync<BadgeProjectionView, BadgeProjection>();
+        await cut.WaitForAssertionAsync(() => {
+            cut.FindComponents<BadgeFieldRendererTemplate>().Count.ShouldBe(useTemplate ? 1 : 0);
+            cut.Markup.ShouldContain("Missing");
+            FieldSlotContext<BadgeProjection, ReviewState?>[] statusContexts = cut
+                .FindComponents<ProjectionSlotFieldTestComponent<BadgeProjection, ReviewState?>>()
+                .Select(slot => slot.Instance.Context)
+                .ToArray();
+            statusContexts.Select(context => context.Parent).ShouldBe(rows);
+            statusContexts.Select(context => context.Field.Hints).ShouldBe([
+                new RenderHints(BadgeSlot.Warning, Icon: "Warning", IsSortable: false, IsFilterable: true),
+                new RenderHints(BadgeSlot.Success, Icon: "CheckmarkCircle", IsSortable: false, IsFilterable: true),
+                new RenderHints(IsSortable: false, IsFilterable: true),
+                new RenderHints(IsSortable: false, IsFilterable: true),
+                new RenderHints(IsSortable: false, IsFilterable: true),
+            ]);
+
+            var relativeTimeSlots = cut.FindComponents<ProjectionSlotFieldTestComponent<BadgeProjection, DateTimeOffset?>>();
+            relativeTimeSlots.Count.ShouldBe(rows.Length);
+            relativeTimeSlots.Select(slot => slot.Instance.Context.Field.Hints.ShouldNotBeNull().DateFormat)
+                .ShouldBe([null, "d", null, null, null]);
+            relativeTimeSlots.Select(slot => slot.Instance.Context.Field.Format).ShouldAllBe(format => format == "RelativeTime");
+
+            var dateSlots = cut.FindComponents<ProjectionSlotFieldTestComponent<BadgeProjection, DateOnly>>();
+            dateSlots.Count.ShouldBe(rows.Length);
+            foreach (var slot in dateSlots) {
+                FieldDescriptor field = slot.Instance.Context.Field;
+                field.Format.ShouldBe("d");
+                field.Hints.ShouldBe(new RenderHints(DateFormat: "d", IsSortable: false, IsFilterable: false));
+            }
+
+            var currencySlots = cut.FindComponents<ProjectionSlotFieldTestComponent<BadgeProjection, decimal>>();
+            currencySlots.Count.ShouldBe(rows.Length);
+            foreach (var slot in currencySlots) {
+                FieldDescriptor field = slot.Instance.Context.Field;
+                field.Format.ShouldBe("C");
+                field.Description.ShouldBe("Amount under review");
+                field.Hints.ShouldBe(new RenderHints(CurrencyCode: currencyCode, IsSortable: false, IsFilterable: false));
+            }
         });
     }
 }

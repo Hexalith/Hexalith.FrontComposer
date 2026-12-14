@@ -115,6 +115,7 @@ public class RazorEmitterBadgeColumnTests {
         source.ShouldContain("rb.AddContent(0, \"\\u2014\");");
         source.ShouldContain("var _memberName = item.Status.Value.ToString();");
         source.ShouldContain("case \"Pending\":");
+        source.ShouldContain("\"Status\" => StatusRenderHints(StatusSlotForStatus(value?.ToString()), isSortable: false, isFilterable: true)");
     }
 
     /// <summary>

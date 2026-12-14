@@ -308,7 +308,11 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
                 Format: format,
                 Order: order,
                 IsReadOnly: isFieldReadOnly,
-                Hints: null,
+                Hints: fieldName switch
+                {
+                    "OrderDate" => new(DateFormat: format ?? "d", IsSortable: false, IsFilterable: false),
+                    _ => new global::Hexalith.FrontComposer.Contracts.Rendering.RenderHints(IsSortable: false, IsFilterable: false),
+                },
                 Description: description);
             builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcFieldSlotHost<OrderProjection, TField>>(0);
             builder.AddAttribute(1, "Parent", row);

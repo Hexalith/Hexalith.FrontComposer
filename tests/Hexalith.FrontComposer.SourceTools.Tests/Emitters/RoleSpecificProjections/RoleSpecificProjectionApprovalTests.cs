@@ -134,6 +134,7 @@ public class RoleSpecificProjectionApprovalTests {
         generatedSource.ShouldContain("Hexalith.FrontComposer.Shell.Components.Badges.FcStatusIcon");
         generatedSource.ShouldNotContain("Hexalith.FrontComposer.Shell.Components.Badges.FcStatusBadge");
         generatedSource.ShouldContain("\"ColumnHeader\", \"Status\"");
+        generatedSource.ShouldContain("\"Status\" => StatusRenderHints(StatusSlotForStatus(value?.ToString()), isSortable: true, isFilterable: true)");
     }
 
     [Fact]

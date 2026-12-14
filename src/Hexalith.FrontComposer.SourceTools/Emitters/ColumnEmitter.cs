@@ -397,7 +397,8 @@ internal static class ColumnEmitter {
         _ = sb.AppendLine(indent + "    description: " + SlotStringLiteral(col.Description) + ",");
         _ = sb.AppendLine(indent + "    value: item." + col.PropertyName + ",");
         string includeAnnotation = col.TypeCategory == TypeCategory.Unsupported ? ", includeUnsupportedAnnotation: false" : string.Empty;
-        _ = sb.AppendLine(indent + "    renderDefault: __ctx => RenderTemplateDefaultField(__ctx.Parent, \"" + RoleBodyHelpers.EscapeString(col.PropertyName) + "\"" + includeAnnotation + "))));");
+        string relativeNowArgument = col.DisplayFormat == FieldDisplayFormat.RelativeTime ? ", relativeNow: relativeNow" : string.Empty;
+        _ = sb.AppendLine(indent + "    renderDefault: __ctx => RenderTemplateDefaultField(__ctx.Parent, \"" + RoleBodyHelpers.EscapeString(col.PropertyName) + "\"" + includeAnnotation + relativeNowArgument + ")" + relativeNowArgument + ")));");
     }
 
     private static void EmitSlotColumnBranch(

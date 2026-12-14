@@ -898,7 +898,8 @@ public static class ProjectionRoleBodyEmitter {
         _ = sb.AppendLine(indent + "        isFieldReadOnly: false,");
         _ = sb.AppendLine(indent + "        description: " + SlotStringLiteral(col.Description) + ",");
         _ = sb.AppendLine(indent + "        value: " + instanceName + "." + col.PropertyName + ",");
-        _ = sb.AppendLine(indent + "        renderDefault: __ctx => RenderTemplateDefaultField(__ctx.Parent, " + fieldNameLiteral + "))(" + builderName + ");");
+        string relativeNowArgument = col.DisplayFormat == FieldDisplayFormat.RelativeTime ? ", relativeNow: relativeNow" : string.Empty;
+        _ = sb.AppendLine(indent + "        renderDefault: __ctx => RenderTemplateDefaultField(__ctx.Parent, " + fieldNameLiteral + relativeNowArgument + ")" + relativeNowArgument + ")(" + builderName + ");");
         _ = sb.AppendLine(indent + "}");
         _ = sb.AppendLine(indent + "else");
         _ = sb.AppendLine(indent + "{");
@@ -950,7 +951,8 @@ public static class ProjectionRoleBodyEmitter {
         _ = sb.AppendLine(indent + "    {");
         _ = sb.AppendLine(indent + "        int slotSeq = 0;");
         EmitDetailFieldValue(sb, col, indent + "        ", builderName: "slotBuilder", seqName: "slotSeq");
-        _ = sb.AppendLine(indent + "    })(" + builderName + ");");
+        string relativeNowArgument = col.DisplayFormat == FieldDisplayFormat.RelativeTime ? ", relativeNow: relativeNow" : string.Empty;
+        _ = sb.AppendLine(indent + "    }" + relativeNowArgument + ")(" + builderName + ");");
         _ = sb.AppendLine(indent + "}");
         _ = sb.AppendLine(indent + "else");
         _ = sb.AppendLine(indent + "{");
