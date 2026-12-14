@@ -72,3 +72,4 @@ HFC1070 | HexalithFrontComposer | Warning | Reflection action-queue projection c
 HFC1072 | HexalithFrontComposer | Info | Dev-mode overlay contract referenced in production code (DW-1306)
 HFC1073 | HexalithFrontComposer | Error | Metadata-only command is unsupported (DW-1114)
 HFC1074 | HexalithFrontComposer | Info | Icon attribute requires a command class (DW-1121)
+HFC1075 | HexalithFrontComposer | Info | Command render mode switch requires a fallback (DW-1122)

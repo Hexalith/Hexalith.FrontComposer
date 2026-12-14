@@ -857,6 +857,17 @@ public static class DiagnosticDescriptors {
         isEnabledByDefault: true);
 
     /// <summary>
+    /// HFC1075: A command render mode switch statement does not have an unconditional fallback.
+    /// </summary>
+    public static readonly DiagnosticDescriptor RenderModeSwitchRequiresFallback = Create(
+        id: FcDiagnosticIds.HFC1075_RenderModeSwitchRequiresFallback,
+        title: "Command render mode switch requires a fallback",
+        messageFormat: "{0}",
+        category: "HexalithFrontComposer",
+        defaultSeverity: DiagnosticSeverity.Info,
+        isEnabledByDefault: true);
+
+    /// <summary>
     /// HFC1047: Dev-mode annotation site lacks stable descriptor metadata.
     /// </summary>
     public static readonly DiagnosticDescriptor DevModeAnnotationSiteInvalid = Create(

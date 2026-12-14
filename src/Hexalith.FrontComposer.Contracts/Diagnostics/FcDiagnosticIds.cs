@@ -360,6 +360,11 @@ public static class FcDiagnosticIds {
     public const string HFC1074_IconRequiresCommand = "HFC1074";
 
     /// <summary>
+    /// Build-time Info: a command render mode switch statement does not have an unconditional fallback.
+    /// </summary>
+    public const string HFC1075_RenderModeSwitchRequiresFallback = "HFC1075";
+
+    /// <summary>
     /// Runtime Warning: invalid lifecycle transition dropped to preserve the one-terminal-outcome invariant.
     /// </summary>
     public const string HFC2004_InvalidLifecycleTransitionDropped = "HFC2004";
