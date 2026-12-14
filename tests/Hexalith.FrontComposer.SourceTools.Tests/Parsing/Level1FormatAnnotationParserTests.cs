@@ -1,5 +1,8 @@
 using Hexalith.FrontComposer.SourceTools.Parsing;
 
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
 using Shouldly;
 
 namespace Hexalith.FrontComposer.SourceTools.Tests.Parsing;
@@ -53,10 +56,18 @@ public sealed class Level1FormatAnnotationParserTests {
         GetProperty(result, "Amount").DisplayFormat.ShouldBe(FieldDisplayFormat.Currency);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData("string", "[RelativeTime(30), Currency]", "DateTime or DateTimeOffset", "decimal, double, or float")]
+    [InlineData("string", "[Currency, RelativeTime(30)]", "DateTime or DateTimeOffset", "decimal, double, or float")]
+    [InlineData("decimal", "[RelativeTime(30), Currency]", "DateTime or DateTimeOffset", null)]
+    [InlineData("System.DateTime", "[Currency, RelativeTime(30)]", "decimal, double, or float", null)]
     [Trait("Category", "MutationErrorRegression")]
-    public void Parse_ConflictingFormatAnnotations_EmitOneWarningAndFallbackToDefault() {
-        ParseResult result = CompilationHelper.ParseProjection("""
+    public void Parse_ConflictingFormatAnnotations_EmitConflictAndIncompatibleTypeWarningsAndFallbackToDefault(
+        string typeName,
+        string attributes,
+        string firstExpectedFamily,
+        string? secondExpectedFamily) {
+        CSharpCompilation compilation = CompilationHelper.CreateCompilation($$"""
             using Hexalith.FrontComposer.Contracts.Attributes;
 
             namespace TestDomain;
@@ -65,21 +76,76 @@ public sealed class Level1FormatAnnotationParserTests {
             [Projection]
             public partial class FormatProjection
             {
-                [RelativeTime]
-                [Currency]
-                public decimal Amount { get; set; }
+                {{attributes}}
+                public {{typeName}} Value { get; set; } = default!;
             }
-            """, "TestDomain.FormatProjection");
+            """);
+        ParseResult result = CompilationHelper.ParseProjection(compilation, "TestDomain.FormatProjection");
+        FileLinePositionSpan propertyLocation = compilation.GetTypeByMetadataName("TestDomain.FormatProjection").ShouldNotBeNull()
+            .GetMembers("Value").Single().Locations.Single().GetLineSpan();
 
-        result.Diagnostics.Count.ShouldBe(1);
-        result.Diagnostics[0].Id.ShouldBe("HFC1032");
-        result.Diagnostics[0].Message.ShouldContain("What:");
-        result.Diagnostics[0].Message.ShouldContain("Expected:");
+        result.Diagnostics.Count.ShouldBe(secondExpectedFamily is null ? 2 : 3);
+        foreach (DiagnosticInfo diagnostic in result.Diagnostics) {
+            diagnostic.Id.ShouldBe("HFC1032");
+            diagnostic.Severity.ShouldBe("Warning");
+            diagnostic.FilePath.ShouldBe(propertyLocation.Path);
+            diagnostic.Line.ShouldBe(propertyLocation.StartLinePosition.Line);
+            diagnostic.Column.ShouldBe(propertyLocation.StartLinePosition.Character);
+        }
+
+        result.Diagnostics[0].Message.ShouldContain("What: Property 'Value'");
+        result.Diagnostics[0].Message.ShouldContain("Expected: at most one Level 1 format annotation.");
         result.Diagnostics[0].Message.ShouldContain("Got:");
         result.Diagnostics[0].Message.ShouldContain("Fix:");
         result.Diagnostics[0].Message.ShouldContain("DocsLink:");
         result.Diagnostics[0].Message.ShouldContain("Fallback:");
-        GetProperty(result, "Amount").DisplayFormat.ShouldBe(FieldDisplayFormat.Default);
+        result.Diagnostics[1].Message.ShouldContain($"Expected: {firstExpectedFamily}.");
+        if (secondExpectedFamily is not null) {
+            result.Diagnostics[2].Message.ShouldContain($"Expected: {secondExpectedFamily}.");
+        }
+
+        PropertyModel property = GetProperty(result, "Value");
+        property.DisplayFormat.ShouldBe(FieldDisplayFormat.Default);
+        property.RelativeTimeWindowDays.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("DateTime", "RelativeTime", FieldDisplayFormat.RelativeTime)]
+    [InlineData("Decimal", "Currency", FieldDisplayFormat.Currency)]
+    [Trait("Category", "MutationErrorRegression")]
+    public void Parse_ConflictingFormatAnnotationsOnUnsupportedTypeWithKnownName_ReportsBothTypeWarnings(
+        string typeName,
+        string singleAnnotation,
+        FieldDisplayFormat singleFormat) {
+        ParseResult result = CompilationHelper.ParseProjection($$"""
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            public sealed class {{typeName}} { }
+
+            namespace TestDomain
+            {
+                [BoundedContext("Orders")]
+                [Projection]
+                public partial class FormatProjection
+                {
+                    [RelativeTime, Currency]
+                    public global::{{typeName}} ConflictedValue { get; set; } = default!;
+
+                    [{{singleAnnotation}}]
+                    public global::{{typeName}} SingleFormatValue { get; set; } = default!;
+                }
+            }
+            """, "TestDomain.FormatProjection");
+
+        DiagnosticInfo[] formatWarnings = result.Diagnostics.Where(diagnostic => diagnostic.Id == "HFC1032").ToArray();
+        formatWarnings.Length.ShouldBe(3);
+        formatWarnings[0].Message.ShouldContain("Expected: at most one Level 1 format annotation.");
+        formatWarnings[1].Message.ShouldContain("Expected: DateTime or DateTimeOffset.");
+        formatWarnings[2].Message.ShouldContain("Expected: decimal, double, or float.");
+        PropertyModel conflictedProperty = GetProperty(result, "ConflictedValue");
+        conflictedProperty.IsUnsupported.ShouldBeTrue();
+        conflictedProperty.DisplayFormat.ShouldBe(FieldDisplayFormat.Default);
+        GetProperty(result, "SingleFormatValue").DisplayFormat.ShouldBe(singleFormat);
     }
 
     [Theory]

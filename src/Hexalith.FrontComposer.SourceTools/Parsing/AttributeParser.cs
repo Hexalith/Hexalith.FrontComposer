@@ -614,10 +614,10 @@ public static class AttributeParser {
             containingTypeName,
             resolvedTypeName,
             propertyType,
+            isUnsupported,
             diagnostics,
             filePath,
             out int? relativeTimeWindowDays);
-
         return new PropertyModel(
             propertySymbol.Name,
             resolvedTypeName,
@@ -753,6 +753,7 @@ public static class AttributeParser {
         string containingTypeName,
         string resolvedTypeName,
         ITypeSymbol propertyType,
+        bool isUnsupported,
         List<DiagnosticInfo> diagnostics,
         string filePath,
         out int? relativeTimeWindowDays) {
@@ -767,10 +768,9 @@ public static class AttributeParser {
             string? attributeName = attr.AttributeClass?.ToDisplayString();
             if (attributeName == RelativeTimeAttributeName) {
                 relativeTime = attr;
-                // Story 6-1 review F1 — source generators read AttributeData, not the runtime
-                // constructor, so the runtime 1..365 guard never fires at compile time. Mirror
-                // the bound here and treat any non-int / out-of-range argument as invalid
-                // metadata (HFC1032), then fall back to the default 7-day window per D5.
+                // Story 6-1 review F1 — source generators read AttributeData without invoking
+                // the runtime constructor. Mirror its 1..365 bound here and report HFC1032
+                // for non-int or out-of-range window arguments.
                 if (attr.ConstructorArguments.Length > 0) {
                     TypedConstant ctorArg = attr.ConstructorArguments[0];
                     if (ctorArg.Value is int days
@@ -794,8 +794,8 @@ public static class AttributeParser {
         if (relativeTime is null && currency is null) {
             return FieldDisplayFormat.Default;
         }
-
-        if (relativeTime is not null && currency is not null) {
+        bool hasConflict = relativeTime is not null && currency is not null;
+        if (hasConflict) {
             EmitLevel1FormatDiagnostic(
                 propertySymbol,
                 containingTypeName,
@@ -805,11 +805,11 @@ public static class AttributeParser {
                 "Remove one annotation so the field has a single format hint.",
                 diagnostics,
                 filePath);
-            return FieldDisplayFormat.Default;
         }
 
+        bool unsupportedConflictType = hasConflict && isUnsupported;
         if (relativeTime is not null) {
-            if (!IsRelativeTimeCompatible(resolvedTypeName)) {
+            if (unsupportedConflictType || !IsRelativeTimeCompatible(resolvedTypeName)) {
                 EmitLevel1FormatDiagnostic(
                     propertySymbol,
                     containingTypeName,
@@ -819,10 +819,10 @@ public static class AttributeParser {
                     "Apply [RelativeTime] only to DateTime/DateTimeOffset fields or remove the annotation.",
                     diagnostics,
                     filePath);
-                return FieldDisplayFormat.Default;
             }
-
-            if (relativeTimeWindowInvalid) {
+            // Window validation applies when [RelativeTime] is the only format hint
+            // and the property type supports it.
+            else if (!hasConflict && relativeTimeWindowInvalid) {
                 EmitLevel1FormatDiagnostic(
                     propertySymbol,
                     containingTypeName,
@@ -834,13 +834,13 @@ public static class AttributeParser {
                     filePath);
                 return FieldDisplayFormat.Default;
             }
-
-            relativeTimeWindowDays = parsedRelativeTimeWindowDays;
-            return FieldDisplayFormat.RelativeTime;
+            else if (!hasConflict) {
+                relativeTimeWindowDays = parsedRelativeTimeWindowDays;
+                return FieldDisplayFormat.RelativeTime;
+            }
         }
-
-        if (IsCurrencyCompatible(resolvedTypeName)) {
-            return FieldDisplayFormat.Currency;
+        if (currency is null || (!unsupportedConflictType && IsCurrencyCompatible(resolvedTypeName))) {
+            return currency is not null && !hasConflict ? FieldDisplayFormat.Currency : FieldDisplayFormat.Default;
         }
 
         EmitLevel1FormatDiagnostic(
