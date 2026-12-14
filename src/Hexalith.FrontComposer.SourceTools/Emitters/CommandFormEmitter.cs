@@ -115,6 +115,9 @@ public static class CommandFormEmitter {
         _ = sb.AppendLine("    /// <summary>Story 2-2 ADR-016: renderer hook invoked immediately before dispatch so derivable values can be refreshed per submit.</summary>");
         _ = sb.AppendLine("    [Parameter] public Func<Task>? BeforeSubmit { get; set; }");
         _ = sb.AppendLine();
+        _ = sb.AppendLine("    /// <summary>DW-1050: optional caller-owned EditContext so parent wrappers such as FcFormAbandonmentGuard are armed on the first render.</summary>");
+        _ = sb.AppendLine("    [Parameter] public EditContext? EditContext { get; set; }");
+        _ = sb.AppendLine();
         _ = sb.AppendLine("    /// <summary>Story 2-5 Task 5.3: fired once after the form's EditContext is constructed so the renderer can wire validation gates and abandonment protection.</summary>");
         _ = sb.AppendLine("    [Parameter] public EventCallback<EditContext> OnEditContextReady { get; set; }");
         _ = sb.AppendLine();
@@ -232,13 +235,18 @@ public static class CommandFormEmitter {
         _ = sb.AppendLine("    /// <inheritdoc />");
         _ = sb.AppendLine("    protected override void OnInitialized()");
         _ = sb.AppendLine("    {");
+        _ = sb.AppendLine("        if (EditContext is not null)");
+        _ = sb.AppendLine("        {");
+        _ = sb.AppendLine("            _model = ResolveExternalEditContextModel(EditContext);");
+        _ = sb.AppendLine("            AttachEditContext(EditContext);");
+        _ = sb.AppendLine("        }");
+        _ = sb.AppendLine("        else");
+        _ = sb.AppendLine("        {");
         _ = sb.AppendLine(hasEnumDefaults
-            ? "        _model = InitialValue ?? CreateDefaultModel();"
-            : "        _model = InitialValue ?? new();");
-        _ = sb.AppendLine("        _editContext = new EditContext(_model);");
-        _ = sb.AppendLine("        _serverValidationMessages = new ValidationMessageStore(_editContext);");
-        _ = sb.AppendLine("        _rejectionValidationMessages = new ValidationMessageStore(_editContext);");
-        _ = sb.AppendLine("        _editContext.OnFieldChanged += OnEditContextFieldChanged;");
+            ? "            _model = InitialValue ?? CreateDefaultModel();"
+            : "            _model = InitialValue ?? new();");
+        _ = sb.AppendLine("            AttachEditContext(new EditContext(_model));");
+        _ = sb.AppendLine("        }");
         _ = sb.AppendLine("        LifecycleState.StateChanged += OnStateChanged;");
         if (hasAuthorizationPolicy) {
             _ = sb.AppendLine("        _cts ??= new CancellationTokenSource();");
@@ -246,6 +254,34 @@ public static class CommandFormEmitter {
             _ = sb.AppendLine("        _authorizationScopeBoundary = ScopeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.ScopeBoundaryService)) as global::Hexalith.FrontComposer.Shell.Services.ScopeBoundaryService;");
             _ = sb.AppendLine("        if (_authorizationScopeBoundary is not null) _authorizationScopeBoundary.Changed += OnAuthorizationScopeChanged;");
         }
+        _ = sb.AppendLine("    }");
+        _ = sb.AppendLine();
+        _ = sb.AppendLine("    private " + commandFqn + " ResolveExternalEditContextModel(EditContext context)");
+        _ = sb.AppendLine("    {");
+        _ = sb.AppendLine("        if (context.Model is not " + commandFqn + " contextModel)");
+        _ = sb.AppendLine("        {");
+        _ = sb.AppendLine("            throw new InvalidOperationException(\"EditContext.Model must be an instance of " + EscapeString(commandFqn) + ".\");");
+        _ = sb.AppendLine("        }");
+        _ = sb.AppendLine("        if (InitialValue is not null && !ReferenceEquals(contextModel, InitialValue))");
+        _ = sb.AppendLine("        {");
+        _ = sb.AppendLine("            throw new InvalidOperationException(\"InitialValue and EditContext.Model must reference the same command instance when both are supplied.\");");
+        _ = sb.AppendLine("        }");
+        _ = sb.AppendLine("        return contextModel;");
+        _ = sb.AppendLine("    }");
+        _ = sb.AppendLine();
+        _ = sb.AppendLine("    private void AttachEditContext(EditContext context)");
+        _ = sb.AppendLine("    {");
+        _ = sb.AppendLine("        if (_editContext is not null)");
+        _ = sb.AppendLine("        {");
+        _ = sb.AppendLine("            _editContext.OnFieldChanged -= OnEditContextFieldChanged;");
+        _ = sb.AppendLine("        }");
+        _ = sb.AppendLine("        _serverValidationMessages?.Clear();");
+        _ = sb.AppendLine("        _rejectionValidationMessages?.Clear();");
+        _ = sb.AppendLine("        _editContext = context;");
+        _ = sb.AppendLine("        _serverValidationMessages = new ValidationMessageStore(_editContext);");
+        _ = sb.AppendLine("        _rejectionValidationMessages = new ValidationMessageStore(_editContext);");
+        _ = sb.AppendLine("        _editContext.OnFieldChanged += OnEditContextFieldChanged;");
+        _ = sb.AppendLine("        IsDirty = _editContext.IsModified();");
         _ = sb.AppendLine("    }");
         _ = sb.AppendLine();
         _ = sb.AppendLine("    /// <inheritdoc />");
@@ -261,10 +297,11 @@ public static class CommandFormEmitter {
             _ = sb.AppendLine("    {");
             _ = sb.AppendLine("        if (_disposed) return Task.CompletedTask;");
             _ = sb.AppendLine("        string uri = AuthorizationNavigation.Uri;");
+            _ = sb.AppendLine("        " + commandFqn + " authorizationModel = InitialValue ?? _model;");
             _ = sb.AppendLine("        if (string.Equals(uri, _authorizationNavigationUri, StringComparison.Ordinal)");
-            _ = sb.AppendLine("            && ReferenceEquals(InitialValue, _authorizationInitialValue)) return Task.CompletedTask;");
+            _ = sb.AppendLine("            && ReferenceEquals(authorizationModel, _authorizationInitialValue)) return Task.CompletedTask;");
             _ = sb.AppendLine("        _authorizationNavigationUri = uri;");
-            _ = sb.AppendLine("        _authorizationInitialValue = InitialValue;");
+            _ = sb.AppendLine("        _authorizationInitialValue = authorizationModel;");
             _ = sb.AppendLine("        return RefreshPresentationAuthorizationAsync();");
             _ = sb.AppendLine("    }");
             _ = sb.AppendLine();
@@ -786,14 +823,32 @@ public static class CommandFormEmitter {
         if (form.Fields.Count > 0) {
             _ = sb.AppendLine("    private global::System.Collections.Generic.HashSet<string>? _visibleFields;");
             _ = sb.AppendLine();
-            _ = sb.AppendLine("    /// <inheritdoc />");
-            _ = sb.AppendLine("    protected override void OnParametersSet()");
-            _ = sb.AppendLine("    {");
-            _ = sb.AppendLine("        base.OnParametersSet();");
+        }
+        _ = sb.AppendLine("    /// <inheritdoc />");
+        _ = sb.AppendLine("    protected override void OnParametersSet()");
+        _ = sb.AppendLine("    {");
+        _ = sb.AppendLine("        base.OnParametersSet();");
+        _ = sb.AppendLine("        if (EditContext is not null && !ReferenceEquals(EditContext, _editContext))");
+        _ = sb.AppendLine("        {");
+        _ = sb.AppendLine("            _model = ResolveExternalEditContextModel(EditContext);");
+        _ = sb.AppendLine("            _serverFormLevelErrors = System.Array.Empty<string>();");
+        foreach (FormFieldModel field in form.Fields) {
+            if (field.TypeCategory is FormFieldTypeCategory.NumberInput
+                or FormFieldTypeCategory.DecimalInput
+                or FormFieldTypeCategory.MonospaceText) {
+                _ = sb.AppendLine("            _" + field.PropertyName + "String = null;");
+                _ = sb.AppendLine("            _" + field.PropertyName + "ParseError = null;");
+            }
+        }
+        _ = sb.AppendLine("            AttachEditContext(EditContext);");
+        _ = sb.AppendLine("            System.Threading.Interlocked.Increment(ref _modelRevision);");
+        _ = sb.AppendLine("        }");
+        if (form.Fields.Count > 0) {
             _ = sb.AppendLine("        _visibleFields = ShowFieldsOnly is { Length: > 1 } fields ? new(fields, StringComparer.Ordinal) : null;");
-            _ = sb.AppendLine("    }");
-            _ = sb.AppendLine();
-
+        }
+        _ = sb.AppendLine("    }");
+        _ = sb.AppendLine();
+        if (form.Fields.Count > 0) {
             // Story 13.3 BH5-05 — the one visibility predicate shared by field rendering and the summary
             // descriptors, so a summary never links to a control that this surface does not render.
             _ = sb.AppendLine("    /// <summary>Story 2-2 ADR-016: whether a command property renders on this surface (DerivableFieldsHidden / ShowFieldsOnly).</summary>");
@@ -2069,6 +2124,8 @@ public static class CommandFormEmitter {
         _ = sb.AppendLine("            {");
         _ = sb.AppendLine("                _editContext.OnFieldChanged -= OnEditContextFieldChanged;");
         _ = sb.AppendLine("            }");
+        _ = sb.AppendLine("            _serverValidationMessages?.Clear();");
+        _ = sb.AppendLine("            _rejectionValidationMessages?.Clear();");
         _ = sb.AppendLine("            LifecycleState.StateChanged -= OnStateChanged;");
         if (hasAuthorizationPolicy) {
             _ = sb.AppendLine("            if (AuthenticationStateProvider is not null)");

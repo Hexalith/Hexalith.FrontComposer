@@ -89,6 +89,71 @@ public sealed class CommandRendererFullPageTests : CommandRendererTestBase {
     }
 
     [Fact]
+    public async Task RendererFullPageArmsAbandonmentGuardOnFirstRenderBeforePrefillCompletes() {
+        FakeTimeProvider time = new(new DateTimeOffset(2026, 6, 4, 12, 0, 0, TimeSpan.Zero));
+        HoldingDerivedValueProvider derivedValues = new();
+        Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(time));
+        Services.RemoveAll<IDerivedValueProvider>();
+        _ = Services.AddSingleton<IDerivedValueProvider>(derivedValues);
+        PageContext.ReturnPath = "/counter";
+        await InitializeStoreAsync();
+        FiveFieldFullPageCommand initialValue = new() { Name = "Initial" };
+
+        try {
+            IRenderedComponent<ObservedFullPageCommandRenderer> cut = Render<ObservedFullPageCommandRenderer>(parameters => parameters
+                .Add(component => component.InitialValue, initialValue));
+
+            await derivedValues.PrefillStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+            IRenderedComponent<FcFormAbandonmentGuard> guardCut = cut.FindComponent<FcFormAbandonmentGuard>();
+            IRenderedComponent<EditForm> editFormCut = cut.FindComponent<EditForm>();
+
+            // DW-1050 — FcFormAbandonmentGuard must receive the non-null EditContext on render #1
+            // without waiting for OnInitializedAsync or any post-render EditContext callback.
+            EditContext firstRenderContext = cut.Instance.EditContextsPerRender.ShouldHaveSingleItem().ShouldNotBeNull();
+            EditContext guardContext = guardCut.Instance.EditContext.ShouldNotBeNull();
+            guardContext.ShouldBeSameAs(firstRenderContext);
+            guardContext.ShouldBeSameAs(editFormCut.Instance.EditContext);
+            guardContext.Model.ShouldBeSameAs(initialValue);
+
+            await cut.InvokeAsync(() => guardContext.NotifyFieldChanged(guardContext.Field(nameof(FiveFieldFullPageCommand.Name))));
+            time.Advance(TimeSpan.FromSeconds(31));
+
+            LocationChangingContext navContext = BuildLocationChangingContext("/other");
+            await InvokeNavigationChangingAsync(guardCut, navContext);
+
+            DidPreventNavigation(navContext).ShouldBeTrue();
+            cut.WaitForAssertion(() => cut.Find("[data-testid='fc-form-abandonment-warning']"));
+
+            derivedValues.Release();
+            cut.WaitForAssertion(() => initialValue.MessageId.ShouldBe(RecordingDerivedValueProvider.MessageId));
+            guardCut.Instance.EditContext.ShouldBeSameAs(guardContext);
+            editFormCut.Instance.EditContext.ShouldBeSameAs(guardContext);
+        }
+        finally {
+            derivedValues.Release();
+        }
+    }
+
+    [Fact]
+    public async Task RendererFullPageRendersOnceWithArmedEditContextAndNoRedundantCallbackRender() {
+        PageContext.ReturnPath = "/counter";
+        await InitializeStoreAsync();
+        FiveFieldFullPageCommand initialValue = new() { Name = "Initial" };
+
+        IRenderedComponent<ObservedFullPageCommandRenderer> cut = Render<ObservedFullPageCommandRenderer>(parameters => parameters
+            .Add(component => component.InitialValue, initialValue));
+
+        IRenderedComponent<FcFormAbandonmentGuard> guardCut = cut.FindComponent<FcFormAbandonmentGuard>();
+        IRenderedComponent<EditForm> editFormCut = cut.FindComponent<EditForm>();
+
+        EditContext firstRenderContext = cut.Instance.EditContextsPerRender.ShouldHaveSingleItem().ShouldNotBeNull();
+        EditContext guardContext = guardCut.Instance.EditContext.ShouldNotBeNull();
+        guardContext.ShouldBeSameAs(firstRenderContext);
+        guardContext.ShouldBeSameAs(editFormCut.Instance.EditContext);
+        guardContext.Model.ShouldBeSameAs(initialValue);
+    }
+
+    [Fact]
     public async Task Renderer_FullPage_Submit_RefreshesDerivableValuesBeforeDispatch() {
         RecordingDerivedValueProvider derivedValues = new();
         RecordingCommandService commandService = new();
@@ -292,6 +357,42 @@ public sealed class CommandRendererFullPageTests : CommandRendererTestBase {
             .SingleOrDefault(f => f.FieldType == typeof(bool) && f.Name.Contains("prevent", StringComparison.OrdinalIgnoreCase));
         field.ShouldNotBeNull("LocationChangingContext keeps PreventNavigation state non-public in .NET 10.");
         return (bool)field.GetValue(context)!;
+    }
+
+    private sealed class ObservedFullPageCommandRenderer : FiveFieldFullPageCommandRenderer {
+        private static readonly System.Reflection.FieldInfo FormEditContextField =
+            typeof(FiveFieldFullPageCommandRenderer).GetField(
+                "_formEditContext",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+        public List<EditContext?> EditContextsPerRender { get; } = [];
+
+        protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder) {
+            EditContextsPerRender.Add((EditContext?)FormEditContextField.GetValue(this));
+            base.BuildRenderTree(builder);
+        }
+    }
+
+    private sealed class HoldingDerivedValueProvider : IDerivedValueProvider {
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource PrefillStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<DerivedValueResult> ResolveAsync(
+            Type commandType,
+            string propertyName,
+            ProjectionContext? context,
+            CancellationToken cancellationToken = default) {
+            if (propertyName == nameof(FiveFieldFullPageCommand.MessageId)) {
+                _ = PrefillStarted.TrySetResult();
+                await _release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                return new DerivedValueResult(true, RecordingDerivedValueProvider.MessageId);
+            }
+
+            return new DerivedValueResult(false, null);
+        }
+
+        public void Release() => _ = _release.TrySetResult();
     }
 
     private sealed class RecordingDerivedValueProvider : IDerivedValueProvider {

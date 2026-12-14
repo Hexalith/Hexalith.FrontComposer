@@ -467,28 +467,34 @@ public class CommandRendererEmitterTests {
         string source = CommandRendererEmitter.Emit(BuildModel(5));
 
         source.ShouldContain("private EditContext? _formEditContext;");
-        source.ShouldContain("""
-                private void OnFormEditContextReady(EditContext context)
-                {
-                    _formEditContext = context;
-                }
-            """.ReplaceLineEndings());
+        source.ShouldNotContain("OnFormEditContextReady");
+        int modelAssignIndex = source.IndexOf("_prefilledModel = InitialValue ?? new();", StringComparison.Ordinal);
+        int contextAssignIndex = source.IndexOf("_formEditContext = new EditContext(_prefilledModel);", StringComparison.Ordinal);
+        int prefillAwaitIndex = source.IndexOf("await PrefillDerivableFieldsAsync().ConfigureAwait(false);", StringComparison.Ordinal);
+        modelAssignIndex.ShouldBeGreaterThanOrEqualTo(0);
+        contextAssignIndex.ShouldBeGreaterThan(modelAssignIndex);
+        prefillAwaitIndex.ShouldBeGreaterThan(contextAssignIndex);
+
         string masked = GeneratedRenderTreeText.MaskSequenceArguments(source);
         masked.ShouldContain("builder.OpenComponent<FcFormAbandonmentGuard>(#);");
         masked.ShouldContain("builder.AddAttribute(#, \"CorrelationId\", _lifecycleState.Value.CorrelationId ?? string.Empty);");
         masked.ShouldContain("builder.AddAttribute(#, \"EditContext\", _formEditContext);");
+        masked.ShouldContain("__guard.AddAttribute(#, \"InitialValue\", _prefilledModel);");
+        masked.ShouldContain("__guard.AddAttribute(#, \"EditContext\", _formEditContext);");
         masked.ShouldContain("__guard.AddAttribute(#, \"BeforeSubmit\", (Func<Task>)RefreshDerivedValuesBeforeSubmitAsync);");
-        masked.ShouldContain("__guard.AddAttribute(#, \"OnEditContextReady\", EventCallback.Factory.Create<EditContext>(this, OnFormEditContextReady));");
+        masked.ShouldNotContain("\"OnEditContextReady\"");
 
         int guardIndex = masked.IndexOf("builder.OpenComponent<FcFormAbandonmentGuard>(#);", StringComparison.Ordinal);
+        int guardEditContextIndex = masked.IndexOf("builder.AddAttribute(#, \"EditContext\", _formEditContext);", guardIndex, StringComparison.Ordinal);
         int formIndex = masked.IndexOf("__guard.OpenComponent<Demo.Domain.DemoCommandForm>(#);", StringComparison.Ordinal);
+        int formEditContextIndex = masked.IndexOf("__guard.AddAttribute(#, \"EditContext\", _formEditContext);", formIndex, StringComparison.Ordinal);
         int beforeSubmitIndex = masked.IndexOf("__guard.AddAttribute(#, \"BeforeSubmit\", (Func<Task>)RefreshDerivedValuesBeforeSubmitAsync);", StringComparison.Ordinal);
-        int editContextReadyIndex = masked.IndexOf("__guard.AddAttribute(#, \"OnEditContextReady\", EventCallback.Factory.Create<EditContext>(this, OnFormEditContextReady));", StringComparison.Ordinal);
 
         guardIndex.ShouldBeGreaterThanOrEqualTo(0);
-        formIndex.ShouldBeGreaterThan(guardIndex);
-        beforeSubmitIndex.ShouldBeGreaterThan(formIndex);
-        editContextReadyIndex.ShouldBeGreaterThan(beforeSubmitIndex);
+        guardEditContextIndex.ShouldBeGreaterThan(guardIndex);
+        formIndex.ShouldBeGreaterThan(guardEditContextIndex);
+        formEditContextIndex.ShouldBeGreaterThan(formIndex);
+        beforeSubmitIndex.ShouldBeGreaterThan(formEditContextIndex);
     }
 
     [Fact]
@@ -500,8 +506,10 @@ public class CommandRendererEmitterTests {
 
         inlineCase.ShouldNotContain("OpenComponent<FcFormAbandonmentGuard>");
         compactCase.ShouldNotContain("OpenComponent<FcFormAbandonmentGuard>");
-        inlineCase.ShouldContain("\"OnEditContextReady\", EventCallback.Factory.Create<EditContext>(this, OnFormEditContextReady)");
-        compactCase.ShouldContain("\"OnEditContextReady\", EventCallback.Factory.Create<EditContext>(this, OnFormEditContextReady)");
+        inlineCase.ShouldContain("\"EditContext\", _formEditContext");
+        compactCase.ShouldContain("\"EditContext\", _formEditContext");
+        inlineCase.ShouldNotContain("OnEditContextReady");
+        compactCase.ShouldNotContain("OnEditContextReady");
     }
 
     // === Task 11.3 — determinism ===

@@ -47,6 +47,9 @@ public partial class ApproveOrderCommandForm : ComponentBase, IDisposable
     /// <summary>Story 2-2 ADR-016: renderer hook invoked immediately before dispatch so derivable values can be refreshed per submit.</summary>
     [Parameter] public Func<Task>? BeforeSubmit { get; set; }
 
+    /// <summary>DW-1050: optional caller-owned EditContext so parent wrappers such as FcFormAbandonmentGuard are armed on the first render.</summary>
+    [Parameter] public EditContext? EditContext { get; set; }
+
     /// <summary>Story 2-5 Task 5.3: fired once after the form's EditContext is constructed so the renderer can wire validation gates and abandonment protection.</summary>
     [Parameter] public EventCallback<EditContext> OnEditContextReady { get; set; }
 
@@ -127,16 +130,49 @@ public partial class ApproveOrderCommandForm : ComponentBase, IDisposable
     /// <inheritdoc />
     protected override void OnInitialized()
     {
-        _model = InitialValue ?? new();
-        _editContext = new EditContext(_model);
-        _serverValidationMessages = new ValidationMessageStore(_editContext);
-        _rejectionValidationMessages = new ValidationMessageStore(_editContext);
-        _editContext.OnFieldChanged += OnEditContextFieldChanged;
+        if (EditContext is not null)
+        {
+            _model = ResolveExternalEditContextModel(EditContext);
+            AttachEditContext(EditContext);
+        }
+        else
+        {
+            _model = InitialValue ?? new();
+            AttachEditContext(new EditContext(_model));
+        }
         LifecycleState.StateChanged += OnStateChanged;
         _cts ??= new CancellationTokenSource();
         AuthenticationStateProvider.AuthenticationStateChanged += OnAuthenticationStateChanged;
         _authorizationScopeBoundary = ScopeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.ScopeBoundaryService)) as global::Hexalith.FrontComposer.Shell.Services.ScopeBoundaryService;
         if (_authorizationScopeBoundary is not null) _authorizationScopeBoundary.Changed += OnAuthorizationScopeChanged;
+    }
+
+    private Orders.Domain.ApproveOrderCommand ResolveExternalEditContextModel(EditContext context)
+    {
+        if (context.Model is not Orders.Domain.ApproveOrderCommand contextModel)
+        {
+            throw new InvalidOperationException("EditContext.Model must be an instance of Orders.Domain.ApproveOrderCommand.");
+        }
+        if (InitialValue is not null && !ReferenceEquals(contextModel, InitialValue))
+        {
+            throw new InvalidOperationException("InitialValue and EditContext.Model must reference the same command instance when both are supplied.");
+        }
+        return contextModel;
+    }
+
+    private void AttachEditContext(EditContext context)
+    {
+        if (_editContext is not null)
+        {
+            _editContext.OnFieldChanged -= OnEditContextFieldChanged;
+        }
+        _serverValidationMessages?.Clear();
+        _rejectionValidationMessages?.Clear();
+        _editContext = context;
+        _serverValidationMessages = new ValidationMessageStore(_editContext);
+        _rejectionValidationMessages = new ValidationMessageStore(_editContext);
+        _editContext.OnFieldChanged += OnEditContextFieldChanged;
+        IsDirty = _editContext.IsModified();
     }
 
     /// <inheritdoc />
@@ -151,10 +187,11 @@ public partial class ApproveOrderCommandForm : ComponentBase, IDisposable
     {
         if (_disposed) return Task.CompletedTask;
         string uri = AuthorizationNavigation.Uri;
+        Orders.Domain.ApproveOrderCommand authorizationModel = InitialValue ?? _model;
         if (string.Equals(uri, _authorizationNavigationUri, StringComparison.Ordinal)
-            && ReferenceEquals(InitialValue, _authorizationInitialValue)) return Task.CompletedTask;
+            && ReferenceEquals(authorizationModel, _authorizationInitialValue)) return Task.CompletedTask;
         _authorizationNavigationUri = uri;
-        _authorizationInitialValue = InitialValue;
+        _authorizationInitialValue = authorizationModel;
         return RefreshPresentationAuthorizationAsync();
     }
 
@@ -658,6 +695,15 @@ public partial class ApproveOrderCommandForm : ComponentBase, IDisposable
     protected override void OnParametersSet()
     {
         base.OnParametersSet();
+        if (EditContext is not null && !ReferenceEquals(EditContext, _editContext))
+        {
+            _model = ResolveExternalEditContextModel(EditContext);
+            _serverFormLevelErrors = System.Array.Empty<string>();
+            _AmountString = null;
+            _AmountParseError = null;
+            AttachEditContext(EditContext);
+            System.Threading.Interlocked.Increment(ref _modelRevision);
+        }
         _visibleFields = ShowFieldsOnly is { Length: > 1 } fields ? new(fields, StringComparer.Ordinal) : null;
     }
 
@@ -1341,6 +1387,8 @@ public partial class ApproveOrderCommandForm : ComponentBase, IDisposable
             {
                 _editContext.OnFieldChanged -= OnEditContextFieldChanged;
             }
+            _serverValidationMessages?.Clear();
+            _rejectionValidationMessages?.Clear();
             LifecycleState.StateChanged -= OnStateChanged;
             if (AuthenticationStateProvider is not null)
             {

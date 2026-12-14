@@ -136,7 +136,7 @@ public static class CommandRendererEmitter {
             _ = sb.AppendLine("    private static long _modalReservationSequence;");
             _ = sb.AppendLine("    private string? _unreleasedModalReservationOwner;");
         }
-        // Story 2-5 Task 5.3 / Task 6.1 — expose EditContext to FcFormAbandonmentGuard via OnEditContextReady.
+        // Story 2-5 Task 5.3 / Task 6.1 / DW-1050 — construct the form EditContext before first render so FcFormAbandonmentGuard is armed immediately.
         _ = sb.AppendLine("    private EditContext? _formEditContext;");
         // Story 2-2 code-review D12 — stable id derived from command type FullName for SSR/interactive consistency.
         string stableTriggerId = "fc-trigger-" + SanitizeCssId(model.CommandFullyQualifiedName);
@@ -186,6 +186,7 @@ public static class CommandRendererEmitter {
         _ = sb.AppendLine(initializeEnumDefaults
             ? "        _prefilledModel = InitialValue ?? " + model.TypeName + "Form.CreateDefaultModel();"
             : "        _prefilledModel = InitialValue ?? new();");
+        _ = sb.AppendLine("        _formEditContext = new EditContext(_prefilledModel);");
         _ = sb.AppendLine("        await PrefillDerivableFieldsAsync().ConfigureAwait(false);");
         if (hasAuthorizationPolicy) {
             // Initialize CTS synchronously so disposal during the first await actually cancels.
@@ -547,14 +548,6 @@ public static class CommandRendererEmitter {
         _ = sb.AppendLine("    {");
         _ = sb.AppendLine("        _externalSubmit = submit;");
         _ = sb.AppendLine("        _ = InvokeAsync(StateHasChanged);");
-        _ = sb.AppendLine("    }");
-        _ = sb.AppendLine();
-        // Story 2-5 Task 5.3 / Task 6.1 — capture the form's EditContext for abandonment-guard
-        // binding + (for destructive commands) ensuring D24 validation before the dialog opens.
-        // The renderer's EventCallback schedules the render after this synchronous handler.
-        _ = sb.AppendLine("    private void OnFormEditContextReady(EditContext context)");
-        _ = sb.AppendLine("    {");
-        _ = sb.AppendLine("        _formEditContext = context;");
         _ = sb.AppendLine("    }");
         _ = sb.AppendLine();
 
@@ -1048,6 +1041,7 @@ public static class CommandRendererEmitter {
             _ = sb.AppendLine("                builder.AddAttribute(seq++, \"style\", \"display:none\");");
             _ = sb.AppendLine("                builder.OpenComponent<" + formFqn + ">(seq++);");
             _ = sb.AppendLine("                builder.AddAttribute(seq++, \"InitialValue\", _prefilledModel);");
+            _ = sb.AppendLine("                builder.AddAttribute(seq++, \"EditContext\", _formEditContext);");
             _ = sb.AppendLine("                builder.AddAttribute(seq++, \"RegisterExternalSubmit\", (Action<Action>)OnFormRegisteredExternalSubmit);");
             _ = sb.AppendLine("                builder.AddAttribute(seq++, \"OnHiddenOutcome\", EventCallback.Factory.Create<string?>(this, OnHiddenOutcomeAsync));");
             _ = sb.AppendLine("                builder.AddAttribute(seq++, \"OnBlockedSubmission\", EventCallback.Factory.Create<bool>(this, OnFormBlockedSubmissionAsync));");
@@ -1056,7 +1050,6 @@ public static class CommandRendererEmitter {
             _ = sb.AppendLine("                builder.AddAttribute(seq++, \"AnnouncementSurface\", \"command-renderer:\" + _triggerButtonId);");
             _ = sb.AppendLine("                builder.AddAttribute(seq++, \"BeforeSubmit\", " + beforeSubmitFunc + ");");
             _ = sb.AppendLine("                builder.AddAttribute(seq++, \"OnConfirmed\", EventCallback.Factory.Create(this, OnConfirmedAsync));");
-            _ = sb.AppendLine("                builder.AddAttribute(seq++, \"OnEditContextReady\", EventCallback.Factory.Create<EditContext>(this, OnFormEditContextReady));");
             _ = sb.AppendLine("                builder.CloseComponent();");
             _ = sb.AppendLine("                builder.CloseElement();");
             _ = sb.AppendLine("                if (!string.IsNullOrWhiteSpace(_hiddenOutcome))");
@@ -1105,10 +1098,10 @@ public static class CommandRendererEmitter {
             _ = sb.AppendLine("                    __popover.AddAttribute(pseq++, \"onkeydown\", EventCallback.Factory.Create<KeyboardEventArgs>(this, HandleEscape));");
             _ = sb.AppendLine("                    __popover.OpenComponent<" + formFqn + ">(pseq++);");
             _ = sb.AppendLine("                    __popover.AddAttribute(pseq++, \"InitialValue\", _prefilledModel);");
+            _ = sb.AppendLine("                    __popover.AddAttribute(pseq++, \"EditContext\", _formEditContext);");
             _ = sb.AppendLine("                    __popover.AddAttribute(pseq++, \"ShowFieldsOnly\", _popoverShowFieldsOnly);");
             _ = sb.AppendLine("                    __popover.AddAttribute(pseq++, \"BeforeSubmit\", " + beforeSubmitFunc + ");");
             _ = sb.AppendLine("                    __popover.AddAttribute(pseq++, \"OnConfirmed\", EventCallback.Factory.Create(this, OnConfirmedAsync));");
-            _ = sb.AppendLine("                    __popover.AddAttribute(pseq++, \"OnEditContextReady\", EventCallback.Factory.Create<EditContext>(this, OnFormEditContextReady));");
             _ = sb.AppendLine("                    __popover.CloseComponent();");
             _ = sb.AppendLine("                    __popover.OpenComponent<FluentButton>(pseq++);");
             _ = sb.AppendLine("                    __popover.AddAttribute(pseq++, \"Type\", ButtonType.Button);");
@@ -1165,10 +1158,10 @@ public static class CommandRendererEmitter {
         _ = sb.AppendLine("                    int cseq = 0;");
         _ = sb.AppendLine("                    __card.OpenComponent<" + formFqn + ">(cseq++);");
         _ = sb.AppendLine("                    __card.AddAttribute(cseq++, \"InitialValue\", _prefilledModel);");
+        _ = sb.AppendLine("                    __card.AddAttribute(cseq++, \"EditContext\", _formEditContext);");
         _ = sb.AppendLine("                    __card.AddAttribute(cseq++, \"DerivableFieldsHidden\", true);");
         _ = sb.AppendLine("                    __card.AddAttribute(cseq++, \"BeforeSubmit\", " + beforeSubmitFunc + ");");
         _ = sb.AppendLine("                    __card.AddAttribute(cseq++, \"OnConfirmed\", EventCallback.Factory.Create(this, OnConfirmedAsync));");
-        _ = sb.AppendLine("                    __card.AddAttribute(cseq++, \"OnEditContextReady\", EventCallback.Factory.Create<EditContext>(this, OnFormEditContextReady));");
         _ = sb.AppendLine("                    __card.CloseComponent();");
         _ = sb.AppendLine("                }));");
         _ = sb.AppendLine("                builder.CloseComponent();");
@@ -1210,9 +1203,9 @@ public static class CommandRendererEmitter {
         _ = sb.AppendLine("                    int gseq = 0;");
         _ = sb.AppendLine("                    __guard.OpenComponent<" + formFqn + ">(gseq++);");
         _ = sb.AppendLine("                    __guard.AddAttribute(gseq++, \"InitialValue\", _prefilledModel);");
+        _ = sb.AppendLine("                    __guard.AddAttribute(gseq++, \"EditContext\", _formEditContext);");
         _ = sb.AppendLine("                    __guard.AddAttribute(gseq++, \"BeforeSubmit\", " + beforeSubmitFunc + ");");
         _ = sb.AppendLine("                    __guard.AddAttribute(gseq++, \"OnConfirmed\", EventCallback.Factory.Create(this, OnConfirmedAsync));");
-        _ = sb.AppendLine("                    __guard.AddAttribute(gseq++, \"OnEditContextReady\", EventCallback.Factory.Create<EditContext>(this, OnFormEditContextReady));");
         _ = sb.AppendLine("                    __guard.CloseComponent();");
         _ = sb.AppendLine("                }));");
         _ = sb.AppendLine("                builder.CloseComponent();");

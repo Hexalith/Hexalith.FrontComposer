@@ -1595,4 +1595,30 @@ public class CommandFormEmitterTests {
         withNumericField.ShouldNotContain("private static bool HasClientParseErrors()");
     }
 
+    [Fact]
+    public void EmitExternalEditContextParameterSupportsFirstRenderOwnershipAndResynchronization() {
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        string zeroFieldSource = CommandFormEmitter.Emit(BuildForm(System.Array.Empty<FormFieldModel>()), BuildFluxor());
+        string withNumericSource = CommandFormEmitter.Emit(
+            BuildForm([new FormFieldModel("Amount", "Int32", FormFieldTypeCategory.NumberInput, "Amount", false, true, null)]),
+            BuildFluxor());
+
+        foreach (string source in new[] { zeroFieldSource, withNumericSource }) {
+            CSharpSyntaxTree.ParseText(source, cancellationToken: ct).GetDiagnostics(ct).ShouldBeEmpty();
+            source.ShouldContain("[Parameter] public EditContext? EditContext { get; set; }");
+            source.ShouldContain("[Parameter] public EventCallback<EditContext> OnEditContextReady { get; set; }");
+            source.ShouldContain("if (EditContext is not null)");
+            source.ShouldContain("_model = ResolveExternalEditContextModel(EditContext);");
+            source.ShouldContain("AttachEditContext(EditContext);");
+            source.ShouldContain("AttachEditContext(new EditContext(_model));");
+            source.ShouldContain("if (EditContext is not null && !ReferenceEquals(EditContext, _editContext))");
+            source.ShouldContain("_serverValidationMessages?.Clear();");
+            source.ShouldContain("_rejectionValidationMessages?.Clear();");
+        }
+
+        withNumericSource.ShouldContain("_AmountString = null;");
+        withNumericSource.ShouldContain("_AmountParseError = null;");
+        zeroFieldSource.ShouldNotContain("_visibleFields");
+    }
+
 }

@@ -9,6 +9,7 @@ using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Services;
 using Hexalith.FrontComposer.Shell.Tests.Services.Auth;
 
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -162,6 +163,28 @@ public sealed class CommandRendererInlineTests : CommandRendererTestBase {
         cut.Find("form").Submit();
 
         cut.WaitForAssertion(() => state.Value.State.ShouldNotBe(CommandLifecycleState.Idle));
+    }
+
+    [Fact]
+    public async Task RendererOneFieldPopoverReopenKeepsEditContextSynchronizedWithPrefilledModel() {
+        await InitializeStoreAsync();
+        OneFieldInlineCommand initialValue = new() { Amount = 12 };
+        IRenderedComponent<OneFieldInlineCommandRenderer> cut = Render<OneFieldInlineCommandRenderer>(parameters => parameters
+            .Add(component => component.InitialValue, initialValue));
+
+        cut.Find("fluent-button").Click();
+        cut.WaitForAssertion(() => cut.Markup.ShouldContain("opened=\"true\"", Case.Insensitive));
+        EditContext firstEditContext = cut.FindComponent<EditForm>().Instance.EditContext.ShouldNotBeNull();
+        firstEditContext.Model.ShouldBeSameAs(initialValue);
+
+        cut.Find(".fc-popover").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        cut.WaitForAssertion(() => cut.Markup.ShouldNotContain("opened=\"true\"", Case.Insensitive));
+
+        cut.Find("fluent-button").Click();
+        cut.WaitForAssertion(() => cut.Markup.ShouldContain("opened=\"true\"", Case.Insensitive));
+        EditContext reopenedEditContext = cut.FindComponent<EditForm>().Instance.EditContext.ShouldNotBeNull();
+        reopenedEditContext.ShouldBeSameAs(firstEditContext);
+        reopenedEditContext.Model.ShouldBeSameAs(initialValue);
     }
 
     // NOTE: `Renderer_Inline_LeadingIconPresent` remains deferred because command icons now resolve

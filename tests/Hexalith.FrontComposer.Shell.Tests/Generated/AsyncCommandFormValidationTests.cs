@@ -4,6 +4,7 @@ using Bunit;
 
 using Hexalith.FrontComposer.Contracts.Communication;
 using Hexalith.FrontComposer.Contracts.Lifecycle;
+using Hexalith.FrontComposer.Shell.Components.Forms;
 using Hexalith.FrontComposer.Shell.Services.Authorization;
 using Hexalith.FrontComposer.Shell.State.PendingCommands;
 
@@ -11,6 +12,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
 
 using NSubstitute;
 
@@ -363,5 +365,69 @@ public sealed class AsyncCommandFormValidationTests : CommandRendererTestBase {
     private static Task InvokeSubmitAsync(IRenderedComponent<TwoFieldCompactCommandForm> cut)
         => cut.InvokeAsync(() => (Task)typeof(TwoFieldCompactCommandForm)
             .GetMethod("SubmitAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cut.Instance, [true])!);
+
+    [Fact]
+    public async Task ExternalEditContextSynchronizesModelResetAndArmsAbandonmentGuard() {
+        FakeTimeProvider time = new(new DateTimeOffset(2026, 6, 4, 12, 0, 0, TimeSpan.Zero));
+        Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(time));
+        await InitializeStoreAsync();
+
+        TwoFieldCompactCommand firstModel = new() { Name = "First", Amount = 1 };
+        EditContext firstContext = new(firstModel);
+        List<EditContext> readyContexts = [];
+        IRenderedComponent<FcFormAbandonmentGuard> guardCut = Render<FcFormAbandonmentGuard>(parameters => parameters
+            .Add(component => component.EditContext, firstContext)
+            .AddChildContent<TwoFieldCompactCommandForm>(child => child
+                .Add(form => form.InitialValue, firstModel)
+                .Add(form => form.EditContext, firstContext)
+                .Add(form => form.OnEditContextReady,
+                    EventCallback.Factory.Create<EditContext>(this, readyContexts.Add))));
+
+        IRenderedComponent<TwoFieldCompactCommandForm> formCut = guardCut.FindComponent<TwoFieldCompactCommandForm>();
+        guardCut.Instance.EditContext.ShouldBeSameAs(firstContext);
+        formCut.FindComponent<EditForm>().Instance.EditContext.ShouldBeSameAs(firstContext);
+        readyContexts.ShouldHaveSingleItem().ShouldBeSameAs(firstContext);
+
+        // Introduce an invalid numeric text buffer and dirty state before resetting the form.
+        formCut.Find("fluent-text-input[name='Amount']").Change("not-a-number");
+        formCut.Instance.IsDirty.ShouldBeTrue();
+
+        TwoFieldCompactCommand secondModel = new() { Name = "Second", Amount = 42 };
+        EditContext secondContext = new(secondModel);
+        guardCut.Render(parameters => parameters
+            .Add(component => component.EditContext, secondContext)
+            .AddChildContent<TwoFieldCompactCommandForm>(child => child
+                .Add(form => form.InitialValue, secondModel)
+                .Add(form => form.EditContext, secondContext)));
+
+        guardCut.Instance.EditContext.ShouldBeSameAs(secondContext);
+        formCut.FindComponent<EditForm>().Instance.EditContext.ShouldBeSameAs(secondContext);
+        formCut.Instance.IsDirty.ShouldBeFalse();
+        formCut.Find("fluent-text-input[name='Name']").GetAttribute("value").ShouldBe("Second");
+        formCut.Find("fluent-text-input[name='Amount']").GetAttribute("value").ShouldBe("42");
+
+        // Editing the fresh model must dirty the new context and arm the guard cleanly.
+        formCut.Find("fluent-text-input[name='Name']").Change("Second edited");
+        secondModel.Name.ShouldBe("Second edited");
+        secondContext.IsModified().ShouldBeTrue();
+        formCut.Instance.IsDirty.ShouldBeTrue();
+        firstContext.IsModified().ShouldBeTrue();
+        firstModel.Name.ShouldBe("First");
+    }
+
+    [Fact]
+    public async Task ExternalEditContextRejectsMismatchedModelTypeOrInitialValue() {
+        await InitializeStoreAsync();
+
+        EditContext wrongTypeContext = new(new OneFieldInlineCommand());
+        _ = Should.Throw<InvalidOperationException>(() => Render<TwoFieldCompactCommandForm>(parameters => parameters
+            .Add(form => form.EditContext, wrongTypeContext)));
+
+        TwoFieldCompactCommand modelA = new() { Name = "A" };
+        TwoFieldCompactCommand modelB = new() { Name = "B" };
+        _ = Should.Throw<InvalidOperationException>(() => Render<TwoFieldCompactCommandForm>(parameters => parameters
+            .Add(form => form.InitialValue, modelA)
+            .Add(form => form.EditContext, new EditContext(modelB))));
+    }
 
 }

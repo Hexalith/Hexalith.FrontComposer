@@ -63,6 +63,7 @@ public partial class DemoCommandRenderer : ComponentBase, global::Hexalith.Front
         }
         if (Logger is not null) { LogRendering(Logger, "Demo.Domain.DemoCommand", _effectiveMode); }
         _prefilledModel = InitialValue ?? new();
+        _formEditContext = new EditContext(_prefilledModel);
         await PrefillDerivableFieldsAsync().ConfigureAwait(false);
     }
 
@@ -213,11 +214,6 @@ public partial class DemoCommandRenderer : ComponentBase, global::Hexalith.Front
     {
         _externalSubmit = submit;
         _ = InvokeAsync(StateHasChanged);
-    }
-
-    private void OnFormEditContextReady(EditContext context)
-    {
-        _formEditContext = context;
     }
 
     private Task OnZeroFieldClickAsync()
@@ -411,10 +407,10 @@ public partial class DemoCommandRenderer : ComponentBase, global::Hexalith.Front
                     __popover.AddAttribute(2, "onkeydown", EventCallback.Factory.Create<KeyboardEventArgs>(this, HandleEscape));
                     __popover.OpenComponent<Demo.Domain.DemoCommandForm>(3);
                     __popover.AddAttribute(4, "InitialValue", _prefilledModel);
-                    __popover.AddAttribute(5, "ShowFieldsOnly", _popoverShowFieldsOnly);
-                    __popover.AddAttribute(6, "BeforeSubmit", (Func<Task>)RefreshDerivedValuesBeforeSubmitAsync);
-                    __popover.AddAttribute(7, "OnConfirmed", EventCallback.Factory.Create(this, OnConfirmedAsync));
-                    __popover.AddAttribute(8, "OnEditContextReady", EventCallback.Factory.Create<EditContext>(this, OnFormEditContextReady));
+                    __popover.AddAttribute(5, "EditContext", _formEditContext);
+                    __popover.AddAttribute(6, "ShowFieldsOnly", _popoverShowFieldsOnly);
+                    __popover.AddAttribute(7, "BeforeSubmit", (Func<Task>)RefreshDerivedValuesBeforeSubmitAsync);
+                    __popover.AddAttribute(8, "OnConfirmed", EventCallback.Factory.Create(this, OnConfirmedAsync));
                     __popover.CloseComponent();
                     __popover.OpenComponent<FluentButton>(9);
                     __popover.AddAttribute(10, "Type", ButtonType.Button);
@@ -456,10 +452,10 @@ public partial class DemoCommandRenderer : ComponentBase, global::Hexalith.Front
                 {
                     __card.OpenComponent<Demo.Domain.DemoCommandForm>(0);
                     __card.AddAttribute(1, "InitialValue", _prefilledModel);
-                    __card.AddAttribute(2, "DerivableFieldsHidden", true);
-                    __card.AddAttribute(3, "BeforeSubmit", (Func<Task>)RefreshDerivedValuesBeforeSubmitAsync);
-                    __card.AddAttribute(4, "OnConfirmed", EventCallback.Factory.Create(this, OnConfirmedAsync));
-                    __card.AddAttribute(5, "OnEditContextReady", EventCallback.Factory.Create<EditContext>(this, OnFormEditContextReady));
+                    __card.AddAttribute(2, "EditContext", _formEditContext);
+                    __card.AddAttribute(3, "DerivableFieldsHidden", true);
+                    __card.AddAttribute(4, "BeforeSubmit", (Func<Task>)RefreshDerivedValuesBeforeSubmitAsync);
+                    __card.AddAttribute(5, "OnConfirmed", EventCallback.Factory.Create(this, OnConfirmedAsync));
                     __card.CloseComponent();
                 }));
                 builder.CloseComponent();
@@ -490,9 +486,9 @@ public partial class DemoCommandRenderer : ComponentBase, global::Hexalith.Front
                 {
                     __guard.OpenComponent<Demo.Domain.DemoCommandForm>(0);
                     __guard.AddAttribute(1, "InitialValue", _prefilledModel);
-                    __guard.AddAttribute(2, "BeforeSubmit", (Func<Task>)RefreshDerivedValuesBeforeSubmitAsync);
-                    __guard.AddAttribute(3, "OnConfirmed", EventCallback.Factory.Create(this, OnConfirmedAsync));
-                    __guard.AddAttribute(4, "OnEditContextReady", EventCallback.Factory.Create<EditContext>(this, OnFormEditContextReady));
+                    __guard.AddAttribute(2, "EditContext", _formEditContext);
+                    __guard.AddAttribute(3, "BeforeSubmit", (Func<Task>)RefreshDerivedValuesBeforeSubmitAsync);
+                    __guard.AddAttribute(4, "OnConfirmed", EventCallback.Factory.Create(this, OnConfirmedAsync));
                     __guard.CloseComponent();
                 }));
                 builder.CloseComponent();
