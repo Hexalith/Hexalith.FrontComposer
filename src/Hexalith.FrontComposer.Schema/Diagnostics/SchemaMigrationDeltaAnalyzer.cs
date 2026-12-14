@@ -18,8 +18,11 @@ public static class SchemaMigrationDeltaAnalyzer {
     // partial sorting for larger inputs.
     private const int _maxInPlaceSortCount = 4;
 
-    // SchemaMigrationDeltaPathTruncationTests covers the retained prefix, marker, and surrogate boundary.
+    // Keep the historical cutoff for complete paths and for sort keys.
     private const int _maxPathLength = 256;
+    private const int _maxDisplayPathLength = 257;
+    private const string _pathTruncationMarker = "...";
+    private static readonly int _maxDisplayPathPrefixLength = _maxDisplayPathLength - _pathTruncationMarker.Length;
 
     private const string _schemaMigrationDocsBaseUrl = "https://docs.hexalith.dev/frontcomposer/schema-migration";
 
@@ -190,10 +193,10 @@ public static class SchemaMigrationDeltaAnalyzer {
     /// On overflow, the result retains a concrete finding and sets <see cref="SchemaMigrationDeltaResult.IsTruncated"/>.
     /// </returns>
     /// <remarks>
-    /// Each diagnostic path keeps at most 256 UTF-16 code units from the original path. A shortened path
-    /// ends in three ASCII periods, so the complete path can occupy up to 259 UTF-16 code units.
-    /// The prefix is shortened further when the cut would split a base character from its combining
-    /// marks or leave an unpaired surrogate at its end. Enum and validation findings name changed
+    /// Paths of up to 256 UTF-16 code units are displayed in full. A shortened path ends in three
+    /// ASCII periods and occupies at most 257 UTF-16 code units, including the marker. The prefix
+    /// is shortened further when the cut would split an escape, separate a base character from its
+    /// combining marks, or leave an unpaired surrogate at its end. Enum and validation findings name changed
     /// schema labels in one-based <c>added</c>, <c>removed</c>, or <c>changed</c> parameters in ordinal
     /// order, up to four labels per change kind. Blank or overlong labels, control and formatting
     /// characters, line separators, invalid UTF-16, and labels without a visible base character
@@ -366,25 +369,19 @@ public static class SchemaMigrationDeltaAnalyzer {
             }
         }
 
-        // Quoted paths are display strings. Keep the existing sort and cap based on the
-        // original bounded paths, including the encounter order of identical keys.
-        if (literalPaths is not null)
+        // Format the selected findings after sorting and capping on the historical keys.
+        for (int i = 0; i < deltas.Count; i++)
         {
-            for (int i = 0; i < deltas.Count; i++)
+            SchemaDelta delta = deltas[i];
+            if (literalPaths is not null && literalPaths.TryGetValue(delta, out SchemaDeltaPath? literalPath) && literalPath is not null)
             {
-                SchemaDelta delta = deltas[i];
-                if (literalPaths.TryGetValue(delta, out SchemaDeltaPath? literalPath) && literalPath is not null)
-                {
-                    string prefix = literalPath.BuildQuotedPrefix(_maxPathLength, out int splitEscapeStart);
-                    string displayPath = TruncatePath(prefix);
-                    if (splitEscapeStart >= 0 && displayPath.Length > splitEscapeStart + 3)
-                    {
-                        // An abbreviated display path must not retain an incomplete escape.
-                        displayPath = displayPath.Remove(splitEscapeStart, displayPath.Length - splitEscapeStart - 3);
-                    }
-
-                    deltas[i] = delta with { Path = displayPath };
-                }
+                string path = literalPath.BuildQuotedPrefix(_maxPathLength, _maxDisplayPathPrefixLength, out var lastEscape);
+                deltas[i] = delta with { Path = TruncatePath(path, _maxDisplayPathPrefixLength, lastEscape) };
+            }
+            else if (delta.Path.Length > _maxDisplayPathLength)
+            {
+                // The sort key still contains enough of the original path to find the safe display cutoff.
+                deltas[i] = delta with { Path = TruncatePath(delta.Path, _maxDisplayPathPrefixLength) };
             }
         }
 
@@ -401,7 +398,7 @@ public static class SchemaMigrationDeltaAnalyzer {
         string suffix = "",
         IReadOnlyDictionary<string, string>? parameters = null)
     {
-        SchemaDelta delta = new(kind, decision, TruncatePath(string.Concat(prefix, ".", name, suffix)), messageKey, parameters);
+        SchemaDelta delta = new(kind, decision, TruncatePath(string.Concat(prefix, ".", name, suffix), _maxPathLength), messageKey, parameters);
         if (SchemaDeltaPath.RequiresQuoting(name))
         {
             (literalPaths ??= new()).Add(delta, new SchemaDeltaPath(prefix, name, suffix));
@@ -517,7 +514,7 @@ public static class SchemaMigrationDeltaAnalyzer {
     /// balloon downstream telemetry/log payloads. Truncation is deterministic and marked.
     /// </summary>
     private static SchemaDelta Delta(SchemaDeltaKind kind, SchemaCompatibilityDecision decision, string path, string messageKey)
-        => new(kind, decision, TruncatePath(path), messageKey);
+        => new(kind, decision, TruncatePath(path, _maxPathLength), messageKey);
 
     // Compare sorted sequences rather than sets: repeated enum members still count as changes.
     // Constraint values participate in equality but only their keys reach the diagnostic.
@@ -666,12 +663,12 @@ public static class SchemaMigrationDeltaAnalyzer {
         };
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0057:Use range operator", Justification = "Not supported in this context")]
-    private static string TruncatePath(string path) {
+    private static string TruncatePath(string path, int prefixLength, (int Start, int End) lastEscape = default) {
         if (path.Length <= _maxPathLength) {
             return path;
         }
 
-        int cut = _maxPathLength;
+        int cut = prefixLength;
         if (char.IsSurrogatePair(path, cut - 1))
         {
             // Inspect the entire scalar if the nominal cut splits a surrogate pair.
@@ -693,6 +690,12 @@ public static class SchemaMigrationDeltaAnalyzer {
             while (cut > 0 && IsCombiningMark(path, cut));
         }
 
+        // A combining mark can move the cut back into the preceding escape.
+        if (lastEscape.Start < cut && cut < lastEscape.End)
+        {
+            cut = lastEscape.Start;
+        }
+
         // P-45 (8-6a Group B): UTF-16 Substring at code-unit MaxPathLength can split a surrogate
         // pair and leave an unpaired high surrogate at the truncation boundary. Downstream JSON
         // and structured-log encoders would then emit U+FFFD or non-deterministic escape
@@ -705,9 +708,9 @@ public static class SchemaMigrationDeltaAnalyzer {
         // The span-based concat produces the identical string; only the intermediate Substring
         // allocation is removed. netstandard2.0 has no ReadOnlySpan<char> string.Concat overload.
 #if NET10_0_OR_GREATER
-        return string.Concat(path.AsSpan(0, cut), "...");
+        return string.Concat(path.AsSpan(0, cut), _pathTruncationMarker);
 #else
-        return path.Substring(0, cut) + "...";
+        return path.Substring(0, cut) + _pathTruncationMarker;
 #endif
     }
 

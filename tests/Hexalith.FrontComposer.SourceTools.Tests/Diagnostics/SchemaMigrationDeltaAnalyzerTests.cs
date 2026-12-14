@@ -206,7 +206,7 @@ public sealed class SchemaMigrationDeltaAnalyzerTests {
 
         SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, current);
 
-        string expectedPrefix = ("$.Fields[\"" + name + "\"]")[..256];
+        string expectedPrefix = ("$.Fields[\"" + name + "\"]")[..254];
         result.Deltas.ShouldHaveSingleItem().Path.ShouldBe(expectedPrefix + "...");
         result.IsTruncated.ShouldBeFalse();
     }
@@ -245,7 +245,7 @@ public sealed class SchemaMigrationDeltaAnalyzerTests {
     public void CompareDoesNotSplitEscapesAtTheDisplayPathLimit(char escapedCharacter, int escapeUnitsBeforeLimit, string retainedEscape)
     {
         const string prefix = "$.Fields[\"";
-        string leadingName = new('a', 256 - prefix.Length - escapeUnitsBeforeLimit);
+        string leadingName = new('a', 254 - prefix.Length - escapeUnitsBeforeLimit);
         string name = leadingName + escapedCharacter + ".suffix";
         SchemaBaselineSnapshot baseline = Snapshot([]);
         SchemaBaselineSnapshot current = Snapshot([new SchemaFieldContract(name, "String", "string", false, true)]);

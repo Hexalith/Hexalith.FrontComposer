@@ -31,12 +31,12 @@ internal sealed class SchemaDeltaPath(string prefix, string name, string suffix)
     }
 
     /// <summary>
-    /// Builds the diagnostic prefix and up to one additional Unicode scalar for the truncator.
-    /// Reports an earlier safe cutoff if the nominal limit would split an escape.
+    /// Builds enough of the quoted path to determine whether it fits in full. Reports the last
+    /// escape starting before the display cutoff so the truncator can keep that escape intact.
     /// </summary>
-    internal string BuildQuotedPrefix(int maxPathLength, out int splitEscapeStart)
+    internal string BuildQuotedPrefix(int maxPathLength, int displayPrefixLength, out (int Start, int End) lastEscape)
     {
-        splitEscapeStart = -1;
+        lastEscape = default;
         int probeLimit = maxPathLength + 2;
         StringBuilder builder = new();
         _ = builder.Append(prefix).Append("[\"");
@@ -52,9 +52,9 @@ internal sealed class SchemaDeltaPath(string prefix, string name, string suffix)
                 continue;
             }
 
-            if (builder.Length < maxPathLength && builder.Length + escapeLength > maxPathLength)
+            if (builder.Length < displayPrefixLength)
             {
-                splitEscapeStart = builder.Length;
+                lastEscape = (builder.Length, builder.Length + escapeLength);
             }
 
             AppendEscape(builder, character, escapeLength, probeLimit - builder.Length);

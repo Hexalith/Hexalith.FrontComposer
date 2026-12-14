@@ -9,20 +9,18 @@ using Shouldly;
 namespace Hexalith.FrontComposer.SourceTools.Tests.Diagnostics;
 
 /// <summary>
-/// Story 11.21 CA1845 regression cover for the P-45 surrogate-safe delta-path truncation in
-/// <c>SchemaMigrationDeltaAnalyzer.TruncatePath</c>. The final <c>Substring(0, cut) + "..."</c> was
-/// replaced with the span-based <c>string.Concat(path.AsSpan(0, cut), "...")</c> on net10.0. Both
-/// forms must produce the identical string, and the surrogate step-back that keeps the cut off a
-/// paired high surrogate must survive: an unpaired high surrogate at the boundary would make
-/// downstream JSON/structured-log encoders emit U+FFFD non-deterministically.
+/// Verifies the display length budget, safe truncation boundaries, and historical delta ordering.
 /// </summary>
 public sealed class SchemaMigrationDeltaPathTruncationTests {
     private const string PathPrefix = "$.Fields.";
+    private const string QuotedPathPrefix = "$.Fields[\"";
     private const string TruncationMarker = "...";
+    private const int FullPathLimit = 256;
+    private const int ShortenedPathLimit = 257;
 
     // U+1F600 GRINNING FACE — an astral code point, i.e. a UTF-16 surrogate pair.
     private const string SurrogatePair = "\U0001F600";
-    private static readonly int _maxPathLength = GetMaxPathLength();
+    private static readonly int _displayPrefixLimit = GetDisplayPathLength() - TruncationMarker.Length;
 
     [Fact]
     public void Compare_RemovedFieldWithShortName_LeavesPathUntruncated() {
@@ -31,35 +29,66 @@ public sealed class SchemaMigrationDeltaPathTruncationTests {
         string path = RemovedFieldPath(name);
 
         path.ShouldBe(PathPrefix + name);
-        path.Length.ShouldBeLessThanOrEqualTo(_maxPathLength);
+        path.Length.ShouldBeLessThanOrEqualTo(FullPathLimit);
     }
 
     [Fact]
     public void Compare_RemovedFieldAtExactBoundary_LeavesPathUntruncated() {
-        // TruncatePath returns early when the path is exactly the production length bound.
-        string name = new('a', _maxPathLength - PathPrefix.Length);
+        string name = new('a', FullPathLimit - PathPrefix.Length);
 
         string path = RemovedFieldPath(name);
 
         path.ShouldBe(PathPrefix + name);
-        path.Length.ShouldBe(_maxPathLength);
+        path.Length.ShouldBe(FullPathLimit);
         path.ShouldNotEndWith(TruncationMarker);
     }
 
+    /// <summary>Verifies that a complete 256-unit quoted path retains its escape and closing delimiters.</summary>
+    [Fact]
+    public void Compare_QuotedFieldAtExactBoundary_LeavesPathUntruncated()
+    {
+        const string escape = "\\u0001";
+        const string closing = "\"]";
+        string leadingName = new('a', FullPathLimit - QuotedPathPrefix.Length - escape.Length - closing.Length);
+
+        string path = RemovedFieldPath(leadingName + '\u0001');
+
+        path.ShouldBe(QuotedPathPrefix + leadingName + escape + closing);
+        path.Length.ShouldBe(FullPathLimit);
+    }
+
+    /// <summary>Compares ASCII paths against the Substring oracle and pins the 257-unit output limit.</summary>
     [Theory]
     [InlineData(SchemaDeltaKind.RemovedField)]
     [InlineData(SchemaDeltaKind.AddedOptionalField)]
     [InlineData(SchemaDeltaKind.AddedRequiredField)]
-    public void Compare_FieldDeltaWithAsciiNameOverBoundary_MatchesLegacySubstringOracle(SchemaDeltaKind expectedKind) {
-        string name = new('a', _maxPathLength - PathPrefix.Length + 1);
-        string untruncatedPath = PathPrefix + name;
+    public void Compare_FieldDeltaWithAsciiNameOverBoundary_FitsMarkerWithinBudget(SchemaDeltaKind expectedKind)
+    {
+        string name = new('a', FullPathLimit - PathPrefix.Length + 1);
 
         string path = FieldDeltaPath(name, expectedKind);
 
-        path.ShouldBe(LegacySubstringOracle(untruncatedPath));
-        path.Length.ShouldBe(_maxPathLength + TruncationMarker.Length);
+        path.ShouldBe(LegacySubstringOracle(PathPrefix + name));
+        path.Length.ShouldBe(ShortenedPathLimit);
     }
 
+    /// <summary>Verifies that truncation retains complete control escapes at the display cutoff.</summary>
+    [Theory]
+    [InlineData(4, "suffix", "")]
+    [InlineData(6, "suffix", "\\u000a")]
+    [InlineData(6, "\u0301suffix", "")]
+    public void Compare_QuotedFieldWithControlEscapeAtCut_KeepsCompleteEscapes(
+        int escapeUnitsBeforeBoundary, string suffix, string expectedEscape)
+    {
+        string leadingName = new('a', _displayPrefixLimit - QuotedPathPrefix.Length - escapeUnitsBeforeBoundary);
+
+        string path = RemovedFieldPath(leadingName + '\n' + suffix);
+
+        path.ShouldBe(QuotedPathPrefix + leadingName + expectedEscape + TruncationMarker);
+        path.Length.ShouldBeLessThanOrEqualTo(ShortenedPathLimit);
+    }
+
+    /// <summary>Compares supplementary characters around the display cutoff against the Substring oracle.</summary>
     [Theory]
     [InlineData(SchemaDeltaKind.RemovedField, -2)]
     [InlineData(SchemaDeltaKind.RemovedField, -1)]
@@ -70,26 +99,17 @@ public sealed class SchemaMigrationDeltaPathTruncationTests {
     [InlineData(SchemaDeltaKind.AddedRequiredField, -2)]
     [InlineData(SchemaDeltaKind.AddedRequiredField, -1)]
     [InlineData(SchemaDeltaKind.AddedRequiredField, 0)]
-    public void Compare_FieldDeltaWithSurrogatePairAroundCut_MatchesLegacySubstringOracle(
+    public void Compare_FieldDeltaWithSurrogatePairAroundCut_KeepsCompletePairs(
         SchemaDeltaKind expectedKind,
-        int pairStartOffsetFromCut) {
-        int leading = _maxPathLength + pairStartOffsetFromCut - PathPrefix.Length;
-        string name = new string('a', leading) + SurrogatePair + new string('b', 64);
-        string untruncatedPath = PathPrefix + name;
+        int pairStartOffsetFromCut)
+    {
+        string leadingName = new('a', _displayPrefixLimit + pairStartOffsetFromCut - PathPrefix.Length);
+        string name = leadingName + SurrogatePair + new string('b', 64);
 
         string path = FieldDeltaPath(name, expectedKind);
 
-        path.ShouldBe(LegacySubstringOracle(untruncatedPath));
-        if (pairStartOffsetFromCut == -2) {
-            path.ShouldContain(SurrogatePair);
-            path.Length.ShouldBe(_maxPathLength + TruncationMarker.Length);
-        }
-        else {
-            path.ShouldNotContain(SurrogatePair);
-            int expectedRetainedLength = pairStartOffsetFromCut == -1 ? _maxPathLength - 1 : _maxPathLength;
-            path.Length.ShouldBe(expectedRetainedLength + TruncationMarker.Length);
-        }
-
+        path.ShouldBe(LegacySubstringOracle(PathPrefix + name));
+        path.Length.ShouldBeLessThanOrEqualTo(ShortenedPathLimit);
         HasUnpairedSurrogate(path).ShouldBeFalse("an unpaired surrogate would encode non-deterministically downstream.");
     }
 
@@ -110,18 +130,18 @@ public sealed class SchemaMigrationDeltaPathTruncationTests {
     public void CompareKeepsCombiningMarksWithTheirBaseAtTruncationBoundary(
         string sequence, int unitsBeforeBoundary, bool isWholeSequenceRetained)
     {
-        string leading = new('a', _maxPathLength - PathPrefix.Length - unitsBeforeBoundary);
+        string leading = new('a', _displayPrefixLimit - PathPrefix.Length - unitsBeforeBoundary);
         string path = RemovedFieldPath(leading + sequence + "Suffix");
 
         string expectedSequence = isWholeSequenceRetained ? sequence : string.Empty;
         path.ShouldBe(PathPrefix + leading + expectedSequence + TruncationMarker);
-        path.Length.ShouldBeLessThanOrEqualTo(_maxPathLength + TruncationMarker.Length);
+        path.Length.ShouldBeLessThanOrEqualTo(ShortenedPathLimit);
     }
 
     [Fact]
     public void Compare_FieldDeltaWithUnpairedLowSurrogatesAtCut_DropsMalformedSuffix()
     {
-        string leading = new('a', _maxPathLength - PathPrefix.Length - 2);
+        string leading = new('a', _displayPrefixLimit - PathPrefix.Length - 2);
         string path = RemovedFieldPath(leading + "\uDC00\uDC01" + new string('b', 64));
 
         path.ShouldBe(PathPrefix + leading + TruncationMarker);
@@ -133,7 +153,7 @@ public sealed class SchemaMigrationDeltaPathTruncationTests {
     [InlineData(3, false)]
     public void RemovedFieldOrderingUsesBoundedPaths(int maxDeltaCount, bool isTruncated)
     {
-        string retainedName = new('A', _maxPathLength - PathPrefix.Length - 1);
+        string retainedName = new('A', FullPathLimit - PathPrefix.Length - 1);
         string exactLengthName = retainedName + "Z";
         // The raw ASCII name sorts ahead of the surrogate pair. Once the pair is cut at
         // the boundary, both longer paths sort first because their suffix starts with a dot.
@@ -148,12 +168,30 @@ public sealed class SchemaMigrationDeltaPathTruncationTests {
 
         SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(baseline, Snapshot([]), maxDeltaCount);
 
-        string boundedPath = PathPrefix + retainedName + TruncationMarker;
+        string boundedPath = (PathPrefix + retainedName)[.._displayPrefixLimit] + TruncationMarker;
         string[] expectedPaths = isTruncated ? [boundedPath] : [boundedPath, boundedPath, PathPrefix + exactLengthName];
         result.Decision.ShouldBe(SchemaCompatibilityDecision.Breaking);
         result.IsTruncated.ShouldBe(isTruncated);
         result.Deltas.Select(delta => delta.Path).ShouldBe(expectedPaths);
         result.Deltas.ShouldAllBe(delta => delta.Kind == SchemaDeltaKind.RemovedField);
+    }
+
+    /// <summary>Verifies that ordering and capped selection use historical keys when display paths coincide.</summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public void Compare_DistinctPathsWithEqualDisplayPrefixes_SelectsUsingHistoricalPaths(int maxDeltaCount, bool isTruncated)
+    {
+        string namePrefix = new('a', _displayPrefixLimit - PathPrefix.Length);
+        var removed = new SchemaFieldContract(namePrefix + "ZBefore", "String", "string", true, false);
+        var added = new SchemaFieldContract(namePrefix + "AAfter", "String", "string", true, false);
+
+        SchemaMigrationDeltaResult result = SchemaMigrationDeltaAnalyzer.Compare(Snapshot([removed]), Snapshot([added]), maxDeltaCount);
+
+        SchemaDeltaKind[] expectedKinds = isTruncated ? [SchemaDeltaKind.AddedRequiredField] : [SchemaDeltaKind.AddedRequiredField, SchemaDeltaKind.RemovedField];
+        result.IsTruncated.ShouldBe(isTruncated);
+        result.Deltas.Select(delta => delta.Kind).ShouldBe(expectedKinds);
+        result.Deltas.ShouldAllBe(delta => delta.Path == PathPrefix + namePrefix + TruncationMarker);
     }
 
     [Theory]
@@ -167,8 +205,8 @@ public sealed class SchemaMigrationDeltaPathTruncationTests {
         int maxDeltaCount,
         bool isTruncated)
     {
-        string prefix = new('X', _maxPathLength - PathPrefix.Length);
-        string boundedPath = PathPrefix + prefix + TruncationMarker;
+        string prefix = new('X', FullPathLimit - PathPrefix.Length);
+        string boundedPath = (PathPrefix + prefix)[.._displayPrefixLimit] + TruncationMarker;
         List<SchemaFieldContract> baselineFields = [
             new(prefix + "Removed", "String", "string", true, false),
             new(prefix + "Changed", "String", "string", true, false),
@@ -286,25 +324,28 @@ public sealed class SchemaMigrationDeltaPathTruncationTests {
 
     [SuppressMessage("Performance", "CA1845:Use span-based 'string.Concat'", Justification = "The legacy Substring implementation is the independent regression oracle.")]
     [SuppressMessage("Style", "IDE0057:Use range operator", Justification = "The legacy Substring implementation is the independent regression oracle.")]
-    private static string LegacySubstringOracle(string path) {
-        if (path.Length <= _maxPathLength) {
+    private static string LegacySubstringOracle(string path)
+    {
+        if (path.Length <= FullPathLimit)
+        {
             return path;
         }
 
-        int cut = _maxPathLength;
-        if (char.IsHighSurrogate(path[cut - 1])) {
+        int cut = _displayPrefixLimit;
+        if (char.IsHighSurrogate(path[cut - 1]))
+        {
             cut--;
         }
 
         return path.Substring(0, cut) + TruncationMarker;
     }
 
-    private static int GetMaxPathLength()
+    private static int GetDisplayPathLength()
         => typeof(SchemaMigrationDeltaAnalyzer)
-            .GetField("_maxPathLength", BindingFlags.NonPublic | BindingFlags.Static)?
-            .GetRawConstantValue() is int maxPathLength
-                ? maxPathLength
-                : throw new InvalidOperationException("SchemaMigrationDeltaAnalyzer._maxPathLength is unavailable.");
+            .GetField("_maxDisplayPathLength", BindingFlags.NonPublic | BindingFlags.Static)?
+            .GetRawConstantValue() is int maxDisplayPathLength
+                ? maxDisplayPathLength
+                : throw new InvalidOperationException("SchemaMigrationDeltaAnalyzer._maxDisplayPathLength is unavailable.");
 
     private static SchemaBaselineSnapshot Snapshot(IReadOnlyList<SchemaFieldContract> fields) {
         var document = new SchemaContractDocument(
