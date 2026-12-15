@@ -673,6 +673,8 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
     }
 
     private async Task CompleteReconnectedEpochAsync(CancellationToken cancellationToken, long? epoch = null) {
+        ReconnectionReconciliationCoordinator? builtInCoordinator = _reconciliationCoordinator as ReconnectionReconciliationCoordinator;
+        long connectionEpoch;
         lock (_connectionEpochSync)
         {
             // Rejoin releases the operation gate before publication and reconciliation.
@@ -688,6 +690,8 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
             {
                 return;
             }
+
+            connectionEpoch = builtInCoordinator is not null ? _connectionState.Current.Epoch : default;
         }
 
         // P7 — re-check disposal/cancellation between rejoin completion and reconcile.
@@ -706,7 +710,9 @@ internal sealed class ProjectionSubscriptionService : IProjectionScopedSubscript
             // P6 — wrap the coordinator call so a buggy reconciliation cannot escape into
             // the SignalR hub state-changed dispatcher (which would terminate the callback
             // chain and prevent further state transitions from propagating).
-            _ = await _reconciliationCoordinator.ReconcileAsync(cancellationToken).ConfigureAwait(false);
+            _ = await (builtInCoordinator is not null
+                ? builtInCoordinator.ReconcileAsync(connectionEpoch, cancellationToken)
+                : _reconciliationCoordinator.ReconcileAsync(cancellationToken)).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
             // Expected on disposal.

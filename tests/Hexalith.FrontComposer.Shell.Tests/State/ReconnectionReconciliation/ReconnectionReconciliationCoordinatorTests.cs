@@ -124,6 +124,8 @@ public sealed class ReconnectionReconciliationCoordinatorTests {
     public async Task ReconcileAsync_StartsEpochAndCompletesWithChangedResult() {
         TestScheduler scheduler = new(new ProjectionReconciliationRefreshResult(1, ["orders"]));
         ReconnectionReconciliationStateService state = NewState();
+        List<ReconnectionReconciliationSnapshot> observed = [];
+        using IDisposable subscription = state.Subscribe(observed.Add, replay: false);
         FakeDispatcher dispatcher = new();
         FakeTimeProvider time = new(FixedNow);
         ReconnectionReconciliationCoordinator sut = new(
@@ -147,6 +149,14 @@ public sealed class ReconnectionReconciliationCoordinatorTests {
         await Task.Yield();
         // DN1 — ClearExpired dispatches after the sweep TTL, not before it can expire.
         dispatcher.Actions.OfType<ClearExpiredReconciliationSweepsAction>().ShouldHaveSingleItem();
+
+        state.Reset();
+        observed.Select(snapshot => snapshot.Status).ShouldBe([
+            ReconnectionReconciliationStatus.Reconciling,
+            ReconnectionReconciliationStatus.Refreshed,
+            ReconnectionReconciliationStatus.Idle,
+        ]);
+        observed.ShouldAllBe(snapshot => snapshot.ConnectionEpoch == null);
     }
 
     [Fact]

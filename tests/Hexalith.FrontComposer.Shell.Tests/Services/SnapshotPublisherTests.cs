@@ -335,6 +335,68 @@ public sealed class SnapshotPublisherTests {
         secondObserved.ShouldBe([2]);
     }
 
+    /// <summary>Suppresses a buffered live notification when a silent reset precedes its callback.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ApplySilently_DuringImmediateReplay_SuppressesBufferedDeferredDeliveryAsync(bool resetDuringDispatch)
+    {
+        SnapshotPublisher<Snap> sut = new(new Snap(0), NoOpFaultHandler);
+        TaskCompletionSource replayEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource liveReceived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim releaseReplay = new();
+        List<int> replayed = [];
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+        int replayThreadId = 0;
+        // The restored context runs after dequeue and before the buffered subscriber callback.
+        AsyncLocal<bool> resetOnContextRestore = new(change =>
+        {
+            if (change.ThreadContextChanged && change.CurrentValue
+                && Environment.CurrentManagedThreadId == Volatile.Read(ref replayThreadId))
+            {
+                sut.ApplySilently(static _ => new Snap(2), clearPendingDeliveries: true);
+            }
+        });
+
+        Task subscribing = Task.Run(() =>
+        {
+            Volatile.Write(ref replayThreadId, Environment.CurrentManagedThreadId);
+            using IDisposable replaySubscription = sut.Subscribe(snapshot =>
+            {
+                replayed.Add(snapshot.Value);
+                if (snapshot.Value == 0)
+                {
+                    replayEntered.TrySetResult();
+                    releaseReplay.Wait(cancellationToken);
+                }
+            });
+        }, cancellationToken);
+
+        try
+        {
+            await replayEntered.Task.WaitAsync(timeout, cancellationToken);
+            using IDisposable liveSubscription = sut.Subscribe(_ => liveReceived.TrySetResult(), replay: false);
+            resetOnContextRestore.Value = resetDuringDispatch;
+            sut.Apply(static _ => new Snap(1), deferDelivery: true);
+            resetOnContextRestore.Value = false;
+            await liveReceived.Task.WaitAsync(timeout, cancellationToken);
+
+            if (!resetDuringDispatch)
+            {
+                sut.ApplySilently(static _ => new Snap(2), clearPendingDeliveries: true);
+            }
+        }
+        finally
+        {
+            releaseReplay.Set();
+            await subscribing.WaitAsync(timeout, cancellationToken);
+        }
+
+        sut.Current.Value.ShouldBe(2);
+        replayed.ShouldBe([0]);
+    }
+
     [Fact]
     public void Unsubscribe_IsIdempotent_DisposeTwice_IsSafe_AndStopsFutureCallbacks() {
         SnapshotPublisher<Snap> sut = new(new Snap(0), NoOpFaultHandler);

@@ -8,7 +8,7 @@ namespace Hexalith.FrontComposer.Shell.Services;
 /// <param name="snapshot">The accepted snapshot.</param>
 /// <param name="handlers">The subscribers present when the snapshot advanced.</param>
 /// <param name="generation">The publisher's silent-reset generation when the snapshot advanced.</param>
-internal sealed class SnapshotDelivery<T>(T snapshot, Action<T>[] handlers, long generation)
+internal sealed class SnapshotDelivery<T>(T snapshot, Action<SnapshotDelivery<T>>[] handlers, long generation)
     where T : class
 {
     /// <summary>Gets the accepted snapshot.</summary>
@@ -18,7 +18,7 @@ internal sealed class SnapshotDelivery<T>(T snapshot, Action<T>[] handlers, long
     public long Generation { get; } = generation;
 
     /// <summary>Gets or sets the handlers to invoke once the publication is ready.</summary>
-    public Action<T>[] Handlers { get; set; } = handlers;
+    public Action<SnapshotDelivery<T>>[] Handlers { get; set; } = handlers;
 
     /// <summary>Gets or sets the publication context captured at readiness.</summary>
     public ExecutionContext? Context { get; set; }

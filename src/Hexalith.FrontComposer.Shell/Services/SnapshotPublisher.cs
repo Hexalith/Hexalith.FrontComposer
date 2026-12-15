@@ -13,7 +13,7 @@ namespace Hexalith.FrontComposer.Shell.Services;
 /// runs outside the state lock and lets an owner log or open a telemetry scope before fan-out.
 /// </para>
 /// <para>
-/// Accepted snapshots reserve delivery in advancement order. One caller drains ready deliveries
+/// Accepted snapshots reserve delivery in advancement order. A single drainer runs ready deliveries
 /// outside the state lock, so concurrent and reentrant advances can finish queuing without overtaking
 /// an earlier notification. Subscribers are captured at advancement time and immediate replay
 /// completes before that subscriber can receive a later snapshot. Other subscribers keep receiving
@@ -89,7 +89,11 @@ internal sealed class SnapshotPublisher<T>
     /// is ready for delivery. If instrumentation exits earlier, the reservation is released.
     /// When another delivery is in progress, the existing caller drains the queued work.
     /// </param>
-    public void Apply(Func<T, T?> transition, Action<T, Action>? prepareDelivery = null) {
+    /// <param name="deferDelivery">
+    /// Schedules a newly claimed drain on the thread pool. State advances before this method returns.
+    /// </param>
+    public void Apply(Func<T, T?> transition, Action<T, Action>? prepareDelivery = null, bool deferDelivery = false)
+    {
         ArgumentNullException.ThrowIfNull(transition);
         SnapshotDelivery<T> delivery;
         lock (_sync) {
@@ -99,20 +103,25 @@ internal sealed class SnapshotPublisher<T>
             }
 
             _current = next;
+            if (deferDelivery && prepareDelivery is null && _subscriptions.Count == 0)
+            {
+                return;
+            }
+
             delivery = new SnapshotDelivery<T>(next, CaptureHandlers(), _silentResetGeneration);
             _pendingDeliveries.Enqueue(delivery);
         }
 
         if (prepareDelivery is null) {
-            CompleteDelivery(delivery, notify: true);
+            CompleteDelivery(delivery, notify: true, deferDelivery);
             return;
         }
 
         try {
-            prepareDelivery(delivery.Snapshot, () => CompleteDelivery(delivery, notify: true));
+            prepareDelivery(delivery.Snapshot, () => CompleteDelivery(delivery, notify: true, deferDelivery));
         }
         finally {
-            CompleteDelivery(delivery, notify: false);
+            CompleteDelivery(delivery, notify: false, deferDelivery);
         }
     }
 
@@ -150,7 +159,8 @@ internal sealed class SnapshotPublisher<T>
         }
     }
 
-    private void CompleteDelivery(SnapshotDelivery<T> delivery, bool notify) {
+    private void CompleteDelivery(SnapshotDelivery<T> delivery, bool notify, bool deferDelivery)
+    {
         bool drain;
         lock (_sync) {
             if (delivery.Ready) {
@@ -168,9 +178,18 @@ internal sealed class SnapshotPublisher<T>
             drain = TryStartDrain();
         }
 
-        if (drain) {
-            Drain();
+        if (!drain)
+        {
+            return;
         }
+
+        // Each reservation already carries its own producer's execution context.
+        if (deferDelivery && ThreadPool.UnsafeQueueUserWorkItem(static publisher => publisher.Drain(), this, preferLocal: false))
+        {
+            return;
+        }
+
+        Drain();
     }
 
     // Must be called under the state lock. A not-yet-ready reservation at the head
@@ -224,19 +243,20 @@ internal sealed class SnapshotPublisher<T>
 
     private void DeliverCaptured(object? state) {
         SnapshotDelivery<T> delivery = (SnapshotDelivery<T>)state!;
-        foreach (Action<T> handler in delivery.Handlers) {
+        foreach (Action<SnapshotDelivery<T>> handler in delivery.Handlers) {
             if (Volatile.Read(ref _silentResetGeneration) != delivery.Generation)
             {
                 return;
             }
 
-            InvokeSafe(handler, delivery.Snapshot);
+            InvokeSafe(handler, delivery);
         }
     }
 
-    private void InvokeSafe(Action<T> handler, T snapshot) {
+    private void InvokeSafe<TValue>(Action<TValue> handler, TValue value)
+    {
         try {
-            handler(snapshot);
+            handler(value);
         }
         catch (Exception ex) when (!ExceptionGuard.IsFatal(ex)) {
             // Per-subscriber fault isolation stays shared, while the owner controls the exact logging
@@ -253,8 +273,8 @@ internal sealed class SnapshotPublisher<T>
         }
     }
 
-    private Action<T>[] CaptureHandlers() {
-        Action<T>[] handlers = new Action<T>[_subscriptions.Count];
+    private Action<SnapshotDelivery<T>>[] CaptureHandlers() {
+        Action<SnapshotDelivery<T>>[] handlers = new Action<SnapshotDelivery<T>>[_subscriptions.Count];
         for (int i = 0; i < _subscriptions.Count; i++) {
             handlers[i] = _subscriptions[i].Dispatch;
         }
@@ -266,31 +286,32 @@ internal sealed class SnapshotPublisher<T>
         private readonly object _sync = new();
         private readonly SnapshotPublisher<T> _owner;
         private readonly Action<T> _handler;
-        private readonly Action<T> _invoke;
+        private readonly Action<(T Snapshot, long? Generation)> _invoke;
         // Guarded by the publisher's state lock. Only this subscriber defers live deliveries.
-        private Queue<(T Snapshot, ExecutionContext? Context)>? _replayDeliveries;
+        private Queue<(T Snapshot, ExecutionContext? Context, long Generation)>? _replayDeliveries;
         private int _disposed;
 
         public Subscription(SnapshotPublisher<T> owner, Action<T> handler, bool replay) {
             _owner = owner;
             _handler = handler;
-            _invoke = Invoke;
+            _invoke = delivery => Invoke(delivery.Snapshot, delivery.Generation);
             _replayDeliveries = replay ? new() : null;
             Dispatch = Receive;
         }
 
-        public Action<T> Dispatch { get; }
+        public Action<SnapshotDelivery<T>> Dispatch { get; }
 
         public void Replay(T snapshot) {
             bool completed = false;
             try {
-                _owner.InvokeSafe(_invoke, snapshot);
+                _owner.InvokeSafe(_invoke, (snapshot, null));
                 while (TryTakeReplayDelivery(out var delivery)) {
+                    (T Snapshot, long? Generation) notification = (delivery.Snapshot, delivery.Generation);
                     if (delivery.Context is { } context) {
-                        ExecutionContext.Run(context, DispatchReplayed, delivery.Snapshot);
+                        ExecutionContext.Run(context, DispatchReplayed, notification);
                     }
                     else {
-                        DispatchReplayed(delivery.Snapshot);
+                        _owner.InvokeSafe(_invoke, notification);
                     }
                 }
 
@@ -316,18 +337,20 @@ internal sealed class SnapshotPublisher<T>
             }
         }
 
-        private void Receive(T snapshot) {
+        private void Receive(SnapshotDelivery<T> delivery)
+        {
             lock (_owner._sync) {
                 if (_replayDeliveries is { } deliveries) {
-                    deliveries.Enqueue((snapshot, ExecutionContext.Capture()));
+                    deliveries.Enqueue((delivery.Snapshot, ExecutionContext.Capture(), delivery.Generation));
                     return;
                 }
             }
 
-            Invoke(snapshot);
+            Invoke(delivery.Snapshot, delivery.Generation);
         }
 
-        private bool TryTakeReplayDelivery(out (T Snapshot, ExecutionContext? Context) delivery) {
+        private bool TryTakeReplayDelivery(out (T Snapshot, ExecutionContext? Context, long Generation) delivery)
+        {
             lock (_owner._sync) {
                 if (_replayDeliveries is { } deliveries && deliveries.TryDequeue(out delivery)) {
                     return true;
@@ -340,11 +363,14 @@ internal sealed class SnapshotPublisher<T>
             }
         }
 
-        private void DispatchReplayed(object? snapshot) => _owner.InvokeSafe(_invoke, (T)snapshot!);
+        private void DispatchReplayed(object? notification)
+            => _owner.InvokeSafe(_invoke, ((T Snapshot, long? Generation))notification!);
 
-        private void Invoke(T snapshot) {
+        private void Invoke(T snapshot, long? generation)
+        {
             lock (_sync) {
-                if (_disposed != 0) {
+                if (_disposed != 0 || (generation is { } accepted && Volatile.Read(ref _owner._silentResetGeneration) != accepted))
+                {
                     return;
                 }
 

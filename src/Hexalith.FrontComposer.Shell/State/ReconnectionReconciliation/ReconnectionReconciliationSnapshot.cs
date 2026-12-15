@@ -8,4 +8,7 @@ public sealed record ReconnectionReconciliationSnapshot(
     DateTimeOffset LastTransitionAt) {
     /// <summary>Whether the successful reconciliation read at least one data lane.</summary>
     public bool DataRead { get; init; } = true;
+
+    /// <summary>Gets the authoritative connection epoch observed when the coordinator started this pass.</summary>
+    internal long? ConnectionEpoch { get; init; }
 }

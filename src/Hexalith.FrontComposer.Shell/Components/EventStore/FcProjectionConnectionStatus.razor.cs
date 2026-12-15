@@ -244,6 +244,12 @@ public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, 
                 _showReconnected = false;
                 CancelRecoveryAnnouncement();
             }
+            if (_reconciliation.Status is ReconnectionReconciliationStatus.Reconciling
+                && _reconciliation.ConnectionEpoch is { } reconciliationEpoch
+                && reconciliationEpoch != snapshot.Epoch)
+            {
+                _reconciliation = _reconciliation with { Status = ReconnectionReconciliationStatus.Idle };
+            }
             if (snapshot.Status is ProjectionConnectionStatus.Connected) {
                 Announcements.Cancel(AnnouncementSurface, ScopedEpisode("connection", snapshot.Epoch));
                 Announcements.Cancel(AnnouncementSurface, ScopedEpisode("browser-online-disconnected", _onlineEpisode));
@@ -260,12 +266,12 @@ public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, 
             return;
         }
 
-        // Capture the connection epoch when reconciliation starts, before a renderer callback
-        // can be queued behind later connection publications.
+        // Custom state and direct callers can still deliver Start synchronously without a producer epoch.
         if (snapshot.Status is ReconnectionReconciliationStatus.Reconciling) {
-            _reconciliationConnectionEpoch = ConnectionState.Current.Epoch;
+            _reconciliationConnectionEpoch = snapshot.ConnectionEpoch ?? ConnectionState.Current.Epoch;
         }
 
+        long? startedEpoch = snapshot.ConnectionEpoch ?? _reconciliationConnectionEpoch;
         _ = InvokeAsync(() => {
             if (_disposed != 0) {
                 return;
@@ -277,13 +283,17 @@ public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, 
 
             ProjectionConnectionSnapshot currentConnection = ConnectionState.Current;
             // The local connection snapshot can lag when its renderer callback is queued.
-            // Authoritative status and the epoch captured at Start decide whether recovery
-            // still belongs to this connection episode.
+            if (snapshot.Status is ReconnectionReconciliationStatus.Reconciling
+                && snapshot.ConnectionEpoch is { } producerEpoch && currentConnection.Epoch != producerEpoch)
+            {
+                return;
+            }
+
             if (snapshot.Status is ReconnectionReconciliationStatus.Refreshed
                 && (_offline
                     || currentConnection.IsDisconnected
                     || currentConnection.Status is not ProjectionConnectionStatus.Connected
-                    || (_reconciliationConnectionEpoch is { } startedEpoch && currentConnection.Epoch != startedEpoch)
+                    || (startedEpoch.HasValue && currentConnection.Epoch != startedEpoch.Value)
                     || snapshot.Epoch < _reconciliation.Epoch)) {
                 return;
             }

@@ -58,6 +58,7 @@ public sealed class ReconnectReconcileSubscriptionIntegrationTests : BunitContex
     private const string HubPath = "/hubs/projection-changes";
     private const int NoticeDurationMs = 1_000;
     private const string ReconnectingCopy = "Reconnecting...";
+    private const string RefreshingCopy = "Refreshing data...";
     private const string RefreshedCopy = "Reconnected -- data refreshed";
 
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 6, 4, 12, 0, 0, TimeSpan.Zero));
@@ -129,8 +130,8 @@ public sealed class ReconnectReconcileSubscriptionIntegrationTests : BunitContex
         // AC2 — the mounted status component surfaces the "changed" confirmation.
         cut.WaitForAssertion(() => cut.Markup.ShouldContain(RefreshedCopy));
 
-        // The confirmation auto-clears after the configured notice duration.
-        _time.Advance(TimeSpan.FromMilliseconds(NoticeDurationMs + 100));
+        // Advance after the renderer has finished arming the notice timer.
+        await cut.InvokeAsync(() => _time.Advance(TimeSpan.FromMilliseconds(NoticeDurationMs + 100)));
         cut.WaitForAssertion(() => cut.Markup.ShouldNotContain(RefreshedCopy));
     }
 
@@ -149,15 +150,178 @@ public sealed class ReconnectReconcileSubscriptionIntegrationTests : BunitContex
         // Rejoin still happened on reconnect.
         harness.GetHitCount(HarnessCheckpoint.Join(ProjectionType, TenantId)).ShouldBe(2);
         // Successful reconciliation is truthful recovery even when rows did not change.
-        cut.WaitForAssertion(() => _reconciliation.Current.Status.ShouldBe(ReconnectionReconciliationStatus.Refreshed));
-        cut.Markup.ShouldContain(RefreshedCopy);
+        _reconciliation.Current.Status.ShouldBe(ReconnectionReconciliationStatus.Refreshed);
+        cut.WaitForAssertion(() => cut.Markup.ShouldContain(RefreshedCopy));
         // AC2 — a no-change reconcile emits no sweep marker.
         _dispatcher.Actions.OfType<MarkReconciliationSweepAction>().ShouldBeEmpty();
-        _time.Advance(TimeSpan.FromMilliseconds(NoticeDurationMs + 100));
+        await cut.InvokeAsync(() => _time.Advance(TimeSpan.FromMilliseconds(NoticeDurationMs + 100)));
         cut.WaitForAssertion(() => _reconciliation.Current.Status.ShouldBe(ReconnectionReconciliationStatus.Idle));
     }
 
-    private Func<int> RegisterLane(ProjectionFallbackLaneRefreshOutcome outcome) {
+    /// <summary>Proves the hub completes while a start listener holds the ordered notification queue.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReconnectThroughSubscriptionService_WithHeldListener_CompletesBeforeOrderedDeliveryAsync(bool advanceConnectionEpoch)
+    {
+        CancellationToken cancellationToken = Xunit.TestContext.Current.CancellationToken;
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+        TaskCompletionSource listenerEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Func<int> laneRefreshes = RegisterLane(ProjectionFallbackLaneRefreshOutcome.Changed, listenerEntered.Task);
+        ReconnectionReconciliationCoordinator coordinator = CreateCoordinator();
+        await using FaultInjectingProjectionHubConnection harness = new();
+        await using ProjectionSubscriptionService sut = CreateSut(harness, coordinator);
+        await sut.SubscribeAsync(ProjectionType, TenantId, cancellationToken);
+
+        using ManualResetEventSlim releaseListener = new();
+        using IDisposable heldSubscription = _reconciliation.Subscribe(snapshot =>
+        {
+            if (snapshot.Status == ReconnectionReconciliationStatus.Reconciling)
+            {
+                listenerEntered.TrySetResult();
+                releaseListener.Wait(cancellationToken);
+            }
+        }, replay: false);
+
+        IRenderedComponent<FcProjectionConnectionStatus> cut = Render<FcProjectionConnectionStatus>();
+        await harness.RaiseStateAsync(HarnessConnectionStates.Reconnecting(new IOException("transport")));
+        cut.WaitForAssertion(() => cut.Markup.ShouldContain(ReconnectingCopy));
+        long connectionEpoch = _connection.Current.Epoch;
+
+        List<ReconnectionReconciliationSnapshot> observed = [];
+        TaskCompletionSource deliveryCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable observer = _reconciliation.Subscribe(snapshot =>
+        {
+            observed.Add(snapshot);
+            if (snapshot.Status == ReconnectionReconciliationStatus.Refreshed)
+            {
+                deliveryCompleted.TrySetResult();
+            }
+        }, replay: false);
+
+        Task reconnect = Task.Run(() => harness.RaiseStateAsync(HarnessConnectionStates.Reconnected("conn-2")), cancellationToken);
+        ReconnectionReconciliationSnapshot completed;
+        try
+        {
+            await listenerEntered.Task.WaitAsync(timeout, cancellationToken);
+            await reconnect.WaitAsync(timeout, cancellationToken);
+
+            harness.GetHitCount(HarnessCheckpoint.Join(ProjectionType, TenantId)).ShouldBe(2);
+            laneRefreshes().ShouldBe(1);
+            completed = _reconciliation.Current;
+            completed.Status.ShouldBe(ReconnectionReconciliationStatus.Refreshed);
+            completed.DataRead.ShouldBeTrue();
+            deliveryCompleted.Task.IsCompleted.ShouldBeFalse();
+
+            if (advanceConnectionEpoch)
+            {
+                _connection.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Reconnecting));
+                _connection.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Connected));
+                _connection.Current.Epoch.ShouldBeGreaterThan(connectionEpoch);
+            }
+        }
+        finally
+        {
+            releaseListener.Set();
+            listenerEntered.TrySetResult();
+            await reconnect.WaitAsync(timeout, cancellationToken);
+        }
+
+        await deliveryCompleted.Task.WaitAsync(timeout, cancellationToken);
+        observed.Select(snapshot => (snapshot.Status, snapshot.Epoch, snapshot.ConnectionEpoch)).ShouldBe([
+            (ReconnectionReconciliationStatus.Reconciling, completed.Epoch, connectionEpoch),
+            (ReconnectionReconciliationStatus.Refreshed, completed.Epoch, connectionEpoch),
+        ]);
+        observed[1].ShouldBeSameAs(completed);
+
+        // The observer runs after the banner has queued its renderer update.
+        await cut.InvokeAsync(() =>
+        {
+            if (advanceConnectionEpoch)
+            {
+                cut.Markup.ShouldNotContain(RefreshedCopy);
+                Services.GetRequiredService<ISurfaceAnnouncementCoordinator>()
+                    .Current("projection-connection").ShouldNotBe(RefreshedCopy);
+            }
+            else
+            {
+                cut.Markup.ShouldContain(RefreshedCopy);
+            }
+        });
+    }
+
+    /// <summary>Proves completion drains independently and a newer connection clears a previously rendered start.</summary>
+    [Fact]
+    public async Task ReconnectThroughSubscriptionService_WithHeldCompletion_EndsStaleBannerAsync()
+    {
+        CancellationToken cancellationToken = Xunit.TestContext.Current.CancellationToken;
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+        TaskCompletionSource laneEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseLane = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ = RegisterLane(ProjectionFallbackLaneRefreshOutcome.Changed, releaseLane.Task, () => laneEntered.TrySetResult());
+        using ReconnectionReconciliationCoordinator coordinator = CreateCoordinator();
+        await using FaultInjectingProjectionHubConnection harness = new();
+        await using ProjectionSubscriptionService sut = CreateSut(harness, coordinator);
+        await sut.SubscribeAsync(ProjectionType, TenantId, cancellationToken);
+        await harness.RaiseStateAsync(HarnessConnectionStates.Reconnecting(new IOException("transport")));
+        long connectionEpoch = _connection.Current.Epoch;
+
+        Task reconnect = Task.Run(() => harness.RaiseStateAsync(HarnessConnectionStates.Reconnected("conn-2")), cancellationToken);
+        try
+        {
+            await laneEntered.Task.WaitAsync(timeout, cancellationToken);
+            ReconnectionReconciliationSnapshot started = _reconciliation.Current;
+            started.Status.ShouldBe(ReconnectionReconciliationStatus.Reconciling);
+            started.ConnectionEpoch.ShouldBe(connectionEpoch);
+
+            // Start had no listeners. The banner replays it immediately while the publisher is idle.
+            TaskCompletionSource<ReconnectionReconciliationSnapshot> completionEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            using ManualResetEventSlim releaseCompletion = new();
+            using IDisposable heldSubscription = _reconciliation.Subscribe(snapshot =>
+            {
+                if (snapshot.Status == ReconnectionReconciliationStatus.Refreshed)
+                {
+                    completionEntered.TrySetResult(snapshot);
+                    releaseCompletion.Wait(cancellationToken);
+                }
+            }, replay: false);
+            IRenderedComponent<FcProjectionConnectionStatus> cut = Render<FcProjectionConnectionStatus>();
+            cut.WaitForAssertion(() => cut.Markup.ShouldContain(RefreshingCopy));
+            TaskCompletionSource delivered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            using IDisposable observer = _reconciliation.Subscribe(_ => delivered.TrySetResult(), replay: false);
+
+            try
+            {
+                releaseLane.SetResult();
+                ReconnectionReconciliationSnapshot completed = await completionEntered.Task.WaitAsync(timeout, cancellationToken);
+                await reconnect.WaitAsync(timeout, cancellationToken);
+                completed.Epoch.ShouldBe(started.Epoch);
+                completed.ConnectionEpoch.ShouldBe(connectionEpoch);
+                delivered.Task.IsCompleted.ShouldBeFalse();
+
+                _connection.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Reconnecting));
+                _connection.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Connected));
+                _connection.Current.Epoch.ShouldBeGreaterThan(connectionEpoch);
+                await cut.InvokeAsync(() => cut.Markup.ShouldNotContain(RefreshingCopy));
+                _reconciliation.Current.ShouldBeSameAs(completed);
+            }
+            finally
+            {
+                releaseCompletion.Set();
+            }
+
+            await delivered.Task.WaitAsync(timeout, cancellationToken);
+            await cut.InvokeAsync(() => cut.Markup.ShouldNotContain(RefreshedCopy));
+        }
+        finally
+        {
+            releaseLane.TrySetResult();
+            await reconnect.WaitAsync(timeout, cancellationToken);
+        }
+    }
+
+    private Func<int> RegisterLane(ProjectionFallbackLaneRefreshOutcome outcome, Task? beforeRefresh = null, Action? refreshStarted = null)
+    {
         int count = 0;
         _ = _scheduler.RegisterLane(new ProjectionFallbackLane(
             ViewKey,
@@ -169,10 +333,17 @@ public sealed class ReconnectReconcileSubscriptionIntegrationTests : BunitContex
             SortColumn: null,
             SortDescending: false,
             SearchQuery: null,
-            RefreshAsync: cancellationToken => {
+            RefreshAsync: async cancellationToken =>
+            {
                 cancellationToken.ThrowIfCancellationRequested();
+                refreshStarted?.Invoke();
+                if (beforeRefresh is not null)
+                {
+                    await beforeRefresh.WaitAsync(cancellationToken);
+                }
+
                 _ = Interlocked.Increment(ref count);
-                return ValueTask.FromResult(outcome);
+                return outcome;
             }));
         return () => Volatile.Read(ref count);
     }
@@ -244,7 +415,7 @@ public sealed class ReconnectReconcileSubscriptionIntegrationTests : BunitContex
     private sealed class StatusStubLocalizer : IStringLocalizer<FcShellResources> {
         private static readonly Dictionary<string, string> Strings = new(StringComparer.Ordinal) {
             ["ReconnectStatusText"] = ReconnectingCopy,
-            ["ReconciliationStatusText"] = "Refreshing data...",
+            ["ReconciliationStatusText"] = RefreshingCopy,
             ["ReconnectedDataRefreshedText"] = RefreshedCopy,
             ["Am05Reconnecting"] = ReconnectingCopy,
             ["Am06Fallback"] = "Live updates are unavailable. Checking for updates.",

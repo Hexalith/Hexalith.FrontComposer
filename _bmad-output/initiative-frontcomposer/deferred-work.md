@@ -3433,7 +3433,8 @@ archived: 2026-09-18
 origin: migrated from legacy ledger ("Deferred from: code review of 5-4-reconnection-reconciliation-and-batched-updates (2026-04-26 bmad-code-review Pass-1)"), 2026-08-27
 location: src/Hexalith.FrontComposer.Shell/State/ReconnectionReconciliation/ReconnectionReconciliationState.cs:105-107
 reason: **W1 — Synchronous handler dispatch in `ReconnectionReconciliationStateService.Apply` can block hub callback** [`src/Hexalith.FrontComposer.Shell/State/ReconnectionReconciliation/ReconnectionReconciliationState.cs:105-107`] — Iterating handlers under the implicit calling thread means a slow subscriber stalls Apply. Existing pattern across Fluxor handlers; no behavioral defect today. Defer to a Shell-wide observability pass. Reconciliation: Row: DW-0451; Accepted constraint 2026-05-13; Disposition: accepted-with-risk; Risk: likelihood low, impact low; Release risk: synchronous handler pattern is existing Fluxor convention; Downstream impact: slow subscriber can delay state callback; Owner: Shell observability owner; Review by: 2026-06-30; Reopen trigger: hub callback stalls under subscriber load; Validation: static reducer/service review.; Evidence: src/Hexalith.FrontComposer.Shell/State/ReconnectionReconciliation/ReconnectionReconciliationState.cs:105-107.
-status: open
+status: done 2026-12-15
+resolution: The built-in hub callback updates reconciliation state immediately and drains subscribers in order off the hub callback, with connection-epoch and silent teardown guards.
 decision: 2026-11-27 Skipped. Accepted synchronous subscriber delivery. The documented callback-stall trigger has not been demonstrated.
 
 ### DW-1183: Archived

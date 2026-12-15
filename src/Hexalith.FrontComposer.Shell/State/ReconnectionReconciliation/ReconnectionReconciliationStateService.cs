@@ -32,21 +32,22 @@ public sealed class ReconnectionReconciliationStateService(
         => _publisher.Subscribe(handler, replay);
 
     /// <inheritdoc />
-    public void Start(long epoch) => Start(epoch, canStart: null);
+    public void Start(long epoch)
+        => Start(epoch, canStart: null, connectionEpoch: null);
 
     /// <summary>
-    /// Starts reconciliation unless the epoch is older than the current epoch or <paramref name="canStart"/>
-    /// rejects publication under the publisher lock.
+    /// Starts reconciliation with deferred notification for a stamped hub reconnect.
     /// </summary>
     /// <param name="epoch">The epoch of the reconciliation pass.</param>
     /// <param name="canStart">Optional guard evaluated under the publisher lock before publishing.</param>
-    internal void Start(long epoch, Func<bool>? canStart)
+    /// <param name="connectionEpoch">The authoritative connection epoch for a hub reconnect, if available.</param>
+    internal void Start(long epoch, Func<bool>? canStart, long? connectionEpoch)
     {
         ReconnectionReconciliationSnapshot candidate = new(
             ReconnectionReconciliationStatus.Reconciling,
             epoch,
             Changed: false,
-            timeProvider.GetUtcNow()) { DataRead = false };
+            timeProvider.GetUtcNow()) { DataRead = false, ConnectionEpoch = connectionEpoch };
 
         // A coordinator can publish allocated epochs out of order or dispose before publication.
         // Check both under the same lock as publication.
@@ -55,19 +56,34 @@ public sealed class ReconnectionReconciliationStateService(
             || epoch < current.Epoch
             || IsLogicalDuplicate(current, candidate)
                 ? null
-                : candidate);
+                : candidate,
+            deferDelivery: connectionEpoch.HasValue);
     }
 
     /// <summary>Completes a successful reconciliation using the original public contract.</summary>
     public void Complete(long epoch, bool changed) => Complete(epoch, changed, succeeded: true, dataRead: true);
 
     /// <summary>Completes a reconciliation with its outcome and data-read result.</summary>
-    public void Complete(long epoch, bool changed, bool succeeded = true, bool dataRead = true) {
+    public void Complete(long epoch, bool changed, bool succeeded = true, bool dataRead = true)
+        => Complete(epoch, changed, succeeded, dataRead, deferDelivery: false);
+
+    /// <summary>Completes reconciliation with deferred notification.</summary>
+    /// <param name="epoch">The epoch of the reconciliation pass.</param>
+    /// <param name="changed">Whether any refreshed lane changed.</param>
+    /// <param name="succeeded">Whether reconciliation resolved the eligible reads.</param>
+    /// <param name="dataRead">Whether reconciliation read any data lane.</param>
+    internal void CompleteFromCoordinator(long epoch, bool changed, bool succeeded, bool dataRead)
+        => Complete(epoch, changed, succeeded, dataRead, deferDelivery: true);
+
+    private void Complete(long epoch, bool changed, bool succeeded, bool dataRead, bool deferDelivery)
+    {
         // P13/P15 — atomic epoch + status check inside the lock. Stale epoch results never overwrite
         // a fresh Start; once the pass has settled to Refreshed/Idle a duplicate Complete is silently
         // ignored.
-        _publisher.Apply(current => {
-            if (epoch != current.Epoch || current.Status != ReconnectionReconciliationStatus.Reconciling) {
+        _publisher.Apply(current =>
+        {
+            if (epoch != current.Epoch || current.Status != ReconnectionReconciliationStatus.Reconciling)
+            {
                 return null;
             }
 
@@ -75,9 +91,9 @@ public sealed class ReconnectionReconciliationStateService(
                 succeeded ? ReconnectionReconciliationStatus.Refreshed : ReconnectionReconciliationStatus.Idle,
                 epoch,
                 changed,
-                timeProvider.GetUtcNow()) { DataRead = dataRead };
+                timeProvider.GetUtcNow()) { DataRead = dataRead, ConnectionEpoch = current.ConnectionEpoch };
             return IsLogicalDuplicate(current, candidate) ? null : candidate;
-        });
+        }, deferDelivery: deferDelivery);
     }
 
     /// <inheritdoc />

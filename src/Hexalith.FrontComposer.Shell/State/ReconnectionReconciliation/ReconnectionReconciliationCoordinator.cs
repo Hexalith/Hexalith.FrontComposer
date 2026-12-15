@@ -50,7 +50,18 @@ public sealed class ReconnectionReconciliationCoordinator : IReconnectionReconci
         _logger = logger;
     }
 
-    public async Task<ProjectionReconciliationRefreshResult> ReconcileAsync(CancellationToken cancellationToken = default) {
+    public Task<ProjectionReconciliationRefreshResult> ReconcileAsync(CancellationToken cancellationToken = default)
+        => ReconcileAsync(connectionEpoch: null, cancellationToken);
+
+    /// <summary>Reconciles a hub reconnect with deferred notifications for the built-in state.</summary>
+    /// <param name="connectionEpoch">The projection connection epoch captured at Connected publication.</param>
+    /// <param name="cancellationToken">The cancellation token for the reconciliation pass.</param>
+    /// <returns>The result of the reconciliation pass.</returns>
+    internal Task<ProjectionReconciliationRefreshResult> ReconcileAsync(long connectionEpoch, CancellationToken cancellationToken)
+        => ReconcileAsync((long?)connectionEpoch, cancellationToken);
+
+    private async Task<ProjectionReconciliationRefreshResult> ReconcileAsync(long? connectionEpoch, CancellationToken cancellationToken)
+    {
         ThrowIfDisposed();
         CancellationTokenSource? previous;
         CancellationTokenSource linked;
@@ -88,7 +99,7 @@ public sealed class ReconnectionReconciliationCoordinator : IReconnectionReconci
             {
                 if (_state is ReconnectionReconciliationStateService builtInState)
                 {
-                    builtInState.Start(epoch, () => IsCurrent(epoch));
+                    builtInState.Start(epoch, () => IsCurrent(epoch), connectionEpoch);
                 }
                 else
                 {
@@ -233,7 +244,7 @@ public sealed class ReconnectionReconciliationCoordinator : IReconnectionReconci
             // P11 — accept caller-side cancellation as well as linked cancellation.
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || linked.IsCancellationRequested) {
                 if (IsCurrent(epoch)) {
-                    _state.Complete(epoch, changed: false, succeeded: false);
+                    CompleteState(epoch, changed: false, succeeded: false, deferDelivery: connectionEpoch.HasValue);
                 }
 
                 return ProjectionReconciliationRefreshResult.Empty;
@@ -244,7 +255,7 @@ public sealed class ReconnectionReconciliationCoordinator : IReconnectionReconci
                     epoch,
                     ex.GetType().Name);
                 if (IsCurrent(epoch)) {
-                    _state.Complete(epoch, changed: false, succeeded: false);
+                    CompleteState(epoch, changed: false, succeeded: false, deferDelivery: connectionEpoch.HasValue);
                 }
 
                 return ProjectionReconciliationRefreshResult.Empty;
@@ -267,8 +278,9 @@ public sealed class ReconnectionReconciliationCoordinator : IReconnectionReconci
                     }
                 }
 
-                _state.Complete(epoch, result.ChangedViewKeys.Count > 0,
+                CompleteState(epoch, result.ChangedViewKeys.Count > 0,
                     succeeded: result.FailedViewKeys.Count == 0 && result.SkippedViewKeys.Count == 0 && !result.HasIncompleteEligibleReads,
+                    deferDelivery: connectionEpoch.HasValue,
                     dataRead: result.RefreshedCount > 0);
 
                 ScheduleSweepCleanup(epoch);
@@ -362,6 +374,18 @@ public sealed class ReconnectionReconciliationCoordinator : IReconnectionReconci
             FrontComposerHotPathLog.ReconciliationStateResetFailed(
                 _logger,
                 ex.GetType().Name);
+        }
+    }
+
+    private void CompleteState(long epoch, bool changed, bool succeeded, bool deferDelivery, bool dataRead = true)
+    {
+        if (deferDelivery && _state is ReconnectionReconciliationStateService builtInState)
+        {
+            builtInState.CompleteFromCoordinator(epoch, changed, succeeded, dataRead);
+        }
+        else
+        {
+            _state.Complete(epoch, changed, succeeded, dataRead);
         }
     }
 
