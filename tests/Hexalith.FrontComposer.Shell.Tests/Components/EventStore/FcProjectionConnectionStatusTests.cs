@@ -10,6 +10,7 @@ using Hexalith.FrontComposer.Shell.State.ProjectionConnection;
 using Hexalith.FrontComposer.Shell.State.ReconnectionReconciliation;
 using Hexalith.FrontComposer.Shell.Tests.Components;
 
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Localization;
@@ -237,6 +238,198 @@ public sealed class FcProjectionConnectionStatusTests : BunitContext {
             .TextContent.ShouldContain("Live updates are unavailable"));
         Services.GetRequiredService<ISurfaceAnnouncementCoordinator>()
             .Current("projection-connection").ShouldBe("Live updates are unavailable. Checking for updates.");
+    }
+
+    /// <summary>Verifies live option changes update localized status during the same connection epoch.</summary>
+    [Fact]
+    public async Task FallbackOptions_DisconnectedToggles_UpdatePresentationWithinConnectionEpochAsync()
+    {
+        const string terminal = "Les mises à jour en direct sont indisponibles.";
+        const string fallback = terminal + " Recherche de mises à jour.";
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("fr");
+        Services.RemoveAll<IStringLocalizer<FcShellResources>>();
+        Services.AddLocalization();
+        using ConfigurationManager configuration = RegisterLiveOptions(interval: 15);
+        IRenderedComponent<FcProjectionConnectionStatus> cut = Render<FcProjectionConnectionStatus>();
+        ISurfaceAnnouncementCoordinator announcements = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        List<string> spoken = [];
+        using IDisposable subscription = announcements.Subscribe("projection-connection", spoken.Add);
+        await cut.InvokeAsync(() => _state.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Disconnected)));
+        ProjectionConnectionSnapshot disconnected = _state.Current;
+        AssertFallback();
+
+        int renderCount = cut.RenderCount;
+        await cut.InvokeAsync(() => ReloadFallbackInterval(configuration, interval: 30));
+        cut.RenderCount.ShouldBe(renderCount);
+
+        await Task.Run(() =>
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en");
+            ReloadFallbackInterval(configuration, interval: 0);
+        }, Xunit.TestContext.Current.CancellationToken);
+        cut.WaitForAssertion(AssertTerminal);
+        await cut.InvokeAsync(() => _time.Advance(TimeSpan.FromMilliseconds(250)));
+        announcements.Current("projection-connection").ShouldBe(terminal);
+
+        await cut.InvokeAsync(() => ReloadFallbackInterval(configuration, interval: 15));
+        AssertFallback();
+        await cut.InvokeAsync(() => _time.Advance(TimeSpan.FromMilliseconds(250)));
+        announcements.Current("projection-connection").ShouldBe(fallback);
+
+        await cut.InvokeAsync(() =>
+        {
+            ReloadFallbackInterval(configuration, interval: 0);
+            ReloadFallbackInterval(configuration, interval: 15);
+            ReloadFallbackInterval(configuration, interval: 0);
+            _time.Advance(TimeSpan.FromMilliseconds(250));
+        });
+        AssertTerminal();
+        spoken.Where(static message => message.Length > 0).ShouldBe([terminal, fallback]);
+        _state.Current.ShouldBeSameAs(disconnected);
+
+        await cut.InvokeAsync(() =>
+        {
+            ReloadFallbackInterval(configuration, interval: 15);
+            _state.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Connected));
+            _time.Advance(TimeSpan.FromMilliseconds(250));
+        });
+        cut.FindAll("[data-testid='fc-projection-connection-status']").ShouldBeEmpty();
+        announcements.Current("projection-connection").ShouldBeEmpty();
+        await cut.InvokeAsync(() =>
+        {
+            ReloadFallbackInterval(configuration, interval: 0);
+            _state.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Disconnected));
+        });
+        cut.Find("[data-fc-terminal-epoch='2']");
+        spoken.Count(message => message == terminal).ShouldBe(2);
+
+        void AssertFallback()
+        {
+            var banner = cut.Find("[data-testid='fc-projection-connection-status']");
+            banner.TextContent.Trim().ShouldBe(fallback);
+            banner.ClassList.Contains("fc-projection-connection-status-pulse").ShouldBeTrue();
+            cut.Find("[data-fc-status-fallback]").GetAttribute("data-fc-status-fallback").ShouldBe("true");
+            cut.FindAll("[data-fc-terminal-epoch]").ShouldBeEmpty();
+        }
+
+        void AssertTerminal()
+        {
+            var banner = cut.Find("[data-testid='fc-projection-connection-status']");
+            banner.TextContent.Trim().ShouldBe(terminal);
+            banner.ClassList.Contains("fc-projection-connection-status-pulse").ShouldBeFalse();
+            cut.Find("[data-fc-status-fallback]").GetAttribute("data-fc-status-fallback").ShouldBe("false");
+            cut.Find("[data-fc-terminal-epoch='1']").GetAttribute("data-fc-terminal-message").ShouldBe(terminal);
+        }
+    }
+
+    /// <summary>Verifies offline precedence until the browser can show the latest polling mode.</summary>
+    [Theory]
+    [InlineData(0, 15, "Live updates are unavailable. Checking for updates.")]
+    [InlineData(15, 0, "Live updates are unavailable.")]
+    public async Task FallbackOptions_ChangeWhileOffline_ReappearWithLatestModeOnBrowserReturnAsync(
+        int initialInterval, int updatedInterval, string expected)
+    {
+        const string offline = "You are offline. Data cannot be refreshed.";
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en");
+        Services.RemoveAll<IStringLocalizer<FcShellResources>>();
+        Services.AddLocalization();
+        using ConfigurationManager configuration = RegisterLiveOptions(initialInterval);
+        IRenderedComponent<FcProjectionConnectionStatus> cut = Render<FcProjectionConnectionStatus>();
+        ISurfaceAnnouncementCoordinator announcements = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        await cut.InvokeAsync(() => cut.Instance.OnBrowserConnectivityObserved(false, 1));
+        await cut.InvokeAsync(() => _state.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Disconnected)));
+        ProjectionConnectionSnapshot disconnected = _state.Current;
+        List<string> spoken = [];
+        using IDisposable subscription = announcements.Subscribe("projection-connection", spoken.Add);
+
+        await cut.InvokeAsync(() => ReloadFallbackInterval(configuration, updatedInterval));
+
+        cut.Find("[data-testid='fc-projection-connection-status']").TextContent.Trim().ShouldBe(offline);
+        cut.FindAll("[data-fc-terminal-epoch='1']").Count.ShouldBe(updatedInterval == 0 ? 1 : 0);
+        announcements.Current("projection-connection").ShouldBe(offline);
+        spoken.ShouldBeEmpty();
+        _state.Current.ShouldBeSameAs(disconnected);
+
+        await cut.InvokeAsync(() => cut.Instance.OnBrowserConnectivityObserved(true, 2));
+        cut.Find("[data-testid='fc-projection-connection-status']").TextContent.Trim().ShouldBe(expected);
+        announcements.Current("projection-connection").ShouldBe(expected);
+    }
+
+    /// <summary>Verifies that terminal re-entry cancels pending reconnect speech even when AM-32 already spoke.</summary>
+    [Fact]
+    public async Task TerminalStatus_ReentersWithinEpoch_CancelsPendingReconnectSpeechAsync()
+    {
+        const string terminal = "Live updates are unavailable.";
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en");
+        Services.RemoveAll<IStringLocalizer<FcShellResources>>();
+        Services.AddLocalization();
+        using ConfigurationManager configuration = RegisterLiveOptions(interval: 0);
+        IRenderedComponent<FcProjectionConnectionStatus> cut = Render<FcProjectionConnectionStatus>();
+        ISurfaceAnnouncementCoordinator announcements = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        List<string> spoken = [];
+        using IDisposable subscription = announcements.Subscribe("projection-connection", spoken.Add);
+        ProjectionConnectionTransition disconnected = new(ProjectionConnectionStatus.Disconnected);
+        await cut.InvokeAsync(() => _state.Apply(disconnected));
+        announcements.Current("projection-connection").ShouldBe(terminal);
+
+        await cut.InvokeAsync(() =>
+        {
+            _state.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Reconnecting));
+            _state.Apply(disconnected);
+            _time.Advance(TimeSpan.FromMilliseconds(250));
+        });
+
+        _state.Current.Epoch.ShouldBe(1);
+        cut.Find("[data-fc-terminal-epoch='1']").GetAttribute("data-fc-terminal-message").ShouldBe(terminal);
+        spoken.Where(static message => message.Length > 0).ShouldBe([terminal]);
+    }
+
+    /// <summary>Verifies notification teardown and harmless late options and native browser callbacks.</summary>
+    [Fact]
+    public async Task FallbackOptions_DisposedComponent_UnsubscribesAndIgnoresInFlightChangeAsync()
+    {
+        IOptionsMonitor<FcShellOptions> options = Substitute.For<IOptionsMonitor<FcShellOptions>>();
+        IDisposable registration = Substitute.For<IDisposable>();
+        Action<FcShellOptions, string?>? notification = null;
+        options.OnChange(Arg.Do<Action<FcShellOptions, string?>>(callback => notification = callback))
+            .Returns(registration);
+        options.CurrentValue.Returns(new FcShellOptions { ProjectionFallbackPollingIntervalSeconds = 15 });
+        Services.Replace(ServiceDescriptor.Singleton(options));
+        IRenderedComponent<FcProjectionConnectionStatus> cut = Render<FcProjectionConnectionStatus>();
+        await cut.InvokeAsync(() => _state.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Disconnected)));
+        ProjectionConnectionSnapshot disconnected = _state.Current;
+        FcProjectionConnectionStatus component = cut.Instance;
+        await DisposeComponentsAsync();
+
+        registration.Received(1).Dispose();
+        FcShellOptions disabled = new() { ProjectionFallbackPollingIntervalSeconds = 0 };
+        options.CurrentValue.Returns(disabled);
+        options.ClearReceivedCalls();
+        notification.ShouldNotBeNull().Invoke(disabled, Microsoft.Extensions.Options.Options.DefaultName);
+        await component.OnBrowserConnectivityObserved(false, 1);
+        await component.OnBrowserConnectivityChanged(false);
+
+        _state.Current.ShouldBeSameAs(disconnected);
+        _ = options.DidNotReceive().CurrentValue;
+        Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Current("projection-connection").ShouldBeEmpty();
+    }
+
+    private ConfigurationManager RegisterLiveOptions(int interval)
+    {
+        ConfigurationManager configuration = new();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [nameof(FcShellOptions.ProjectionFallbackPollingIntervalSeconds)] = interval.ToString(CultureInfo.InvariantCulture),
+        });
+        Services.RemoveAll<IOptionsMonitor<FcShellOptions>>();
+        Services.Configure<FcShellOptions>(configuration);
+        return configuration;
+    }
+
+    private static void ReloadFallbackInterval(ConfigurationManager configuration, int interval)
+    {
+        configuration[nameof(FcShellOptions.ProjectionFallbackPollingIntervalSeconds)] = interval.ToString(CultureInfo.InvariantCulture);
+        ((IConfigurationRoot)configuration).Reload();
     }
 
     [Fact]

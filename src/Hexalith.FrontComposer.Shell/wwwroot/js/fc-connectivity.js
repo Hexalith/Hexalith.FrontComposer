@@ -73,6 +73,9 @@ export function watchConnectivity(dotNet, host, offlineMessage) {
             ? `offline:${offlineEpisode}` : `server:${serverRevision}`;
         if (initialCopy && initialCopy === host.getAttribute("data-fc-terminal-message")) {
             spokenTerminalEpoch = host.getAttribute("data-fc-terminal-epoch");
+            if (!browserOffline && spokenTerminalEpoch !== null) {
+                publication = `terminal:${spokenTerminalEpoch}`;
+            }
         }
     }
 
@@ -116,12 +119,18 @@ export function watchConnectivity(dotNet, host, offlineMessage) {
         if (browserOffline) {
             publish(offlineMessage, `offline:${offlineEpisode}`);
             serverRevision = revision;
-        } else if (terminalMessage && terminalEpoch !== null && terminalEpoch !== spokenTerminalEpoch) {
-            // A native outage can mask the server's first publication. Present it once when online.
-            spokenTerminalEpoch = terminalEpoch;
+        } else if (terminalMessage && terminalEpoch !== null) {
+            const terminalPublication = `terminal:${terminalEpoch}`;
             serverRevision = revision;
             awaitingFreshServerEvidence = false;
-            publish(terminalMessage, `terminal:${terminalEpoch}`, true);
+            if (terminalEpoch !== spokenTerminalEpoch) {
+                // A native outage can mask the server's first publication. Present it once when online.
+                spokenTerminalEpoch = terminalEpoch;
+                publish(terminalMessage, terminalPublication, true);
+            } else if (publication !== terminalPublication) {
+                // The returning banner owns the surface, and this epoch already spoke.
+                publish("", terminalPublication, true);
+            }
         } else if (revision !== serverRevision) {
             serverRevision = revision;
             // An offline callback can arrive after online evidence. It cannot resurrect AM-30.

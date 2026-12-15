@@ -176,6 +176,29 @@ test.describe('Story 13.4: projection and command announcements', () => {
       await expect(host.getByTestId('fc-projection-connection-status')).toHaveText(terminalCopy);
       await expect(terminalBanner).toBeVisible();
       await expect(status).toHaveText(terminalCopy);
+
+      const fallbackCopy = 'Live updates are unavailable. Checking for updates.';
+      await status.evaluate((node, copy) => {
+        const host = node.parentElement!;
+        host.removeAttribute('data-fc-terminal-epoch');
+        host.querySelector('[data-fc-server-connectivity] span')!.textContent = copy;
+        node.setAttribute('data-fc-status-fallback', 'true');
+        node.setAttribute('data-fc-status-message', copy);
+        node.setAttribute('data-fc-status-revision', '10');
+      }, fallbackCopy);
+      await expect(status).toHaveText(fallbackCopy);
+      await status.evaluate((node, copy) => {
+        const host = node.parentElement!;
+        // The restored marker and canceled fallback revision arrive in the same render.
+        host.setAttribute('data-fc-terminal-epoch', '1');
+        host.querySelector('[data-fc-server-connectivity] span')!.textContent = copy;
+        node.setAttribute('data-fc-status-fallback', 'false');
+        node.setAttribute('data-fc-status-message', '');
+        node.setAttribute('data-fc-status-revision', '11');
+      }, terminalCopy);
+      await expect(terminalBanner).toHaveText(terminalCopy);
+      await expect(status).toBeEmpty();
+
       await page.context().setOffline(true);
       await expect(status).toHaveText('You are offline. Data cannot be refreshed.');
       await page.context().setOffline(false);

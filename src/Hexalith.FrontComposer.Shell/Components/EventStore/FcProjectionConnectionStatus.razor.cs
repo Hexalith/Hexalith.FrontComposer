@@ -14,11 +14,15 @@ namespace Hexalith.FrontComposer.Shell.Components.EventStore;
 /// <summary>Inline EventStore projection connection status indicator.</summary>
 public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, IAsyncDisposable {
     private const string AnnouncementSurface = "projection-connection";
+    private const string TerminalAnnouncementGroup = "terminal-connection";
     private const string TerminalDisconnectionCopyKey = "Am32Disconnected";
     private const string ConnectivityModulePath = "./_content/Hexalith.FrontComposer.Shell/js/fc-connectivity.js";
     private readonly string _episodeScope = Guid.NewGuid().ToString("N");
     private IDisposable? _subscription;
     private IDisposable? _reconciliationSubscription;
+    private IDisposable? _optionsSubscription;
+    private bool _pollingEnabled;
+    private long _fallbackEpisode;
     private ITimer? _clearTimer;
     private long _clearTimerGeneration;
     private ProjectionConnectionSnapshot _snapshot = new(
@@ -75,14 +79,26 @@ public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, 
 
     /// <inheritdoc />
     protected override void OnInitialized() {
-        // P30 — if the second Subscribe throws, ensure the first subscription does not leak.
-        _subscription = ConnectionState.Subscribe(OnConnectionChanged);
+        // Configuration reload can arrive on a background thread with a different UI culture.
+        ExecutionContext? context = ExecutionContext.Capture();
         try {
+            _optionsSubscription = Options.OnChange((_, _) => {
+                if (context is null) {
+                    OnOptionsChanged();
+                }
+                else {
+                    ExecutionContext.Run(context, static state => ((FcProjectionConnectionStatus)state!).OnOptionsChanged(), this);
+                }
+            });
+            _pollingEnabled = Options.CurrentValue.ProjectionFallbackPollingIntervalSeconds > 0;
+            _subscription = ConnectionState.Subscribe(OnConnectionChanged);
             _reconciliationSubscription = ReconciliationState.Subscribe(OnReconciliationChanged);
         }
         catch {
             _subscription?.Dispose();
             _subscription = null;
+            _optionsSubscription?.Dispose();
+            _optionsSubscription = null;
             throw;
         }
     }
@@ -164,16 +180,17 @@ public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, 
 
     /// <summary>Receives actual browser online/offline evidence from the connectivity module.</summary>
     [JSInvokable]
-    public Task OnBrowserConnectivityChanged(bool online) => ApplyBrowserConnectivityAsync(online, observationRevision: null);
+    public Task OnBrowserConnectivityChanged(bool online)
+        => _disposed != 0 ? Task.CompletedTask : InvokeAsync(() => ApplyBrowserConnectivity(online, observationRevision: null));
 
     /// <summary>Receives revision-bearing native browser evidence without changing the legacy callback contract.</summary>
     /// <param name="online">Whether the browser reports that it is online.</param>
     /// <param name="observationRevision">The native producer's ordered observation revision.</param>
     [JSInvokable]
     public Task OnBrowserConnectivityObserved(bool online, long observationRevision)
-        => ApplyBrowserConnectivityAsync(online, observationRevision);
+        => _disposed != 0 ? Task.CompletedTask : InvokeAsync(() => ApplyBrowserConnectivity(online, observationRevision));
 
-    private async Task ApplyBrowserConnectivityAsync(bool online, long? observationRevision) {
+    private void ApplyBrowserConnectivity(bool online, long? observationRevision) {
         if (_disposed != 0 || (observationRevision is { } revision && revision <= _lastNativeObservation)) {
             return;
         }
@@ -186,6 +203,7 @@ public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, 
         }
 
         _offline = !online;
+        UpdatePollingMode(ConnectionState.Current);
         ConnectionState.SetBrowserOffline(_offline);
         if (_offline) {
             CancelClearTimer();
@@ -208,7 +226,7 @@ public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, 
             ProjectionConnectionSnapshot connection = ConnectionState.Current;
             if (IsTerminalDisconnection(connection.Status)) {
                 AnnounceConnectionStatus(connection);
-                await InvokeAsync(StateHasChanged).ConfigureAwait(true);
+                StateHasChanged();
                 return;
             }
 
@@ -225,7 +243,72 @@ public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, 
             }
         }
 
-        await InvokeAsync(StateHasChanged).ConfigureAwait(true);
+        StateHasChanged();
+    }
+
+    private void OnOptionsChanged()
+    {
+        if (_disposed != 0)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(() =>
+        {
+            if (_disposed != 0)
+            {
+                return;
+            }
+
+            ProjectionConnectionSnapshot connection = ConnectionState.Current;
+            // A newer connection publication will read the current options when it renders.
+            if (!ReferenceEquals(connection, _snapshot) || !UpdatePollingMode(connection)
+                || connection.Status is not ProjectionConnectionStatus.Disconnected)
+            {
+                return;
+            }
+
+            if (!_offline && !connection.BrowserOffline)
+            {
+                AnnounceConnectionStatus(connection);
+            }
+            StateHasChanged();
+        });
+    }
+
+    private bool UpdatePollingMode(ProjectionConnectionSnapshot connection)
+    {
+        bool enabled = Options.CurrentValue.ProjectionFallbackPollingIntervalSeconds > 0;
+        if (_pollingEnabled == enabled)
+        {
+            return false;
+        }
+
+        _pollingEnabled = enabled;
+        if (enabled)
+        {
+            ++_fallbackEpisode;
+        }
+
+        if (connection.Status is ProjectionConnectionStatus.Disconnected)
+        {
+            if (enabled)
+            {
+                Announcements.Cancel(AnnouncementSurface, ScopedEpisode(TerminalAnnouncementGroup, connection.Epoch));
+            }
+            else
+            {
+                CancelActiveConnectionAnnouncement(connection.Epoch);
+            }
+        }
+
+        return true;
+    }
+
+    private void CancelActiveConnectionAnnouncement(long epoch)
+    {
+        Announcements.Cancel(AnnouncementSurface, ScopedEpisode("connection", epoch));
+        Announcements.Cancel(AnnouncementSurface, ScopedEpisode("browser-online-disconnected", _onlineEpisode));
     }
 
     private void OnConnectionChanged(ProjectionConnectionSnapshot snapshot) {
@@ -238,7 +321,13 @@ public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, 
                 return;
             }
 
+            if (_snapshot.Epoch != snapshot.Epoch) {
+                CancelActiveConnectionAnnouncement(_snapshot.Epoch);
+                Announcements.Cancel(AnnouncementSurface, ScopedEpisode(TerminalAnnouncementGroup, _snapshot.Epoch));
+            }
+
             _snapshot = snapshot;
+            UpdatePollingMode(snapshot);
             if (snapshot.IsDisconnected || _reconciliation.Status is ReconnectionReconciliationStatus.Reconciling) {
                 CancelClearTimer();
                 _showReconnected = false;
@@ -251,10 +340,12 @@ public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, 
                 _reconciliation = _reconciliation with { Status = ReconnectionReconciliationStatus.Idle };
             }
             if (snapshot.Status is ProjectionConnectionStatus.Connected) {
-                Announcements.Cancel(AnnouncementSurface, ScopedEpisode("connection", snapshot.Epoch));
-                Announcements.Cancel(AnnouncementSurface, ScopedEpisode("browser-online-disconnected", _onlineEpisode));
+                CancelActiveConnectionAnnouncement(snapshot.Epoch);
             }
-            if (!_offline && snapshot.Status is (ProjectionConnectionStatus.Reconnecting or ProjectionConnectionStatus.Disconnected)) {
+            if (snapshot.Status is ProjectionConnectionStatus.Connected or ProjectionConnectionStatus.Reconnecting) {
+                Announcements.Cancel(AnnouncementSurface, ScopedEpisode(TerminalAnnouncementGroup, snapshot.Epoch));
+            }
+            if (!_offline && !snapshot.BrowserOffline && snapshot.Status is (ProjectionConnectionStatus.Reconnecting or ProjectionConnectionStatus.Disconnected)) {
                 AnnounceConnectionStatus(snapshot);
             }
             StateHasChanged();
@@ -388,6 +479,7 @@ public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, 
 
         _subscription?.Dispose();
         _reconciliationSubscription?.Dispose();
+        _optionsSubscription?.Dispose();
         _connectivityRetryTimer?.Dispose();
         _connectivityRetryTimer = null;
         CancelClearTimer();
@@ -431,16 +523,29 @@ public partial class FcProjectionConnectionStatus : ComponentBase, IDisposable, 
         GC.SuppressFinalize(this);
     }
 
-    private void AnnounceConnectionStatus(ProjectionConnectionSnapshot snapshot) =>
+    private void AnnounceConnectionStatus(ProjectionConnectionSnapshot snapshot)
+    {
+        bool terminal = IsTerminalDisconnection(snapshot.Status);
+        if (terminal)
+        {
+            CancelActiveConnectionAnnouncement(snapshot.Epoch);
+        }
+
+        string group = ScopedEpisode(terminal ? TerminalAnnouncementGroup : "connection", snapshot.Epoch);
+        // A restored polling episode can speak again. The terminal group stays closed for the epoch.
+        string identity = snapshot.Status is ProjectionConnectionStatus.Disconnected && !terminal
+            ? ScopedEpisode("fallback", _fallbackEpisode)
+            : snapshot.Status.ToString();
         Announcements.Announce(
             AnnouncementSurface,
-            ScopedEpisode("connection", snapshot.Epoch),
-            snapshot.Status.ToString(),
+            group,
+            identity,
             AnnouncementLocalizer[ConnectionStatusCopyKey(snapshot.Status)],
-            terminal: IsTerminalDisconnection(snapshot.Status));
+            terminal: terminal);
+    }
 
     private bool IsTerminalDisconnection(ProjectionConnectionStatus status) =>
-        status is ProjectionConnectionStatus.Disconnected && Options.CurrentValue.ProjectionFallbackPollingIntervalSeconds == 0;
+        status is ProjectionConnectionStatus.Disconnected && !_pollingEnabled;
 
     private string ConnectionStatusCopyKey(ProjectionConnectionStatus status) => status switch {
         ProjectionConnectionStatus.Disconnected when IsTerminalDisconnection(status) => TerminalDisconnectionCopyKey,
