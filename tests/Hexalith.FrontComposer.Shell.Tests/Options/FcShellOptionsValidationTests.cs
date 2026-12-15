@@ -1,10 +1,13 @@
 using System.ComponentModel.DataAnnotations;
 
 using Hexalith.FrontComposer.Contracts;
+using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Options;
 
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 using Shouldly;
@@ -18,8 +21,31 @@ namespace Hexalith.FrontComposer.Shell.Tests.Options;
 /// </summary>
 public sealed class FcShellOptionsValidationTests {
     [Fact]
-    public void Defaults_satisfy_ordered_thresholds_validator() {
-        FcShellOptions options = new();
+    public async Task ShellOptions_DefaultHost_UsesGroupedDefaultsAsync()
+    {
+        HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(settings: null);
+        _ = builder.Services.AddHexalithFrontComposerQuickstart();
+        _ = builder.Services.Configure<FcShellOptions>(builder.Configuration.GetSection("Hexalith:Shell"));
+        using IHost host = builder.Build();
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await host.StartAsync(cancellationToken).ConfigureAwait(true);
+
+        FcShellOptions options = host.Services.GetRequiredService<IOptionsMonitor<FcShellOptions>>().CurrentValue;
+
+        options.Lifecycle.SyncPulseThresholdMs.ShouldBe(300);
+        options.Lifecycle.StillSyncingThresholdMs.ShouldBe(2_000);
+        options.Lifecycle.TimeoutActionThresholdMs.ShouldBe(10_000);
+        options.Lifecycle.ConfirmedToastDurationMs.ShouldBe(5_000);
+        options.Lifecycle.IdempotentInfoToastDurationMs.ShouldBe(5_000);
+        options.Form.FullPageFormMaxWidth.ShouldBe("720px");
+        options.Form.EmbeddedBreadcrumb.ShouldBeTrue();
+        options.Form.LastUsedDisabled.ShouldBeFalse();
+        options.Form.FormAbandonmentThresholdSeconds.ShouldBe(30);
+        options.Form.CommandTargetResolutionTimeoutMs.ShouldBe(500);
+        options.Theming.AccentColor.ShouldBe("#0097A7");
+        options.Theming.DefaultCulture.ShouldBe("en");
+        options.Theming.SupportedCultures.ShouldBe(["en", "fr"]);
+        options.Theming.DefaultDensity.ShouldBeNull();
 
         options.SyncPulseThresholdMs.ShouldBeLessThan(options.StillSyncingThresholdMs);
         options.StillSyncingThresholdMs.ShouldBeLessThan(options.TimeoutActionThresholdMs);
@@ -29,12 +55,13 @@ public sealed class FcShellOptionsValidationTests {
         options.MaxPendingCommandEntries.ShouldBe(100);
         options.CommandDispatchRetryAttempts.ShouldBe(1);
         options.CommandDispatchRetryDelayMs.ShouldBe(250);
-        options.CommandTargetResolutionTimeoutMs.ShouldBe(500);
         options.ProjectionConnectionLogWindowMs.ShouldBe(30_000);
         options.AppTitle.ShouldBeNull();
 
         ValidateDataAnnotations(options).ShouldBeEmpty();
         new FcShellOptionsThresholdValidator().Validate(null, options).Succeeded.ShouldBeTrue();
+
+        await host.StopAsync(cancellationToken).ConfigureAwait(true);
     }
 
     [Fact]
@@ -68,6 +95,87 @@ public sealed class FcShellOptionsValidationTests {
             () => provider.GetRequiredService<IAsyncStartupValidator>().ValidateAsync(TestContext.Current.CancellationToken)).ConfigureAwait(true);
 
         exception.Message.ShouldContain("FormAbandonmentThresholdSeconds", Case.Insensitive);
+    }
+
+    [Fact]
+    public async Task ShellOptions_FlatBindingAndConfigureDelegate_ReloadGroupedValuesAsync()
+    {
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
+        _ = builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Hexalith:Shell:SyncPulseThresholdMs"] = "450",
+            ["Hexalith:Shell:FullPageFormMaxWidth"] = "40rem",
+            ["Hexalith:Shell:AccentColor"] = "#512BD4",
+            ["Hexalith:Shell:SupportedCultures:0"] = "de",
+        });
+        IConfigurationSection section = builder.Configuration.GetSection("Hexalith:Shell");
+        _ = builder.Services.AddHexalithFrontComposerQuickstart();
+        _ = builder.Services.Configure<FcShellOptions>(section);
+        _ = builder.Services.Configure<FcShellOptions>(options =>
+        {
+            options.ConfirmedToastDurationMs = 7_000;
+            options.FormAbandonmentThresholdSeconds = 45;
+            options.DefaultCulture = "de";
+            options.DefaultDensity = DensityLevel.Compact;
+        });
+
+        using IHost host = builder.Build();
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await host.StartAsync(cancellationToken).ConfigureAwait(true);
+
+        IOptionsMonitor<FcShellOptions> monitor = host.Services.GetRequiredService<IOptionsMonitor<FcShellOptions>>();
+        FcShellOptions initial = monitor.CurrentValue;
+        initial.Lifecycle.SyncPulseThresholdMs.ShouldBe(450);
+        initial.Lifecycle.ConfirmedToastDurationMs.ShouldBe(7_000);
+        initial.Form.FullPageFormMaxWidth.ShouldBe("40rem");
+        initial.Form.FormAbandonmentThresholdSeconds.ShouldBe(45);
+        initial.Theming.AccentColor.ShouldBe("#512BD4");
+        initial.Theming.DefaultCulture.ShouldBe("de");
+        initial.Theming.DefaultDensity.ShouldBe(DensityLevel.Compact);
+        initial.Theming.SupportedCultures.ShouldContain("de");
+        initial.Theming.SupportedCultures.ShouldBeSameAs(initial.SupportedCultures);
+
+        FcShellOptions? changed = null;
+        using IDisposable? registration = monitor.OnChange(options => changed = options);
+        section[nameof(FcShellOptions.SyncPulseThresholdMs)] = "600";
+        section[nameof(FcShellOptions.FullPageFormMaxWidth)] = "48rem";
+        section[nameof(FcShellOptions.AccentColor)] = "#005A9E";
+        ((IConfigurationRoot)builder.Configuration).Reload();
+
+        FcShellOptions reloaded = monitor.CurrentValue;
+        changed.ShouldBeSameAs(reloaded);
+        reloaded.Lifecycle.SyncPulseThresholdMs.ShouldBe(600);
+        reloaded.Lifecycle.ConfirmedToastDurationMs.ShouldBe(7_000);
+        reloaded.Form.FullPageFormMaxWidth.ShouldBe("48rem");
+        reloaded.Form.FormAbandonmentThresholdSeconds.ShouldBe(45);
+        reloaded.Theming.AccentColor.ShouldBe("#005A9E");
+        reloaded.Theming.DefaultCulture.ShouldBe("de");
+        initial.Lifecycle.SyncPulseThresholdMs.ShouldBe(450);
+        initial.Form.FullPageFormMaxWidth.ShouldBe("40rem");
+        initial.Theming.AccentColor.ShouldBe("#512BD4");
+
+        await host.StopAsync(cancellationToken).ConfigureAwait(true);
+    }
+
+    [Theory]
+    [InlineData("SyncPulseThresholdMs", "49", "SyncPulseThresholdMs must be between 50 and 2000.")]
+    [InlineData("FormAbandonmentThresholdSeconds", "5", "FcShellOptions.FormAbandonmentThresholdSeconds (5s = 5000ms) must exceed StillSyncingThresholdMs (6000ms)")]
+    public async Task ShellOptions_InvalidFlatConfiguration_ReportsFlatKeysAtStartupAsync(string property, string value, string expectedMessage)
+    {
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
+        _ = builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Hexalith:Shell:StillSyncingThresholdMs"] = "6000",
+            [$"Hexalith:Shell:{property}"] = value,
+        });
+        _ = builder.Services.AddHexalithFrontComposerQuickstart();
+        _ = builder.Services.Configure<FcShellOptions>(builder.Configuration.GetSection("Hexalith:Shell"));
+        using IHost host = builder.Build();
+
+        OptionsValidationException exception = await Should.ThrowAsync<OptionsValidationException>(
+            () => host.StartAsync(TestContext.Current.CancellationToken)).ConfigureAwait(true);
+
+        exception.Message.ShouldContain(expectedMessage);
     }
 
     [Fact]

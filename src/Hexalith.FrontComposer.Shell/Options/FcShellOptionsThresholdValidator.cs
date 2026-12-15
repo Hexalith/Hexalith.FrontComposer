@@ -23,30 +23,34 @@ public sealed class FcShellOptionsThresholdValidator : IValidateOptions<FcShellO
     public ValidateOptionsResult Validate(string? name, FcShellOptions options) {
         ArgumentNullException.ThrowIfNull(options);
 
+        FcLifecycleOptions lifecycle = options.Lifecycle;
+        FcFormOptions form = options.Form;
+        FcThemingOptions theming = options.Theming;
+
         List<string>? failures = null;
-        if (options.SyncPulseThresholdMs >= options.StillSyncingThresholdMs) {
-            failures = [$"FcShellOptions.SyncPulseThresholdMs ({options.SyncPulseThresholdMs}) must be strictly less than StillSyncingThresholdMs ({options.StillSyncingThresholdMs})."];
+        if (lifecycle.SyncPulseThresholdMs >= lifecycle.StillSyncingThresholdMs) {
+            failures = [$"FcShellOptions.SyncPulseThresholdMs ({lifecycle.SyncPulseThresholdMs}) must be strictly less than StillSyncingThresholdMs ({lifecycle.StillSyncingThresholdMs})."];
         }
 
-        if (options.StillSyncingThresholdMs >= options.TimeoutActionThresholdMs) {
-            (failures ??= []).Add($"FcShellOptions.StillSyncingThresholdMs ({options.StillSyncingThresholdMs}) must be strictly less than TimeoutActionThresholdMs ({options.TimeoutActionThresholdMs}).");
+        if (lifecycle.StillSyncingThresholdMs >= lifecycle.TimeoutActionThresholdMs) {
+            (failures ??= []).Add($"FcShellOptions.StillSyncingThresholdMs ({lifecycle.StillSyncingThresholdMs}) must be strictly less than TimeoutActionThresholdMs ({lifecycle.TimeoutActionThresholdMs}).");
         }
 
-        if (options.FormAbandonmentThresholdSeconds * 1000L <= options.StillSyncingThresholdMs) {
-            (failures ??= []).Add($"FcShellOptions.FormAbandonmentThresholdSeconds ({options.FormAbandonmentThresholdSeconds}s = {options.FormAbandonmentThresholdSeconds * 1000}ms) must exceed StillSyncingThresholdMs ({options.StillSyncingThresholdMs}ms) so abandonment cannot fire before the still-syncing badge has had a chance to show.");
+        if (form.FormAbandonmentThresholdSeconds * 1000L <= lifecycle.StillSyncingThresholdMs) {
+            (failures ??= []).Add($"FcShellOptions.FormAbandonmentThresholdSeconds ({form.FormAbandonmentThresholdSeconds}s = {form.FormAbandonmentThresholdSeconds * 1000}ms) must exceed StillSyncingThresholdMs ({lifecycle.StillSyncingThresholdMs}ms) so abandonment cannot fire before the still-syncing badge has had a chance to show.");
         }
 
-        if (options.IdempotentInfoToastDurationMs > options.ConfirmedToastDurationMs) {
-            (failures ??= []).Add($"FcShellOptions.IdempotentInfoToastDurationMs ({options.IdempotentInfoToastDurationMs}) must not exceed ConfirmedToastDurationMs ({options.ConfirmedToastDurationMs}); the idempotent Info bar must dismiss no later than the Success bar.");
+        if (lifecycle.IdempotentInfoToastDurationMs > lifecycle.ConfirmedToastDurationMs) {
+            (failures ??= []).Add($"FcShellOptions.IdempotentInfoToastDurationMs ({lifecycle.IdempotentInfoToastDurationMs}) must not exceed ConfirmedToastDurationMs ({lifecycle.ConfirmedToastDurationMs}); the idempotent Info bar must dismiss no later than the Success bar.");
         }
 
         // Story 3-1 D14 / AC7 — SupportedCultures must include DefaultCulture, otherwise request
         // localization silently falls back to the invariant culture and our EN/FR resource files
         // never resolve. Non-OrdinalIgnoreCase (plain Ordinal) so "en" and "EN" are distinct — BCP-47
         // convention uses lowercase language tags which the RegularExpression on DefaultCulture enforces.
-        if (options.SupportedCultures is not null
-            && !options.SupportedCultures.Contains(options.DefaultCulture, StringComparer.Ordinal)) {
-            (failures ??= []).Add($"FcShellOptions.SupportedCultures must include DefaultCulture ('{options.DefaultCulture}'); currently contains [{string.Join(", ", options.SupportedCultures)}].");
+        if (theming.SupportedCultures is not null
+            && !theming.SupportedCultures.Contains(theming.DefaultCulture, StringComparer.Ordinal)) {
+            (failures ??= []).Add($"FcShellOptions.SupportedCultures must include DefaultCulture ('{theming.DefaultCulture}'); currently contains [{string.Join(", ", theming.SupportedCultures)}].");
         }
 
         // Story 4-4 D10 — the server-side virtualization lane must trigger strictly BEFORE the
@@ -76,8 +80,8 @@ public sealed class FcShellOptionsThresholdValidator : IValidateOptions<FcShellO
             (failures ??= []).Add($"FcShellOptions.PendingCommandPollingIntervalMs ({options.PendingCommandPollingIntervalMs}) must not exceed MaxPendingCommandPollingDurationMs ({options.MaxPendingCommandPollingDurationMs}) when command-status polling is enabled.");
         }
 
-        if (options.MaxPendingCommandPollingDurationMs <= options.TimeoutActionThresholdMs) {
-            (failures ??= []).Add($"FcShellOptions.MaxPendingCommandPollingDurationMs ({options.MaxPendingCommandPollingDurationMs}) must be greater than TimeoutActionThresholdMs ({options.TimeoutActionThresholdMs}) so degraded UI can surface before polling expiry resolves the command to DegradedExhausted.");
+        if (options.MaxPendingCommandPollingDurationMs <= lifecycle.TimeoutActionThresholdMs) {
+            (failures ??= []).Add($"FcShellOptions.MaxPendingCommandPollingDurationMs ({options.MaxPendingCommandPollingDurationMs}) must be greater than TimeoutActionThresholdMs ({lifecycle.TimeoutActionThresholdMs}) so degraded UI can surface before polling expiry resolves the command to DegradedExhausted.");
         }
 
         if (options.CommandDispatchRetryAttempts > 0

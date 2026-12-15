@@ -21,6 +21,15 @@ public sealed class FcShellOptions {
     /// <summary>The maximum projection connection log suppression window in milliseconds.</summary>
     internal const int MaxProjectionConnectionLogWindowMs = 3_600_000;
 
+    /// <summary>Gets the lifecycle feedback thresholds and toast durations.</summary>
+    internal FcLifecycleOptions Lifecycle { get; } = new();
+
+    /// <summary>Gets the form presentation, defaults, and interaction settings.</summary>
+    internal FcFormOptions Form { get; } = new();
+
+    /// <summary>Gets the theme, density, and locale defaults.</summary>
+    internal FcThemingOptions Theming { get; } = new();
+
     /// <summary>
     /// Gets or sets the adopter-facing application title rendered by the shell header when
     /// <c>FrontComposerShell.AppTitle</c> is not set. Default: <see langword="null"/>, which falls
@@ -42,14 +51,22 @@ public sealed class FcShellOptions {
     [RegularExpression(
         @"^(?!0+(\.0+)?(px|em|rem|%|vw|vh|ch)$)\d+(\.\d+)?(px|em|rem|%|vw|vh|ch)$",
         ErrorMessage = "FullPageFormMaxWidth must match '<non-zero-number><unit>' where unit is one of: px, em, rem, %, vw, vh, ch.")]
-    public string FullPageFormMaxWidth { get; set; } = "720px";
+    public string FullPageFormMaxWidth
+    {
+        get => Form.FullPageFormMaxWidth;
+        set => Form.FullPageFormMaxWidth = value;
+    }
 
     /// <summary>
     /// Gets or sets whether FullPage command renderers embed an inline <c>FluentBreadcrumb</c>
     /// (Story 2-2 Decision D15). Shell-level breadcrumb rendering lands in Story 3.1;
     /// until then the embedded fallback is on by default. Default: <see langword="true"/>.
     /// </summary>
-    public bool EmbeddedBreadcrumb { get; set; } = true;
+    public bool EmbeddedBreadcrumb
+    {
+        get => Form.EmbeddedBreadcrumb;
+        set => Form.EmbeddedBreadcrumb = value;
+    }
 
     /// <summary>
     /// Gets or sets the LRU cap for per-view <c>DataGridNavigationState</c> snapshots
@@ -72,7 +89,11 @@ public sealed class FcShellOptions {
     /// per Decision D31 the provider always fails-closed when tenant/user are missing,
     /// regardless of this flag. Production builds skip the notice entirely.
     /// </remarks>
-    public bool LastUsedDisabled { get; set; }
+    public bool LastUsedDisabled
+    {
+        get => Form.LastUsedDisabled;
+        set => Form.LastUsedDisabled = value;
+    }
 
     /// <summary>
     /// Threshold (ms) before <c>FcLifecycleWrapper</c> applies the <c>.fc-lifecycle-pulse</c>
@@ -80,28 +101,44 @@ public sealed class FcShellOptions {
     /// (UX-DR48 brand-signal fusion). Story 2-4 Decision D12 / NFR11.
     /// </summary>
     [Range(50, 2_000, ErrorMessage = "SyncPulseThresholdMs must be between 50 and 2000.")]
-    public int SyncPulseThresholdMs { get; set; } = 300;
+    public int SyncPulseThresholdMs
+    {
+        get => Lifecycle.SyncPulseThresholdMs;
+        set => Lifecycle.SyncPulseThresholdMs = value;
+    }
 
     /// <summary>
     /// Threshold (ms) at which <c>FcLifecycleWrapper</c> renders the localized "Still syncing…"
     /// <c>FluentBadge</c> beneath the wrapped form. Story 2-4 Decision D12 / NFR13.
     /// </summary>
     [Range(500, 10_000, ErrorMessage = "StillSyncingThresholdMs must be between 500 and 10000.")]
-    public int StillSyncingThresholdMs { get; set; } = 2_000;
+    public int StillSyncingThresholdMs
+    {
+        get => Lifecycle.StillSyncingThresholdMs;
+        set => Lifecycle.StillSyncingThresholdMs = value;
+    }
 
     /// <summary>
     /// Threshold (ms) at which <c>FcLifecycleWrapper</c> escalates to the action-prompt
     /// <c>FluentMessageBar</c> offering manual refresh recovery. Story 2-4 Decision D12 / NFR14.
     /// </summary>
     [Range(5_000, 60_000, ErrorMessage = "TimeoutActionThresholdMs must be between 5000 and 60000.")]
-    public int TimeoutActionThresholdMs { get; set; } = 10_000;
+    public int TimeoutActionThresholdMs
+    {
+        get => Lifecycle.TimeoutActionThresholdMs;
+        set => Lifecycle.TimeoutActionThresholdMs = value;
+    }
 
     /// <summary>
     /// Duration (ms) the Confirmed <c>FluentMessageBar</c> remains visible before auto-dismiss.
     /// Story 2-4 Decision D12 / AC6.
     /// </summary>
     [Range(1_000, 30_000, ErrorMessage = "ConfirmedToastDurationMs must be between 1000 and 30000.")]
-    public int ConfirmedToastDurationMs { get; set; } = 5_000;
+    public int ConfirmedToastDurationMs
+    {
+        get => Lifecycle.ConfirmedToastDurationMs;
+        set => Lifecycle.ConfirmedToastDurationMs = value;
+    }
 
     /// <summary>
     /// Threshold (seconds, NOT ms) at which <c>FcFormAbandonmentGuard</c> starts protecting
@@ -115,7 +152,11 @@ public sealed class FcShellOptions {
     /// configuration copy-paste-matching the spec.
     /// </remarks>
     [Range(5, 600, ErrorMessage = "FormAbandonmentThresholdSeconds must be between 5 and 600.")]
-    public int FormAbandonmentThresholdSeconds { get; set; } = 30;
+    public int FormAbandonmentThresholdSeconds
+    {
+        get => Form.FormAbandonmentThresholdSeconds;
+        set => Form.FormAbandonmentThresholdSeconds = value;
+    }
 
     /// <summary>
     /// Duration (ms) the idempotent Info <c>FluentMessageBar</c> remains visible before
@@ -123,7 +164,11 @@ public sealed class FcShellOptions {
     /// 3000 so <c>aria-live="polite"</c> screen-reader queue delay does not cut users off mid-read.
     /// </summary>
     [Range(1_000, 30_000, ErrorMessage = "IdempotentInfoToastDurationMs must be between 1000 and 30000.")]
-    public int IdempotentInfoToastDurationMs { get; set; } = 5_000;
+    public int IdempotentInfoToastDurationMs
+    {
+        get => Lifecycle.IdempotentInfoToastDurationMs;
+        set => Lifecycle.IdempotentInfoToastDurationMs = value;
+    }
 
     /// <summary>
     /// Accent color applied via <c>IThemeService.SetThemeAsync(ThemeSettings)</c> (Story 3-1 D1,
@@ -134,7 +179,11 @@ public sealed class FcShellOptions {
     [RegularExpression(
         @"^#[0-9A-Fa-f]{6}$",
         ErrorMessage = "AccentColor must be a 6-digit hex color like '#0097A7'.")]
-    public string AccentColor { get; set; } = "#0097A7";
+    public string AccentColor
+    {
+        get => Theming.AccentColor;
+        set => Theming.AccentColor = value;
+    }
 
     /// <summary>
     /// LRU cap for <c>LocalStorageService</c> entries (Story 3-1 D15 / AC6). Default 500.
@@ -152,14 +201,22 @@ public sealed class FcShellOptions {
     [RegularExpression(
         @"^[a-z]{2}(-[A-Z]{2})?$",
         ErrorMessage = "DefaultCulture must be a BCP-47 language tag like 'en' or 'en-US'.")]
-    public string DefaultCulture { get; set; } = "en";
+    public string DefaultCulture
+    {
+        get => Theming.DefaultCulture;
+        set => Theming.DefaultCulture = value;
+    }
 
     /// <summary>
     /// Cultures <c>AddHexalithShellLocalization</c> advertises to ASP.NET Core's request
     /// localization pipeline (Story 3-1 D14 / AC7). Default <c>["en", "fr"]</c>. Must include
     /// <see cref="DefaultCulture"/>; the threshold validator enforces that cross-property invariant.
     /// </summary>
-    public IReadOnlyList<string> SupportedCultures { get; set; } = ["en", "fr"];
+    public IReadOnlyList<string> SupportedCultures
+    {
+        get => Theming.SupportedCultures;
+        set => Theming.SupportedCultures = value;
+    }
 
     /// <summary>
     /// Deployment-wide default display density (Story 3-3 D4 / ADR-039 tier 2). <see langword="null"/>
@@ -175,7 +232,11 @@ public sealed class FcShellOptions {
     /// deployments ship with <c>"DefaultDensity": "Compact"</c>.
     /// </remarks>
     [EnumDataType(typeof(DensityLevel), ErrorMessage = "DefaultDensity must be Compact, Comfortable, or Roomy.")]
-    public DensityLevel? DefaultDensity { get; set; }
+    public DensityLevel? DefaultDensity
+    {
+        get => Theming.DefaultDensity;
+        set => Theming.DefaultDensity = value;
+    }
 
     /// <summary>
     /// Upper bound (inclusive) on the unfiltered row count returned by projection queries.
@@ -273,7 +334,11 @@ public sealed class FcShellOptions {
     /// provider before dispatch continues without FC-NIP eligibility. Default: 500 ms.
     /// </summary>
     [Range(1, 10_000, ErrorMessage = "CommandTargetResolutionTimeoutMs must be between 1 and 10000.")]
-    public int CommandTargetResolutionTimeoutMs { get; set; } = 500;
+    public int CommandTargetResolutionTimeoutMs
+    {
+        get => Form.CommandTargetResolutionTimeoutMs;
+        set => Form.CommandTargetResolutionTimeoutMs = value;
+    }
 
     /// <summary>
     /// Enables one same-MessageId retry after EventStore has accepted a command and the response

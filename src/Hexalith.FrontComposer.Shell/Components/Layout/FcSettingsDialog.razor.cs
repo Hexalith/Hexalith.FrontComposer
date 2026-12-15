@@ -121,7 +121,7 @@ public partial class FcSettingsDialog : Fluxor.Blazor.Web.Components.FluxorCompo
 
             DensityLevel newEffective = DensityPrecedence.Resolve(
                 userPreference: value,
-                deploymentDefault: Options.Value.DefaultDensity,
+                deploymentDefault: Options.Value.Theming.DefaultDensity,
                 surface: DensitySurface.Default,
                 tier: NavState.Value.CurrentViewport);
 
@@ -143,7 +143,7 @@ public partial class FcSettingsDialog : Fluxor.Blazor.Web.Components.FluxorCompo
 
             DensityLevel unforcedChoice = DensityPrecedence.Resolve(
                 userPreference: density.UserPreference,
-                deploymentDefault: Options.Value.DefaultDensity,
+                deploymentDefault: Options.Value.Theming.DefaultDensity,
                 surface: DensitySurface.Default,
                 tier: ViewportTier.Desktop);
 
@@ -159,7 +159,7 @@ public partial class FcSettingsDialog : Fluxor.Blazor.Web.Components.FluxorCompo
     private Task RestoreDefaultsAsync() {
         DensityLevel newEffective = DensityPrecedence.Resolve(
             userPreference: null,
-            deploymentDefault: Options.Value.DefaultDensity,
+            deploymentDefault: Options.Value.Theming.DefaultDensity,
             surface: DensitySurface.Default,
             tier: NavState.Value.CurrentViewport);
 

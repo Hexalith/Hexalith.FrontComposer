@@ -212,9 +212,9 @@ public partial class FcFormAbandonmentGuard : ComponentBase, IDisposable {
             return;
         }
 
-        FcShellOptions opts = ShellOptions.CurrentValue;
+        FcFormOptions form = ShellOptions.CurrentValue.Form;
         double elapsedSeconds = (Time.GetUtcNow() - _firstEditAt.Value).TotalSeconds;
-        if (elapsedSeconds < opts.FormAbandonmentThresholdSeconds) {
+        if (elapsedSeconds < form.FormAbandonmentThresholdSeconds) {
             return;
         }
 

@@ -217,20 +217,24 @@ public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisp
         ClaimAnnouncementGroup();
         _state = LifecycleUiState.Idle;
 
-        FcShellOptions opts = ShellOptions.CurrentValue;
+        FcLifecycleOptions lifecycle = ShellOptions.CurrentValue.Lifecycle;
         _timer = new LifecycleThresholdTimer(
             Time,
-            opts.SyncPulseThresholdMs,
-            opts.StillSyncingThresholdMs,
-            opts.TimeoutActionThresholdMs,
+            lifecycle.SyncPulseThresholdMs,
+            lifecycle.StillSyncingThresholdMs,
+            lifecycle.TimeoutActionThresholdMs,
             isDisconnected: () => ProjectionConnectionState.Current.IsDisconnected);
         LifecycleThresholdTimer originatingTimer = _timer;
         _phaseChangedHandler = phase => OnPhaseChangedFromTimer(originatingTimer, correlationId, phase);
         _timer.OnPhaseChanged += _phaseChangedHandler;
-        _optionsChangeRegistration = ShellOptions.OnChange((newOpts, _) => _timer?.UpdateThresholds(
-                newOpts.SyncPulseThresholdMs,
-                newOpts.StillSyncingThresholdMs,
-                newOpts.TimeoutActionThresholdMs));
+        _optionsChangeRegistration = ShellOptions.OnChange((options, _) =>
+        {
+            FcLifecycleOptions updatedLifecycle = options.Lifecycle;
+            _timer?.UpdateThresholds(
+                updatedLifecycle.SyncPulseThresholdMs,
+                updatedLifecycle.StillSyncingThresholdMs,
+                updatedLifecycle.TimeoutActionThresholdMs);
+        });
 
         _subscription = LifecycleService.Subscribe(correlationId, transition => OnTransitionFromService(transition, bindingGeneration));
         _projectionConnectionRegistration = ProjectionConnectionState.Subscribe(OnProjectionConnectionChanged);
@@ -397,9 +401,10 @@ public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisp
                 _timer?.EnterTerminal();
                 CancelDeadline();
                 CancelDegraded();
+                FcLifecycleOptions lifecycle = ShellOptions.CurrentValue.Lifecycle;
                 int durationMs = next.IsIdempotent
-                    ? ShellOptions.CurrentValue.IdempotentInfoToastDurationMs
-                    : ShellOptions.CurrentValue.ConfirmedToastDurationMs;
+                    ? lifecycle.IdempotentInfoToastDurationMs
+                    : lifecycle.ConfirmedToastDurationMs;
                 DateTimeOffset dismissAt = transition.LastTransitionAt.AddMilliseconds(durationMs);
                 ScheduleDismiss(transition.LastTransitionAt, durationMs, next.IsIdempotent);
                 if (next.IsIdempotent) {
