@@ -104,6 +104,8 @@ export function watchConnectivity(dotNet, host, offlineMessage) {
         }
         for (const serverBar of host.querySelectorAll("[data-fc-server-connectivity]")) {
             serverBar.hidden = browserOffline;
+            serverBar.querySelector("[data-testid]")?.setAttribute("data-testid",
+                browserOffline ? "fc-server-connectivity-status" : "fc-projection-connection-status");
         }
         const status = host.querySelector("[data-fc-status-revision]");
         const revision = status?.getAttribute("data-fc-status-revision");

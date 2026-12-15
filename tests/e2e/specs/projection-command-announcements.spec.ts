@@ -97,7 +97,8 @@ test.describe('Story 13.4: projection and command announcements', () => {
       const host = document.createElement('div');
       host.id = 'story13-connectivity-replay';
       host.setAttribute('data-fc-connectivity-binding', 'replay');
-      host.innerHTML = '<div data-fc-server-connectivity></div><div data-fc-browser-offline hidden></div>'
+      host.innerHTML = '<div data-fc-server-connectivity><span data-testid="fc-projection-connection-status"></span></div>'
+        + '<div data-fc-browser-offline hidden><span data-testid="fc-browser-offline-status">You are offline. Data cannot be refreshed.</span></div>'
         + '<div role="status" data-fc-status-revision="7" data-fc-status-fallback="true" '
         + 'data-fc-status-message="Live updates are unavailable. Checking for updates.">'
         + '<span data-fc-browser-status>Live updates are unavailable. Checking for updates.</span></div>'
@@ -158,14 +159,22 @@ test.describe('Story 13.4: projection and command announcements', () => {
       await page.context().setOffline(true);
       await expect(status).toHaveText('You are offline. Data cannot be refreshed.');
       const terminalCopy = 'Live updates are unavailable.';
+      const host = page.locator('#story13-connectivity-replay');
+      const terminalBanner = host.locator('[data-fc-server-connectivity]');
       await status.evaluate((node, copy) => {
-        node.parentElement!.setAttribute('data-fc-terminal-epoch', '1');
-        node.parentElement!.setAttribute('data-fc-terminal-message', copy);
+        const host = node.parentElement!;
+        host.setAttribute('data-fc-terminal-epoch', '1');
+        host.setAttribute('data-fc-terminal-message', copy);
+        host.querySelector('[data-fc-server-connectivity] span')!.textContent = copy;
         node.setAttribute('data-fc-status-message', copy);
         node.setAttribute('data-fc-status-revision', '9');
       }, terminalCopy);
+      await expect(terminalBanner).toBeHidden();
+      await expect(host.getByTestId('fc-projection-connection-status')).toBeVisible();
       await expect(status).toHaveText('You are offline. Data cannot be refreshed.');
       await page.context().setOffline(false);
+      await expect(host.getByTestId('fc-projection-connection-status')).toHaveText(terminalCopy);
+      await expect(terminalBanner).toBeVisible();
       await expect(status).toHaveText(terminalCopy);
       await page.context().setOffline(true);
       await expect(status).toHaveText('You are offline. Data cannot be refreshed.');

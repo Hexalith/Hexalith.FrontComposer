@@ -186,13 +186,22 @@ public sealed class FcProjectionConnectionStatusTests : BunitContext {
         _time.Advance(TimeSpan.FromSeconds(30));
         spoken.Count(message => message == expected).ShouldBe(1);
         spoken.Count(message => message.Length > 0).ShouldBe(2);
-        await reconciliation.DidNotReceive().ReconcileAsync(Arg.Any<CancellationToken>());
-
+        await cut.InvokeAsync(() => cut.Instance.OnBrowserConnectivityObserved(false, 3));
         await cut.InvokeAsync(() => {
             _state.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Connected));
             _state.Apply(closed);
         });
+        var terminalBanner = cut.Find("[data-fc-server-connectivity]");
+        terminalBanner.HasAttribute("hidden").ShouldBeTrue();
+        terminalBanner.TextContent.Trim().ShouldBe(expected);
+        cut.Find("[data-testid='fc-projection-connection-status']").TextContent.Trim()
+            .ShouldBe(Services.GetRequiredService<IStringLocalizer<FcShellResources>>()["Am30Offline"].Value);
+        spoken.Count(message => message == expected).ShouldBe(1);
+
+        await cut.InvokeAsync(() => cut.Instance.OnBrowserConnectivityObserved(true, 4));
+        cut.Find("[data-fc-server-connectivity]").HasAttribute("hidden").ShouldBeFalse();
         spoken.Count(message => message == expected).ShouldBe(2);
+        await reconciliation.DidNotReceive().ReconcileAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

@@ -9641,3 +9641,7 @@ resolution: Migrated `eng/verify-isolated-readiness.py` off reserved `"system"` 
 - source_plan: `_bmad-output/initiative-frontcomposer/tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-i-show-terminal-projection-disconnection-truthfully-plan.md`
   summary: Synchronize projection connection status when the fallback interval changes after disconnection.
   evidence: The polling driver observes live option changes and starts or stops polling without issuing a connection transition. The status banner can retain its previous message until a new connection or reconciliation publication. Story 17.18 covers the settings in effect when the hub closes.
+
+- source_plan: `_bmad-output/initiative-frontcomposer/tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-i-show-terminal-projection-disconnection-truthfully-plan.md`
+  summary: Restore the reviewed Happy-path control pointer in nightly mutation qualification.
+  evidence: The qualification caller supplies empty parameter objects and does not export the repository variables read by the aggregate action. The pointer gate rejects an empty run ID after the workers succeed. The [last scheduled aggregate job](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/49354059586/job/152050936241) stopped at the earlier mutation worker gate. The generated caller is owned by Hexalith.CiCd.

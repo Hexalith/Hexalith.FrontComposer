@@ -52,6 +52,10 @@ The change fits the direct route because the existing component, announcement co
 - Low, rejected. Fake time advances the test clock but imposes no scheduler drain. The separate polling-driver test uses a wall-clock observation window to check zero scheduler calls. Hub restart counts are checked after both close callbacks finish.
 - Medium, evidence clarified. The generated-view test checks the actual Retry control and operator-initiated action, then applies a simulated successful result through the real reducers. Candidate CI and named UX/QA verification remain pending for OI-16.
 
+- Medium, patched. After the server handled a browser-offline event, the terminal banner was removed from the DOM. Native online could publish AM-32 while the .NET callback was still pending and leave sighted readers without the SS-50 banner. The browser now restores the mounted terminal banner and announces through the existing polite node. The bUnit and browser regressions cover the server markup and native presentation, respectively.
+- Candidate evidence, open. Named UX and QA verification remains pending for the OI-16 projection checks. Local results and hosted run links are recorded below with their source identities.
+- Medium, deferred to Hexalith.CiCd. The nightly qualification caller supplies empty parameter objects and no control-pointer environment mapping. Once segment workers succeed, the aggregate pointer validation would reject the empty run ID. The [last scheduled aggregate job](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/49354059586/job/152050936241) failed earlier because the mutation segment workers failed.
+
 ## Verification
 
 Focused Release and Chromium verification passed on implementation commit `1c637e4a957ed7f6605682a19b432e79d33363b6` in a disposable checkout. The build used .NET SDK 11.0.100 and completed with zero warnings and errors.
@@ -74,3 +78,18 @@ run-with-temp env PLAYWRIGHT_SKIP_WEBSERVER=1 npx playwright test specs/projecti
 - Chromium, 3 passed and 0 failed. Coverage includes native offline masking before the first terminal presentation, silence on a later return within that epoch, and delivery in a new epoch.
 - Builds v6.17.5 commitlint CLI 21.3.0 accepted the implementation message with zero problems and warnings. The e2e setup reported one critical audit finding in its existing npm lockfile.
 - Hosted candidate CI and named UX/QA verification are pending for the OI-16 UX evidence review under PRD §7.
+
+### December 15 review verification
+
+A disposable checkout of `a0b21bc91b7b6192b875c2fc9675976b3388a276` used its tracked Builds revision `acefd8f54695ad722e0a339881a90906c9dc173d`. The unmodified checkout passed 36 .NET tests and 3 Chromium tests using the commands above. The review patch was then copied into a fresh checkout of the same revision. The four-file product and test diff had SHA-256 `1b8d44ceb39fe97d515e1b6e78f8cf562bdfbaae541e72d824126ab9716e1f3f`.
+
+- The Release build and both .NET commands above passed with zero warnings and errors, 32 connection-status tests and 4 transport, polling and generated-view retry tests. The status tests verify the localized terminal banner is mounted and hidden during native offline precedence, and that a new connection epoch can announce once on browser return.
+- Chromium passed 4 tests with 0 failures against Counter.Web in the Test environment. The browser test verifies the terminal banner and polite announcement return even while the server callback has yet to complete. The cached-row test also verifies that the operator can refresh manually after a browser outage.
+- `npm ci` completed and reported one existing critical audit finding in the e2e dependencies.
+- The [hosted CI run for the base revision](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/49472880994) covers the committed base. Hosted CI for the review patch and named UX/QA verification remain pending for OI-16.
+
+```bash
+run-with-temp env PLAYWRIGHT_SKIP_WEBSERVER=1 npx playwright test specs/projection-command-announcements.spec.ts --project=chromium --grep 'browser status restores unchanged|server revision adopts|initial offline watcher|browser offline preserves cached rows' --reporter=list --workers=1
+```
+
+The Builds v6.18.1 commitlint configuration and pinned CLI 21.3.0 accepted the review commit message with zero problems and warnings.

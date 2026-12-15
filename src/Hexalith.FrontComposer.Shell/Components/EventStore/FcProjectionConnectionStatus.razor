@@ -25,13 +25,14 @@
     </FluentMessageBar>
 </div>
 
-@if (_visible && !_offline) {
-    <div class="fc-projection-connection-status-host" data-fc-server-connectivity>
+@* Keep terminal copy mounted so the browser can restore it while the online callback is pending. *@
+@if (IsTerminallyDisconnected || (_visible && !_offline)) {
+    <div class="fc-projection-connection-status-host" data-fc-server-connectivity hidden="@_offline">
         <FluentMessageBar Intent="@Intent"
                           AllowDismiss="false"
                           role="group"
                           aria-live="off"
-                          data-testid="fc-projection-connection-status"
+                          data-testid="@(_offline ? "fc-server-connectivity-status" : "fc-projection-connection-status")"
                           Class="@CssClass">
             @Message
         </FluentMessageBar>
@@ -40,11 +41,11 @@
 </div>
 
 @code {
-    private bool _visible => _offline || _snapshot.Status is ProjectionConnectionStatus.Reconnecting or ProjectionConnectionStatus.Disconnected
+    private bool _visible => _snapshot.Status is ProjectionConnectionStatus.Reconnecting or ProjectionConnectionStatus.Disconnected
         || _reconciliation.Status is ReconnectionReconciliationStatus.Reconciling
         || _showReconnected;
 
-    private MessageBarIntent Intent => _offline ? MessageBarIntent.Warning : _snapshot.Status switch {
+    private MessageBarIntent Intent => _snapshot.Status switch {
         ProjectionConnectionStatus.Reconnecting or ProjectionConnectionStatus.Disconnected => MessageBarIntent.Warning,
         _ => MessageBarIntent.Info,
     };
@@ -53,7 +54,7 @@
     // were added by Story 5-4; the literals previously hardcoded here meant French-locale users
     // never saw the translated string. Story precedence order is preserved: connection-state
     // (Reconnecting/Disconnected) wins over reconciliation status.
-    private string Message => _offline ? Localizer["Am30Offline"] : _snapshot.Status switch {
+    private string Message => _snapshot.Status switch {
         ProjectionConnectionStatus.Reconnecting => Localizer["ReconnectStatusText"],
         ProjectionConnectionStatus.Disconnected => Localizer[ConnectionStatusCopyKey(_snapshot.Status)],
         _ when _reconciliation.Status is ReconnectionReconciliationStatus.Reconciling => Localizer["ReconciliationStatusText"],
