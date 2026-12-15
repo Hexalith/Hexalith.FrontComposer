@@ -879,6 +879,7 @@
         "src/Hexalith.FrontComposer.Shell/Components/Layout/FcSettingsDialog.razor.cs",
         "src/Hexalith.FrontComposer.Shell/Infrastructure/EventStore/EventStoreQueryClient.cs",
         "src/Hexalith.FrontComposer.Shell/Infrastructure/ProjectionConnection/ProjectionFallbackRefreshScheduler.cs",
+        "src/Hexalith.FrontComposer.Shell/Infrastructure/Telemetry/FrontComposerWarningLog.cs",
         "src/Hexalith.FrontComposer.Shell/State/DataGridNavigation/FilterEffects.cs",
         "tests/Hexalith.FrontComposer.Contracts.Tests/Communication/QueryRequestTests.cs",
         "tests/Hexalith.FrontComposer.Mcp.Tests/Governance/McpSecurityAuditPinGovernanceTests.cs",
@@ -921,7 +922,7 @@
         "tests/Hexalith.FrontComposer.SourceTools.Tests/Emitters/TypedFieldFixtures/TypedFieldFormFixture.cs",
         "tests/Hexalith.FrontComposer.UI.Tests/ProductionRouterTests.cs"
       ],
-      "entryCount": 91,
+      "entryCount": 92,
       "diagnosticIds": [
         "BL0001",
         "BL0006",
@@ -936,6 +937,7 @@
         "HFC0001",
         "IDE0056",
         "RS2008",
+        "SYSLIB1015",
         "xUnit1000",
         "xUnit1051"
       ],

@@ -357,7 +357,7 @@ public sealed class SecurityLoggingGovernanceTests
         LoggerEvent[] events = [.. sources.SelectMany(FindLoggerEvents)];
         AssertUniqueEventIds(events);
         events.Where(static entry => entry.HasPlaceholderSignatureDrift).ShouldBeEmpty(
-            "LoggerMessage placeholders must exactly match the generated method signature");
+            "LoggerMessage methods must honor their exact placeholder and structured state contracts");
         LoggerEvent[] existingEvents = [.. events.Where(static entry => entry.Path.EndsWith("/FrontComposerLog.cs", StringComparison.Ordinal))];
         existingEvents.Select(static entry => entry.EventId).Order().ShouldBe([
             5601,
@@ -895,7 +895,7 @@ public sealed class SecurityLoggingGovernanceTests
                 eventName,
                 level,
                 hasExceptionParameter,
-                HasPlaceholderSignatureDrift(attribute, method, context.Model));
+                HasPlaceholderSignatureDrift(attribute, method, context.Model, eventId.Value));
         }
     }
 
@@ -944,15 +944,28 @@ public sealed class SecurityLoggingGovernanceTests
     private static bool HasPlaceholderSignatureDrift(
         AttributeSyntax attribute,
         MethodDeclarationSyntax method,
-        SemanticModel model)
+        SemanticModel model,
+        int eventId)
     {
         string? message = ReadNamedConstant<string>(attribute, model, "Message");
         HashSet<string> placeholders = ReadPlaceholders(message);
-        HashSet<string> parameters = method.ParameterList.Parameters
+        string[] parameters = [.. method.ParameterList.Parameters
             .Where(parameter => !IsLoggerParameterType(parameter.Type, model)
                 && !IsExceptionParameterType(parameter.Type, model))
-            .Select(static parameter => parameter.Identifier.ValueText)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .Select(static parameter => parameter.Identifier.ValueText)];
+
+        if (eventId == 5826
+            && method.SyntaxTree.FilePath == $"{ShellSourceRoot}/Infrastructure/Telemetry/FrontComposerWarningLog.cs"
+            && method.Identifier.ValueText == "LogProjectionSlotInvalidComponent"
+            && method.Parent is ClassDeclarationSyntax { Identifier.ValueText: nameof(FrontComposerWarningLog) })
+        {
+            // The generator uses the parameter's exact casing for this structured state key.
+            const string stateOnlyKey = "ProjectionTypeDigest";
+            return !parameters.Contains(stateOnlyKey, StringComparer.Ordinal)
+                || placeholders.Contains(stateOnlyKey)
+                || !placeholders.SetEquals(parameters.Where(static parameter => parameter != stateOnlyKey));
+        }
+
         return !placeholders.SetEquals(parameters);
     }
 

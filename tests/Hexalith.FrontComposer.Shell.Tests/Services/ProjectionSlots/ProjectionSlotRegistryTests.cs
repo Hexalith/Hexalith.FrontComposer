@@ -481,21 +481,32 @@ public sealed class ProjectionSlotRegistryTests {
     }
 
     [Fact]
-    public void Register_IncompatibleComponent_LogsHfc1039_WithSupportSafeShape() {
-        ListLogger<ProjectionSlotRegistry> logger = new();
+    public void Register_IncompatibleComponent_LogsHfc1039_WithSupportSafeShape()
+    {
+        CapturingLogger<ProjectionSlotRegistry> logger = new();
         ProjectionSlotRegistry registry = new(
             logger,
             [new ProjectionSlotDescriptorSource([Descriptor("Priority", typeof(int), null, typeof(WrongContextSlot))])]);
 
+        CapturedLogEntry entry = logger.Entries.ShouldHaveSingleItem();
+        entry.Level.ShouldBe(LogLevel.Warning);
+        entry.EventId.Id.ShouldBe(5826);
+        entry.EventId.Name.ShouldBe("ProjectionSlotInvalidComponent");
+
+        string projectionDigest = entry.State["ProjectionTypeDigest"].ShouldBeOfType<string>();
+        projectionDigest.ShouldStartWith("sha256:");
+        entry.State["ExpectedProjectionTypeDigest"].ShouldBe(projectionDigest);
+
+        entry.Message.ShouldContain("HFC1039");
+        entry.Message.ShouldContain($"ExpectedProjectionTypeDigest={projectionDigest}");
+        entry.Message.AsSpan().Count(projectionDigest.AsSpan()).ShouldBe(1);
+        entry.Message.ShouldContain("ComponentTypeDigest=sha256:");
+        entry.Message.ShouldContain("ReasonCategory=sha256:");
+        entry.Message.ShouldContain("https://hexalith.github.io/FrontComposer/diagnostics/HFC1039");
+        entry.Message.ShouldNotContain(typeof(SlotProjection).FullName!);
+        entry.Message.ShouldNotContain(typeof(WrongContextSlot).FullName!);
+
         registry.Resolve(typeof(SlotProjection), null, "Priority").ShouldBeNull();
-        logger.Entries.ShouldContain(e => e.Level == LogLevel.Warning
-            && e.EventId.Id == 5826
-            && e.EventId.Name == "ProjectionSlotInvalidComponent"
-            && e.Message.Contains("HFC1039")
-            && e.Message.Contains("ExpectedProjectionTypeDigest=sha256:")
-            && e.Message.Contains("ComponentTypeDigest=sha256:")
-            && e.Message.Contains("ReasonCategory=sha256:")
-            && !e.Message.Contains(typeof(WrongContextSlot).FullName!, StringComparison.Ordinal));
     }
 
     [Theory]
