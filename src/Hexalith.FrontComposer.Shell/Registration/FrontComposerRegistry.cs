@@ -1,11 +1,15 @@
+using System.Collections.Frozen;
+
 using Hexalith.FrontComposer.Contracts.Diagnostics;
 using Hexalith.FrontComposer.Contracts.Registration;
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
+using Hexalith.FrontComposer.Shell.Options;
 using Hexalith.FrontComposer.Shell.Routing;
+using Hexalith.FrontComposer.Shell.Services;
+using Hexalith.FrontComposer.Shell.Services.Authorization;
 
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using Hexalith.FrontComposer.Shell.Options;
 
 namespace Hexalith.FrontComposer.Shell.Registration;
 /// <summary>
@@ -23,6 +27,7 @@ internal sealed class FrontComposerRegistry : IFrontComposerRegistry, IFrontComp
     private bool _collectingStartupManifests = true;
     private string? _startupRegistrationError;
     private readonly string? _startupCommandOwnershipError;
+    private ((FrozenSet<string> Policies, bool Strict) Settings, ILogger Logger)? _policyCatalog;
 
     public FrontComposerRegistry(
         IEnumerable<DomainRegistrationAction> registrationActions,
@@ -49,10 +54,30 @@ internal sealed class FrontComposerRegistry : IFrontComposerRegistry, IFrontComp
         }
     }
 
-    /// <summary>Surfaces manifest or navigation errors recorded during startup registration.</summary>
-    internal void ThrowStartupRegistrationError() {
-        if ((_startupRegistrationError ?? _startupCommandOwnershipError) is { } message) {
-            throw new InvalidOperationException(message);
+    /// <summary>Validates existing registrations and activates the frozen catalog for later registrations.</summary>
+    internal FrontComposerAuthorizationPolicyCatalogResult ValidateStartupPolicyCatalog(
+        (FrozenSet<string> Policies, bool Strict) settings,
+        ILogger<FrontComposerAuthorizationPolicyCatalogValidator> logger,
+        CancellationToken cancellationToken)
+    {
+        lock (_sync)
+        {
+            if ((_startupRegistrationError ?? _startupCommandOwnershipError) is { } message)
+            {
+                throw new InvalidOperationException(message);
+            }
+
+            settings = _policyCatalog?.Settings ?? settings;
+            FrontComposerAuthorizationPolicyCatalogResult result =
+                FrontComposerAuthorizationPolicyCatalogValidator.Classify(_manifests, settings);
+            if (!result.CatalogIsEmpty)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            result.ThrowIfRejected();
+            _policyCatalog ??= (settings, logger);
+            return result;
         }
     }
 
@@ -200,60 +225,106 @@ internal sealed class FrontComposerRegistry : IFrontComposerRegistry, IFrontComp
     }
 
     /// <inheritdoc />
-    public void RegisterDomain(DomainManifest manifest) {
+    public void RegisterDomain(DomainManifest manifest)
+    {
         ArgumentNullException.ThrowIfNull(manifest);
         DomainManifest incoming = Clone(manifest);
-        lock (_sync) {
-            if (GetManifestValidationError(incoming) is { } incomingError) {
+        List<Action>? diagnostics = null;
+        lock (_sync)
+        {
+            if (GetManifestValidationError(incoming) is { } incomingError)
+            {
                 RejectRegistration(incomingError);
                 return;
             }
 
             // Startup collects all contexts so diagnostics can report every owner in one pass.
-            if (!_collectingStartupManifests) {
+            if (!_collectingStartupManifests)
+            {
                 ValidateCommandOwnership(_manifests.Append(incoming));
             }
 
             int existingIndex = _manifests.FindIndex(m => string.Equals(m.BoundedContext, incoming.BoundedContext, StringComparison.Ordinal));
-            if (existingIndex < 0) {
-                if (_manifests.Any(m => string.Equals(m.BoundedContext, incoming.BoundedContext, StringComparison.OrdinalIgnoreCase))) {
+            DomainManifest candidate = incoming;
+            if (existingIndex < 0)
+            {
+                if (_manifests.Any(m => string.Equals(m.BoundedContext, incoming.BoundedContext, StringComparison.OrdinalIgnoreCase)))
+                {
                     RejectRegistration("Module aliases must be unique regardless of case.");
                     return;
                 }
-
-                _manifests.Add(incoming);
-                return;
+            }
+            else
+            {
+                candidate = MergeManifests(_manifests[existingIndex], incoming, ref diagnostics);
+                if (GetManifestValidationError(candidate) is { } mergedError)
+                {
+                    RejectRegistration(mergedError);
+                    return;
+                }
             }
 
-            DomainManifest existing = _manifests[existingIndex];
-            DomainManifest displayManifest = ChooseDisplayManifest(existing, incoming);
-
-            // Preserve the existing manifest's display metadata (Icon / NameKey / Resource) and fall back
-            // to the incoming manifest's when the existing one left them unset, so a later registration can
-            // supply the rail icon or localization pointer without a prior registration clobbering it. A
-            // `with` expression carries every other field (including any future addition) untouched.
-            // Null-coalesce the incoming collections to match the hardening in Clone / ValidateManifests:
-            // a custom registry consumer or hand-rolled manifest can leave Projections / Commands null,
-            // and Concat would otherwise throw under _sync during host startup on the second registration.
-            DomainManifest merged = existing with {
-                Name = displayManifest.Name,
-                HasExplicitDisplayLabel = displayManifest.HasExplicitDisplayLabel,
-                Projections = [.. existing.Projections.Concat(incoming.Projections).Distinct(StringComparer.Ordinal)],
-                Commands = [.. existing.Commands.Concat(incoming.Commands).Distinct(StringComparer.Ordinal)],
-                CommandPolicies = MergeCommandPolicies(existing.CommandPolicies, incoming.CommandPolicies),
-                FullPageCommands = MergeFullPageCommands(existing, incoming),
-                CanonicalRouteAliases = existing.CanonicalRouteAliases.Concat(incoming.CanonicalRouteAliases).GroupBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(group => group.Key, group => group.Last().Value, StringComparer.OrdinalIgnoreCase),
-                Icon = existing.Icon ?? incoming.Icon,
-                NameKey = existing.NameKey ?? incoming.NameKey,
-                Resource = existing.Resource ?? incoming.Resource,
-            };
-            if (GetManifestValidationError(merged) is { } mergedError) {
-                RejectRegistration(mergedError);
-                return;
+            if (_policyCatalog is { } validation)
+            {
+                FrontComposerAuthorizationPolicyCatalogResult catalogResult =
+                    FrontComposerAuthorizationPolicyCatalogValidator.Classify([candidate], validation.Settings);
+                catalogResult.ThrowIfRejected();
+                if (catalogResult.PolicyCount > 0)
+                {
+                    (diagnostics ??= []).Add(() =>
+                        FrontComposerAuthorizationPolicyCatalogValidator.LogAdvisory(catalogResult, validation.Logger));
+                }
             }
 
-            _manifests[existingIndex] = merged;
+            if (existingIndex < 0)
+            {
+                _manifests.Add(candidate);
+            }
+            else
+            {
+                _manifests[existingIndex] = candidate;
+            }
         }
+
+        if (diagnostics is null)
+        {
+            return;
+        }
+
+        foreach (Action diagnostic in diagnostics)
+        {
+            try
+            {
+                diagnostic();
+            }
+            catch (Exception ex) when (!ExceptionGuard.IsFatal(ex))
+            {
+                // Publication is complete. A failing logger cannot undo it or block later diagnostics.
+            }
+        }
+    }
+
+    private DomainManifest MergeManifests(
+        DomainManifest existing,
+        DomainManifest incoming,
+        ref List<Action>? diagnostics)
+    {
+        DomainManifest displayManifest = ChooseDisplayManifest(existing, incoming, ref diagnostics);
+
+        // Keep existing display metadata and let later registrations fill unset values.
+        return existing with
+        {
+            Name = displayManifest.Name,
+            HasExplicitDisplayLabel = displayManifest.HasExplicitDisplayLabel,
+            Projections = [.. existing.Projections.Concat(incoming.Projections).Distinct(StringComparer.Ordinal)],
+            Commands = [.. existing.Commands.Concat(incoming.Commands).Distinct(StringComparer.Ordinal)],
+            CommandPolicies = MergeCommandPolicies(existing.CommandPolicies, incoming.CommandPolicies, ref diagnostics),
+            FullPageCommands = MergeFullPageCommands(existing, incoming),
+            CanonicalRouteAliases = existing.CanonicalRouteAliases.Concat(incoming.CanonicalRouteAliases).GroupBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(group => group.Key, group => group.Last().Value, StringComparer.OrdinalIgnoreCase),
+            Icon = existing.Icon ?? incoming.Icon,
+            NameKey = existing.NameKey ?? incoming.NameKey,
+            Resource = existing.Resource ?? incoming.Resource,
+        };
     }
 
     private void RejectRegistration(string reason) {
@@ -367,11 +438,15 @@ internal sealed class FrontComposerRegistry : IFrontComposerRegistry, IFrontComp
 
     private Dictionary<string, string> MergeCommandPolicies(
         IReadOnlyDictionary<string, string> existing,
-        IReadOnlyDictionary<string, string> incoming) {
+        IReadOnlyDictionary<string, string> incoming,
+        ref List<Action>? diagnostics)
+    {
         Dictionary<string, string> merged = new(existing, StringComparer.Ordinal);
-        foreach (KeyValuePair<string, string> pair in incoming) {
-            if (string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value)) {
-                FrontComposerDiagnosticLog.RegistryCommandPolicyEntrySkipped(_logger);
+        foreach (KeyValuePair<string, string> pair in incoming)
+        {
+            if (string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value))
+            {
+                (diagnostics ??= []).Add(LogSkippedCommandPolicyEntry);
                 continue;
             }
 
@@ -382,12 +457,10 @@ internal sealed class FrontComposerRegistry : IFrontComposerRegistry, IFrontComp
             string keyTrimmed = pair.Key.Trim();
             string incomingTrimmed = pair.Value.Trim();
             if (merged.TryGetValue(keyTrimmed, out string? prior)
-                && !string.Equals(prior, incomingTrimmed, StringComparison.Ordinal)) {
-                FrontComposerWarningLog.RegistryPolicyOverwritten(
-                    _logger,
-                    keyTrimmed,
-                    prior,
-                    incomingTrimmed);
+                && !string.Equals(prior, incomingTrimmed, StringComparison.Ordinal))
+            {
+                (diagnostics ??= []).Add(() => FrontComposerWarningLog.RegistryPolicyOverwritten(
+                    _logger, keyTrimmed, prior, incomingTrimmed));
             }
 
             merged[keyTrimmed] = incomingTrimmed;
@@ -396,15 +469,25 @@ internal sealed class FrontComposerRegistry : IFrontComposerRegistry, IFrontComp
         return merged;
     }
 
-    private DomainManifest ChooseDisplayManifest(DomainManifest existing, DomainManifest incoming) {
+    private void LogSkippedCommandPolicyEntry()
+        => FrontComposerDiagnosticLog.RegistryCommandPolicyEntrySkipped(_logger);
+
+    private DomainManifest ChooseDisplayManifest(
+        DomainManifest existing,
+        DomainManifest incoming,
+        ref List<Action>? diagnostics)
+    {
         bool existingExplicit = HasDisplayLabel(existing);
         bool incomingExplicit = HasDisplayLabel(incoming);
-        if (!existingExplicit && (incomingExplicit || string.IsNullOrWhiteSpace(existing.Name))) {
+        if (!existingExplicit && (incomingExplicit || string.IsNullOrWhiteSpace(existing.Name)))
+        {
             return incoming;
         }
 
-        if (existingExplicit && incomingExplicit && !string.Equals(existing.Name, incoming.Name, StringComparison.Ordinal)) {
-            FrontComposerWarningLog.RegistryDisplayLabelConflict(_logger, existing.BoundedContext, existing.Name, incoming.Name);
+        if (existingExplicit && incomingExplicit && !string.Equals(existing.Name, incoming.Name, StringComparison.Ordinal))
+        {
+            (diagnostics ??= []).Add(() => FrontComposerWarningLog.RegistryDisplayLabelConflict(
+                _logger, existing.BoundedContext, existing.Name, incoming.Name));
         }
 
         return existing;

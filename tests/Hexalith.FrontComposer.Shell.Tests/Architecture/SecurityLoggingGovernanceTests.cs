@@ -48,7 +48,7 @@ public sealed class SecurityLoggingGovernanceTests
         "Components/Rendering/FcProjectionEmptyPlaceholder.razor.cs:FcProjectionEmptyPlaceholder.ResolveCommandType:EmptyStateCtaCommandTypeUnresolved",
         "Extensions/AddFrontComposerDevModeExtensions.cs:AddFrontComposerDevModeExtensions.DevModeRegistrationLogger.StartAsync:DevModeOverlayRegistered",
         "Extensions/AddFrontComposerDevModeExtensions.cs:AddFrontComposerDevModeExtensions.DevModeNonDevelopmentLogger.StartAsync:DevModeOverlaySkippedOutsideDevelopment",
-        "Registration/FrontComposerRegistry.cs:FrontComposerRegistry.MergeCommandPolicies:RegistryCommandPolicyEntrySkipped",
+        "Registration/FrontComposerRegistry.cs:FrontComposerRegistry.LogSkippedCommandPolicyEntry:RegistryCommandPolicyEntrySkipped",
         "Services/DevMode/ClipboardJSModule.cs:ClipboardJSModule.CopyToClipboardAsync:ClipboardCopyCompleted",
         "Services/DevMode/ClipboardJSModule.cs:ClipboardJSModule.CopyToClipboardAsync:ClipboardCopyFailed",
         "Services/DevMode/ClipboardJSModule.cs:ClipboardJSModule.CopyToClipboardAsync:ClipboardCopyTimedOut",

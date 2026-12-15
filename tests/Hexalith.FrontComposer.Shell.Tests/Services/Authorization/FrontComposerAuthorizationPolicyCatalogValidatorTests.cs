@@ -2,9 +2,11 @@ using Hexalith.FrontComposer.Contracts.Registration;
 using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Infrastructure.Tenancy;
 using Hexalith.FrontComposer.Shell.Options;
+using Hexalith.FrontComposer.Shell.Registration;
 using Hexalith.FrontComposer.Shell.Services.Authorization;
 
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -174,6 +176,257 @@ public sealed class FrontComposerAuthorizationPolicyCatalogValidatorTests {
         await sut.StartAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>Strict late rejection preserves the live registry across both adds and merges.</summary>
+    /// <param name="merge">Whether the rejected registration targets an existing bounded context.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RegisterDomain_MissingPolicyAfterStrictHostStartup_PreservesRegistry(bool merge)
+    {
+        const string existingCommand = "Orders.ApproveCommand";
+        const string lateCommand = "Late.PublishCommand";
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
+        builder.Services.AddHexalithFrontComposer();
+        builder.Services.PostConfigure<FrontComposerAuthorizationOptions>(options =>
+        {
+            options.StrictPolicyCatalogValidation = true;
+            options.KnownPolicies.Add(" OrderApprover ");
+        });
+        builder.Services.AddSingleton(new DomainRegistrationAction(registry => registry.RegisterDomain(
+            new DomainManifest("Orders", "Orders", ["Orders.CurrentProjection"], [existingCommand],
+                new Dictionary<string, string>(StringComparer.Ordinal) { [existingCommand] = "OrderApprover" }))));
+
+        using IHost host = builder.Build();
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await host.StartAsync(cancellationToken);
+        IFrontComposerRegistry registry = host.Services.GetRequiredService<IFrontComposerRegistry>();
+        IFrontComposerCommandPolicyRegistry policyRegistry = registry.ShouldBeAssignableTo<IFrontComposerCommandPolicyRegistry>();
+
+        FrontComposerAuthorizationOptions options = host.Services.GetRequiredService<IOptions<FrontComposerAuthorizationOptions>>().Value;
+        options.KnownPolicies.Add("orderapprover");
+        options.StrictPolicyCatalogValidation = false;
+        string context = merge ? "Orders" : "Late";
+        string[] commands = merge ? [existingCommand, lateCommand] : [lateCommand];
+        Dictionary<string, string> latePolicies = new(StringComparer.Ordinal) { [lateCommand] = " orderapprover " };
+        if (merge)
+        {
+            latePolicies[existingCommand] = "orderapprover";
+        }
+
+        InvalidOperationException error = Should.Throw<InvalidOperationException>(() => registry.RegisterDomain(
+            new DomainManifest(context, context, ["Late.HiddenProjection"], commands, latePolicies)));
+
+        error.Message.ShouldEndWith("generated command policies: orderapprover");
+        error.Message.ShouldNotContain(lateCommand);
+        DomainManifest published = registry.GetManifests().ShouldHaveSingleItem();
+        published.BoundedContext.ShouldBe("Orders");
+        published.Commands.ShouldBe([existingCommand]);
+        published.Projections.ShouldBe(["Orders.CurrentProjection"]);
+        published.CommandPolicies.ShouldHaveSingleItem().Value.ShouldBe("OrderApprover");
+        policyRegistry.TryGetCommandPolicy(existingCommand, out string policy, out string? owningContext).ShouldBeTrue();
+        policy.ShouldBe("OrderApprover");
+        owningContext.ShouldBe("Orders");
+        policyRegistry.TryGetCommandPolicy(lateCommand, out _, out _).ShouldBeFalse();
+        registry.HasFullPageRoute(lateCommand).ShouldBeFalse();
+
+        await host.StopAsync(cancellationToken);
+    }
+
+    /// <summary>A built-in registry retains the catalog from its first successful validator start.</summary>
+    [Fact]
+    public async Task StartAsync_SecondValidatorWithDifferentCatalog_UsesFirstSuccessfulCatalog()
+    {
+        const string command = "Orders.ApproveCommand";
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
+        builder.Services.AddHexalithFrontComposer();
+        builder.Services.Configure<FrontComposerAuthorizationOptions>(options =>
+        {
+            options.StrictPolicyCatalogValidation = true;
+            options.KnownPolicies.Add("OrderApprover");
+        });
+        builder.Services.AddSingleton(new DomainRegistrationAction(registry => registry.RegisterDomain(
+            new DomainManifest("Orders", "Orders", [], [command],
+                new Dictionary<string, string>(StringComparer.Ordinal) { [command] = "OrderApprover" }))));
+
+        using IHost host = builder.Build();
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        IFrontComposerRegistry registry = host.Services.GetRequiredService<IFrontComposerRegistry>();
+        TestLogger<FrontComposerAuthorizationPolicyCatalogValidator> logger = new();
+        FrontComposerAuthorizationPolicyCatalogValidator otherValidator = new(registry,
+            Microsoft.Extensions.Options.Options.Create(new FrontComposerAuthorizationOptions
+            {
+                StrictPolicyCatalogValidation = true,
+                KnownPolicies = ["OtherPolicy"],
+            }),
+            logger);
+
+        await Should.ThrowAsync<InvalidOperationException>(() => otherValidator.StartAsync(cancellationToken));
+        await host.StartAsync(cancellationToken);
+        await otherValidator.StartAsync(cancellationToken);
+        logger.Messages.ShouldBeEmpty();
+
+        const string lateCommand = "Inventory.UpdateCommand";
+        InvalidOperationException error = Should.Throw<InvalidOperationException>(() => registry.RegisterDomain(
+            new DomainManifest("Inventory", "Inventory", [], [lateCommand],
+                new Dictionary<string, string>(StringComparer.Ordinal) { [lateCommand] = "OtherPolicy" })));
+        error.Message.ShouldEndWith("generated command policies: OtherPolicy");
+        registry.GetManifests().ShouldHaveSingleItem().Commands.ShouldBe([command]);
+
+        await host.StopAsync(cancellationToken);
+    }
+
+    /// <summary>Allowed registrations publish complete manifests through both adds and merges.</summary>
+    [Fact]
+    public async Task RegisterDomain_AllowedPoliciesAfterStrictHostStartup_PublishesAddAndMerge()
+    {
+        const string firstCommand = "Orders.ApproveCommand";
+        const string secondCommand = "Orders.RetryCommand";
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
+        builder.Services.AddHexalithFrontComposer();
+        builder.Services.PostConfigure<FrontComposerAuthorizationOptions>(options =>
+        {
+            options.StrictPolicyCatalogValidation = true;
+            options.KnownPolicies.Add(" OrderApprover ");
+        });
+        TestLogger<FrontComposerAuthorizationPolicyCatalogValidator> logger = new();
+        builder.Services.AddSingleton<ILogger<FrontComposerAuthorizationPolicyCatalogValidator>>(logger);
+        using IHost host = builder.Build();
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await host.StartAsync(cancellationToken);
+        IFrontComposerRegistry registry = host.Services.GetRequiredService<IFrontComposerRegistry>();
+
+        registry.RegisterDomain(new DomainManifest("Order management", "Orders", ["Orders.FirstProjection"], [firstCommand],
+            new Dictionary<string, string>(StringComparer.Ordinal) { [firstCommand] = "OrderApprover" }));
+        registry.GetManifests().ShouldHaveSingleItem().Commands.ShouldBe([firstCommand]);
+        registry.RegisterDomain(new DomainManifest("Orders", "Orders", ["Orders.SecondProjection"], [secondCommand],
+            new Dictionary<string, string>(StringComparer.Ordinal) { [secondCommand] = " OrderApprover " }));
+
+        DomainManifest published = registry.GetManifests().ShouldHaveSingleItem();
+        published.Name.ShouldBe("Order management");
+        published.Commands.ShouldBe([firstCommand, secondCommand]);
+        published.Projections.ShouldBe(["Orders.FirstProjection", "Orders.SecondProjection"]);
+        published.CommandPolicies.Count.ShouldBe(2);
+        published.CommandPolicies[secondCommand].ShouldBe("OrderApprover");
+        registry.HasFullPageRoute(secondCommand).ShouldBeTrue();
+        logger.Messages.ShouldBeEmpty();
+
+        await host.StopAsync(cancellationToken);
+    }
+
+    /// <summary>Advisory catalog events publish the manifest and report a distinct count.</summary>
+    /// <param name="emptyCatalog">Whether to use an empty catalog in strict mode.</param>
+    /// <param name="expectedEventId">The code of the corresponding catalog warning.</param>
+    /// <param name="countKey">The warning field that carries the distinct policy count.</param>
+    [Theory]
+    [InlineData(true, 5682, "DeclaredPolicyCount")]
+    [InlineData(false, 5683, "MissingPolicyCount")]
+    public async Task RegisterDomain_AdvisoryCatalogAfterHostStartup_PublishesAndWarnsWithCountOnly(
+        bool emptyCatalog, int expectedEventId, string countKey)
+    {
+        const string command = "tenant-a.user-a.ProtectedCommand";
+        const string policy = "server-token-policy";
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
+        builder.Services.AddHexalithFrontComposer();
+        builder.Services.Configure<FrontComposerAuthorizationOptions>(options =>
+        {
+            options.StrictPolicyCatalogValidation = emptyCatalog;
+            if (!emptyCatalog)
+            {
+                options.KnownPolicies.Add("OtherPolicy");
+            }
+        });
+        TestLogger<FrontComposerAuthorizationPolicyCatalogValidator> logger = new();
+        builder.Services.AddSingleton<ILogger<FrontComposerAuthorizationPolicyCatalogValidator>>(logger);
+        using IHost host = builder.Build();
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await host.StartAsync(cancellationToken);
+        IFrontComposerRegistry registry = host.Services.GetRequiredService<IFrontComposerRegistry>();
+        logger.Messages.ShouldBeEmpty();
+
+        registry.RegisterDomain(new DomainManifest("Orders", "Orders", [], [command, "Orders.SecondCommand"],
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [command] = policy,
+                ["Orders.SecondCommand"] = $" {policy} ",
+            }));
+
+        registry.GetManifests().ShouldHaveSingleItem().CommandPolicies[command].ShouldBe(policy);
+        var (level, eventId, state, message) = logger.Messages.ShouldHaveSingleItem();
+        level.ShouldBe(LogLevel.Warning);
+        eventId.Id.ShouldBe(expectedEventId);
+        state[countKey].ShouldBe(1);
+        state.Keys.ShouldBe([countKey, "{OriginalFormat}"], ignoreOrder: true);
+        message.ShouldNotContain("tenant-a");
+        message.ShouldNotContain("user-a");
+        message.ShouldNotContain("server-token");
+
+        await host.StopAsync(cancellationToken);
+    }
+
+    /// <summary>After publication, a failed logger cannot interrupt the remaining diagnostics or the caller.</summary>
+    [Fact]
+    public async Task RegisterDomain_MergeDiagnosticLoggersThrow_PublishesAndAttemptsRemainingDiagnostics()
+    {
+        const string command = "Orders.ApproveCommand";
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
+        builder.Services.AddHexalithFrontComposer();
+        builder.Services.Configure<FrontComposerAuthorizationOptions>(options => options.KnownPolicies.Add("OrderApprover"));
+        TestLogger<FrontComposerRegistry> registryLogger = new() { ThrowOnEvent = "RegistryDisplayLabelConflict" };
+        TestLogger<FrontComposerAuthorizationPolicyCatalogValidator> catalogLogger = new() { ThrowOnEvent = "AuthorizationPolicyCatalogMissing" };
+        builder.Services.AddSingleton<ILogger<FrontComposerRegistry>>(registryLogger);
+        builder.Services.AddSingleton<ILogger<FrontComposerAuthorizationPolicyCatalogValidator>>(catalogLogger);
+        builder.Services.AddSingleton(new DomainRegistrationAction(registry => registry.RegisterDomain(
+            new DomainManifest("Order management", "Orders", [], [command],
+                new Dictionary<string, string>(StringComparer.Ordinal) { [command] = "OrderApprover" }))));
+
+        using IHost host = builder.Build();
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await host.StartAsync(cancellationToken);
+        IFrontComposerRegistry registry = host.Services.GetRequiredService<IFrontComposerRegistry>();
+
+        registry.RegisterDomain(new DomainManifest("Order approvals", "Orders", ["Orders.LateProjection"], [command],
+            new Dictionary<string, string>(StringComparer.Ordinal) { [command] = "LateApprover" }));
+
+        DomainManifest published = registry.GetManifests().ShouldHaveSingleItem();
+        published.Projections.ShouldBe(["Orders.LateProjection"]);
+        published.CommandPolicies[command].ShouldBe("LateApprover");
+        registryLogger.Messages.Select(message => message.EventId.Name)
+            .ShouldBe(["RegistryDisplayLabelConflict", "RegistryPolicyOverwritten"]);
+        catalogLogger.Messages.ShouldHaveSingleItem().State["MissingPolicyCount"].ShouldBe(1);
+
+        await host.StopAsync(cancellationToken);
+    }
+
+    /// <summary>Hosted startup aggregates and sorts distinct missing policies across manifests.</summary>
+    [Fact]
+    public async Task StartAsync_BuiltInRegistryReportsMissingPolicies_AggregatesDistinctNames()
+    {
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
+        builder.Services.AddHexalithFrontComposer();
+        builder.Services.Configure<FrontComposerAuthorizationOptions>(options =>
+        {
+            options.StrictPolicyCatalogValidation = true;
+            options.KnownPolicies.Add("KnownPolicy");
+        });
+        foreach (var (context, command, policy) in new[]
+        {
+            ("Orders", "Orders.FirstCommand", "OtherPolicy"),
+            ("Orders", "Orders.SecondCommand", " AbsentPolicy "),
+            ("Inventory", "Inventory.FirstCommand", "AbsentPolicy"),
+        })
+        {
+            builder.Services.AddSingleton(new DomainRegistrationAction(registry => registry.RegisterDomain(
+                new DomainManifest(context, context, [], [command],
+                    new Dictionary<string, string>(StringComparer.Ordinal) { [command] = policy }))));
+        }
+
+        using IHost host = builder.Build();
+        InvalidOperationException error = await Should.ThrowAsync<InvalidOperationException>(
+            () => host.StartAsync(TestContext.Current.CancellationToken));
+
+        error.Message.ShouldEndWith("generated command policies: AbsentPolicy, OtherPolicy");
+    }
+
     [Fact]
     public void CommandAuthorizationRequest_ToString_RedactsCommandPayload() {
         var request = new CommandAuthorizationRequest(
@@ -232,8 +485,12 @@ public sealed class FrontComposerAuthorizationPolicyCatalogValidatorTests {
         public string Secret { get; set; } = string.Empty;
     }
 
-    private sealed class TestLogger<T> : ILogger<T> {
+    private sealed class TestLogger<T> : ILogger<T>
+    {
         public List<(LogLevel Level, EventId EventId, IReadOnlyDictionary<string, object?> State, string Message)> Messages { get; } = [];
+
+        /// <summary>Gets the event that the logger records before throwing.</summary>
+        public string? ThrowOnEvent { get; init; }
 
         IDisposable? ILogger.BeginScope<TState>(TState state) => NullScope.Instance;
 
@@ -244,11 +501,16 @@ public sealed class FrontComposerAuthorizationPolicyCatalogValidatorTests {
             EventId eventId,
             TState state,
             Exception? exception,
-            Func<TState, Exception?, string> formatter) {
+            Func<TState, Exception?, string> formatter)
+        {
             IReadOnlyDictionary<string, object?> structuredState = state is IEnumerable<KeyValuePair<string, object?>> values
                 ? values.ToDictionary(static value => value.Key, static value => value.Value, StringComparer.Ordinal)
                 : new Dictionary<string, object?>(StringComparer.Ordinal);
             Messages.Add((logLevel, eventId, structuredState, formatter(state, exception)));
+            if (ThrowOnEvent is not null && string.Equals(eventId.Name, ThrowOnEvent, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("The test logger failed.");
+            }
         }
 
         private sealed class NullScope : IDisposable {

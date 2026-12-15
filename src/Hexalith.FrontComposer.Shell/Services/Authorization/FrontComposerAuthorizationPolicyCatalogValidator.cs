@@ -12,10 +12,8 @@ using Microsoft.Extensions.Options;
 namespace Hexalith.FrontComposer.Shell.Services.Authorization;
 
 /// <summary>
-/// Validates runtime manifests at host startup and ensures every generated command policy is present in the
-/// <see cref="FrontComposerAuthorizationOptions.KnownPolicies"/> catalog. Distinguishes
-/// "no catalog configured" (Information when manifests still declare policies) from
-/// "missing catalog entry" (Warning, or fatal under <c>StrictPolicyCatalogValidation</c>).
+/// Checks registered command policies against the configured catalog at host startup and enables
+/// the same catalog validation for subsequent registrations in the built-in registry.
 /// </summary>
 public sealed class FrontComposerAuthorizationPolicyCatalogValidator(
     IFrontComposerRegistry registry,
@@ -25,76 +23,82 @@ public sealed class FrontComposerAuthorizationPolicyCatalogValidator(
     private readonly (FrozenSet<string> Policies, bool Strict) _startupCatalog = options.Value.GetStartupCatalog();
 
     /// <inheritdoc/>
-    public Task StartAsync(CancellationToken cancellationToken) {
-        var (catalog, strict) = _startupCatalog;
-
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Snapshot manifests once: a custom IFrontComposerRegistry implementation that refreshes
-        // manifests between calls would otherwise produce a declared-vs-missing race.
-        (registry as FrontComposerRegistry)?.ThrowStartupRegistrationError();
-        DomainManifest[] manifests = [.. registry.GetManifests()];
-        if (registry is not FrontComposerRegistry) {
+        FrontComposerAuthorizationPolicyCatalogResult result;
+        if (registry is FrontComposerRegistry builtInRegistry)
+        {
+            result = builtInRegistry.ValidateStartupPolicyCatalog(_startupCatalog, logger, cancellationToken);
+        }
+        else
+        {
+            DomainManifest[] manifests = [.. registry.GetManifests()];
             FrontComposerRegistry.ValidateCommandOwnership(manifests);
-        }
-
-        // Collect the set of policies any manifest declares so we can distinguish
-        // "no catalog vs no protected commands" from "no catalog but commands declare policies".
-        var declaredPolicies = new HashSet<string>(StringComparer.Ordinal);
-        foreach (DomainManifest manifest in manifests) {
-            foreach (KeyValuePair<string, string> policy in manifest.CommandPolicies) {
-                if (string.IsNullOrWhiteSpace(policy.Value)) {
-                    continue;
-                }
-
-                _ = declaredPolicies.Add(policy.Value.Trim());
-            }
-        }
-
-        if (catalog.Count == 0) {
-            // Promote to Warning when commands declare policies but no catalog is configured:
-            // forgetting to populate KnownPolicies is a security-relevant configuration gap that
-            // many production logging configs filter at Information level.
-            if (declaredPolicies.Count > 0) {
-                FrontComposerSecurityLog.AuthorizationPolicyCatalogEmpty(logger, declaredPolicies.Count);
+            result = Classify(manifests, _startupCatalog);
+            if (!result.CatalogIsEmpty)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
             }
 
-            return Task.CompletedTask;
+            result.ThrowIfRejected();
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-
-        // Deduplicate missing entries by policy NAME only (no command-FQN echo) to avoid leaking
-        // command identifiers into orchestration logs. Adopters who embed PII in policy names are
-        // already in violation of the documented contract; the surface area for the leak is bounded.
-        var missing = new HashSet<string>(StringComparer.Ordinal);
-        foreach (DomainManifest manifest in manifests) {
-            foreach (KeyValuePair<string, string> policy in manifest.CommandPolicies) {
-                if (string.IsNullOrWhiteSpace(policy.Value)) {
-                    continue;
-                }
-
-                string trimmed = policy.Value.Trim();
-                if (!catalog.Contains(trimmed)) {
-                    _ = missing.Add(trimmed);
-                }
-            }
-        }
-
-        if (missing.Count == 0) {
-            return Task.CompletedTask;
-        }
-
-        if (strict) {
-            string payload = string.Join(", ", missing.OrderBy(static x => x, StringComparer.Ordinal));
-            throw new InvalidOperationException(
-                "FrontComposer command authorization policy catalog is missing entries for generated command policies: " + payload);
-        }
-
-        FrontComposerSecurityLog.AuthorizationPolicyCatalogMissing(logger, missing.Count);
+        LogAdvisory(result, logger);
         return Task.CompletedTask;
     }
 
     /// <inheritdoc/>
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>Classifies normalized policy names against the catalog without invoking the logger.</summary>
+    internal static FrontComposerAuthorizationPolicyCatalogResult Classify(
+        IEnumerable<DomainManifest> manifests,
+        (FrozenSet<string> Policies, bool Strict) settings)
+    {
+        var (catalog, strict) = settings;
+        bool catalogIsEmpty = catalog.Count == 0;
+        HashSet<string> missing = new(StringComparer.Ordinal);
+        foreach (DomainManifest manifest in manifests)
+        {
+            foreach (KeyValuePair<string, string> policy in manifest.CommandPolicies)
+            {
+                if (string.IsNullOrWhiteSpace(policy.Value))
+                {
+                    continue;
+                }
+
+                string trimmed = policy.Value.Trim();
+                if (catalogIsEmpty || !catalog.Contains(trimmed))
+                {
+                    _ = missing.Add(trimmed);
+                }
+            }
+        }
+
+        // An empty catalog is advisory even in strict mode. Rejection names only missing policies.
+        string? rejectedPolicies = strict && !catalogIsEmpty && missing.Count > 0
+            ? string.Join(", ", missing.Order(StringComparer.Ordinal))
+            : null;
+        return new FrontComposerAuthorizationPolicyCatalogResult(catalogIsEmpty, missing.Count, rejectedPolicies);
+    }
+
+    /// <summary>Emits the established count-only advisory for an accepted catalog result.</summary>
+    internal static void LogAdvisory(FrontComposerAuthorizationPolicyCatalogResult result, ILogger logger)
+    {
+        if (result.PolicyCount == 0)
+        {
+            return;
+        }
+
+        if (result.CatalogIsEmpty)
+        {
+            FrontComposerSecurityLog.AuthorizationPolicyCatalogEmpty(logger, result.PolicyCount);
+        }
+        else
+        {
+            FrontComposerSecurityLog.AuthorizationPolicyCatalogMissing(logger, result.PolicyCount);
+        }
+    }
 }

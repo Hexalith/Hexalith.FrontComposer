@@ -9,7 +9,7 @@ public sealed class FrontComposerAuthorizationOptions {
     /// <summary>
     /// Gets or sets the catalog of host-registered authorization policy names. Used by
     /// <see cref="Hexalith.FrontComposer.Shell.Services.Authorization.FrontComposerAuthorizationPolicyCatalogValidator"/>
-    /// at startup to surface generated command policies that the host has not registered.
+    /// at startup and by the built-in registry for subsequent domain registrations.
     /// </summary>
     /// <remarks>
     /// Implemented as a settable <see cref="IList{T}"/> so the .NET <c>IConfiguration</c>
@@ -18,24 +18,25 @@ public sealed class FrontComposerAuthorizationOptions {
     /// <c>[RequiresPolicy]</c> attribute usage. Trailing/leading whitespace is trimmed by
     /// the validator before comparison.
     /// <para>
-    /// Policy names appear in startup warnings and (under <see cref="StrictPolicyCatalogValidation"/>)
-    /// in <see cref="System.InvalidOperationException"/> messages emitted by the validator. They must
-    /// not embed personally-identifiable information. Use stable PascalCase identifiers
+    /// Advisories report policy counts. Strict validation failures include policy names in
+    /// <see cref="System.InvalidOperationException"/> messages. Policy names must
+    /// not embed personally identifiable information. Use stable PascalCase identifiers
     /// (e.g., <c>"OrderApprover"</c>, <c>"InvoiceReader"</c>); never embed customer / tenant / user
     /// IDs in policy names.
     /// </para>
     /// <para>
     /// The Shell snapshots the catalog and strictness when the options are materialized,
-    /// after post-configuration. Later mutations cannot change startup validation.
+    /// after post-configuration. The snapshot governs startup and subsequent built-in registrations.
     /// To change the catalog at runtime, restart the host.
     /// </para>
     /// </remarks>
     public IList<string> KnownPolicies { get; set; } = [];
 
     /// <summary>
-    /// Gets or sets a value indicating whether missing policy catalog entries should fail host startup.
-    /// When false (default), missing entries log a warning. When true, the catalog validator throws
-    /// during <c>StartAsync</c> and aborts host startup.
+    /// Gets or sets a value indicating whether missing entries in a configured policy catalog should
+    /// fail host startup and reject subsequent domain registrations in the built-in registry.
+    /// When false (default), missing entries log a warning. An empty catalog with declared policies
+    /// always logs a warning and permits registration.
     /// </summary>
     public bool StrictPolicyCatalogValidation { get; set; }
 
