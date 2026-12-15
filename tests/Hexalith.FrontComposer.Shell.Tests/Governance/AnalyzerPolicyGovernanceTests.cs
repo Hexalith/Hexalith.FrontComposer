@@ -1469,6 +1469,7 @@ public sealed partial class AnalyzerPolicyGovernanceTests
                 "samples/Counter/Counter.Domain/CounterProjection.cs#Metadata",
                 "samples/Counter/Counter.Specimens.Domain/SpecimenFormattingProjection.cs#Approvers",
                 "samples/Counter/Counter.Specimens.Domain/SpecimenFormattingProjection.cs#OpaquePayload",
+                "tests/Hexalith.FrontComposer.Shell.Tests/Generated/BadgeProjection.cs#Metadata",
             ],
             errors);
 
@@ -2626,7 +2627,7 @@ public sealed partial class AnalyzerPolicyGovernanceTests
         if (Regex.Count(counterFixture, "SuppressMessage\\(", RegexOptions.CultureInvariant) != 1
             || Regex.Count(specimenFixture, "SuppressMessage\\(", RegexOptions.CultureInvariant) != 2)
         {
-            errors.Add("the HFC1002 fixture suppressions are not narrowed to exactly three properties");
+            errors.Add("the HFC1002 sample fixture suppressions must cover exactly three properties");
         }
 
         if (EditorConfigSection(editorConfig, "[*.cs]").Contains("dotnet_diagnostic.CA1707", StringComparison.Ordinal))

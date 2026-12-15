@@ -8,6 +8,7 @@ using Fluxor;
 using Hexalith.FrontComposer.Contracts.Attributes;
 using Hexalith.FrontComposer.Contracts.Lifecycle;
 using Hexalith.FrontComposer.Contracts.Rendering;
+using Hexalith.FrontComposer.Shell.Components.Rendering;
 using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Services.ProjectionTemplates;
 using Hexalith.FrontComposer.Shell.Tests.Services.ProjectionSlots;
@@ -82,6 +83,55 @@ public sealed class BadgeProjectionRenderTests : GeneratedComponentTestBase {
             cut.Markup.ShouldNotContain("aria-label=\"Status: Cancelled\"");
             cut.Markup.ShouldNotContain("aria-label=\"Status: Unknown\"");
         });
+    }
+
+    /// <summary>Verifies unsupported metadata and the default callback through stock and template slots.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GeneratedFieldSlots_UnsupportedField_ExposesPlaceholderTypeAndFallbackAsync(bool useTemplate)
+    {
+        if (useTemplate)
+        {
+            Services.AddSingleton(new ProjectionTemplateAssemblySource([
+                new ProjectionTemplateDescriptor(typeof(BadgeProjection), null, typeof(BadgeFieldRendererTemplate),
+                    ProjectionTemplateContractVersion.Current),
+            ]));
+        }
+
+        Services.AddSlotOverride<BadgeProjection, Dictionary<string, string>, ProjectionSlotFieldTestComponent<BadgeProjection, Dictionary<string, string>>>(row => row.Metadata);
+        Services.AddSlotOverride<BadgeProjection, string?, ProjectionSlotFieldTestComponent<BadgeProjection, string?>>(row => row.Name);
+        await InitializeStoreAsync();
+        BadgeProjection row = new()
+        {
+            Name = "Alpha",
+        };
+        Services.GetRequiredService<IDispatcher>().Dispatch(new BadgeProjectionLoadedAction(
+            Services.GetRequiredService<IUlidFactory>().NewUlid(), [row])
+        {
+            ScopeTenantId = "test-tenant",
+            ScopeUserId = "test-user",
+        });
+
+        IRenderedComponent<BadgeProjectionView> cut = await RenderVirtualizedAsync<BadgeProjectionView, BadgeProjection>();
+        await cut.WaitForAssertionAsync(() =>
+        {
+            cut.FindComponents<BadgeFieldRendererTemplate>().Count.ShouldBe(useTemplate ? 1 : 0);
+            cut.FindComponents<ProjectionSlotFieldTestComponent<BadgeProjection, Dictionary<string, string>>>().ShouldHaveSingleItem();
+            cut.FindComponents<ProjectionSlotFieldTestComponent<BadgeProjection, string?>>().ShouldHaveSingleItem()
+                .Instance.Context.Field.UnsupportedTypeName.ShouldBeNull();
+            cut.FindComponents<FcFieldPlaceholder>().ShouldBeEmpty();
+        });
+
+        var context = cut.FindComponent<ProjectionSlotFieldTestComponent<BadgeProjection, Dictionary<string, string>>>().Instance.Context;
+        const string generatedTypeName = "System.Collections.Generic.Dictionary";
+        context.Field.UnsupportedTypeName.ShouldBe(generatedTypeName);
+
+        IRenderedComponent<FcFieldPlaceholder> fallback = Render(context.RenderDefault.ShouldNotBeNull()(context))
+            .FindComponents<FcFieldPlaceholder>().ShouldHaveSingleItem();
+        fallback.Instance.FieldName.ShouldBe(nameof(BadgeProjection.Metadata));
+        fallback.Instance.TypeName.ShouldBe(generatedTypeName);
+        fallback.Find("a").GetAttribute("href").ShouldEndWith("/HFC1002");
     }
 
     [Theory]

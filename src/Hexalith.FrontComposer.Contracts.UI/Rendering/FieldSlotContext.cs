@@ -55,7 +55,10 @@ public sealed class FieldSlotContext<TProjection, TField> {
     /// <summary>Gets the parent projection item for this render.</summary>
     public TProjection Parent { get; }
 
-    /// <summary>Gets generated field metadata, including label, description, format, order, and hints.</summary>
+    /// <summary>
+    /// Gets field metadata, including label, description, format, order, hints, and the optional
+    /// <see cref="FieldDescriptor.UnsupportedTypeName"/> used by the generated placeholder.
+    /// </summary>
     public FieldDescriptor Field { get; }
 
     /// <summary>Gets the current tenant/user/render-mode context.</summary>

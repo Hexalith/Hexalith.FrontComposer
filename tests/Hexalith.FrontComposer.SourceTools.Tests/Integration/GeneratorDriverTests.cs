@@ -338,7 +338,16 @@ public partial class GeneratorDriverTests {
         driver = driver.RunGenerators(compilation, ct);
         GeneratorDriverRunResult result = driver.GetRunResult();
 
-        result.Diagnostics.Where(d => d.Id == "HFC1002").ShouldNotBeEmpty();
+        Diagnostic warning = result.Diagnostics.Single(d => d.Id == "HFC1002"
+            && d.GetMessage(System.Globalization.CultureInfo.InvariantCulture).Contains("Property 'DictField'", StringComparison.Ordinal));
+        warning.Severity.ShouldBe(DiagnosticSeverity.Warning);
+
+        string view = result.GeneratedTrees
+            .Single(t => Path.GetFileName(t.FilePath) == "TestDomain.UnsupportedFieldProjection.g.razor.cs")
+            .GetText(ct).ToString();
+        view.ShouldContain("UnsupportedTypeName = fieldName switch");
+        view.ShouldContain("\"DictField\" => \"System.Collections.Generic.Dictionary\",");
+        view.ShouldContain("renderDefault: __ctx => RenderTemplateDefaultField(__ctx.Parent, \"DictField\"");
 
         CSharpCompilation outputCompilation = compilation.AddSyntaxTrees(
             result.GeneratedTrees.ToArray());

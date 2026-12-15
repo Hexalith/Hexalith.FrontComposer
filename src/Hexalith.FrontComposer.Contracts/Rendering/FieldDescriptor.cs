@@ -23,4 +23,11 @@ public record FieldDescriptor(
     int? Order = null,
     bool IsReadOnly = false,
     RenderHints? Hints = null,
-    string? Description = null);
+    string? Description = null)
+{
+    /// <summary>
+    /// Gets the type name shown by the generated placeholder for an unsupported field.
+    /// The value is <see langword="null"/> when no unsupported field metadata was supplied.
+    /// </summary>
+    public string? UnsupportedTypeName { get; init; }
+}

@@ -97,8 +97,8 @@
   },
   "identifierInventory": {
     "algorithm": "SHA-256 over sorted repo-relative path, declaration kind, and underscore-containing identifier for CA1707-relevant public/protected declarations; source line numbers are excluded",
-    "testPublicDeclarationIdentifiers": 3818,
-    "testInventorySha256": "0bb5001f7fbfb58c0ac07b5731e33740b94d57ea57391b9d8fcc24e67e98eac6",
+    "testPublicDeclarationIdentifiers": 3819,
+    "testInventorySha256": "199401924a7955bcfa529f99115988c623ff96bc3c74817451439cd93a23932f",
     "contractsPublicDeclarationIdentifiers": 93,
     "contractsInventorySha256": "d06bdc08475e5475dcf9b5441e2143fdf8fe42f503ec71f937b23335467b8bb4"
   },
@@ -431,12 +431,13 @@
         "locations": [
           "samples/Counter/Counter.Domain/CounterProjection.cs#Metadata",
           "samples/Counter/Counter.Specimens.Domain/SpecimenFormattingProjection.cs#Approvers",
-          "samples/Counter/Counter.Specimens.Domain/SpecimenFormattingProjection.cs#OpaquePayload"
+          "samples/Counter/Counter.Specimens.Domain/SpecimenFormattingProjection.cs#OpaquePayload",
+          "tests/Hexalith.FrontComposer.Shell.Tests/Generated/BadgeProjection.cs#Metadata"
         ]
       },
       "mechanism": "property-level SuppressMessage recognized by the source generator",
       "decision": "narrow",
-      "rationale": "The sample properties Metadata, Approvers, and OpaquePayload intentionally exercise unsupported generated UI field types.",
+      "rationale": "The sample properties Metadata, Approvers, and OpaquePayload and the Shell BadgeProjection.Metadata fixture intentionally exercise unsupported generated UI field types.",
       "owner": "Sample Owner",
       "decisionDate": "2026-07-17",
       "reviewDate": "2027-01-17",
@@ -990,6 +991,7 @@
         "tests/Hexalith.FrontComposer.Shell.Tests/Components/Forms/FcCommandBlockedOutcomeTests.cs",
         "tests/Hexalith.FrontComposer.Shell.Tests/Components/Layout/HeldRouteFocusRuntime.cs",
         "tests/Hexalith.FrontComposer.Shell.Tests/Components/Layout/RecordingRouteFocusModule.cs",
+        "tests/Hexalith.FrontComposer.Shell.Tests/Generated/BadgeProjection.cs",
         "tests/Hexalith.FrontComposer.Shell.Tests/Generated/CoverageFieldsCommand.cs",
         "tests/Hexalith.FrontComposer.Shell.Tests/Infrastructure/Storage/LocalStorageServiceTests.cs",
         "tests/Hexalith.FrontComposer.Shell.Tests/Services/DataGridFocusScopeTests.cs",
@@ -997,7 +999,7 @@
         "tests/Hexalith.FrontComposer.Shell.Tests/Shortcuts/FrontComposerShortcutRegistrarTests.cs",
         "tests/Hexalith.FrontComposer.SourceTools.Tests/Diagnostics/SchemaMigrationDeltaPathTruncationTests.cs"
       ],
-      "entryCount": 85,
+      "entryCount": 86,
       "diagnosticIds": [
         "BL0013",
         "BL0016",

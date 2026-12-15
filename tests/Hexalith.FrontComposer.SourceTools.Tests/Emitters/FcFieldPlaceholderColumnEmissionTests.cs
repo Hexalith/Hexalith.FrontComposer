@@ -23,11 +23,17 @@ public sealed class FcFieldPlaceholderColumnEmissionTests {
 
     [Fact]
     public void UnsupportedColumn_EmitsFieldNameTypeNameAndDevModeParameters() {
-        string output = RazorEmitter.Emit(Model(Unsupported("Metadata", "System.Collections.Generic.Dictionary<string, string>")));
+        const string unsupportedType = "System.Collections.Generic.Dictionary<string, string>";
+        string output = RazorEmitter.Emit(Model(
+            Unsupported("Metadata", unsupportedType),
+            Col("Name", "Name", TypeCategory.Text)));
 
         output.ShouldContain("FieldName\", \"Metadata\"");
-        output.ShouldContain("TypeName\", \"System.Collections.Generic.Dictionary<string, string>\"");
+        output.ShouldContain($"TypeName\", \"{unsupportedType}\"");
         output.ShouldContain("IsDevMode");
+        output.ShouldContain("UnsupportedTypeName = fieldName switch");
+        output.ShouldContain($"\"Metadata\" => \"{unsupportedType}\",");
+        output.ShouldNotContain("\"Name\" => \"System.String\"");
     }
 
     [Fact]

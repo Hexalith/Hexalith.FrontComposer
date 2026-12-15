@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 
 using Hexalith.FrontComposer.Contracts.Attributes;
 
@@ -28,4 +29,8 @@ public partial class BadgeProjection {
     [Currency]
     [Description("Amount under review")]
     public decimal Amount { get; set; }
+
+    /// <summary>Gets or sets metadata that has no stock formatter.</summary>
+    [SuppressMessage("HexalithFrontComposer", "HFC1002:Unsupported field type", Justification = "This fixture exercises the generated unsupported placeholder and slot metadata.")]
+    public Dictionary<string, string> Metadata { get; set; } = [];
 }

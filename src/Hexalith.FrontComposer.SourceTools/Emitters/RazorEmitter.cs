@@ -845,7 +845,30 @@ public static class RazorEmitter {
         _ = sb.AppendLine("                Order: order,");
         _ = sb.AppendLine("                IsReadOnly: isFieldReadOnly,");
         EmitSlotHints(sb, model);
-        _ = sb.AppendLine("                Description: description);");
+        ColumnModel[] unsupportedColumns = model.Columns
+            .Where(static column => column.TypeCategory == TypeCategory.Unsupported)
+            .ToArray();
+        if (unsupportedColumns.Length == 0)
+        {
+            _ = sb.AppendLine("                Description: description);");
+        }
+        else
+        {
+            _ = sb.AppendLine("                Description: description)");
+            _ = sb.AppendLine("            {");
+            _ = sb.AppendLine("                UnsupportedTypeName = fieldName switch");
+            _ = sb.AppendLine("                {");
+            foreach (ColumnModel column in unsupportedColumns)
+            {
+                _ = sb.AppendLine("                    " + SlotStringLiteral(column.PropertyName) + " => "
+                    + SlotStringLiteral(column.UnsupportedTypeFullyQualifiedName ?? column.PropertyName) + ",");
+            }
+
+            _ = sb.AppendLine("                    _ => null,");
+            _ = sb.AppendLine("                },");
+            _ = sb.AppendLine("            };");
+        }
+
         bool emitsRowIdentityCascade = RoleBodyHelpers.IsGridRenderingStrategy(model.Strategy)
             && RoleBodyHelpers.ResolveItemKeyAccessorExpression(model) != "(object)x";
         if (emitsRowIdentityCascade) {

@@ -32,6 +32,11 @@ public sealed class ProjectionSlotContractsTests
         context.Value.ShouldBe(42);
         context.Parent.ShouldBe(projection);
         context.Field.ShouldBeSameAs(field);
+        context.Field.UnsupportedTypeName.ShouldBeNull();
+        (string name, string typeName, bool isNullable, _, _, _, _, _, _) = context.Field;
+        name.ShouldBe("Priority");
+        typeName.ShouldBe(typeof(int).FullName);
+        isNullable.ShouldBeFalse();
         context.RenderContext.ShouldBeSameAs(renderContext);
         context.ProjectionRole.ShouldBe(ProjectionRole.ActionQueue);
         context.DensityLevel.ShouldBe(DensityLevel.Compact);
