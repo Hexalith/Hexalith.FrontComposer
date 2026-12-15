@@ -237,7 +237,7 @@ public static class CommandParser {
                     typeSymbol,
                     typeName,
                     diagnostics,
-                    filePath,
+                    (filePath, linePos),
                     compilation);
                 ValidateDefaultValueType(propertySymbol, diagnostics, filePath);
                 allBuilder.Add(property);

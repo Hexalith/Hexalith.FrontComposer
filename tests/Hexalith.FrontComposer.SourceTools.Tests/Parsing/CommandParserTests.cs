@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 
 using Hexalith.FrontComposer.Contracts.Attributes;
 using Hexalith.FrontComposer.SourceTools.Parsing;
@@ -690,6 +691,72 @@ public class CommandParserTests {
         diagnostic.FilePath.ShouldBe("Test0.cs");
         diagnostic.Line.ShouldBe(commandLocation.Line);
         diagnostic.Column.ShouldBe(commandLocation.Character);
+    }
+
+    /// <summary>Verifies the generated warning location for inherited source and metadata properties.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Generate_InheritedInvalidCurrencyFormat_UsesAvailableSourceDeclaration(bool useMetadataBase)
+    {
+        const string baseSource = """
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace FormatFixtures;
+
+            public abstract class FormattedBaseCommand
+            {
+                public string MessageId { get; set; } = string.Empty;
+
+                [Currency]
+                public int Quantity { get; set; }
+            }
+            """;
+        const string commandSource = """
+            using Hexalith.FrontComposer.Contracts.Attributes;
+
+            namespace FormatFixtures;
+
+            [Command]
+            public sealed class FormatCommand : FormattedBaseCommand
+            {
+            }
+            """;
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        CSharpCompilation compilation;
+        if (useMetadataBase)
+        {
+            CSharpCompilation baseCompilation = CompilationHelper.CreateCompilation(
+                baseSource,
+                assemblyName: "FormattedCommandBase");
+            using MemoryStream stream = new();
+            baseCompilation.Emit(stream, cancellationToken: cancellationToken).Success.ShouldBeTrue();
+            MetadataReference baseReference = MetadataReference.CreateFromImage(stream.ToArray());
+            compilation = CompilationHelper.CreateCompilation(commandSource, additionalReferences: [baseReference]);
+        }
+        else
+        {
+            compilation = CompilationHelper.CreateCompilation([commandSource, baseSource]);
+        }
+
+        INamedTypeSymbol commandSymbol = compilation.GetTypeByMetadataName("FormatFixtures.FormatCommand")!;
+        IPropertySymbol propertySymbol = commandSymbol.BaseType!.GetMembers("Quantity").OfType<IPropertySymbol>().Single();
+        propertySymbol.Locations.Single().IsInMetadata.ShouldBe(useMetadataBase);
+        Location expectedLocation = useMetadataBase
+            ? commandSymbol.DeclaringSyntaxReferences.Single().GetSyntax(cancellationToken).GetLocation()
+            : propertySymbol.Locations.Single();
+
+        GeneratorDriverRunResult result = CSharpGeneratorDriver.Create(new FrontComposerGenerator())
+            .RunGenerators(compilation, cancellationToken)
+            .GetRunResult();
+
+        Diagnostic diagnostic = result.Diagnostics.Single(item => item.Id == "HFC1032");
+        diagnostic.Severity.ShouldBe(DiagnosticSeverity.Warning);
+        diagnostic.GetMessage(CultureInfo.InvariantCulture).ShouldContain("[Currency]");
+        FileLinePositionSpan lineSpan = diagnostic.Location.GetLineSpan();
+        FileLinePositionSpan expectedLineSpan = expectedLocation.GetLineSpan();
+        lineSpan.Path.ShouldBe(expectedLineSpan.Path);
+        lineSpan.StartLinePosition.ShouldBe(expectedLineSpan.StartLinePosition);
     }
 
     [Fact]

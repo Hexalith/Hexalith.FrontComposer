@@ -155,7 +155,7 @@ public static class AttributeParser {
                 return EmptyParseResult;
             }
 
-            PropertyModel property = ParseProperty(propertySymbol, typeSymbol, typeName, diagnostics, filePath, compilation);
+            PropertyModel property = ParseProperty(propertySymbol, typeSymbol, typeName, diagnostics, (filePath, linePos), compilation);
             propertiesBuilder.Add(property);
         }
 
@@ -471,13 +471,13 @@ public static class AttributeParser {
         INamedTypeSymbol commandType,
         string containingTypeName,
         List<DiagnosticInfo> diagnostics,
-        string filePath,
+        (string FilePath, Microsoft.CodeAnalysis.Text.LinePosition Position) targetAnchor,
         Compilation compilation) => ParseProperty(
             propertySymbol,
             commandType,
             containingTypeName,
             diagnostics,
-            filePath,
+            targetAnchor,
             compilation,
             isCommandContext: true);
 
@@ -486,14 +486,14 @@ public static class AttributeParser {
         INamedTypeSymbol contextType,
         string containingTypeName,
         List<DiagnosticInfo> diagnostics,
-        string filePath,
+        (string FilePath, Microsoft.CodeAnalysis.Text.LinePosition Position) targetAnchor,
         Compilation compilation,
         bool isCommandContext = false) {
+        string filePath = targetAnchor.FilePath;
         ITypeSymbol propertyType = propertySymbol.Type;
         bool isNullable = false;
         string fullyQualifiedTypeName;
 
-        // Handle Nullable<T> for value types
         if (propertyType is INamedTypeSymbol namedType
             && namedType.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T
             && namedType.TypeArguments.Length == 1) {
@@ -616,7 +616,7 @@ public static class AttributeParser {
             propertyType,
             isUnsupported,
             diagnostics,
-            filePath,
+            targetAnchor,
             out int? relativeTimeWindowDays);
         return new PropertyModel(
             propertySymbol.Name,
@@ -755,7 +755,7 @@ public static class AttributeParser {
         ITypeSymbol propertyType,
         bool isUnsupported,
         List<DiagnosticInfo> diagnostics,
-        string filePath,
+        (string FilePath, Microsoft.CodeAnalysis.Text.LinePosition Position) targetAnchor,
         out int? relativeTimeWindowDays) {
         relativeTimeWindowDays = null;
         int parsedRelativeTimeWindowDays = RelativeTimeWindowDefaultDays;
@@ -804,7 +804,7 @@ public static class AttributeParser {
                 resolvedTypeName,
                 "Remove one annotation so the field has a single format hint.",
                 diagnostics,
-                filePath);
+                targetAnchor);
         }
 
         bool unsupportedConflictType = hasConflict && isUnsupported;
@@ -818,7 +818,7 @@ public static class AttributeParser {
                     DescribeUnsupportedType(propertyType, propertyType.TypeKind == TypeKind.Enum),
                     "Apply [RelativeTime] only to DateTime/DateTimeOffset fields or remove the annotation.",
                     diagnostics,
-                    filePath);
+                    targetAnchor);
             }
             // Window validation applies when [RelativeTime] is the only format hint
             // and the property type supports it.
@@ -831,7 +831,7 @@ public static class AttributeParser {
                     invalidWindowDisplay ?? "non-int",
                     "Use [RelativeTime] (default 7) or pass an int between 1 and 365.",
                     diagnostics,
-                    filePath);
+                    targetAnchor);
                 return FieldDisplayFormat.Default;
             }
             else if (!hasConflict) {
@@ -851,7 +851,7 @@ public static class AttributeParser {
             DescribeUnsupportedType(propertyType, propertyType.TypeKind == TypeKind.Enum),
             "Apply [Currency] only to decimal/double/float fields or remove the annotation.",
             diagnostics,
-            filePath);
+            targetAnchor);
         return FieldDisplayFormat.Default;
     }
 
@@ -869,12 +869,12 @@ public static class AttributeParser {
         string got,
         string fix,
         List<DiagnosticInfo> diagnostics,
-        string fallbackFilePath) {
-        Location location = propertySymbol.Locations.FirstOrDefault() ?? Location.None;
-        Microsoft.CodeAnalysis.Text.LinePosition linePos = location.GetLineSpan().StartLinePosition;
+        (string FilePath, Microsoft.CodeAnalysis.Text.LinePosition Position) targetAnchor) {
+        Location location = propertySymbol.Locations.FirstOrDefault(static location => location.IsInSource) ?? Location.None;
+        string fallbackFilePath = targetAnchor.FilePath;
         string propFilePath = location.SourceTree?.FilePath ?? fallbackFilePath;
         string newline = "\n";
-
+        Microsoft.CodeAnalysis.Text.LinePosition linePos = location.IsInSource ? location.GetLineSpan().StartLinePosition : targetAnchor.Position;
         diagnostics.Add(new DiagnosticInfo(
             "HFC1032",
             string.Format(
