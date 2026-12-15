@@ -9637,3 +9637,7 @@ resolution: Migrated `eng/verify-isolated-readiness.py` off reserved `"system"` 
 - source_plan: none
   summary: Diagnose and resolve the Debug Aspire AppHost startup failure caused by the Hexalith.Tenants McpCli.Abstractions 6.0.0 package guard (or report the exact upstream owner, pin, and failing command).
   evidence: Split during bmad-build multi-goal check from the DW-1190 reconciliation startup race fix because the Debug AppHost MSBuild/NuGet version-selection failure (`aspire run --apphost src/Hexalith.FrontComposer.AppHost/Hexalith.FrontComposer.AppHost.csproj --non-interactive`, exit code 6, log `artifacts/deferred-seven-20261213/aspire-baseline.log`) is an independent deliverable touching a disjoint subsystem.
+
+- source_plan: `_bmad-output/initiative-frontcomposer/tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-i-show-terminal-projection-disconnection-truthfully-plan.md`
+  summary: Synchronize projection connection status when the fallback interval changes after disconnection.
+  evidence: The polling driver observes live option changes and starts or stops polling without issuing a connection transition. The status banner can retain its previous message until a new connection or reconciliation publication. Story 17.18 covers the settings in effect when the hub closes.
