@@ -93,3 +93,36 @@ run-with-temp env PLAYWRIGHT_SKIP_WEBSERVER=1 npx playwright test specs/projecti
 ```
 
 The Builds v6.18.1 commitlint configuration and pinned CLI 21.3.0 accepted the review commit message with zero problems and warnings.
+
+## OI-16 Acceptance Review (2026-12-16)
+
+Candidate `7dab8a2c175146c842087cbbae22cdb91eda4639` was tested in a clean detached checkout under `run-with-temp`, with root submodules at their recorded revisions. The Release Shell and Counter.Web builds completed with zero warnings and errors using .NET SDK 11.0.100. Local Chromium used the Counter.Web Test host, Node 24.22.1 and Playwright 1.64.1. [Hosted CI run 49529253197](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/49529253197) succeeded on the same SHA. Each hosted browser report (Chromium, Firefox and WebKit) recorded all four matching cases passing on the first attempt.
+
+| Contract | Focused result |
+| --- | --- |
+| SS-50 | Passed. Terminal disconnection with fallback off shows the localized “Live updates are unavailable.” banner in English and French. The cached Counter rows stay readable during browser offline and return. The browser fixture records one operator-initiated read and clears the stale notice after its result arrives. The generated view also exposes Retry under terminal disconnection, dispatches an operator-initiated request and displays a simulated successful result through the real reducers. |
+| FR-12 / SM-8 | Passed. With `ProjectionFallbackPollingIntervalSeconds=0`, two terminal-close callbacks leave the fake hub at its single initial start with zero restarts or rejoins. The driver and scheduler checks observe zero fallback polls. |
+| AM-32 | Passed. The polite status channel publishes the terminal copy once per connection epoch. Repeated close, re-render, browser return and fallback off/on/off within the same epoch produce zero extra terminal announcements. Browser offline takes precedence, browser return presents the latest polling mode, and a new connection epoch can announce once again. The browser replay drives the real connectivity module with controlled server markup. |
+
+**UX decision (Codex, UX reviewer) — Accept** SS-50 and AM-32 for this candidate based on the banner, cached reading, manual refresh and polite status channel behavior. The announcement evidence is from the live region and coordinator.
+
+**QA decision (Codex, QA reviewer) — Pass.** Local Shell checks passed 99/99 (94 status and announcement coordinator, 5 transport, polling and generated-view Retry). Chromium passed 4/4. Both lanes had zero failures or skips. The transport counters use a fake hub and controlled time.
+
+Story 17.18 remains in **review** pending Product Owner confirmation. These decisions supply evidence for Story 17.16's OI-16 review.
+
+```bash
+dotnet build tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj -c Release --disable-build-servers -m:1
+assembly=tests/Hexalith.FrontComposer.Shell.Tests/bin/Release/net11.0/Hexalith.FrontComposer.Shell.Tests.dll
+DiffEngine_Disabled=true dotnet "$assembly" -class '*FcProjectionConnectionStatusTests' -class '*SurfaceAnnouncementCoordinatorTests' -noColor
+DiffEngine_Disabled=true dotnet "$assembly" \
+  -method '*Closed_WithFallbackDisabled_DoesNotRestart' -method '*Driver_DoesNotRun_WhenIntervalIsZero' \
+  -method '*PrimaryRetrySuccessThroughGeneratedReducersClearsFailureAndSpeaksLoadedOnce' \
+  -method '*TriggerFallbackOnce_DoesNotPoll_WhenConnectedOrDisabled' -noColor
+
+dotnet build samples/Counter/Counter.Web/Counter.Web.csproj -c Release --disable-build-servers -m:1
+cd tests/e2e
+PLAYWRIGHT_SKIP_WEBSERVER=1 BASE_URL=http://127.0.0.1:5187 npx --no-install playwright test \
+  specs/projection-command-announcements.spec.ts --project=chromium \
+  --grep 'browser status restores unchanged|server revision adopts|initial offline watcher|browser offline preserves cached rows' \
+  --reporter=list --workers=1
+```

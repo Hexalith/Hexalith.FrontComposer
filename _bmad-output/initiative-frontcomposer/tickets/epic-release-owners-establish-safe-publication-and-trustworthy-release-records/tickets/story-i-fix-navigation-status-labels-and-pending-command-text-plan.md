@@ -190,3 +190,37 @@ npm run typecheck
 - `DiffEngine_Disabled=true dotnet test Hexalith.FrontComposer.slnx --configuration Release --filter-not-trait "Category=GovernanceBuild" --filter-not-trait "Category=Performance" --filter-not-trait "Category=e2e-palette" --filter-not-trait "Category=NightlyProperty" --filter-not-trait "Category=Quarantined" --results-directory ./TestResults/default --report-xunit-trx --coverage --coverage-output-format cobertura --no-artifact-post-processing` -- expected: all 8 test modules pass with 0 failures (including `FluentConformanceTests`, `FcShellResourcesTests`, `SecurityLoggingGovernanceTests`, `FrontComposerShellParameterSurfaceTests`, and `AnalyzerPolicy_IdentifierInventory_MatchesSeal`).
 - Focused Playwright E2E against `samples/Counter/Counter.Web` (Node 24, `tests/e2e`): `npx playwright test specs/sidebar-responsive.spec.ts specs/specimen-accessibility.spec.ts specs/responsive-accessibility.spec.ts specs/retry-and-degraded-state-handling.spec.ts specs/route-contract.spec.ts specs/shell-chrome.spec.ts` -- expected: all FL-1, FL-2, O2/O4, and F3-compatible E2E specs pass.
 - `python3 references/Hexalith.Builds/check.py` (before any push, if pushing) -- expected: exits 0.
+
+## OI-16 Acceptance Review (2026-12-16)
+
+Candidate `7dab8a2c175146c842087cbbae22cdb91eda4639` was tested in a clean detached checkout under `run-with-temp`, with root submodules at their recorded revisions. The Release Shell and Counter.Web builds completed with zero warnings and errors using .NET SDK 11.0.100. Local Chromium used the Counter.Web Test host, Node 24.22.1 and Playwright 1.64.1. [Hosted CI run 49529253197](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/49529253197) succeeded on the same SHA. Each hosted browser report (Chromium, Firefox and WebKit) recorded all 12 matching cases passing on the first attempt.
+
+| Finding | Focused result |
+| --- | --- |
+| FL-1 | Passed. On cold 320 px and 900 px loads and after resizing from 1440 to 320 px, the keyboard opens the drawer and activates both destinations. The Counter Module tile opens `/counter` with Overview selected. The CounterProjection menu item opens `/counter/counter-projection` with Projection selected. Both close the drawer, focus the route heading and show exactly one current Module on reopen. Browser checks cover duplicate destinations and Escape focus return. Shell tests cover omission of unauthorized entries. |
+| FL-2 | Passed. All six labels and glyphs are visible at rest in the generated projection grid in normal and forced colors. Each status has a contextual accessible name, and a long label wraps within its cell. Chromium and Firefox verify `CanvasText` paint for text and glyphs. WebKit verifies the forced-colors media query, visibility and geometry. Its forced-palette capability is limited. |
+| F3 | Passed. Testing `PendingCommandPollingIntervalMs=0` and `MaxPendingCommandPollingPerTick=0` independently shows truthful pending and unconfirmed text with zero command-status queries. The mounted wrapper announces AM-17 once at 10,000 ms from acknowledgement and AM-24 once at the configured 17,000 ms deadline. |
+
+**UX decision (Codex, UX reviewer) — Accept** FL-1, FL-2 and F3 for this candidate based on the observed keyboard flow, visible and accessible status labels, and command copy. The board carries a flag for its stale Counter default-route wording. The approved plan's two destinations are the acceptance basis.
+
+**QA decision (Codex, QA reviewer) — Pass.** Local Shell checks passed 416/416 and Chromium passed 12/12, with zero failures or skips. Hosted WebKit retried a separate lifecycle-wrapper warning paint test successfully. All focused cases passed without retries. The local `npm ci` completed and reported one existing critical audit finding in the e2e dependency tree.
+
+Story 17.17 remains in **review** pending Product Owner confirmation. These decisions supply evidence for Story 17.16's OI-16 review.
+
+```bash
+dotnet build tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj -c Release --disable-build-servers -m:1
+assembly=tests/Hexalith.FrontComposer.Shell.Tests/bin/Release/net11.0/Hexalith.FrontComposer.Shell.Tests.dll
+DiffEngine_Disabled=true dotnet "$assembly" \
+  -class '*FrontComposerShellTests' -class '*FcHamburgerToggleTests' -class '*FrontComposerNavigationTests' \
+  -class '*FcStatusIconTests' -class '*BadgeProjectionRenderTests' -class '*FcPendingCommandSummaryTests' \
+  -class '*PendingCommandPollingCoordinatorTests' -class '*PendingCommandPollingDriverTests' \
+  -class '*FcLifecycleWrapperThresholdTests' -class '*FcShellResourcesTests' -class '*FluentConformanceTests' \
+  -class '*SecurityLoggingGovernanceTests' -class '*FrontComposerShellParameterSurfaceTests' -noColor
+
+dotnet build samples/Counter/Counter.Web/Counter.Web.csproj -c Release --disable-build-servers -m:1
+cd tests/e2e
+PLAYWRIGHT_SKIP_WEBSERVER=1 BASE_URL=http://127.0.0.1:5187 npx --no-install playwright test \
+  specs/sidebar-responsive.spec.ts specs/specimen-accessibility.spec.ts specs/responsive-accessibility.spec.ts \
+  --project=chromium --grep 'drawer keyboard navigation|generated status cells display|O2.*drawer|O4 the responsive|open navigation at 320 by 225' \
+  --reporter=list --workers=3
+```

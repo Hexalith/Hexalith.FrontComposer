@@ -204,6 +204,7 @@ v6_key = "17-17-i-fix-navigation-status-labels-and-pending-command-text"
 after = []
 hitl = false
 risk = "high"
+notes = ["2026-12-16 OI-16 review: The Counter default-route wording in the board description and verify field is stale. The approved plan and candidate send the Counter Module tile to `/counter` (Overview) and the CounterProjection menu item to `/counter/counter-projection` (Projection). Both focus the route heading. Product Owner closure is pending."]
 
 [[entry]]
 id = 18
