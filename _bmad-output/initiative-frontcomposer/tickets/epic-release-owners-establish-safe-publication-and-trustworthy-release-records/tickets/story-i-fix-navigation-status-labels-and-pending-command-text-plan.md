@@ -3,7 +3,7 @@ title: '[I] Fix Navigation, Status Labels, and Pending Command Text'
 type: bugfix
 ticket: '17'
 created: '2026-12-14'
-status: built
+status: done
 baseline_revision: 'afbf9f0aa388830aa4e6f89df9d71d3311a55988'
 route: full
 route_source: auto
@@ -205,7 +205,7 @@ Candidate `7dab8a2c175146c842087cbbae22cdb91eda4639` was tested in a clean detac
 
 **QA decision (Codex, QA reviewer) — Pass.** Local Shell checks passed 416/416 and Chromium passed 12/12, with zero failures or skips. Hosted WebKit retried a separate lifecycle-wrapper warning paint test successfully. All focused cases passed without retries. The local `npm ci` completed and reported one existing critical audit finding in the e2e dependency tree.
 
-Story 17.17 remains in **review** pending Product Owner confirmation. These decisions supply evidence for Story 17.16's OI-16 review.
+The UX and QA decisions above supply evidence for Story 17.16 (Final Product Readiness). The Product Owner decision is recorded below.
 
 ```bash
 dotnet build tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj -c Release --disable-build-servers -m:1
@@ -224,3 +224,8 @@ PLAYWRIGHT_SKIP_WEBSERVER=1 BASE_URL=http://127.0.0.1:5187 npx --no-install play
   --project=chromium --grep 'drawer keyboard navigation|generated status cells display|O2.*drawer|O4 the responsive|open navigation at 320 by 225' \
   --reporter=list --workers=3
 ```
+
+## Product Owner Decision (2026-12-16)
+
+- Decision: The requesting Product Owner accepted Story 17.17 for FL-1 (narrow navigation), FL-2 (visible status labels), and F3 (truthful pending command text with polling disabled) on candidate `7dab8a2c175146c842087cbbae22cdb91eda4639` based on the December 16 UX and QA evidence and [hosted CI run 49529253197](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/49529253197). The Counter Module tile opens `/counter` with Overview selected. The CounterProjection menu item opens `/counter/counter-projection` with Projection selected.
+- Story 17.16 (Final Product Readiness) stays open pending its remaining readiness gates.

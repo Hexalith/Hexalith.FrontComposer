@@ -3,7 +3,7 @@ title: 'Show Terminal Projection Disconnection Truthfully'
 type: bugfix
 ticket: 18
 created: '2026-12-14'
-status: built
+status: done
 baseline_revision: 'e4032a45fefe381cd90bd9dc38ac2c5443d1b27a'
 route: oneshot
 route_source: auto
@@ -108,7 +108,7 @@ Candidate `7dab8a2c175146c842087cbbae22cdb91eda4639` was tested in a clean detac
 
 **QA decision (Codex, QA reviewer) — Pass.** Local Shell checks passed 99/99 (94 status and announcement coordinator, 5 transport, polling and generated-view Retry). Chromium passed 4/4. Both lanes had zero failures or skips. The transport counters use a fake hub and controlled time.
 
-Story 17.18 remains in **review** pending Product Owner confirmation. These decisions supply evidence for Story 17.16's OI-16 review.
+The UX and QA decisions above supply evidence for Story 17.16 (Final Product Readiness). The Product Owner decision is recorded below.
 
 ```bash
 dotnet build tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj -c Release --disable-build-servers -m:1
@@ -126,3 +126,8 @@ PLAYWRIGHT_SKIP_WEBSERVER=1 BASE_URL=http://127.0.0.1:5187 npx --no-install play
   --grep 'browser status restores unchanged|server revision adopts|initial offline watcher|browser offline preserves cached rows' \
   --reporter=list --workers=1
 ```
+
+## Product Owner Decision (2026-12-16)
+
+- Decision: The requesting Product Owner accepted Story 17.18 for SS-50 (terminal disconnection with fallback polling disabled) and AM-32 (one polite announcement per connection epoch) on candidate `7dab8a2c175146c842087cbbae22cdb91eda4639` based on the December 16 UX and QA evidence and [hosted CI run 49529253197](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/49529253197).
+- Story 17.16 (Final Product Readiness) stays open pending its remaining readiness gates.
