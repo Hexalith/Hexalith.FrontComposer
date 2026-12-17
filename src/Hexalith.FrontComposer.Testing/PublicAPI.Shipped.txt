@@ -419,9 +419,11 @@ Hexalith.FrontComposer.Testing.UxRect.Y:System.Double:get/set
 Hexalith.FrontComposer.Testing.UxStateAssertions
 Hexalith.FrontComposer.Testing.UxStateAssertions.AssertBlockedSubmit(Hexalith.FrontComposer.Testing.UxSurfaceSnapshot,Hexalith.FrontComposer.Testing.UxFocusTarget,Hexalith.FrontComposer.Testing.UxFocusTarget,System.Collections.Generic.IReadOnlyList<Hexalith.FrontComposer.Testing.UxAnnouncement>):void
 Hexalith.FrontComposer.Testing.UxStateAssertions.AssertState(System.String,Hexalith.FrontComposer.Testing.UxSurfaceSnapshot):void
+Hexalith.FrontComposer.Testing.UxStateAssertions.AssertState(System.String,Hexalith.FrontComposer.Testing.UxSurfaceSnapshot,System.Boolean):void
 Hexalith.FrontComposer.Testing.UxSurfaceFacts
 Hexalith.FrontComposer.Testing.UxSurfaceFacts.#ctor()
 Hexalith.FrontComposer.Testing.UxSurfaceFacts.<Clone>$():Hexalith.FrontComposer.Testing.UxSurfaceFacts
+Hexalith.FrontComposer.Testing.UxSurfaceFacts.AutomaticRestartActive:System.Nullable<System.Boolean>:get/set
 Hexalith.FrontComposer.Testing.UxSurfaceFacts.CurrentRoutePreserved:System.Nullable<System.Boolean>:get/set
 Hexalith.FrontComposer.Testing.UxSurfaceFacts.DataVisible:System.Nullable<System.Boolean>:get/set
 Hexalith.FrontComposer.Testing.UxSurfaceFacts.DetailHidden:System.Nullable<System.Boolean>:get/set

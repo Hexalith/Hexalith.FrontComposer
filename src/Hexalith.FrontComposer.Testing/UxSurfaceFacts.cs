@@ -21,8 +21,10 @@ public sealed record UxSurfaceFacts
     public bool? StateCueVisible { get; init; }
     /// <summary>Whether filters remain available.</summary>
     public bool? FiltersVisible { get; init; }
-    /// <summary>Whether status polling is active.</summary>
+    /// <summary>Whether command status or projection fallback polling is active for this surface.</summary>
     public bool? PollingActive { get; init; }
+    /// <summary>Whether automatic hub restart is active for this projection connection.</summary>
+    public bool? AutomaticRestartActive { get; init; }
     /// <summary>Whether the original admitted command remains visible.</summary>
     public bool? OriginalOperationVisible { get; init; }
     /// <summary>Whether the current route remains usable.</summary>
