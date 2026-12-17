@@ -13,9 +13,12 @@ using Hexalith.FrontComposer.Shell.Services.Announcements;
 using Hexalith.FrontComposer.Shell.Services.Lifecycle;
 using Hexalith.FrontComposer.Shell.Services.Validation;
 using Hexalith.FrontComposer.Shell.State.PendingCommands;
+using Hexalith.FrontComposer.Shell.State.ProjectionConnection;
 
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.JSInterop;
 
 using Bunit;
 
@@ -853,12 +856,21 @@ public sealed class TestingFailureModeTests {
     private static Dictionary<string, string?> MeasureInputValues(IRenderedComponent<ValidationConsumer> cut, IReadOnlyList<FcValidationFieldDescriptor> descriptors)
         => descriptors.ToDictionary(f => f.FieldName, f => cut.Find("#" + f.InputId).GetAttribute("value"), StringComparer.Ordinal);
 
-    [Fact]
-    public async Task UxAssertions_PollingExhaustion_UsesExactBoundaryAndClosesWithoutSuccess()
+    [Theory]
+    [InlineData(1_000, 25, 120_000)]
+    [InlineData(0, 25, 17_000)]
+    [InlineData(1_000, 0, 17_000)]
+    public async Task UxAssertions_PollingExhaustion_UsesExactBoundaryAndClosesWithoutSuccess(int interval, int perTick, int deadline)
     {
         using BunitContext context = new();
         TestTimeProvider clock = new();
         using FrontComposerTestHostBuilder host = context.Services.AddFrontComposerTestHost(context, o => o.TimeProvider = clock);
+        context.Services.Configure<FcShellOptions>(o =>
+        {
+            o.PendingCommandPollingIntervalMs = interval;
+            o.MaxPendingCommandPollingPerTick = perTick;
+            o.MaxPendingCommandPollingDurationMs = deadline;
+        });
         host.CommandService.StallAtSyncing();
         CommandResult dispatched = await host.CommandService.DispatchAsync(new TestCommand(), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
         ILifecycleStateService lifecycle = context.Services.GetRequiredService<ILifecycleStateService>();
@@ -868,7 +880,7 @@ public sealed class TestingFailureModeTests {
         {
             lifecycle.Transition(operation, CommandLifecycleState.Submitting, dispatched.MessageId);
             lifecycle.Transition(operation, CommandLifecycleState.Acknowledged, dispatched.MessageId);
-            UxTimingAssertions.AssertBoundary(clock, UxTiming.PollingExhaustion,
+            UxTimingAssertions.AssertBoundary(clock, TimeSpan.FromMilliseconds(deadline),
                 () => lifecycle.GetState(operation) == CommandLifecycleState.DegradedExhausted);
         });
         UxStateAssertions.AssertState("SS-26", new("DegradedExhausted", true, new("group", "Command status", false), lifecycle.GetState(operation), Facts: new() { Visible = true, SuccessClaim = false, FailureVisible = true, PollingActive = false }));
@@ -876,6 +888,149 @@ public sealed class TestingFailureModeTests {
         announcements.Current("lifecycle:" + operation).ShouldBe(UxAnnouncementCatalog.Expected("AM-24", operation, "exhausted").Copy);
         await cut.InvokeAsync(() => clock.Advance(TimeSpan.FromMinutes(5)));
         lifecycle.GetState(operation).ShouldBe(CommandLifecycleState.DegradedExhausted);
+    }
+
+    [Theory]
+    [InlineData(1_000, 25, 120_000, true)]
+    [InlineData(0, 25, 17_000, false)]
+    [InlineData(1_000, 0, 17_000, false)]
+    public async Task UxAssertions_Degraded_RespectsCommandPollingMode(
+        int interval, int perTick, int deadline, bool enabled)
+    {
+        using BunitContext context = new();
+        TestTimeProvider clock = new();
+        using FrontComposerTestHostBuilder host = context.Services.AddFrontComposerTestHost(context, o => o.TimeProvider = clock);
+        context.Services.Configure<FcShellOptions>(o =>
+        {
+            o.PendingCommandPollingIntervalMs = interval;
+            o.MaxPendingCommandPollingPerTick = perTick;
+            o.MaxPendingCommandPollingDurationMs = deadline;
+        });
+        IPendingCommandStateService pending = context.Services.GetRequiredService<IPendingCommandStateService>();
+        CountingStatusQuery query = new();
+        PendingCommandPollingCoordinator polling = new(pending, new PendingCommandOutcomeResolver(pending), query,
+            context.Services.GetRequiredService<IOptions<FcShellOptions>>(), timeProvider: clock);
+        host.CommandService.StallAtSyncing();
+        CommandResult dispatched = await host.CommandService.DispatchAsync(new TestCommand(), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
+        ILifecycleStateService lifecycle = context.Services.GetRequiredService<ILifecycleStateService>();
+        string operation = dispatched.CorrelationId.ShouldNotBeNull();
+        string degraded = UxAnnouncementCatalog.Expected("AM-17", operation, "Degraded").Copy;
+        string exhausted = UxAnnouncementCatalog.Expected("AM-24", operation, "exhausted").Copy;
+        TimeSpan tick = TimeSpan.FromMilliseconds(1);
+        IRenderedComponent<FcLifecycleWrapper> cut = context.Render<FcLifecycleWrapper>(p => p.Add(c => c.CorrelationId, operation));
+        IRenderedComponent<FcPendingCommandSummary> summary = context.Render<FcPendingCommandSummary>();
+        ISurfaceAnnouncementCoordinator announcements = context.Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        List<string> spoken = [];
+        using IDisposable subscription = announcements.Subscribe("lifecycle:" + operation, spoken.Add);
+        await cut.InvokeAsync(() =>
+        {
+            lifecycle.Transition(operation, CommandLifecycleState.Submitting, dispatched.MessageId);
+            clock.Advance(TimeSpan.FromMilliseconds(500));
+            lifecycle.Transition(operation, CommandLifecycleState.Acknowledged, dispatched.MessageId);
+            pending.Register(new(operation, dispatched.MessageId, "Counter.Increment", SubmittedAt: clock.GetUtcNow()))
+                .Status.ShouldBe(PendingCommandRegistrationStatus.Registered);
+            clock.Advance(UxTiming.Degraded - tick);
+        });
+        lifecycle.GetState(operation).ShouldBe(CommandLifecycleState.Acknowledged);
+        spoken.ShouldNotContain(degraded);
+        await cut.InvokeAsync(() => clock.Advance(tick));
+        spoken.Count(text => text == degraded).ShouldBe(1);
+        string pendingCopy = summary.Find(".fc-pending-command-summary__row").TextContent.Trim();
+        pendingCopy.ShouldEndWith(enabled
+            ? "EventStore accepted it and FrontComposer is checking status."
+            : "EventStore accepted it. The outcome remains unconfirmed.");
+        await polling.PollOnceAsync(Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
+        IElement status = cut.Find("[role='status']");
+        status.TextContent.Trim().ShouldBe(degraded);
+        status.GetAttribute("aria-live").ShouldBe("polite");
+        IElement warning = cut.Find("[data-testid='fc-lifecycle-outcome'], [data-testid='fc-action-prompt']");
+        bool showsDegraded = warning.TextContent.Contains(degraded, StringComparison.Ordinal);
+        UxSurfaceSnapshot degradedState = new("Degraded", false, new("group", "Command status", false),
+            lifecycle.GetState(operation),
+            Facts: new() { Visible = true, SuccessClaim = false, StateCueVisible = showsDegraded, PollingActive = query.Count > 0, FailureVisible = showsDegraded });
+        UxStateAssertions.AssertState("SS-24", degradedState, commandPollingEnabled: enabled);
+        Should.Throw<InvalidOperationException>(() => UxStateAssertions.AssertState("SS-24", degradedState, !enabled))
+            .Message.ShouldContain("Facts.PollingActive");
+        await cut.InvokeAsync(() => clock.Advance(TimeSpan.FromMilliseconds(deadline) - UxTiming.Degraded - tick));
+        lifecycle.GetState(operation).ShouldBe(CommandLifecycleState.Degraded);
+        spoken.ShouldNotContain(exhausted);
+        await cut.InvokeAsync(() => clock.Advance(tick));
+        spoken.Count(text => text == exhausted).ShouldBe(1);
+        UxStateAssertions.AssertState("SS-26", new("DegradedExhausted", true, new("group", "Command status", false), lifecycle.GetState(operation), Facts: new() { Visible = true, SuccessClaim = false, FailureVisible = true, PollingActive = false }));
+        status = cut.Find("[role='status']");
+        status.TextContent.Trim().ShouldBe(exhausted);
+        status.GetAttribute("aria-live").ShouldBe("polite");
+        await polling.PollOnceAsync(Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
+        query.Count.ShouldBe(enabled ? 1 : 0);
+        await cut.InvokeAsync(() => clock.Advance(TimeSpan.FromMinutes(5)));
+        lifecycle.GetState(operation).ShouldBe(CommandLifecycleState.DegradedExhausted);
+        spoken.Count(text => text == degraded).ShouldBe(1);
+        spoken.Count(text => text == exhausted).ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("fr")]
+    public async Task UxAnnouncements_TerminalDisconnection_UsesOnePoliteMessagePerEpoch(string locale)
+    {
+        using BunitContext context = new();
+        CultureInfo culture = CultureInfo.GetCultureInfo(locale);
+        TestTimeProvider clock = new();
+        using FrontComposerTestHostBuilder host = context.Services.AddFrontComposerTestHost(context, o =>
+        {
+            o.Culture = culture;
+            o.TimeProvider = clock;
+        });
+        context.Services.Configure<FcShellOptions>(o => o.ProjectionFallbackPollingIntervalSeconds = 0);
+        // Keep the live region server-rendered while the browser watcher is unavailable.
+        const string connectivityModule = "./_content/Hexalith.FrontComposer.Shell/js/fc-connectivity.js";
+        context.JSInterop.SetupModule(connectivityModule);
+        context.JSInterop.TryGetInvokeHandler<IJSObjectReference>("import", connectivityModule).ShouldNotBeNull()
+            .SetException(new JSException("Connectivity module unavailable"));
+        IProjectionConnectionState connection = context.Services.GetRequiredService<IProjectionConnectionState>();
+        IProjectionFallbackRefreshScheduler scheduler = context.Services.GetRequiredService<IProjectionFallbackRefreshScheduler>();
+        int fallbackReads = 0;
+        using IDisposable lane = scheduler.RegisterLane(new("counter", "CounterProjection", host.UserContext.TenantId,
+            0, 10, ImmutableDictionary<string, string>.Empty, null, false, null, _ =>
+            {
+                fallbackReads++;
+                return ValueTask.FromResult(ProjectionFallbackLaneRefreshOutcome.Changed);
+            }));
+        ISurfaceAnnouncementCoordinator announcements = context.Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        List<UxAnnouncement> spoken = [];
+        using IDisposable subscription = announcements.Subscribe("projection-connection", text =>
+        {
+            if (text.Length != 0)
+            {
+                spoken.Add(new("AM-32", text, UxAnnouncementChannel.PoliteStatus,
+                    connection.Current.Epoch.ToString(CultureInfo.InvariantCulture), "Disconnected"));
+            }
+        });
+        IRenderedComponent<FcProjectionConnectionStatus> cut = context.Render<FcProjectionConnectionStatus>();
+        ProjectionConnectionTransition closed = new(ProjectionConnectionStatus.Disconnected, "Closed");
+        await cut.InvokeAsync(() => connection.Apply(closed));
+        UxAnnouncement first = UxAnnouncementCatalog.Expected("AM-32", "1", "Disconnected", culture: culture);
+        UxAnnouncementAssertions.AssertSequence(spoken, first);
+        IElement status = cut.FindAll("[role='status']").ShouldHaveSingleItem();
+        UxAnnouncementAssertions.AssertChannel(first, new(status.GetAttribute("role")!, "", false, status.GetAttribute("aria-live")), "");
+        status.TextContent.Trim().ShouldBe(first.Copy);
+        cut.Find("[data-fc-server-connectivity]").HasAttribute("hidden").ShouldBeFalse();
+        cut.Find("[data-fc-server-connectivity] [role='group'][aria-live='off']").TextContent.Trim().ShouldBe(first.Copy);
+        await cut.InvokeAsync(() => connection.Apply(closed with { FailureCategory = "RepeatedClose" }));
+        cut.Render();
+        await cut.InvokeAsync(() => clock.Advance(UxTiming.CoalescingWindow));
+        (await scheduler.TriggerFallbackOnceAsync(Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true)).ShouldBe(0);
+        fallbackReads.ShouldBe(0);
+        UxAnnouncementAssertions.AssertSequence(spoken, first);
+        await cut.InvokeAsync(() => connection.Apply(new(ProjectionConnectionStatus.Connected)));
+        cut.Find("[role='status']").TextContent.Trim().ShouldBeEmpty();
+        await cut.InvokeAsync(() => connection.Apply(closed));
+        UxAnnouncementAssertions.AssertSequence(spoken, first, first with { OperationId = "2" });
+        status = cut.Find("[role='status']");
+        status.TextContent.Trim().ShouldBe(first.Copy);
+        status.GetAttribute("aria-live").ShouldBe("polite");
+        Should.Throw<InvalidOperationException>(() => UxAnnouncementAssertions.AssertDistinctChannels(
+            [first, first with { StateIdentity = "RepeatedClose" }])).Message.ShouldContain("AM-32/PoliteStatus");
     }
 
     [Fact]
@@ -1496,6 +1651,8 @@ public sealed class TestingFailureModeTests {
         { Should.Throw<InvalidOperationException>(() => UxStateAssertions.AssertState(row, snapshot with { Semantics = snapshot.Semantics with { Role = "button" } })); }
         if (row is "SS-05" or "SS-06" or "SS-28" or "SS-37" or "SS-38")
         { Should.Throw<InvalidOperationException>(() => UxStateAssertions.AssertState(row, snapshot with { Semantics = snapshot.Semantics with { AriaLive = "polite" } })); }
+        if (row == "SS-50")
+        { Should.Throw<InvalidOperationException>(() => UxStateAssertions.AssertState(row, snapshot with { Semantics = snapshot.Semantics with { AriaLive = "polite" } })).Message.ShouldContain("Semantics.Silent"); }
     }
 
     [Fact]
@@ -1621,6 +1778,8 @@ public sealed class TestingFailureModeTests {
         yield return ["SS-47", new UxSurfaceSnapshot("OriginRemoved", true, new("heading", "Measured surface", true, TabIndex: "-1"), null, Facts: new() { Visible = true, SuccessClaim = false, FocusRestored = true, CurrentRoutePreserved = true, Disabled = false })];
         yield return ["SS-48", new UxSurfaceSnapshot("FreshRow", false, new("group", "Measured surface", false), null, Facts: new() { Visible = true, SuccessClaim = false, UpdatedCueVisible = true })];
         yield return ["SS-49", new UxSurfaceSnapshot("FilterHiddenDetail", true, new("group", "Measured surface", false), null, Facts: new() { Visible = true, SuccessClaim = false, DetailHidden = true, FiltersVisible = true })];
+        yield return ["SS-50", new UxSurfaceSnapshot("Disconnected", true, new("group", "", false, AriaLive: "off"),
+            Facts: new() { Visible = true, SuccessClaim = false, FailureVisible = true, StateCueVisible = true, PollingActive = false, AutomaticRestartActive = false })];
     }
 
     [Theory]
@@ -1676,6 +1835,7 @@ public sealed class TestingFailureModeTests {
         yield return ["AM-29", "StartupFailureText", null, "FrontComposer could not start. Review the configuration.", "FrontComposer n'a pas pu démarrer. Vérifiez la configuration.", UxAnnouncementChannel.FocusedHeading];
         yield return ["AM-30", "Am30QueryFailed", null, "Data could not be loaded.", "Les données n’ont pas pu être chargées.", UxAnnouncementChannel.PoliteStatus];
         yield return ["AM-31", "ModuleTabUnavailableTemplate", null, "That page is unavailable. Showing {0}.", "Cette page est indisponible. Affichage de {0}.", UxAnnouncementChannel.PoliteStatus];
+        yield return ["AM-32", "Am32Disconnected", null, "Live updates are unavailable.", "Les mises à jour en direct sont indisponibles.", UxAnnouncementChannel.PoliteStatus];
         yield return ["AM-18", "ValidationSummaryMessageSingle", "single", "Correct the errors before submitting. One error.", "Corrigez les erreurs avant l'envoi. Une erreur.", UxAnnouncementChannel.FocusedSummary];
         yield return ["AM-19", "MappedRejectionSummaryMessageSingle", "single", "The command was rejected. Correct the mapped error before submitting again. One error.", "La commande a été rejetée. Corrigez l'erreur associée avant un nouvel envoi. Une erreur.", UxAnnouncementChannel.FocusedSummary];
         yield return ["AM-30", "Am30Offline", "offline", "You are offline. Data cannot be refreshed.", "Vous êtes hors ligne. Les données ne peuvent pas être actualisées.", UxAnnouncementChannel.PoliteStatus];
