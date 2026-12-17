@@ -37,7 +37,8 @@ public static class UxAnnouncementCatalog
                 : throw new ArgumentException("AM-26 requires a supported safe heading resource key.", nameof(variant)),
             "AM-27" => "Am27NoMatches", "AM-28" => "PaletteNoCommandsOrPagesText", "AM-29" => "StartupFailureText",
             "AM-30" => variant == "offline" ? "Am30Offline" : "Am30QueryFailed", "AM-31" => "ModuleTabUnavailableTemplate",
-            _ => throw new ArgumentOutOfRangeException(nameof(rowId), "Expected AM-01 through AM-31."),
+            "AM-32" => "Am32Disconnected",
+            _ => throw new ArgumentOutOfRangeException(nameof(rowId), "Expected AM-01 through AM-32."),
         };
         CultureInfo resolved = culture ?? CultureInfo.CurrentUICulture;
         string template = Resources.GetString(resource, resolved)

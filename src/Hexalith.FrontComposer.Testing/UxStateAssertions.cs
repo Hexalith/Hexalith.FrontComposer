@@ -12,18 +12,25 @@ public static class UxStateAssertions
         "BlockedSubmit", "DegradedExhausted", "Bootstrap", "StartupFailure", "RouteFailure", "Loading", "SelectedTab", "InvalidTabFallback",
         "DisabledTab", "QueryFailure", "Offline", "Ready", "ValidationBlocked", "AuthorizationDenied", "AbandonmentDecision",
         "PaletteOpen", "PaletteNoResults", "PaletteActivationFailure", "SettingsOpen", "DestructiveConfirmationOpen", "AbandonmentWarning",
-        "OverlayClosed", "OriginRemoved", "FreshRow", "FilterHiddenDetail",
+        "OverlayClosed", "OriginRemoved", "FreshRow", "FilterHiddenDetail", "Disconnected",
     ];
     private static readonly HashSet<int> NonTerminalRows = [2, 7, 10, 11, 12, 13, 16, 17, 18, 24, 27, 30, 35, 39, 40, 41, 43, 44, 45, 48];
 
-    /// <summary>Asserts named role, exact canonical state and subject terminality for SS-01..49; lifecycle rows retain distinct machine identities.</summary>
+    /// <summary>Asserts semantic role, canonical state and terminality for SS-01 through SS-50. SS-24 expects command polling to be enabled.</summary>
     public static void AssertState(string rowId, UxSurfaceSnapshot actual)
+        => AssertState(rowId, actual, commandPollingEnabled: true);
+
+    /// <summary>Asserts canonical state with an explicit expected command polling mode for SS-24.</summary>
+    /// <param name="rowId">Canonical surface state row.</param>
+    /// <param name="actual">Observed surface semantics and measured facts.</param>
+    /// <param name="commandPollingEnabled">Expected SS-24 polling mode. Both the interval and per-tick limit must be positive to enable it.</param>
+    public static void AssertState(string rowId, UxSurfaceSnapshot actual, bool commandPollingEnabled)
     {
         ArgumentNullException.ThrowIfNull(actual);
         ArgumentNullException.ThrowIfNull(rowId);
         if (rowId is not { Length: 5 } || !rowId.StartsWith("SS-", StringComparison.Ordinal)
             || rowId[3] is < '0' or > '9' || rowId[4] is < '0' or > '9'
-            || !int.TryParse(rowId.AsSpan(3), out int number) || number is < 1 or > 49)
+            || !int.TryParse(rowId.AsSpan(3), out int number) || number < 1 || number > States.Length)
         {
             throw new ArgumentOutOfRangeException(nameof(rowId));
         }
@@ -33,9 +40,9 @@ public static class UxStateAssertions
         UxAccessibilitySnapshot semantics = actual.Semantics;
         bool hiddenByPolicy = number == 6 && facts is { Visible: false, PolicyHidden: true, SuccessClaim: false };
         bool focusOnly = number is 5 or 6 or 28 or 37 or 38 && !hiddenByPolicy;
-        bool silent = number is 31 or 33 or 36 or 39 or 40 or 43 or 44 or 45 or 46 or 47;
+        bool silent = number is 31 or 33 or 36 or 39 or 40 or 43 or 44 or 45 or 46 or 47 or 50;
         // Diagnostics name failed checks and required facts, never observed names or identities.
-        List<string> failed = hiddenByPolicy ? [] : FactFailures(number, facts);
+        List<string> failed = hiddenByPolicy ? [] : FactFailures(number, facts, commandPollingEnabled);
         void Check(bool passed, string check)
         {
             if (!passed) { failed.Add(check); }
@@ -43,7 +50,9 @@ public static class UxStateAssertions
         Check(actual.State == state, "State");
         Check(actual.Terminal != NonTerminalRows.Contains(number), "Terminal");
         Check(!lifecycle || Enum.TryParse(state, out CommandLifecycleState expected) && actual.Lifecycle == expected, "Lifecycle");
-        Check(hiddenByPolicy || !string.IsNullOrWhiteSpace(semantics.Role) && !string.IsNullOrWhiteSpace(semantics.Name), "Semantics.RoleName");
+        // The SS-50 group exposes the status as readable content and has a separate polite status owner.
+        Check(hiddenByPolicy || number == 50 && semantics.Role == "group"
+            || !string.IsNullOrWhiteSpace(semantics.Role) && !string.IsNullOrWhiteSpace(semantics.Name), "Semantics.RoleName");
         Check(!focusOnly || semantics.IsFocused && semantics.Role == (number == 37 ? "group" : "heading")
             && semantics.TabIndex == "-1" && semantics.AriaLive is null && semantics.AriaAtomic is null, "Semantics.FocusOnly");
         // alert and alertdialog raise a system alert event even with aria-live="off".
@@ -65,16 +74,16 @@ public static class UxStateAssertions
 
     private static bool IsLiveRole(string role) => role is "alert" or "status" or "log";
 
-    private static List<string> FactFailures(int row, UxSurfaceFacts? f)
+    private static List<string> FactFailures(int row, UxSurfaceFacts? f, bool commandPollingEnabled)
     {
         if (f is null) { return ["Facts"]; }
         (string Name, bool? Actual, bool Expected)[] required = [
             (nameof(UxSurfaceFacts.Visible), f.Visible, true), (nameof(UxSurfaceFacts.SuccessClaim), f.SuccessClaim, row is 19 or 21),
-            .. RequiredFacts(row, f)];
+            .. RequiredFacts(row, f, commandPollingEnabled)];
         return [.. required.Where(fact => fact.Actual != fact.Expected).Select(fact => "Facts." + fact.Name)];
     }
 
-    private static (string Name, bool? Actual, bool Expected)[] RequiredFacts(int row, UxSurfaceFacts f)
+    private static (string Name, bool? Actual, bool Expected)[] RequiredFacts(int row, UxSurfaceFacts f, bool commandPollingEnabled)
     {
         (string, bool?, bool) Empty(bool expected) => (nameof(f.Empty), f.Empty, expected);
         (string, bool?, bool) Failure(bool expected) => (nameof(f.FailureVisible), f.FailureVisible, expected);
@@ -96,7 +105,7 @@ public static class UxStateAssertions
             10 or 11 or 12 or 13 or 14 or 16 or 17 or 18 or 23 => [Cue(true)],
             19 or 21 => [Cue(true), Failure(false)],
             15 => [Empty(true), Filters(true), Failure(false)],
-            24 => [Cue(true), Polling(true), Failure(true)],
+            24 => [Cue(true), Polling(commandPollingEnabled), Failure(true)],
             25 => [Failure(true), (nameof(f.OriginalOperationVisible), f.OriginalOperationVisible, true)],
             26 => [Failure(true), Polling(false)],
             29 or 42 => [Failure(true), Route(true)],
@@ -115,6 +124,7 @@ public static class UxStateAssertions
             47 => [Restored(true), Route(true), Disabled(false)],
             48 => [(nameof(f.UpdatedCueVisible), f.UpdatedCueVisible, true)],
             49 => [(nameof(f.DetailHidden), f.DetailHidden, true), Filters(true)],
+            50 => [Cue(true), Failure(true), Polling(false), (nameof(f.AutomaticRestartActive), f.AutomaticRestartActive, false)],
             _ => [("Row", null, true)],
         };
     }

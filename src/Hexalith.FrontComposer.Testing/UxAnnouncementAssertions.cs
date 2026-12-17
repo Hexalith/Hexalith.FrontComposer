@@ -26,15 +26,20 @@ public static class UxAnnouncementAssertions
         AssertDistinctChannels(actual);
     }
 
-    /// <summary>Rejects duplicate speech and live-plus-focus paths for the same operation/state event.</summary>
+    /// <summary>Rejects duplicate speech and live-plus-focus paths for the same operation/state event, and repeat AM-32 speech in one epoch.</summary>
     public static void AssertDistinctChannels(IReadOnlyList<UxAnnouncement> events)
     {
         ArgumentNullException.ThrowIfNull(events);
         HashSet<(string Operation, string State)> seen = [];
         HashSet<string> terminalOperations = new(StringComparer.Ordinal);
+        HashSet<string> terminalConnectionEpochs = new(StringComparer.Ordinal);
         foreach (UxAnnouncement item in events)
         {
             ValidateRowChannel(item);
+            if (item.RowId == "AM-32" && !terminalConnectionEpochs.Add(item.OperationId))
+            {
+                throw new InvalidOperationException("Duplicate speech event: AM-32/PoliteStatus repeats one connection epoch.");
+            }
             bool terminal = item.RowId is "AM-13" or "AM-14" or "AM-15" or "AM-16" or "AM-19" or "AM-24";
             if (!seen.Add((item.OperationId, item.StateIdentity)))
             {
@@ -119,7 +124,7 @@ public static class UxAnnouncementAssertions
         if (item.Channel != canonical || item.RowId is not { Length: 5 }
             || !item.RowId.StartsWith("AM-", StringComparison.Ordinal)
             || item.RowId[3] is < '0' or > '9' || item.RowId[4] is < '0' or > '9'
-            || !int.TryParse(item.RowId.AsSpan(3), out int number) || number is < 1 or > 31)
+            || !int.TryParse(item.RowId.AsSpan(3), out int number) || number is < 1 or > 32)
         {
             throw new InvalidOperationException($"Canonical AM row/channel mismatch: {SafeLabel(item)}.");
         }
@@ -129,7 +134,7 @@ public static class UxAnnouncementAssertions
     {
         string row = item?.RowId is { Length: 5 } id && id.StartsWith("AM-", StringComparison.Ordinal)
             && id[3] is >= '0' and <= '9' && id[4] is >= '0' and <= '9'
-            && int.TryParse(id.AsSpan(3), out int number) && number is >= 1 and <= 31 ? id : "<unknown AM row>";
+            && int.TryParse(id.AsSpan(3), out int number) && number is >= 1 and <= 32 ? id : "<unknown AM row>";
         return item is null ? "<missing>" : $"{row}/{(Enum.IsDefined(item.Channel) ? item.Channel.ToString() : "<unknown channel>")}";
     }
 }
