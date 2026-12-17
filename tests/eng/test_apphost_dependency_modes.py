@@ -188,7 +188,7 @@ class AppHostDependencyModeTests(unittest.TestCase):
                 ("HexalithMemoriesVersion", "Hexalith.Memories.Contracts", "4.2.0", "4.3.0"),
                 ("HexalithTenantsVersion", "Hexalith.Tenants.Contracts", "8.1.3", "8.2.0"),
                 ("HexalithPartiesVersion", "Hexalith.Parties.Contracts", "4.0.3", "4.1.0"),
-                ("HexalithEventStoreVersion", "Hexalith.EventStore.Contracts", "7.0.1", "7.1.0"),
+                ("HexalithEventStoreVersion", "Hexalith.EventStore.Contracts", "7.1.0", "7.2.0"),
             )
 
             for catalog in (standalone, umbrella):
@@ -265,6 +265,11 @@ class AppHostDependencyModeTests(unittest.TestCase):
             catalog(sibling, "7.0.1")
             check("7.0.1", True)
             check("6.0.0", False)
+            catalog(sibling, "7.1.0")
+            check("7.1.0", True)
+            check("7.0.1", False)
+            catalog(sibling, "7.2.0")
+            check("7.2.0", False)
             catalog(sibling, "6.0.1")
             check("6.0.1", False)
             sibling.write_text("<Project />")
@@ -277,7 +282,8 @@ class AppHostDependencyModeTests(unittest.TestCase):
             check("5.7.0", False)
             check("5.7.1", False)
             check("5.8.0", False)
-            check("7.0.1", True)
+            check("7.1.0", True)
+            check("7.0.1", False)
             check("6.0.0", False)
             nested = owner / "references/Hexalith.Commons"
             nested.mkdir(parents=True)
@@ -290,7 +296,7 @@ class AppHostDependencyModeTests(unittest.TestCase):
             catalog(owner / "references/Hexalith.Builds/Props/Directory.Packages.props", "5.5.1")
             nested_result = subprocess.run(
                 ["dotnet", "msbuild", str(nested_probe), "-nologo",
-                 "-t:ValidateFrontComposerEventStoreVersion", "-p:HexalithEventStoreVersion=7.0.1"],
+                 "-t:ValidateFrontComposerEventStoreVersion", "-p:HexalithEventStoreVersion=7.1.0"],
                 cwd=nested, capture_output=True, text=True, timeout=30)
             self.assertEqual(nested_result.returncode, 0, nested_result.stdout + nested_result.stderr)
 
