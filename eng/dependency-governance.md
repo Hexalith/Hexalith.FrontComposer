@@ -1,5 +1,28 @@
 # Dependency governance source projection
 
+## 2026-12-17 EventStore 7.1.0 qualification
+
+FrontComposer's standalone restore selects the published EventStore 7.1.0
+family from Hexalith.Builds v6.20.0 at
+`1baff7c591cc184838d7b269301626b1b13c9ee3`. The umbrella guard accepts a
+matching 7.1.0 selection alongside the earlier qualified versions, including
+7.0.1. In a standalone checkout the guard rejects a 7.0.1 override.
+
+The consumer projection binds the already selected Platform
+`b96d43b0ae1690e60dd00cb14214ff9964e27a69`, Builds catalog, and MSBuild
+configuration across 76 edges. Both Platform source-file digests and the
+inventory-only identities are retained. The root selector, Platform inventory,
+and consumer configuration digests are recorded in
+[`dependency-graph-policy.json`](dependency-graph-policy.json).
+
+The prior seal on main expected Platform `a3eb5d2f3d0a1805c9076ccaae23a87ef075b6d3`
+and rejected the already selected Platform pin. Exact-commit graph validation
+evaluates the new seal locally. An event-base consumer still requires a
+separate later-base activation after the seal lands
+on main, as described in [Activating and replaying this seal](#activating-and-replaying-this-seal).
+The current governed CI run provides product validation. Story 17.16 remains
+pending.
+
 ## 2026-12-08 EventStore 6.0.0 qualification and standalone cohort reseal
 
 FrontComposer now qualifies EventStore `6.0.0` in both standalone and umbrella
