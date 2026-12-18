@@ -705,16 +705,30 @@ async function observeStatus(surface: Locator) {
   const status = surface.getByTestId('fc-surface-status');
   await expect(status).toHaveCount(1);
   await expect(status).toHaveAttribute('aria-live', 'polite');
-  const messages = await status.evaluateHandle(node => {
-    const log: string[] = [];
+  const observation = await status.evaluateHandle(node => {
+    const revisions: { text: string; live: string | null; at: number }[] = [];
     new MutationObserver(records => {
       for (const record of records) for (const added of record.addedNodes) {
-        if (added instanceof Element && added.hasAttribute('data-message-revision')) log.push(added.textContent ?? '');
+        if (added instanceof Element && added.hasAttribute('data-message-revision')) {
+          revisions.push({ text: added.textContent ?? '', live: node.getAttribute('aria-live'), at: performance.now() });
+        }
       }
     }).observe(node, { childList: true });
-    return log;
+    return { node, revisions };
   });
-  return { status, messages };
+  const messages = async () => {
+    await expect(status).toHaveCount(1);
+    expect(await status.evaluate((current, original) => original.node.isConnected && current === original.node, observation)).toBe(true);
+    const revisions = await observation.evaluate(log => log.revisions);
+    for (const { live } of revisions) expect(live).toBe('polite');
+    return revisions.map(revision => revision.text);
+  };
+  const waitFromMessage = (text: string, delay: number) => observation.evaluate(async (log, args) => {
+    const start = log.revisions.find(revision => revision.text === args.text);
+    if (!start) throw new Error(`Missing announcement: ${args.text}`);
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, start.at + args.delay - performance.now())));
+  }, { text, delay });
+  return { status, messages, waitFromMessage };
 }
 
 // Sample in the removal turn after all observers run, before another frame or Blazor round trip.
@@ -740,7 +754,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
       await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
       const form = page.locator('.fc-command-form[aria-label="Batch Increment command form"]');
       const wrapper = lifecycle.locator('batch-increment');
-      const { status, messages } = await observeStatus(wrapper);
+      const { status, messages, waitFromMessage } = await observeStatus(wrapper);
       const degraded = 'Confirmation is taking longer than expected. Review status or continue working.';
       const exhausted = 'Confirmation was not received. Review status later or continue working.';
       await fillFieldByLabel(form, 'Amount', '2');
@@ -752,12 +766,14 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
       const startOver = wrapper.getByTestId('fc-refresh-action');
       await expect(startOver).toHaveText('Start over');
       const sample = await focusAtRemoval(startOver);
-      if (path !== 'surviving submit') {
+      if (path === 'surviving submit') {
+        await expectFocusVisible(submit);
+      } else {
         await page.keyboard.press('Tab');
         await expect(startOver).toBeFocused();
         if (path === 'late move') {
           // Move back near the end of the seven-second action window.
-          await page.waitForTimeout(5000);
+          await waitFromMessage(degraded, 5000);
           await page.keyboard.press('Shift+Tab');
           await expect(submit).toBeFocused();
         }
@@ -772,55 +788,64 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
         await page.keyboard.press('Tab');
         await expect(form.getByRole('textbox', { name: 'Note, Required', exact: true })).toBeFocused();
       }
-      await expect(wrapper.getByTestId('fc-surface-status')).toHaveCount(1);
-      expect((await messages.jsonValue()).filter(text => text === degraded || text === exhausted)).toEqual([degraded, exhausted]);
+      expect((await messages()).filter(text => text === degraded || text === exhausted)).toEqual([degraded, exhausted]);
     });
   }
 
-  test(`projection recovery at ${width}x${height} keeps focus and announces once`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    await page.goto('/__frontcomposer/specimens/type?accessibilityScenarios=true&generatedGrid=true&columnPrioritizer=true');
-    await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
-    const grid = page.getByTestId('fc-generated-counter-grid');
-    const controls = page.getByTestId('fc-ae-scenarios');
-    // Exercise the query failure with no cached rows or independent stale-data warning.
-    await controls.getByTestId('fc-ae-rows-empty').click();
-    await expect(grid.getByTestId('fc-surface-status')).toHaveText('No counters available.');
-    const { status, messages } = await observeStatus(grid);
-    await controls.getByTestId('fc-ae-rows-error').click();
-    const failed = 'Data could not be loaded.';
-    await expect(status).toHaveText(failed);
-    const repeat = controls.getByTestId('fc-ae-rows-repeat');
-    await repeat.focus();
-    await page.keyboard.press('Tab');
-    const retry = grid.getByTestId('fc-projection-failure').locator('fluent-button').filter({ hasText: 'Retry' });
-    await expect(retry).toBeFocused();
-    const sample = await focusAtRemoval(retry);
-    await expect(controls).toHaveAttribute('data-operator-requests', '0');
-    await page.keyboard.press('Enter');
-    await expect(grid.getByTestId('fc-projection-failure')).toHaveCount(0);
-    expect(await sample.evaluate(({ active }) => active?.tagName)).toBe('H2');
-    const heading = grid.getByRole('heading', { name: 'counters', exact: true });
-    expect(await heading.evaluate((node, atRemoval) => node === atRemoval.active, sample)).toBe(true);
-    await expectFocusVisible(heading);
-    const loading = 'Loading counters.';
-    await expect(status).toHaveText(loading);
-    await expect(grid.locator('[aria-busy="true"]').first()).toBeVisible();
-    await repeat.dispatchEvent('click');
-    await expect(controls).toHaveAttribute('data-pending-repeats', '1');
-    await expectFocusVisible(heading);
-    expect(await heading.evaluate((node, atRemoval) => node === atRemoval.active, sample)).toBe(true);
-    await page.keyboard.press('Tab');
-    const columns = grid.getByTestId('fc-column-prioritizer-gear');
-    await expect(columns).toBeFocused();
-    await repeat.dispatchEvent('click');
-    await expect(controls).toHaveAttribute('data-pending-repeats', '2');
-    // Wait beyond the announcement coalescing window to catch idle replay.
-    await page.waitForTimeout(500);
-    await expect(columns).toBeFocused();
-    await expect(controls).toHaveAttribute('data-operator-requests', '1');
-    await expect(status).toHaveText(loading);
-    await expect(grid.getByTestId('fc-surface-status')).toHaveCount(1);
-    expect(await messages.jsonValue()).toEqual([failed, loading]);
-  });
+  for (const move of [false, true]) {
+    test(`projection recovery at ${width}x${height} ${move ? 'preserves a late move' : 'keeps focus'} and announces once`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.goto('/__frontcomposer/specimens/type?accessibilityScenarios=true&generatedGrid=true&columnPrioritizer=true');
+      await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+      const grid = page.getByTestId('fc-generated-counter-grid');
+      const controls = page.getByTestId('fc-ae-scenarios');
+      // Exercise the query failure with no cached rows or independent stale-data warning.
+      await controls.getByTestId('fc-ae-rows-empty').click();
+      await expect(grid.getByTestId('fc-surface-status')).toHaveText('No counters available.');
+      const { status, messages } = await observeStatus(grid);
+      await controls.getByTestId('fc-ae-rows-error').click();
+      const failed = 'Data could not be loaded.';
+      await expect(status).toHaveText(failed);
+      const repeat = controls.getByTestId('fc-ae-rows-repeat');
+      await repeat.focus();
+      await page.keyboard.press('Tab');
+      const retry = grid.getByTestId('fc-projection-failure').locator('fluent-button').filter({ hasText: 'Retry' });
+      await expect(retry).toBeFocused();
+      const sample = await focusAtRemoval(retry);
+      await expect(controls).toHaveAttribute('data-operator-requests', '0');
+      const columns = grid.getByTestId('fc-column-prioritizer-gear');
+      if (move) {
+        // Move after activation, before the server can replace the error card.
+        await retry.evaluate((button, survivor) => {
+          button.addEventListener('click', () => (survivor as HTMLElement).focus(), { once: true });
+        }, await columns.elementHandle());
+      }
+      await page.keyboard.press('Enter');
+      await expect(grid.getByTestId('fc-projection-failure')).toHaveCount(0);
+      const destination = move ? columns : grid.getByRole('heading', { name: 'counters', exact: true });
+      expect(await destination.evaluate((node, atRemoval) => node === atRemoval.active, sample)).toBe(true);
+      if (move) await expect(columns).toBeFocused();
+      else await expectFocusVisible(destination);
+      const loading = 'Loading counters.';
+      await expect(status).toHaveText(loading);
+      await expect(grid.locator('[aria-busy="true"]').first()).toBeVisible();
+      await expect(destination).toBeFocused();
+      await repeat.dispatchEvent('click');
+      await expect(controls).toHaveAttribute('data-pending-repeats', '1');
+      expect(await destination.evaluate((node, atRemoval) => node === atRemoval.active, sample)).toBe(true);
+      if (!move) {
+        await expectFocusVisible(destination);
+        await page.keyboard.press('Tab');
+      }
+      await expect(columns).toBeFocused();
+      await repeat.dispatchEvent('click');
+      await expect(controls).toHaveAttribute('data-pending-repeats', '2');
+      // Wait beyond the announcement coalescing window to catch idle replay.
+      await page.waitForTimeout(500);
+      await expect(columns).toBeFocused();
+      await expect(controls).toHaveAttribute('data-operator-requests', '1');
+      await expect(status).toHaveText(loading);
+      expect(await messages()).toEqual([failed, loading]);
+    });
+  }
 }

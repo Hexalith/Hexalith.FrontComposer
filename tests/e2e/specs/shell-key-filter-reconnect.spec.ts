@@ -271,6 +271,96 @@ test.describe('DW-995: registerShellKeyFilter teardown and reset on reconnect', 
     expect(result.markersCleared).toBe(true);
   });
 
+  test('reconnect recovers a focused Start over locally and unregister cancels the next transfer', async ({ page }) => {
+    await mountKeyboardFixture(page);
+    const wrapper = page.locator('#standalone');
+    await page.evaluate(async () => {
+      const moduleUrl = '/fc-keyboard.js';
+      const keyboard = await import(moduleUrl);
+      const shell = document.getElementById('shell-root')!;
+      shell.insertAdjacentHTML('beforeend', '<div id="standalone" data-fc-active-lifecycle="true">'
+        + '<button data-testid="fc-refresh-action">Start over</button></div>');
+      keyboard.registerShellKeyFilter(shell);
+    });
+    const startOver = wrapper.getByRole('button');
+    await startOver.focus();
+    await wrapper.evaluate(async node => {
+      const moduleUrl = '/fc-keyboard.js';
+      const keyboard = await import(moduleUrl);
+      keyboard.registerShellKeyFilter(node.closest('.fc-shell-root'));
+      node.setAttribute('data-fc-active-lifecycle', 'false');
+      node.setAttribute('data-lifecycle-state', 'degraded-exhausted');
+      node.setAttribute('role', 'group');
+      node.setAttribute('aria-label', 'Standalone command status');
+      node.setAttribute('tabindex', '-1');
+      node.replaceChildren();
+    });
+    await expect(page.getByRole('group', { name: 'Standalone command status' })).toBeFocused();
+    await wrapper.evaluate(node => {
+      node.setAttribute('data-fc-active-lifecycle', 'true');
+      node.setAttribute('data-lifecycle-state', 'degraded');
+      node.innerHTML = '<button data-testid="fc-refresh-action">Start over</button>';
+    });
+    await startOver.focus();
+    const armed = await wrapper.evaluate(async node => {
+      const moduleUrl = '/fc-keyboard.js';
+      const keyboard = await import(moduleUrl);
+      const shell = node.closest('.fc-shell-root') as HTMLElement & { __fcStopRecoveryFocus?: () => void };
+      const watching = typeof shell.__fcStopRecoveryFocus === 'function';
+      keyboard.unregisterShellKeyFilter(shell);
+      node.setAttribute('data-lifecycle-state', 'degraded-exhausted');
+      node.replaceChildren();
+      return watching;
+    });
+    expect(armed).toBe(true);
+    await expect(wrapper).not.toBeFocused();
+    await expect(page.locator('#route-heading')).not.toBeFocused();
+  });
+
+  test('Retry keeps the original projection owner through reconnect, retained failure and scope replacement', async ({ page }) => {
+    await mountKeyboardFixture(page);
+    await page.addStyleTag({ path: resolve(import.meta.dirname, '../../../src/Hexalith.FrontComposer.Shell/wwwroot/css/fc-projection.css') });
+    await page.evaluate(async () => {
+      const moduleUrl = '/fc-keyboard.js';
+      const keyboard = await import(moduleUrl);
+      const shell = document.getElementById('shell-root')!;
+      for (const id of ['other', 'current']) {
+        shell.insertAdjacentHTML('beforeend', `<h2 class="fc-projection-recovery" id="${id}" tabindex="-1">Counters</h2>
+          <button data-fc-retry-heading="${id}">Retry</button>`);
+      }
+      keyboard.registerShellKeyFilter(shell);
+    });
+    const headings = page.getByRole('heading', { name: 'Counters', exact: true });
+    const retry = page.locator('[data-fc-retry-heading="current"]');
+    await expect(headings).toHaveCount(0);
+    await retry.press('Enter');
+    await expect(retry).toBeFocused();
+    await retry.evaluate(async node => {
+      const moduleUrl = '/fc-keyboard.js';
+      const keyboard = await import(moduleUrl);
+      keyboard.registerShellKeyFilter(node.closest('.fc-shell-root'));
+      node.remove();
+    });
+    await expect(headings).toHaveCount(1);
+    await expect(page.locator('#current')).toBeFocused();
+    await page.locator('#neutral-btn').focus();
+    await expect(headings).toHaveCount(0);
+
+    // Replacing a keyed heading invalidates the captured owner even if the id is reused.
+    await page.locator('#current').evaluate(node => {
+      node.insertAdjacentHTML('afterend', '<button data-fc-retry-heading="current">Retry</button>');
+    });
+    await retry.focus();
+    await retry.evaluate(node => {
+      const old = document.getElementById('current')!;
+      old.replaceWith(old.cloneNode(true));
+      node.remove();
+    });
+    await expect(headings).toHaveCount(0);
+    await expect(page.locator('#current')).not.toBeFocused();
+    await expect(page.locator('#other')).not.toBeFocused();
+  });
+
   test('re-registering resets stale pointer and pending-Tab closure state and preserves shortcut filtering', async ({ page }) => {
     await mountKeyboardFixture(page);
 

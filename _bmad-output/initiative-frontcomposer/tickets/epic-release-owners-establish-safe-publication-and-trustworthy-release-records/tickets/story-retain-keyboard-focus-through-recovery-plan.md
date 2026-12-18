@@ -3,7 +3,7 @@ title: 'Retain keyboard focus through recovery'
 type: bugfix
 ticket: 20
 created: '2026-12-18'
-status: in-review
+status: built
 baseline_revision: '20fa9c46c7574f09a98ad4bdf22853067a5d1e79'
 route: full
 route_source: auto
@@ -57,7 +57,7 @@ context: ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcompos
 - [x] `tests/e2e/specs/projection-command-announcements.spec.ts` — cover the matrix with keyboard tests, including the late move. Use the generated Counter grid with column prioritization and a dedicated 10 s / 17 s host with confirmation held past the deadline. Establish failures before fixing.
 - [x] `src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js` and `fc-focus.js` — guard the Start over transfer by focus ownership, wrapper identity and exhaustion. Release tracking on focus change or teardown.
 - [x] `src/Hexalith.FrontComposer.SourceTools/Emitters/RazorEmitter.cs` and `src/Hexalith.FrontComposer.Shell/Components/Rendering/FcProjectionFailure.razor` — associate both Retry sites with one stable named projection target. Preserve the existing callback and render branches. Check affected generated baselines.
-- [ ] Review the complete diff thoroughly, address findings and rerun affected checks.
+- [x] Review the complete diff thoroughly, address findings and rerun affected checks.
 
 **Acceptance Criteria:**
 
@@ -69,6 +69,13 @@ context: ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcompos
 ## Implementation Notes
 
 The user approved the full plan. Use `run-with-temp COMMAND [ARGUMENT ...]` for build and verification workspaces, with copies and build outputs under `$TMPDIR`. Keep useful logs outside that directory. Wait for child work before returning. Concurrent submodule changes are outside this task and must be preserved. Node 24 is available under `~/.nvm/versions/node/v24.22.1/bin`.
+
+- Chromium reproduced the pre-fix failure. The command missed Amount during removal and Retry left the document body active. EnterTerminal synchronously triggered a render of the old command state without its prompt. The transition now publishes the outcome and removes the prompt together.
+- The focused control owns a short-lived observer. Only the original mounted owner can recover focus. The exhausted group provides a named fallback for static content. The projection heading is keyed to the view scope, excluded from heading navigation until revealed, and hidden on blur. The status region remains separate.
+- The tests use isolated Test hosts with 10 s and 17 s thresholds and delayed confirmation, plus the opt-in generated grid with an uncached failure. A microtask samples focus in the removal turn. The projection fixture counts operator actions and repeats the pending render. The separate keyboard fixture exercises scope replacement and reconnect.
+- The initial Aspire scratch copy lacked Debug references. Repeating with the root-declared source pins succeeded. Counter.Web reached Running and the AppHost was stopped. The initial focused Shell rebuild exited 1 without a compiler error. Serialized `-m:1` succeeded.
+- Concurrent workspace activity advanced main to `8001723862cbcdb9bbc3b0f3a2dd7b6b3ef8b58c` with only the Builds pin changed. Final verification uses the working files and that revision’s `3dd0b2970434a6a6735e341c42f008a3eb5db688` Builds pin. No dependency or CI changes belong to this story.
+- The automated runs do not establish native speech or actual zoom behavior. OI-16 stays open for the integrated native repeat in Story 17.24 and the decision in Story 17.25.
 
 ## Plan Change Log
 
@@ -112,3 +119,10 @@ Reuse Shell keyboard focus and scroll handling. Keep the projection target outsi
 - `dotnet build samples/Counter/Counter.Web/Counter.Web.csproj -c Release` builds generated views for the Playwright host.
 - From `tests/e2e/` on Node 24, run `npm ci`, `npm run typecheck` and `npx playwright test specs/projection-command-announcements.spec.ts --project=chromium --project=firefox`. Require both recovery paths and existing cases to pass.
 - `git diff --check` must report no whitespace errors. Check relevant Shell and SourceTools tests for changed rendering contracts.
+
+### Final local results after review
+
+- Counter.Web Release build and Node 24 typecheck passed. `npm ci` succeeded and reported an existing critical audit finding for cross-spawn 7.0.6. No lockfile changes.
+- `npx playwright test specs/projection-command-announcements.spec.ts specs/shell-key-filter-reconnect.spec.ts --project=chromium --project=firefox --workers=5` passed 58 of 58, 29 per browser. The removal, survivor, late-move, repeat-render and announcement checks passed at 1280×900 and 320×225.
+- Release test project builds with `-m:1` and direct xUnit runs with `DiffEngine_Disabled=true` passed 34 SourceTools tests (RazorEmitterTests, RoleSpecificProjectionApprovalTests) and 158 Shell tests (GeneratedProjectionAnnouncementTests, FcLifecycleWrapper*). Zero skips. All 14 affected snapshots passed.
+- `git diff --check` passed. Byte comparison confirmed all 27 changed product, specimen and test files match the tested workspace. These are local results with no CI or native verification claim.
