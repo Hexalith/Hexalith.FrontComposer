@@ -18,6 +18,12 @@ export function focusFirstButtonWithin(root) {
     return document.activeElement === button || button.contains(document.activeElement);
 }
 
+// The first callback runs before paint. Leave the newly exposed status in the
+// accessibility tree for a frame before Blazor sends its first text mutation.
+export function waitForPanelPaint() {
+    return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+}
+
 export function prepareTabNavigation(route, tabId) {
     pendingTabFocus = { path: normalizePath(new URL(route, document.baseURI).pathname), tabId };
 }

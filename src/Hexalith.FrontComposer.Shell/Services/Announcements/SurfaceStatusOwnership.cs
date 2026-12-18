@@ -13,8 +13,17 @@ internal sealed class SurfaceStatusOwnership
     internal static SurfaceStatusOwnership For(ISurfaceAnnouncementCoordinator coordinator)
         => Owners.GetValue(coordinator, static _ => new SurfaceStatusOwnership());
 
+    /// <summary>Gets the exposed owner without holding the registry lock during renderer work.</summary>
+    internal SurfaceStatusLease? Owner(string surface)
+    {
+        lock (_gate)
+        {
+            return _claims.TryGetValue(surface, out List<SurfaceStatusLease>? claims) ? claims[0] : null;
+        }
+    }
+
     /// <summary>Claims a node, promoting the next mounted notice when the owner leaves.</summary>
-    internal SurfaceStatusLease Claim(string surface, Action<bool> changed)
+    internal SurfaceStatusLease Claim(string surface, Action<bool> changed, Func<Task> prepareFreshRow)
     {
         lock (_gate)
         {
@@ -23,7 +32,7 @@ internal sealed class SurfaceStatusOwnership
                 claims = [];
                 _claims.Add(surface, claims);
             }
-            SurfaceStatusLease lease = new(this, surface, changed) { IsOwner = claims.Count == 0 };
+            SurfaceStatusLease lease = new(this, surface, changed, prepareFreshRow) { IsOwner = claims.Count == 0 };
             claims.Add(lease);
             return lease;
         }

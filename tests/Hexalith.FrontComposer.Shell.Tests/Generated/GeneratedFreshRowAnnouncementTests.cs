@@ -23,6 +23,7 @@ using Hexalith.FrontComposer.Shell.State.DataGridNavigation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.JSInterop;
 
 using NSubstitute;
 using Shouldly;
@@ -32,6 +33,8 @@ namespace Hexalith.FrontComposer.Shell.Tests.Generated;
 public sealed class GeneratedFreshRowAnnouncementTests : GeneratedComponentTestBase
 {
     private const string ViewKey = "Counter:Counter.Domain.CounterProjection";
+    private const string FocusModule = "./_content/Hexalith.FrontComposer.Shell/js/fc-focus.js";
+    private const string Status = "[data-testid=fc-surface-status]";
     private const string Cue = "[data-testid=fc-new-item-indicator]";
     private readonly FakeTimeProvider _time = new();
     private readonly Epic9UserContextAccessor _scope = new();
@@ -41,7 +44,7 @@ public sealed class GeneratedFreshRowAnnouncementTests : GeneratedComponentTestB
         CultureInfo.CurrentUICulture = new("en");
         Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(_time));
         Services.Replace(ServiceDescriptor.Singleton<IUserContextAccessor>(_scope));
-        Services.AddFluxor(options => options.ScanAssemblies(typeof(CounterProjection).Assembly)
+        Services.AddFluxor(options => options.ScanAssemblies(typeof(CounterProjection).Assembly, typeof(StatusProjection).Assembly)
             .ScanTypes(typeof(DataGridNavigationFeature), typeof(DataGridNavigationReducers), typeof(FilterEffects),
                 typeof(LoadedPageFeature), typeof(LoadedPageReducers), typeof(LoadPageEffects)));
         Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
@@ -61,6 +64,7 @@ public sealed class GeneratedFreshRowAnnouncementTests : GeneratedComponentTestB
         IRenderedComponent<CounterProjectionView> grid;
         if (beforeRender)
         {
+            JSInterop.SetupModule(FocusModule).SetupVoid("waitForPanelPaint").SetVoidResult();
             // Keep the production status component mounted but unexposed while both cues
             // arrive, then deliver both through its first exposed parent render.
             panel = Render<CascadingValue<PagePanelVisibility>>(p => p.Add(c => c.Value, new(false))
@@ -70,15 +74,7 @@ public sealed class GeneratedFreshRowAnnouncementTests : GeneratedComponentTestB
         else grid = Render<CounterProjectionView>();
         var status = grid.FindComponent<FcSurfaceStatus>();
         List<string> mutations = [];
-        string? lastRevision = null;
-        status.OnMarkupUpdated += (_, _) => {
-            var node = status.FindAll("[data-testid=fc-surface-status]").SingleOrDefault();
-            string? revision = node?.QuerySelector("[data-message-revision]")?.GetAttribute("data-message-revision");
-            bool changed = revision is not null && revision != lastRevision;
-            lastRevision = revision;
-            if (changed && node?.GetAttribute("aria-live") == "polite"
-                && node.TextContent.StartsWith("Updated row:", StringComparison.Ordinal)) mutations.Add(node.TextContent);
-        };
+        ObservePoliteRevisions(status, mutations);
         await grid.InvokeAsync(() => {
             indicators.Add(Entry("row-A", "message-A"));
             indicators.Add(Entry("row-B", "message-B"));
@@ -106,6 +102,256 @@ public sealed class GeneratedFreshRowAnnouncementTests : GeneratedComponentTestB
         grid.WaitForAssertion(() => grid.FindAll(Cue).ShouldBeEmpty());
         mutations.ShouldBe(["Updated row: row-A.", "Updated row: row-B."]);
         grid.FindAll("[data-testid=fc-surface-status]").Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PanelReveal_TwoGeneratedViews_PublishesOnceAfterPaintAndAcceptsNextIdentity(bool retainedMessage)
+    {
+        var module = JSInterop.SetupModule(FocusModule);
+        var paint = module.SetupVoid("waitForPanelPaint");
+        await InitializeStoreAsync();
+        Seed("existing-row");
+        var first = HiddenProjection();
+        var second = HiddenProjection();
+        List<string> revisions = [];
+        ObservePoliteRevisions(first.FindComponent<FcSurfaceStatus>(), revisions);
+        ObservePoliteRevisions(second.FindComponent<FcSurfaceStatus>(), revisions);
+        var indicators = Services.GetRequiredService<INewItemIndicatorStateService>();
+        if (retainedMessage)
+        {
+            Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Announce(
+                "projection:" + ViewKey, "limit:prior", "limit", "Prior limit.", immediate: true);
+        }
+        var original = Entry("OI16", "first");
+        await first.InvokeAsync(() => indicators.Add(original));
+        first.FindAll(Cue).Count.ShouldBe(1);
+        second.FindAll(Cue).Count.ShouldBe(1);
+        first.FindAll(Status).ShouldBeEmpty();
+        second.FindAll(Status).ShouldBeEmpty();
+        _time.Advance(TimeSpan.FromSeconds(5));
+        await first.InvokeAsync(() => indicators.Add(Entry("OI16", "duplicate")));
+        indicators.Snapshot(ViewKey).ShouldHaveSingleItem().ShouldBe(original);
+
+        SetVisible(first, true);
+        SetVisible(second, true);
+        await second.InvokeAsync(() => { });
+        paint.Invocations.Count.ShouldBe(2);
+        first.Find(Status + "[aria-live=polite]").TextContent.ShouldBeEmpty();
+        second.FindAll(Status).ShouldBeEmpty();
+        revisions.ShouldBeEmpty();
+        paint.SetVoidResult();
+        const string Copy = "Updated row: OI16.";
+        first.WaitForAssertion(() => first.Find(Status + "[aria-live=polite]").TextContent.ShouldBe(Copy));
+        SetVisible(first, false);
+        SetVisible(second, false);
+        SetVisible(second, true);
+        SetVisible(second, true);
+        second.Find(Status + "[aria-live=off]").TextContent.ShouldBe(Copy);
+        revisions.ShouldBe([Copy]);
+
+        _time.Advance(TimeSpan.FromMilliseconds(4999));
+        second.FindAll(Cue).Count.ShouldBe(1);
+        _time.Advance(TimeSpan.FromMilliseconds(1));
+        second.WaitForAssertion(() => second.FindAll(Cue).ShouldBeEmpty());
+        second.Find(Status + "[aria-live=off]").TextContent.ShouldBe(retainedMessage ? "Prior limit." : string.Empty);
+        revisions.ShouldBe([Copy]);
+        var next = module.SetupVoid("waitForPanelPaint");
+        await second.InvokeAsync(() => indicators.Add(Entry("OI16", "next")));
+        await second.InvokeAsync(() => { });
+        next.Invocations.Count.ShouldBe(1);
+        second.Find(Status + "[aria-live=polite]").TextContent.ShouldBeEmpty();
+        revisions.ShouldBe([Copy]);
+        next.SetVoidResult();
+        second.WaitForAssertion(() => revisions.ShouldBe([Copy, Copy]));
+    }
+
+    [Theory]
+    [InlineData(10000)]
+    [InlineData(10001)]
+    public async Task PanelReveal_ExpiredWhileHidden_NeverPublishes(int elapsed)
+    {
+        await InitializeStoreAsync();
+        Seed("existing-row");
+        var panel = HiddenProjection();
+        List<string> revisions = [];
+        ObservePoliteRevisions(panel.FindComponent<FcSurfaceStatus>(), revisions);
+        var indicators = Services.GetRequiredService<INewItemIndicatorStateService>();
+        await panel.InvokeAsync(() => indicators.Add(Entry("OI16", "first")));
+        panel.FindAll(Cue).Count.ShouldBe(1);
+        _time.Advance(TimeSpan.FromMilliseconds(elapsed));
+        SetVisible(panel, true);
+        await panel.InvokeAsync(() => { });
+        panel.FindAll(Cue).ShouldBeEmpty();
+        panel.Find(Status).TextContent.ShouldNotContain("OI16");
+        revisions.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task PanelReveal_DeferredAndRetainedViews_ShareOneClaimAcrossViewKeys()
+    {
+        const string OtherKey = "Status:Hexalith.FrontComposer.Shell.Tests.Generated.StatusProjection";
+        var paint = JSInterop.SetupModule(FocusModule).SetupVoid("waitForPanelPaint");
+        await InitializeStoreAsync();
+        Seed("existing-row");
+        Services.GetRequiredService<IDispatcher>().Dispatch(new StatusProjectionLoadedAction("seed",
+            [new StatusProjection { Name = "unrelated" }]) { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+        var retained = HiddenProjection();
+        var indicators = Services.GetRequiredService<INewItemIndicatorStateService>();
+        var original = Entry("OI16", "shared");
+        await retained.InvokeAsync(() =>
+        {
+            indicators.Add(original);
+            indicators.Add(original with { ViewKey = OtherKey });
+        });
+        retained.Find(Cue).TextContent.Trim().ShouldBe("Updated row: OI16.");
+        var deferred = Render<CascadingValue<PagePanelVisibility>>(p => p.Add(c => c.Value, new(true))
+            .AddChildContent<StatusProjectionView>());
+        List<string> revisions = [];
+        ObservePoliteRevisions(deferred.FindComponent<FcSurfaceStatus>(), revisions);
+        ObservePoliteRevisions(retained.FindComponent<FcSurfaceStatus>(), revisions);
+        deferred.Find(Status + "[aria-live=polite]").TextContent.ShouldBeEmpty();
+        deferred.Find(Cue).TextContent.Trim().ShouldBe("Updated row: OI16.");
+        await deferred.InvokeAsync(() => { });
+        paint.Invocations.Count.ShouldBe(1);
+        paint.SetVoidResult();
+        deferred.WaitForAssertion(() => revisions.ShouldBe(["Updated row: OI16."]));
+        SetVisible(retained, true);
+        await retained.InvokeAsync(() => { });
+        retained.Find(Cue).TextContent.Trim().ShouldBe("Updated row: OI16.");
+        retained.Find(Status).TextContent.ShouldBeEmpty();
+        revisions.ShouldBe(["Updated row: OI16."]);
+    }
+
+    [Theory]
+    [InlineData("retry")]
+    [InlineData("retry-failure")]
+    [InlineData("scope-change")]
+    [InlineData("re-reveal")]
+    public async Task PanelReveal_InterruptedPaint_OnlyCurrentAttemptCanDeliver(string scenario)
+    {
+        var module = JSInterop.SetupModule(FocusModule);
+        var first = module.SetupVoid("waitForPanelPaint");
+        await InitializeStoreAsync();
+        Seed("existing-row");
+        var panel = HiddenProjection();
+        List<string> revisions = [];
+        ObservePoliteRevisions(panel.FindComponent<FcSurfaceStatus>(), revisions);
+        var indicators = Services.GetRequiredService<INewItemIndicatorStateService>();
+        await panel.InvokeAsync(() => indicators.Add(Entry("OI16", "first")));
+        SetVisible(panel, true);
+        await panel.InvokeAsync(() => { });
+        first.Invocations.Count.ShouldBe(1);
+        var next = module.SetupVoid("waitForPanelPaint");
+        if (scenario == "re-reveal")
+        {
+            SetVisible(panel, false);
+            SetVisible(panel, true);
+            await panel.InvokeAsync(() => { });
+            next.Invocations.Count.ShouldBe(1);
+            await panel.InvokeAsync(() => first.SetVoidResult());
+        }
+        else
+        {
+            if (scenario == "scope-change") _scope.UserId = "another-user";
+            await panel.InvokeAsync(() => first.SetException(new JSException("paint unavailable")));
+        }
+        await panel.InvokeAsync(() => { });
+        panel.Find(Status + "[aria-live=polite]").TextContent.ShouldBeEmpty();
+        revisions.ShouldBeEmpty();
+        if (scenario == "scope-change")
+        {
+            panel.WaitForAssertion(() => panel.FindAll(Cue).ShouldBeEmpty());
+            next.Invocations.Count.ShouldBe(0);
+            return;
+        }
+        next.Invocations.Count.ShouldBe(1);
+        if (scenario == "retry-failure")
+        {
+            await panel.InvokeAsync(() => next.SetException(new JSException("still unavailable")));
+            await panel.InvokeAsync(() => { });
+            next.Invocations.Count.ShouldBe(1);
+            revisions.ShouldBeEmpty();
+            return;
+        }
+        next.SetVoidResult();
+        panel.WaitForAssertion(() => revisions.ShouldBe(["Updated row: OI16."]));
+    }
+
+    [Theory]
+    [InlineData("hidden")]
+    [InlineData("dismissed")]
+    [InlineData("materialized")]
+    [InlineData("expired")]
+    [InlineData("tenant")]
+    [InlineData("user")]
+    [InlineData("unresolved")]
+    [InlineData("disposed")]
+    public async Task PanelReveal_InvalidatedDuringPaint_WithholdsOldRevision(string change)
+    {
+        var paint = JSInterop.SetupModule(FocusModule).SetupVoid("waitForPanelPaint");
+        await InitializeStoreAsync();
+        Seed("existing-row");
+        var panel = HiddenProjection();
+        var indicators = Services.GetRequiredService<INewItemIndicatorStateService>();
+        var speech = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        List<string> spoken = [];
+        using var subscription = ObserveFreshSpeech(speech, spoken);
+        await panel.InvokeAsync(() => indicators.Add(Entry("OI16", "first")));
+        SetVisible(panel, true);
+        await panel.InvokeAsync(() => { });
+        paint.Invocations.Count.ShouldBe(1);
+        panel.Find(Status + "[aria-live=polite]").TextContent.ShouldBeEmpty();
+        switch (change)
+        {
+            case "hidden": SetVisible(panel, false); break;
+            case "dismissed": indicators.DismissMaterialized(ViewKey, "OI16"); break;
+            case "materialized": await panel.InvokeAsync(() => Seed("OI16")); break;
+            case "expired": _time.Advance(TimeSpan.FromSeconds(10)); break;
+            case "tenant": _scope.TenantId = "other-tenant"; break;
+            case "user": _scope.UserId = "other-user"; break;
+            case "unresolved": _scope.UserId = null; break;
+            case "disposed": await DisposeComponentsAsync(); break;
+        }
+
+        paint.SetVoidResult();
+        await Renderer.Dispatcher.InvokeAsync(() => { });
+        spoken.ShouldBeEmpty();
+        speech.Current("projection:" + ViewKey).ShouldNotContain("OI16");
+        if (change == "disposed") return;
+        if (change == "hidden")
+        {
+            SetVisible(panel, true);
+            panel.WaitForAssertion(() => spoken.ShouldBe(["Updated row: OI16."]));
+            paint.Invocations.Count.ShouldBe(2);
+            return;
+        }
+        panel.WaitForAssertion(() => panel.FindAll(Cue).ShouldBeEmpty());
+        SetVisible(panel, false);
+        SetVisible(panel, true);
+        panel.FindAll(Cue).ShouldBeEmpty();
+        panel.Find(Status).TextContent.ShouldNotContain("OI16");
+        spoken.ShouldBeEmpty();
+    }
+
+    private IRenderedComponent<CascadingValue<PagePanelVisibility>> HiddenProjection() =>
+        Render<CascadingValue<PagePanelVisibility>>(p => p.Add(c => c.Value, new(false))
+            .AddChildContent<CounterProjectionView>());
+
+    private static void SetVisible(IRenderedComponent<CascadingValue<PagePanelVisibility>> panel, bool visible) =>
+        panel.Render(p => p.Add(c => c.Value, new(visible)).AddChildContent<CounterProjectionView>());
+
+    private static void ObservePoliteRevisions(IRenderedComponent<FcSurfaceStatus> status, List<string> mutations)
+    {
+        string? lastRevision = null;
+        status.OnMarkupUpdated += (_, _) => {
+            var node = status.FindAll("[data-testid=fc-surface-status]").SingleOrDefault();
+            string? revision = node?.QuerySelector("[data-message-revision]")?.GetAttribute("data-message-revision");
+            bool changed = revision is not null && revision != lastRevision;
+            lastRevision = revision;
+            if (changed && node?.GetAttribute("aria-live") == "polite") mutations.Add(node.TextContent);
+        };
     }
 
     [Fact]
@@ -457,7 +703,11 @@ public sealed class GeneratedFreshRowAnnouncementTests : GeneratedComponentTestB
         if (change == "missing-tenant") _scope.TenantId = null;
         if (change == "missing-user") _scope.UserId = " ";
         indicators.Snapshot(ViewKey).ShouldBeEmpty();
-        grid.WaitForAssertion(() => grid.FindAll(Cue).ShouldBeEmpty());
+        grid.WaitForAssertion(() =>
+        {
+            grid.FindAll(Cue).ShouldBeEmpty();
+            grid.Find(Status).TextContent.ShouldNotContain("fresh-row");
+        });
         audible.Count.ShouldBe(before);
         _scope.TenantId = "test-tenant";
         _scope.UserId = "test-user";

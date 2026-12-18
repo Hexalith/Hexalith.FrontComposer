@@ -328,3 +328,111 @@ test.describe('Epic 9 composed and live acceptance', () => {
     });
   });
 });
+
+// The Aspire evidence validator requires exactly the one live proof above.
+if (!process.env.PLAYWRIGHT_SKIP_WEBSERVER) {
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 }]) {
+    for (const create of [true, false]) {
+      const key = create ? 'OI16' : 'OI16X';
+      const command = create ? 'Create Counter' : 'Update Counter';
+      test(`AM-21 ${command} ${key} at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await page.goto('/counter');
+        await expect(page.locator('.fc-shell-root[data-fc-interactive="true"]')).toBeVisible({
+          timeout: INTERACTIVE_READY_TIMEOUT_MS,
+        });
+        const overview = page.getByRole('tab', { name: 'Overview', exact: true });
+        const projection = page.getByRole('tab', { name: 'Projection', exact: true });
+        const surface = page.getByTestId('fc-counter-projection');
+        const status = surface.getByTestId('fc-surface-status');
+        const indicator = surface.getByTestId('fc-new-item-indicator');
+        const catchUp = page.getByTestId('epic-9-catch-up');
+        const copy = `Updated row: ${key}.`;
+        const selectProjection = async () => {
+          await overview.press('ArrowRight');
+          await expect(projection).toHaveAttribute('aria-selected', 'true');
+          await expect(projection).toBeFocused();
+          await expect(surface).toBeVisible();
+        };
+        await expect(overview).toHaveAttribute('aria-selected', 'true');
+        await expect(surface).toBeHidden();
+
+        const publications = await page.evaluateHandle(() => {
+          const history: { text: string; exposed: boolean; priorFrame: boolean }[] = [];
+          const revisions = new WeakMap<Element, string>();
+          const frames = new WeakMap<Element, number>();
+          const nodes = () => document.querySelectorAll(
+            '[data-testid="fc-counter-projection"] [data-testid="fc-surface-status"]');
+          const exposed = (node: Element) => !node.closest('[hidden], [inert], [aria-hidden="true"]')
+            && node.getClientRects().length > 0 && getComputedStyle(node).visibility === 'visible'
+            && node.matches('[role="status"][aria-live="polite"][aria-atomic="true"]');
+          const frame = () => {
+            for (const node of nodes()) {
+              frames.set(node, exposed(node) ? (frames.get(node) ?? 0) + 1 : 0);
+            }
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+          new MutationObserver(() => {
+            for (const node of nodes()) {
+              const revision = node.querySelector('[data-message-revision]')?.getAttribute('data-message-revision');
+              if (!revision || revisions.get(node) === revision) continue;
+              revisions.set(node, revision);
+              if (node.getAttribute('aria-live') === 'polite') {
+                history.push({ text: node.textContent!.trim(), exposed: exposed(node), priorFrame: (frames.get(node) ?? 0) >= 2 });
+              }
+            }
+          }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+          return history;
+        });
+
+        const form = page.locator(`.fc-command-form[aria-label="${command} command form"]`);
+        await fillFieldByLabel(form, 'Counter key', key);
+        await fillFieldByLabel(form, create ? 'Initial Value' : 'Amount', '41');
+        await form.getByRole('button', { name: command, exact: true }).click();
+        if (create) {
+          await expect(form.getByTestId('fc-surface-status')).toHaveText('Command confirmed.', { timeout: 20_000 });
+          await expect(catchUp).toHaveAttribute('data-received', '1', { timeout: 20_000 });
+          await expect(indicator).toHaveText(copy);
+          await expect(surface).toBeHidden();
+          expect(await publications.jsonValue()).toEqual([]);
+          await selectProjection();
+        } else {
+          await selectProjection();
+          await expect(catchUp).toHaveAttribute('data-received', '0');
+          await expect(status).toHaveAttribute('aria-live', 'polite');
+          await expect(catchUp).toHaveAttribute('data-received', '1', { timeout: 20_000 });
+        }
+
+        const expected = [{ text: copy, exposed: true, priorFrame: true }];
+        await expect(indicator).toBeVisible();
+        await expect(indicator).toHaveText(copy);
+        await expect(status).toHaveCount(1);
+        await expect(status).toHaveText(copy);
+        await expect(projection).toBeFocused();
+        expect(await publications.jsonValue()).toEqual(expected);
+
+        await projection.press('ArrowLeft');
+        await expect(overview).toHaveAttribute('aria-selected', 'true');
+        await expect(surface).toBeHidden();
+        await selectProjection();
+        await expect(indicator).toBeVisible();
+        const row = surface.locator(`[data-fc-datagrid="${VIEW_KEY}"]`).getByText(key, { exact: true });
+        if (create) {
+          await expect(row).toBeVisible();
+        } else {
+          // The unmatched update refreshes after five seconds. Its original cue
+          // must survive that refresh until the ten-second expiry.
+          await page.waitForTimeout(5_100);
+          await expect(indicator).toBeVisible();
+          await expect(indicator).toHaveText(copy);
+        }
+        await expect(indicator).toHaveCount(0, { timeout: 15_000 });
+        if (!create) await expect(row).toHaveCount(0);
+        await expect(status).not.toContainText(key);
+        await expect(projection).toBeFocused();
+        expect(await publications.jsonValue()).toEqual(expected);
+      });
+    }
+  }
+}

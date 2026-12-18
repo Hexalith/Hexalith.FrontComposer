@@ -93,6 +93,18 @@
                         _ownsStatus = owns;
                         StateHasChanged();
                     }
+                }), () => InvokeAsync(() =>
+                {
+                    if (!_disposed && _bindingGeneration == bindingGeneration && _ownerLease?.IsOwner == true
+                        && _suppressSpeech && !BrowserManaged)
+                    {
+                        // Never re-expose silent copy as a new polite revision. The coordinator
+                        // retains it for restoration after the fresh-row group is withdrawn.
+                        _message = string.Empty;
+                        _suppressSpeech = false;
+                        _ownerLease.IsPolite = true;
+                        StateHasChanged();
+                    }
                 }));
             _ownsStatus = _ownerLease.IsOwner;
         }
@@ -122,6 +134,10 @@
                         _browserRenderedMessage = message;
                     }
                     _suppressSpeech = suppressSpeech;
+                    if (_ownerLease is not null)
+                    {
+                        _ownerLease.IsPolite = !suppressSpeech;
+                    }
                     ++_messageRevision;
                     StateHasChanged();
                 }

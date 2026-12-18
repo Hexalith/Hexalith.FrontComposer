@@ -51,6 +51,16 @@ internal sealed class FreshRowAnnouncementLedger(TimeProvider time, IUserContext
         }
     }
 
+    /// <summary>Checks for a prior claim before disturbing a silent status replay.</summary>
+    internal bool IsClaimed(NewItemIndicatorEntry entry)
+    {
+        lock (_gate)
+        {
+            return _claims.TryGetValue((entry.EntityKey, entry.MessageId), out DateTimeOffset claimedAt)
+                && time.GetUtcNow() - claimedAt < Lifetime;
+        }
+    }
+
     /// <summary>Claims this entity/message transition without depending on its view key.</summary>
     internal bool TryClaim(NewItemIndicatorEntry entry)
     {

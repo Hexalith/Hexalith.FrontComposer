@@ -6,6 +6,7 @@ using Hexalith.FrontComposer.Shell.State.PendingCommands;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 
 namespace Hexalith.FrontComposer.Shell.Components.DataGrid;
 
@@ -13,8 +14,7 @@ namespace Hexalith.FrontComposer.Shell.Components.DataGrid;
 public partial class FcNewItemIndicator : ComponentBase, IDisposable {
     private NewItemIndicatorEntry? _observedEntry;
     private bool _scopeResolved;
-    private bool _pendingAnnouncement;
-    private bool _announcementScheduled;
+    private object? _scheduledDelivery;
     private string? _activeSurface;
     private string? _activeGroup;
     private ITimer? _expiryTimer;
@@ -109,7 +109,6 @@ public partial class FcNewItemIndicator : ComponentBase, IDisposable {
                                 if (!_disposed && Entry == captured)
                                 {
                                     _scopeResolved = false;
-                                    _pendingAnnouncement = false;
                                     CancelAnnouncement();
                                     StateHasChanged();
                                 }
@@ -120,7 +119,10 @@ public partial class FcNewItemIndicator : ComponentBase, IDisposable {
             }
         }
         _scopeResolved = IsEligibleEntry(Entry);
-        _pendingAnnouncement = _scopeResolved && !_delivered && !_announcementScheduled && PanelVisibility?.IsVisible != false;
+        if (PanelVisibility?.IsVisible == false)
+        {
+            _scheduledDelivery = null;
+        }
         if (!_scopeResolved)
         {
             CancelAnnouncement();
@@ -143,44 +145,70 @@ public partial class FcNewItemIndicator : ComponentBase, IDisposable {
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!_pendingAnnouncement || Entry is null || _disposed)
+        if (!_scopeResolved || _delivered || _disposed || Entry is null
+            || PanelVisibility?.IsVisible == false || _scheduledDelivery is not null)
         {
             return;
         }
-        _pendingAnnouncement = false;
-        _announcementScheduled = true;
+
+        // A hide, replacement or removal invalidates this attempt, even if the
+        // same cue becomes visible again before the browser responds.
+        object delivery = _scheduledDelivery = new();
         NewItemIndicatorEntry captured = Entry;
-        // Let the containing render batch finish before publishing. Each continuation then
-        // lets the shared status node render its mutation before the next cue publishes.
         await Task.Yield();
-        _announcementScheduled = false;
-        if (!_disposed && Entry != captured)
-        {
-            _pendingAnnouncement = _scopeResolved && !_delivered && PanelVisibility?.IsVisible != false;
-            StateHasChanged();
-            return;
-        }
-        if (_disposed)
+        if (!IsCurrentDelivery(delivery, captured))
         {
             return;
         }
-        if (!_scopeResolved || !IsEligibleEntry(captured))
+        // Deferred panels can mount the indicator and status together without
+        // ever passing a hidden value to this component.
+        if (SharedStatusOwner && PanelVisibility is not null)
         {
-            _scopeResolved = false;
-            CancelAnnouncement();
-            StateHasChanged();
-            return;
+            string surface = "projection:" + captured.ViewKey;
+            SurfaceStatusOwnership ownership = SurfaceStatusOwnership.For(Announcements);
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                if (Ledger.IsClaimed(captured))
+                {
+                    _delivered = true;
+                    _scheduledDelivery = null;
+                    return;
+                }
+                SurfaceStatusLease? owner = ownership.Owner(surface);
+                if (owner is null)
+                {
+                    _scheduledDelivery = null;
+                    return;
+                }
+                await owner.PrepareFreshRowAsync().ConfigureAwait(true);
+                if (delivery != _scheduledDelivery)
+                {
+                    return;
+                }
+                bool painted = await WaitForPanelPaintAsync().ConfigureAwait(true);
+                if (!IsCurrentDelivery(delivery, captured))
+                {
+                    return;
+                }
+                if (painted && owner == ownership.Owner(surface) && owner.IsPolite)
+                {
+                    break;
+                }
+                // Retry a transient interop failure or owner change once.
+                if (attempt == 1)
+                {
+                    _scheduledDelivery = null;
+                    return;
+                }
+            }
         }
-        if (PanelVisibility?.IsVisible == false)
-        {
-            return;
-        }
+        _scheduledDelivery = null;
         _delivered = true;
-        if (Ledger.TryClaim(Entry))
+        if (Ledger.TryClaim(captured))
         {
-            _activeSurface = "projection:" + Entry.ViewKey;
+            _activeSurface = "projection:" + captured.ViewKey;
             _activeGroup = "fresh-row:" + Guid.NewGuid().ToString("N");
-            Announcements.Announce(_activeSurface, _activeGroup, Entry.MessageId, UpdatedRowText, immediate: true);
+            Announcements.Announce(_activeSurface, _activeGroup, captured.MessageId, UpdatedRowText, immediate: true);
         }
         else if (!IsEligibleEntry(captured))
         {
@@ -190,8 +218,45 @@ public partial class FcNewItemIndicator : ComponentBase, IDisposable {
         }
     }
 
+    private bool IsCurrentDelivery(object delivery, NewItemIndicatorEntry captured)
+    {
+        if (delivery != _scheduledDelivery)
+        {
+            return false;
+        }
+        if (_scopeResolved && IsEligibleEntry(captured))
+        {
+            return true;
+        }
+        _scopeResolved = false;
+        CancelAnnouncement();
+        StateHasChanged();
+        return false;
+    }
+
+    private async Task<bool> WaitForPanelPaintAsync()
+    {
+        try
+        {
+            IJSObjectReference module = await Services.GetRequiredService<IJSRuntime>()
+                .InvokeAsync<IJSObjectReference>("import", "./_content/Hexalith.FrontComposer.Shell/js/fc-focus.js")
+                .ConfigureAwait(true);
+            await using (module.ConfigureAwait(true))
+            {
+                await module.InvokeVoidAsync("waitForPanelPaint").ConfigureAwait(true);
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException or OperationCanceledException or InvalidOperationException)
+        {
+            // Leave the claim available for another exposed view or a later render.
+            return false;
+        }
+    }
+
     private void CancelAnnouncement()
     {
+        _scheduledDelivery = null;
         if (_activeSurface is not null && _activeGroup is not null)
         {
             Announcements.Cancel(_activeSurface, _activeGroup);
