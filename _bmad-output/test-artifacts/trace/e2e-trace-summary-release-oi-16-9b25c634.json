@@ -1,0 +1,201 @@
+{
+  "schema_version": "0.3.0",
+  "snapshot_at": "2026-12-17T09:13:57.580Z",
+  "repo": "Hexalith/Hexalith.FrontComposer",
+  "collection_mode": "contract_static",
+  "collection_status": "COLLECTED",
+  "inventory_basis": "acceptance_criteria",
+  "gate_basis": "priority_thresholds",
+  "source_sha": "9b25c63455f2665ede79cc806c28e0bc40d48937",
+  "target": {
+    "type": "release",
+    "id": "oi-16-9b25c634",
+    "label": "FrontComposer OI-16 candidate 9b25c634"
+  },
+  "decision_mode": "deterministic",
+  "evaluator": "TEA",
+  "confidence": "high",
+  "oracle": {
+    "resolution_mode": "formal_requirements",
+    "confidence": "high",
+    "sources": [
+      "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md",
+      "_bmad-output/initiative-frontcomposer/prd-frontcomposer/prd-frontcomposer.md"
+    ],
+    "external_pointer_status": "not_used",
+    "synthetic": false,
+    "granularity": "criteria"
+  },
+  "coverage": {
+    "inventory": {
+      "covered": 0,
+      "total": 15,
+      "pct": 0
+    },
+    "priority_breakdown": {
+      "P0": {
+        "covered": 0,
+        "total": 8,
+        "pct": 0
+      },
+      "P1": {
+        "covered": 0,
+        "total": 7,
+        "pct": 0
+      },
+      "P2": {
+        "covered": 0,
+        "total": 0,
+        "pct": 0
+      },
+      "P3": {
+        "covered": 0,
+        "total": 0,
+        "pct": 0
+      }
+    },
+    "by_level": {
+      "e2e": {
+        "tests": 17,
+        "criteria_covered": 13
+      },
+      "api": {
+        "tests": 0,
+        "criteria_covered": 0
+      },
+      "component": {
+        "tests": 3,
+        "criteria_covered": 2
+      },
+      "unit": {
+        "tests": 0,
+        "criteria_covered": 0
+      },
+      "live": {
+        "tests": 0,
+        "criteria_covered": 0
+      },
+      "other": {
+        "tests": 0,
+        "criteria_covered": 0
+      }
+    }
+  },
+  "tests": {
+    "files": 12,
+    "cases": 20,
+    "skipped_cases": 0,
+    "fixme_cases": 0,
+    "pending_cases": 0
+  },
+  "risk_summary": {
+    "critical_open": 8,
+    "high_open": 0,
+    "medium_open": 0,
+    "low_open": 0
+  },
+  "heuristics": {
+    "endpoint_gaps": 0,
+    "auth_negative_path_status": "present",
+    "error_path_status": "present",
+    "ui_journey_status": "not_applicable",
+    "ui_state_status": "not_applicable"
+  },
+  "live_evidence": {
+    "present": false,
+    "results_file": "",
+    "freshness": "not_present",
+    "recorded_source_sha": "",
+    "current_source_sha": "9b25c63455f2665ede79cc806c28e0bc40d48937",
+    "producer": "",
+    "counted": 0,
+    "stale": 0,
+    "unverifiable": 0,
+    "failed": 0,
+    "contradicted": 0,
+    "blocked": 0,
+    "skipped": 0,
+    "unmatched": 0,
+    "invalid": 0,
+    "requirements_live_only": 0
+  },
+  "blockers": [
+    {
+      "id": "CI-49995160627",
+      "severity": "high",
+      "reason": "Stage 1 commitlint reported subject-empty and type-empty. Product and browser lanes supplied no result."
+    }
+  ],
+  "rejected_evidence": [
+    {
+      "requirement_id": "AE-02",
+      "test_id": "specimen-accessibility.spec.ts:634",
+      "file": "tests/e2e/specs/specimen-accessibility.spec.ts",
+      "line": 634,
+      "level": "e2e",
+      "title": "Viewport reflow keeps critical controls reachable",
+      "reason": "The test resizes the viewport. AE-02 requires browser-level zoom."
+    }
+  ],
+  "recommendations": [
+    {
+      "priority": "P0",
+      "action": "Record native NVDA/Firefox speech and silence on candidate journeys.",
+      "requirements": [
+        "UX-A",
+        "UX-B",
+        "UX-C",
+        "UX-D",
+        "UX-E",
+        "AE-09"
+      ]
+    },
+    {
+      "priority": "P0",
+      "action": "Measure actual 400% browser zoom from a 1280 CSS px reference.",
+      "requirements": [
+        "UX-E",
+        "AE-02",
+        "AE-05"
+      ]
+    },
+    {
+      "priority": "P1",
+      "action": "If the UX-F delta is integrated, bind hosted Testing and companion results and the named UX/QA disposition to the integration source and Builds SHAs.",
+      "requirements": [
+        "UX-F"
+      ]
+    }
+  ],
+  "links": {
+    "trace_report_path": "_bmad-output/test-artifacts/trace/traceability-matrix-release-oi-16-9b25c634.md",
+    "trace_report_url": "",
+    "artifact_url": "",
+    "journey_evidence_url": ""
+  },
+  "gate_status": "FAIL",
+  "gate_policy": {
+    "p0_required": 100,
+    "p1_target": 90,
+    "p1_minimum": 80,
+    "overall_minimum": 80,
+    "sources": {
+      "p0_required": "skill defaults",
+      "p1_target": "skill defaults",
+      "p1_minimum": "skill defaults",
+      "overall_minimum": "skill defaults"
+    }
+  },
+  "gate_criteria": {
+    "p0_coverage_required": "100%",
+    "p0_coverage_actual": "0%",
+    "p0_status": "NOT_MET",
+    "p1_coverage_target": "90%",
+    "p1_coverage_minimum": "80%",
+    "p1_coverage_actual": "0%",
+    "p1_status": "NOT_MET",
+    "overall_coverage_minimum": "80%",
+    "overall_coverage_actual": "0%",
+    "overall_status": "NOT_MET"
+  }
+}

@@ -181,19 +181,6 @@ hitl = true
 risk = "high"
 
 [[entry]]
-id = 16
-type = "story"
-title = "[A · PRD-APP-1] Record Final Product Readiness"
-description = "As the Product Owner,\nI want one digest-bound decision over every readiness gate and prerequisite,\nSo that document approval, milestone status, and publication authorization cannot be confused.\n\n### Source acceptance criteria and context\n\nAs the Product Owner,\nI want one digest-bound decision over every readiness gate and prerequisite,\nSo that document approval, milestone status, and publication authorization cannot be confused.\n\n**Acceptance Criteria:**\n\n**Given** the exact PRD and addendum digests plus every Product-owned prerequisite across G-1 through G-8\n**When** final readiness is reviewed\n**Then** the dated record names each satisfied, rejected, and still-open gate and cites its minimum-sufficient immutable evidence or approval\n**And** a missing external receipt, owner decision, focused proof, or unresolved Critical/High reviewer finding remains visibly open.\n\n**Given** OI-4, OI-10, OI-16, OI-19, the required UX/documentation decisions, and the digest-bound reviewer gate are complete, with focused evidence for FL-1, FL-2, and F3 from [Story 17.17](../../../archive-v6/epics.md#story-1717-i-fix-navigation-status-labels-and-pending-command-text) and terminal projection disconnection (SS-50/AM-32) from [Story 17.18](../../../archive-v6/epics.md#story-1718-i-show-terminal-projection-disconnection-truthfully)\n**When** the Product Owner approves the exact document pair\n**Then** product_approval may change to approved for those digests\n**And** any later digest change requires a new decision.\n\n**Given** every readiness gate is closed\n**When** milestone status is evaluated\n**Then** v1_readiness_milestone_reached may become true\n**And** the milestone remains false while any gate is open, rejected, stale, or unsupported.\n\n**Given** PRD-APP-1 is approved\n**When** release execution is considered\n**Then** the decision grants no publication permission and cannot replace publish_authorized=true, protected publisher controls, or release-owner authorization\n**And** it cites existing gate artifacts rather than assembling a duplicate readiness evidence bundle."
-verify = "the dated record names each satisfied, rejected, and still-open gate and cites its minimum-sufficient immutable evidence or approval"
-covers = ["R6"]
-v6_key = "17-16-a-prd-app-1-record-final-product-readiness"
-after = [17, 18]
-hitl = true
-risk = "high"
-unknown = "Final readiness also needs the evidence and owner decisions for Epics 12–16. Verify each evidence gate independently of story status."
-
-[[entry]]
 id = 17
 type = "story"
 title = "[I] Fix Navigation, Status Labels, and Pending Command Text"
@@ -217,3 +204,114 @@ v6_key = "17-18-i-show-terminal-projection-disconnection-truthfully"
 after = []
 hitl = false
 risk = "high"
+
+[[entry]]
+id = 19
+type = "story"
+title = "Keep the selected palette option in view"
+description = "Keep the selected palette option in view. The operator can identify the destination before pressing Enter."
+verify = "After each key, resolve the active descendant, compare its bounds with every clipping ancestor and viewport, and check its visible identity before Enter. No helper scroll or pointer input."
+covers = ["R1", "R2"]
+after = []
+context = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-responsive-navigation.html"]
+references = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-ae-1---responsive-and-accessibility-evidence-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-am-1---announcement-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md#interaction-primitives", "https://github.com/Hexalith/Hexalith.FrontComposer/pull/137#issuecomment-7839095363"]
+refine = true
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 20
+type = "story"
+title = "Retain keyboard focus through recovery"
+description = "Retain keyboard focus through recovery. Keyboard navigation continues inside the active command or projection."
+verify = "After deadline assert the specific surviving target by role/name, full ring visibility and logical next Tab. Batch Increment retains focus in the control run. AM-17 and AM-24 each fire once."
+covers = ["R3", "R4", "R5"]
+after = []
+context = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html"]
+references = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-ae-1---responsive-and-accessibility-evidence-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-am-1---announcement-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md#command-authorization-validation-and-lifecycle", "https://github.com/Hexalith/Hexalith.FrontComposer/pull/137#issuecomment-7839095363"]
+refine = true
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 21
+type = "story"
+title = "Expose the whole Metadata cell and focus rings"
+description = "Expose the whole Metadata cell and focus rings. Keyboard users can see each focused target at narrow widths."
+verify = "Assert whole-target and ring containment before helper scrolling on both focus stops. The link opens by keyboard. Only the labelled grid or tab strip may scroll horizontally."
+covers = ["R1", "R3", "R5"]
+after = [20]
+context = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html"]
+references = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-ae-1---responsive-and-accessibility-evidence-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-am-1---announcement-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md#accessibility-floor", "https://github.com/Hexalith/Hexalith.FrontComposer/pull/137#issuecomment-7839095363"]
+refine = true
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 22
+type = "story"
+title = "Announce the fresh row on Projection reveal"
+description = "Announce the fresh row on Projection reveal. A confirmed update reaches the operator in either tab order."
+verify = "One localized AM-21 in each independent journey, stable tab focus. Row arrival, rerender, tab away/back and duplicate publication add zero."
+covers = ["R3", "R4"]
+after = []
+context = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md"]
+references = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-ae-1---responsive-and-accessibility-evidence-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-am-1---announcement-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md#fresh-row-state", "https://github.com/Hexalith/Hexalith.FrontComposer/pull/137#issuecomment-7839095363"]
+refine = true
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 23
+type = "story"
+title = "Explain and correct repeated or fragmented speech"
+description = "Explain and correct repeated or fragmented speech. UX and QA attribute the native observations and verify corrections to application-owned speech."
+verify = "Per case record expected channel, actual count/text, attribution and disposition. Distinguish built-in mode/role narration and one AM-04 per grid/epoch from repeated app writes. Keep traces outside the ticket tree."
+covers = ["R1", "R2", "R3", "R5"]
+after = [19, 20, 22]
+context = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md"]
+references = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-ae-1---responsive-and-accessibility-evidence-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-am-1---announcement-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md#interaction-primitives", "https://github.com/Hexalith/Hexalith.FrontComposer/pull/137#issuecomment-7839095363"]
+refine = true
+hitl = true
+risk = "medium"
+
+[[entry]]
+id = 24
+type = "story"
+title = "Repeat native accessibility verification"
+description = "Repeat native accessibility verification. UX and QA exercise the reviewed candidate with Windows NVDA and Firefox at actual browser zoom."
+verify = "Record full source/Builds SHAs, review/CI links, date, operator, device, display scaling, OS, NVDA/voice/add-ons and Firefox versions, viewport, DPR and zoom method. Distinguish Speaking logs from human listening and owner sign-off."
+covers = ["R1", "R2", "R3", "R4", "R5"]
+after = [19, 20, 21, 22, 23]
+context = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md"]
+references = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-ae-1---responsive-and-accessibility-evidence-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-am-1---announcement-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md#accessibility-floor", "https://github.com/Hexalith/Hexalith.FrontComposer/pull/137#issuecomment-7839095363"]
+refine = true
+hitl = true
+risk = "high"
+
+[[entry]]
+id = 25
+type = "story"
+title = "Decide OI-16 accessibility acceptance"
+description = "Decide OI-16 accessibility acceptance. Product records the candidate-specific decision with UX, Framework and QA."
+verify = "Any reuse or capability exception cites original scope and a dated owner decision. Record zero unresolved Critical/High before acceptance; document remaining findings and owners."
+covers = ["R1", "R2", "R3", "R4", "R5"]
+after = [24]
+context = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md"]
+references = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-ae-1---responsive-and-accessibility-evidence-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-am-1---announcement-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md#evidence-and-open-decisions", "https://github.com/Hexalith/Hexalith.FrontComposer/pull/137#issuecomment-7839095363"]
+refine = true
+hitl = true
+risk = "high"
+
+[[entry]]
+id = 16
+type = "story"
+title = "[A · PRD-APP-1] Record Final Product Readiness"
+description = "As the Product Owner,\nI want one digest-bound decision over every readiness gate and prerequisite,\nSo that document approval, milestone status, and publication authorization cannot be confused.\n\n### Source acceptance criteria and context\n\nAs the Product Owner,\nI want one digest-bound decision over every readiness gate and prerequisite,\nSo that document approval, milestone status, and publication authorization cannot be confused.\n\n**Acceptance Criteria:**\n\n**Given** the exact PRD and addendum digests plus every Product-owned prerequisite across G-1 through G-8\n**When** final readiness is reviewed\n**Then** the dated record names each satisfied, rejected, and still-open gate and cites its minimum-sufficient immutable evidence or approval\n**And** a missing external receipt, owner decision, focused proof, or unresolved Critical/High reviewer finding remains visibly open.\n\n**Given** OI-4, OI-10, OI-16, OI-19, the required UX/documentation decisions, and the digest-bound reviewer gate are complete, with focused evidence for FL-1, FL-2, and F3 from [Story 17.17](../../../archive-v6/epics.md#story-1717-i-fix-navigation-status-labels-and-pending-command-text) and terminal projection disconnection (SS-50/AM-32) from [Story 17.18](../../../archive-v6/epics.md#story-1718-i-show-terminal-projection-disconnection-truthfully)\n**When** the Product Owner approves the exact document pair\n**Then** product_approval may change to approved for those digests\n**And** any later digest change requires a new decision.\n\n**Given** every readiness gate is closed\n**When** milestone status is evaluated\n**Then** v1_readiness_milestone_reached may become true\n**And** the milestone remains false while any gate is open, rejected, stale, or unsupported.\n\n**Given** PRD-APP-1 is approved\n**When** release execution is considered\n**Then** the decision grants no publication permission and cannot replace publish_authorized=true, protected publisher controls, or release-owner authorization\n**And** it cites existing gate artifacts rather than assembling a duplicate readiness evidence bundle."
+verify = "the dated record names each satisfied, rejected, and still-open gate and cites its minimum-sufficient immutable evidence or approval"
+covers = ["R6"]
+v6_key = "17-16-a-prd-app-1-record-final-product-readiness"
+after = [17, 18, 25]
+hitl = true
+risk = "high"
+unknown = "Final readiness also needs the evidence and owner decisions for Epics 12–16. Verify each evidence gate independently of story status."

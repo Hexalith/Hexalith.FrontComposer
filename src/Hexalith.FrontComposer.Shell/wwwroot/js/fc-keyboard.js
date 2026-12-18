@@ -552,6 +552,16 @@ export function registerPaletteKeyFilter(element) {
     registerPaletteAccessibility(element);
 }
 
+// Scroll only the result pane. scrollIntoView would also move the dialog and its focused search field.
+function revealPaletteOption(results, active) {
+    if (!active || !results.clientHeight) return;
+    const top = results.getBoundingClientRect().top + results.clientTop;
+    const bottom = top + results.clientHeight;
+    const row = active.getBoundingClientRect();
+    if (row.top < top) results.scrollTop += Math.floor(row.top - top);
+    else if (row.bottom > bottom) results.scrollTop += Math.ceil(row.bottom - bottom);
+}
+
 function registerPaletteAccessibility(element) {
     if (!(element instanceof HTMLElement) || element.__fcPaletteAccessibility) return;
     const state = { disposed: false, frame: 0, observer: null, shadowObserver: null, shadowRoot: null };
@@ -575,6 +585,19 @@ function registerPaletteAccessibility(element) {
         const listbox = results?.querySelector('[role="listbox"]') ?? null;
         const activeId = host.getAttribute('data-fc-palette-active-descendant');
         const active = activeId && listbox ? listbox.querySelector(`#${CSS.escape(activeId)}`) : null;
+        // Reobserve replaced nodes, including a new list for the same selected index.
+        if (state.results !== results || state.listbox !== listbox || state.active !== active) {
+            state.resizeObserver.disconnect();
+            state.results = results;
+            state.listbox = listbox;
+            state.active = active;
+            if (active) {
+                state.resizeObserver.observe(results);
+                state.resizeObserver.observe(listbox);
+                state.resizeObserver.observe(active);
+            }
+        }
+        revealPaletteOption(results, active);
         const reflected = 'ariaControlsElements' in input && 'ariaActiveDescendantElement' in input;
         const owner = reflected ? input : host;
         const label = host.getAttribute('aria-label') ?? host.getAttribute('placeholder') ?? '';
@@ -602,9 +625,13 @@ function registerPaletteAccessibility(element) {
             else owner.removeAttribute('aria-activedescendant');
         }
     };
+    state.resizeObserver = new ResizeObserver(() => {
+        if (!state.disposed && element.isConnected) revealPaletteOption(state.results, state.active);
+    });
     state.observer = new MutationObserver(sync);
     state.observer.observe(element, {
         childList: true,
+        characterData: true,
         subtree: true,
         attributes: true,
         attributeFilter: ['data-fc-palette-controls', 'data-fc-palette-active-descendant', 'data-fc-palette-expanded', 'aria-label', 'placeholder'],
@@ -649,6 +676,7 @@ export function unregisterPaletteKeyFilter(element) {
     if (accessibility) {
         accessibility.disposed = true;
         accessibility.observer.disconnect();
+        accessibility.resizeObserver.disconnect();
         accessibility.shadowObserver?.disconnect();
         cancelAnimationFrame(accessibility.frame);
         element.__fcPaletteAccessibility = null;

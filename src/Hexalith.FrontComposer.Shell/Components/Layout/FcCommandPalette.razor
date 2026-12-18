@@ -10,8 +10,15 @@
    provided by FluentDialogBody (Story 3-3 FcSettingsDialog precedent — does NOT implement the
    generic IDialogContentComponent<TData> interface). *@
 
-<FluentDialogBody>
-    <TitleTemplate>@Localizer["CommandPaletteTitle"].Value</TitleTemplate>
+<FluentDialogBody Style="padding-block-start: min(4dvh, var(--spacingVerticalXXL));
+                         padding-inline: min(4dvw, var(--spacingHorizontalXXL));
+                         row-gap: var(--spacingVerticalXS);">
+    <TitleTemplate>
+        @if (PaletteState.Value.ActivationDenial is null)
+        {
+            @Localizer["CommandPaletteTitle"].Value
+        }
+    </TitleTemplate>
     <ChildContent>
         @* P2 (2026-04-21 pass-3): @onkeydown:preventDefault is a render-time boolean, not per-key.
            The always-true property swallowed Tab, breaking the focus loop. JS module
@@ -25,17 +32,21 @@
              @onkeydown:stopPropagation="true">
             @* §4.3 — the palette root (@ref/@onkeydown) stays a <div>; its flex column moves
                to a nested FluentStack. *@
-            <FluentStack Orientation="Orientation.Vertical" VerticalGap="calc(var(--fc-spacing-unit, 4px) * 2)">
+            <FluentStack Orientation="Orientation.Vertical" Class="fc-palette-stack" VerticalGap="var(--fc-spacing-unit, 4px)">
                 @if (PaletteState.Value.ActivationDenial is { } denial)
                 {
-                    <h2 id="fc-palette-denied-heading" tabindex="-1" data-testid="fc-palette-denied-heading">@(denial == PaletteActivationDenialKind.Permission
+                    <FluentText Id="fc-palette-denied-heading" As="TextTag.H2" Size="TextSize.Size200" Weight="TextWeight.Semibold"
+                                tabindex="-1" data-testid="fc-palette-denied-heading">@(denial == PaletteActivationDenialKind.Permission
                         ? Localizer["UnauthorizedCommandWarningTitle"].Value
-                        : Localizer["AuthorizationActionUnavailableTitle"].Value)</h2>
+                        : Localizer["AuthorizationActionUnavailableTitle"].Value)</FluentText>
                 }
+                @* The localized search name doubles as a wrapping hint. Keep it out of the
+                   accessibility tree here so the query announces it only once. *@
+                <FluentText Class="fc-palette-hint" Size="TextSize.Size200" aria-hidden="true">@Localizer["PaletteSearchPlaceholder"].Value</FluentText>
                 @* autofocus lets Fluent's dialog focus the search input in the task that opens it; the
                    later FocusSearchAsync call in OnAfterRenderAsync remains a fallback. *@
                 <FluentTextInput @ref="_searchRef" Value="@_localQuery" ValueChanged="OnQueryChangedAsync" Immediate="true" autofocus
-                                 TextInputType="TextInputType.Search" Placeholder="@Localizer["PaletteSearchPlaceholder"].Value"
+                                 TextInputType="TextInputType.Search"
                                  AriaLabel="@Localizer["PaletteSearchPlaceholder"].Value"
                                  data-fc-palette-expanded="@(PaletteState.Value.Results.IsEmpty ? "false" : "true")" data-fc-palette-controls="@ResultListId"
                                  data-fc-palette-active-descendant="@ActiveDescendantId" data-testid="fc-palette-search" />

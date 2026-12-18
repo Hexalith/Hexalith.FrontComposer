@@ -1,6 +1,9 @@
 /* Story 3-4 Task 6.2 (D14 / D15 / D16) — scoped CSS for the categorised listbox.
    Uses var(--fc-spacing-unit) per ADR-041; falls back to 4 px when adopters do not theme the var. */
 .fc-palette-results {
+    align-self: stretch;
+    min-block-size: 0;
+    overflow-y: auto;
     padding: calc(var(--fc-spacing-unit, 4px) * 2);
 }
 
@@ -35,7 +38,7 @@
     flex-wrap: wrap;
     min-block-size: 24px;
     overflow-wrap: anywhere;
-    gap: calc(var(--fc-spacing-unit, 4px) * 2);
+    gap: var(--spacingVerticalXS) calc(var(--fc-spacing-unit, 4px) * 2);
     padding: calc(var(--fc-spacing-unit, 4px)) calc(var(--fc-spacing-unit, 4px) * 2);
     border-radius: var(--borderRadiusMedium);
     cursor: pointer;

@@ -4,14 +4,30 @@
    stays a <div> because it hosts @ref + @onkeydown; its data-fc-dialog-label is forwarded to
    Fluent's dialog, which is the single named dialog. */
 .fc-palette-root {
-    padding: calc(var(--fc-spacing-unit, 4px) * 3);
-    min-block-size: min(400px, 50dvh);
-    max-block-size: calc(100dvh - 6rem);
-    overflow-y: auto;
     min-inline-size: 0;
     overflow-wrap: anywhere;
 }
 
+/* Reserve up to 4dvh above Fluent's title and 5rem for its title, gaps and footer.
+   Only the results shrink when the search hint wraps. */
+.fc-palette-root ::deep .fc-palette-stack {
+    min-block-size: min(400px, 50dvh);
+    max-block-size: calc(96dvh - 5rem);
+}
+
+/* The denial replaces the visible title but stays inside the palette key handler. */
+.fc-palette-root ::deep .fc-palette-stack:has(#fc-palette-denied-heading) {
+    max-block-size: calc(96dvh - 5rem + var(--lineHeightBase500));
+}
+
+/* Allow the heading's native focus outline to clear the dialog content scrollport. */
+.fc-palette-root ::deep #fc-palette-denied-heading {
+    margin-block-start: var(--spacingVerticalXS);
+    margin-inline: var(--spacingHorizontalXS);
+}
+
+.fc-palette-root ::deep fluent-field,
 .fc-palette-root ::deep fluent-text-input {
     width: 100%;
+    min-inline-size: 0;
 }
