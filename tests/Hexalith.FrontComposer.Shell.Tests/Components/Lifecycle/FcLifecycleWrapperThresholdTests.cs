@@ -210,8 +210,13 @@ public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase 
         }
     }
 
-    [Fact]
-    public void AcceptedCommandBecomesDegradedAtTenSecondsAndClosesAtTwoMinutes() {
+    [Theory]
+    [InlineData("en", "Confirmation is taking longer than expected. Review status or continue working.",
+        "Confirmation was not received. Review status later or continue working.")]
+    [InlineData("fr-CA", "La confirmation prend plus de temps que prévu. Consultez l’état ou poursuivez votre travail.",
+        "Confirmation non reçue. Consultez l’état plus tard ou poursuivez votre travail.")]
+    public void AcceptedCommandBecomesDegradedAtTenSecondsAndClosesAtTwoMinutes(string locale, string degraded, string exhausted) {
+        using CultureScope culture = new(locale);
         LifecycleStateService lifecycle = new(
             Microsoft.Extensions.Options.Options.Create(new LifecycleOptions()), FakeTime,
             NullLogger<LifecycleStateService>.Instance);
@@ -230,7 +235,7 @@ public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase 
         cut.WaitForAssertion(() => lifecycle.GetState(DefaultCorrelationId)
             .ShouldBe(CommandLifecycleState.Degraded));
         cut.Find("[data-testid='fc-surface-status']").TextContent
-            .ShouldBe("Confirmation is taking longer than expected. Review status or continue working.");
+            .ShouldBe(degraded);
 
         FakeTime.Advance(TimeSpan.FromMilliseconds(109_999));
         lifecycle.GetState(DefaultCorrelationId).ShouldBe(CommandLifecycleState.Degraded);
@@ -238,19 +243,23 @@ public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase 
         cut.WaitForAssertion(() => lifecycle.GetState(DefaultCorrelationId)
             .ShouldBe(CommandLifecycleState.DegradedExhausted));
         cut.Find("[data-testid='fc-surface-status']").TextContent
-            .ShouldBe("Confirmation was not received. Review status later or continue working.");
+            .ShouldBe(exhausted);
+        cut.Find("[data-testid='fc-lifecycle-outcome']").TextContent.ShouldContain(exhausted);
 
         lifecycle.Transition(DefaultCorrelationId, CommandLifecycleState.Confirmed, "01HVTESTULID");
         lifecycle.GetState(DefaultCorrelationId).ShouldBe(CommandLifecycleState.DegradedExhausted);
     }
 
     [Theory]
-    [InlineData(0, 25)]
-    [InlineData(1_000, 0)]
-    public async Task LifecycleWrapper_PollingDisabled_AnnouncesAtAcknowledgementThresholds(int interval, int budget) {
-        const string correlation = "01CPZ3NDEKTSV4RRFFQ69G5FAV";
-        const string message = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
-        const int deadline = 17_000;
+    [InlineData(0, 25, 17_000)]
+    [InlineData(1_000, 0, 17_000)]
+    [InlineData(1_000, 25, 17_000)]
+    [InlineData(0, 25, 120_000)]
+    [InlineData(1_000, 0, 120_000)]
+    [InlineData(1_000, 25, 120_000)]
+    public async Task LifecycleWrapper_PollingDisabled_AnnouncesAtAcknowledgementThresholds(int interval, int budget, int deadline) {
+        bool enabled = interval > 0 && budget > 0;
+        const string syncing = "Command accepted. Updating the view.";
         const string degraded = "Confirmation is taking longer than expected. Review status or continue working.";
         const string exhausted = "Confirmation was not received. Review status later or continue working.";
         Services.Configure<FcShellOptions>(options => {
@@ -278,44 +287,86 @@ public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase 
 
         ISurfaceAnnouncementCoordinator announcements = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
         List<string> spoken = [];
-        using IDisposable subscription = announcements.Subscribe("lifecycle:" + correlation, spoken.Add);
-        IRenderedComponent<FcLifecycleWrapper> wrapper = Render<FcLifecycleWrapper>(p => p.Add(c => c.CorrelationId, correlation));
+        const string surface = "form:increment";
+        using IDisposable subscription = announcements.Subscribe(surface, spoken.Add);
+        IRenderedComponent<FcLifecycleWrapper> wrapper = Render<FcLifecycleWrapper>(p => p
+            .Add(c => c.CorrelationId, DefaultCorrelationId)
+            .Add(c => c.StatusSurface, surface)
+            .Add(c => c.DisplayLabel, "Increment"));
         IRenderedComponent<FcPendingCommandSummary> summary = Render<FcPendingCommandSummary>();
 
-        lifecycle.Transition(correlation, CommandLifecycleState.Submitting, message);
-        // Keep a gap between submission and acceptance so both assertions pin the acknowledgement clock.
-        FakeTime.Advance(TimeSpan.FromMilliseconds(500));
-        lifecycle.Transition(correlation, CommandLifecycleState.Acknowledged, message);
-        pending.Register(new(correlation, message, "Counter.Increment", "Counter.Count", "counter-counts",
-            "counter-1", null, null, FakeTime.GetUtcNow())).Status.ShouldBe(PendingCommandRegistrationStatus.Registered);
+        // Reuse the same surface and copy across two distinct accepted operations.
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            string correlation = $"01CPZ3NDEKTSV4RRFFQ69G5FA{attempt}";
+            string message = $"01ARZ3NDEKTSV4RRFFQ69G5FA{attempt}";
+            wrapper.Render(p => p.Add(c => c.CorrelationId, correlation));
+            lifecycle.Transition(correlation, CommandLifecycleState.Submitting, message);
+            // Separate submission from acknowledgement within the 250 ms coalescing window.
+            FakeTime.Advance(TimeSpan.FromMilliseconds(100));
+            lifecycle.Transition(correlation, CommandLifecycleState.Acknowledged, message);
+            lifecycle.Transition(correlation, CommandLifecycleState.Syncing, message);
+            pending.Register(new(correlation, message, "Counter.Increment", "Counter.Count", "counter-counts",
+                "counter-1", null, null, FakeTime.GetUtcNow())).Status.ShouldBe(PendingCommandRegistrationStatus.Registered);
 
-        summary.WaitForAssertion(() => {
-            summary.Find("[data-testid='fc-pending-command-summary']").GetAttribute("aria-live").ShouldBe("off");
-            summary.Find(".fc-pending-command-summary__row").TextContent
-                .ShouldBe("Increment is still pending. EventStore accepted it. The outcome remains unconfirmed.");
-        });
-        (await coordinator.PollOnceAsync(Xunit.TestContext.Current.CancellationToken)).ShouldBe(0);
-        FakeTime.Advance(TimeSpan.FromMilliseconds(9_999));
-        lifecycle.GetState(correlation).ShouldBe(CommandLifecycleState.Acknowledged);
-        spoken.ShouldNotContain(degraded);
+            summary.WaitForAssertion(() => {
+                summary.Find("[data-testid='fc-pending-command-summary']").GetAttribute("aria-live").ShouldBe("off");
+                summary.FindAll(".fc-pending-command-summary__row").Select(row => row.TextContent)
+                    .ShouldContain(enabled
+                        ? "Increment is still pending. EventStore accepted it and FrontComposer is checking status."
+                        : "Increment is still pending. EventStore accepted it. The outcome remains unconfirmed.");
+            });
+            (await coordinator.PollOnceAsync(Xunit.TestContext.Current.CancellationToken)).ShouldBe(0);
+            FakeTime.Advance(TimeSpan.FromMilliseconds(249));
+            if (attempt > 0)
+            {
+                // Rebinding clears the preceding terminal copy without a new announcement.
+                spoken.ShouldBe([string.Empty]);
+                spoken.Clear();
+            }
+            spoken.ShouldBeEmpty();
+            FakeTime.Advance(TimeSpan.FromMilliseconds(1));
+            wrapper.WaitForAssertion(() => wrapper.Find("[data-testid='fc-surface-status']").TextContent.ShouldBe(syncing));
+            FakeTime.Advance(TimeSpan.FromMilliseconds(9_999 - 250));
+            lifecycle.GetState(correlation).ShouldBe(CommandLifecycleState.Syncing);
+            spoken.ShouldBe(new[] { syncing });
 
-        FakeTime.Advance(TimeSpan.FromMilliseconds(1));
-        wrapper.WaitForAssertion(() => wrapper.Find("[data-testid='fc-surface-status']").TextContent.ShouldBe(degraded));
-        spoken.Count(text => text == degraded).ShouldBe(1);
+            FakeTime.Advance(TimeSpan.FromMilliseconds(1));
+            wrapper.WaitForAssertion(() => wrapper.Find("[data-testid='fc-surface-status']").TextContent.ShouldBe(degraded));
+            spoken.ShouldBe(new[] { syncing, degraded });
 
-        (await coordinator.PollOnceAsync(Xunit.TestContext.Current.CancellationToken)).ShouldBe(0);
-        FakeTime.Advance(TimeSpan.FromMilliseconds(deadline - 10_001));
-        lifecycle.GetState(correlation).ShouldBe(CommandLifecycleState.Degraded);
-        spoken.ShouldNotContain(exhausted);
+            (await coordinator.PollOnceAsync(Xunit.TestContext.Current.CancellationToken)).ShouldBe(0);
+            FakeTime.Advance(TimeSpan.FromMilliseconds(deadline - 10_001));
+            lifecycle.GetState(correlation).ShouldBe(CommandLifecycleState.Degraded);
+            spoken.ShouldBe(new[] { syncing, degraded });
 
-        FakeTime.Advance(TimeSpan.FromMilliseconds(1));
-        wrapper.WaitForAssertion(() => wrapper.Find("[data-testid='fc-surface-status']").TextContent.ShouldBe(exhausted));
-        summary.WaitForAssertion(() => summary.Find(".fc-pending-command-summary__row").TextContent
-            .ShouldBe("Increment: confirmation was not received. Review the current data before retrying."));
-        FakeTime.Advance(TimeSpan.FromSeconds(1));
-        spoken.Count(text => text == degraded).ShouldBe(1);
-        spoken.Count(text => text == exhausted).ShouldBe(1);
-        await statusQuery.DidNotReceiveWithAnyArgs().QueryAsync(default!, Xunit.TestContext.Current.CancellationToken);
+            FakeTime.Advance(TimeSpan.FromMilliseconds(1));
+            wrapper.WaitForAssertion(() => wrapper.Find("[data-testid='fc-surface-status']").TextContent.ShouldBe(exhausted));
+            summary.WaitForAssertion(() => summary.FindAll(".fc-pending-command-summary__row").Select(row => row.TextContent)
+                .ShouldBe(Enumerable.Repeat(enabled
+                    ? "Increment: status check expired. Review the current data before retrying."
+                    : "Increment: confirmation was not received. Review the current data before retrying.", attempt + 1)));
+            wrapper.FindAll(".fc-lifecycle-wrapper:is([role], [aria-label], [tabindex])").ShouldBeEmpty();
+            wrapper.FindAll("[role='status'][aria-live='polite']").Count.ShouldBe(1);
+            var fallback = wrapper.Find("[data-fc-lifecycle-recovery][role='group'][tabindex='-1']");
+            fallback.GetAttribute("aria-label").ShouldBe("Increment command status");
+            fallback.QuerySelector("[data-testid='fc-lifecycle-outcome'][aria-live='off']").ShouldNotBeNull();
+            fallback.QuerySelector("[data-testid='fc-surface-status']").ShouldBeNull();
+
+            lifecycle.Transition(correlation, CommandLifecycleState.Confirmed, message);
+            FakeTime.Advance(TimeSpan.FromSeconds(7));
+            lifecycle.GetState(correlation).ShouldBe(CommandLifecycleState.DegradedExhausted);
+            spoken.ShouldBe(new[] { syncing, degraded, exhausted });
+            spoken.Clear();
+        }
+        if (enabled)
+        {
+            await statusQuery.ReceivedWithAnyArgs().QueryAsync(default!, Xunit.TestContext.Current.CancellationToken);
+        }
+        else
+        {
+            await statusQuery.DidNotReceiveWithAnyArgs().QueryAsync(default!, Xunit.TestContext.Current.CancellationToken);
+        }
     }
 
     [Fact]
@@ -394,6 +445,9 @@ public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase 
     [Fact]
     public void Confirmed_within_SyncPulseThresholdMs_never_applies_pulse_class_brand_signal_fusion() {
         (IRenderedComponent<FcLifecycleWrapper> cut, Action<CommandLifecycleTransition> push, FakeTimeProvider time) = RenderWrapperWithFakeTime();
+        List<string> spoken = [];
+        using IDisposable subscription = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>()
+            .Subscribe("lifecycle:" + DefaultCorrelationId, spoken.Add);
         DateTimeOffset ackAt = time.GetUtcNow();
         push(TransitionAt(CommandLifecycleState.Submitting, CommandLifecycleState.Acknowledged, ackAt));
         time.Advance(TimeSpan.FromMilliseconds(250));
@@ -404,6 +458,9 @@ public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase 
             cut.Markup.ShouldContain("Submission confirmed", Case.Insensitive);
             cut.Markup.ShouldNotContain("Still syncing", Case.Insensitive);
         });
+        time.Advance(TimeSpan.FromMilliseconds(120_001));
+        // The confirmation auto-dismisses and neither delayed instruction fires.
+        spoken.ShouldBe(["Command accepted. Waiting for confirmation.", "Command confirmed.", string.Empty]);
     }
 
     [Fact]

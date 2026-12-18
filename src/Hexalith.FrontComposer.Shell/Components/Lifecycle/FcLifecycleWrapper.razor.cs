@@ -6,6 +6,7 @@ using Hexalith.FrontComposer.Contracts.Communication;
 using Hexalith.FrontComposer.Contracts.Diagnostics;
 using Hexalith.FrontComposer.Contracts.Lifecycle;
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
+using Hexalith.FrontComposer.Shell.Options;
 using Hexalith.FrontComposer.Shell.Resources;
 using Hexalith.FrontComposer.Shell.Services.Announcements;
 using Hexalith.FrontComposer.Shell.Services.Lifecycle;
@@ -26,7 +27,6 @@ namespace Hexalith.FrontComposer.Shell.Components.Lifecycle;
 /// <see cref="LifecycleThresholdTimer"/> at the configured <see cref="FcShellOptions"/> thresholds.
 /// </summary>
 public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisposable {
-    private const int DegradedAfterAcceptanceMs = 10_000;
     private const string FocusModulePath = "./_content/Hexalith.FrontComposer.Shell/js/fc-focus.js";
 
     // Story 13.3 VR-03 — the Shell's never-throwing clipboard helper; it returns a structured outcome string.
@@ -626,7 +626,7 @@ public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisp
         CancelDegraded();
         long bindingGeneration = _bindingGeneration;
         long timerGeneration = ++_degradedGeneration;
-        TimeSpan due = acceptedAt.AddMilliseconds(DegradedAfterAcceptanceMs) - Time.GetUtcNow();
+        TimeSpan due = acceptedAt.AddMilliseconds(FcLifecycleOptions.DegradedAfterAcceptanceMs) - Time.GetUtcNow();
         string correlationId = _boundCorrelationId;
         _degradedTimer = Time.CreateTimer(_ =>
         {

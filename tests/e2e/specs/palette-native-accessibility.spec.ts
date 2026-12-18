@@ -1,5 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { expect, test } from '../fixtures/index.js';
+import { observeAnnouncements } from '../helpers/announcement-observers.js';
 
 test('palette keeps native combobox relationships across selection, empty results and reopening', async ({ page }) => {
   await page.goto('/counter');
@@ -176,46 +177,125 @@ test('palette retains host compatibility semantics when native reflection is una
   await expect(host).toHaveAttribute('aria-expanded', 'false');
 });
 
-// Story 13.6 D3 - the palette exposes one named dialog. Fluent's native dialog step focuses its own
-// entry point while opening; the search input must take focus in that same frame, so no rendered
-// frame (and no assistive-technology notification) leaves focus resting on the dialog.
-test('palette opens one named dialog and focuses its combobox in the opening frame', async ({ page }) => {
-  await page.addInitScript(() => {
-    const state = { frame: 0, recording: false, events: [] as { frame: number; target: string }[] };
-    (window as typeof window & { __paletteEntry: typeof state }).__paletteEntry = state;
-    const tick = () => { state.frame++; requestAnimationFrame(tick); };
-    requestAnimationFrame(tick);
-    document.addEventListener('focusin', event => {
-      if (!state.recording) return;
-      const deep = event.composedPath()[0];
-      state.events.push({ frame: state.frame, target: deep instanceof Element ? deep.tagName : String(deep) });
-    }, true);
-  });
+test('Escape at first search focus closes the palette and returns once', async ({ page }) => {
   await page.goto('/counter');
   await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
   const trigger = page.getByTestId('fc-palette-trigger');
   await trigger.focus();
-  await page.evaluate(() => { (window as typeof window & { __paletteEntry: { recording: boolean } }).__paletteEntry.recording = true; });
+  const log = await page.evaluateHandle(() => {
+    const events = { prevented: false, returns: 0 };
+    document.addEventListener('focusin', event => {
+      const node = event.composedPath()[0];
+      if (event.target instanceof Element && event.target.matches('[data-testid="fc-palette-trigger"]')) events.returns++;
+      if (!(node instanceof HTMLInputElement)) return;
+      // Dispatch synchronously, before a Blazor round trip can install the guards.
+      events.prevented = !node.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Escape', code: 'Escape', bubbles: true, composed: true, cancelable: true,
+      }));
+    }, true);
+    return events;
+  });
   await page.keyboard.press('Enter');
-  const palette = page.getByTestId('fc-palette-root');
-  const input = palette.getByTestId('fc-palette-search').locator('input');
-  await expect(input).toBeFocused();
-  await page.waitForTimeout(300);
-
-  await expect(page.getByRole('alertdialog', { name: 'Command palette', exact: true })).toHaveCount(1);
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(palette.locator('[role="dialog"], [role="alertdialog"]')).toHaveCount(0);
-  const events = await page.evaluate(() => (window as typeof window & { __paletteEntry: { events: { frame: number; target: string }[] } }).__paletteEntry.events);
-  const entry = events.findIndex(event => event.target === 'INPUT');
-  expect(entry, 'the search input receives focus').toBeGreaterThanOrEqual(0);
-  expect(events.slice(entry + 1), 'focus stays on the search input after entry').toEqual([]);
-  expect(events.slice(0, entry).filter(event => event.frame !== events[entry].frame), 'no frame rests focus before the search input').toEqual([]);
-  await expect(input).toHaveAttribute('role', 'combobox');
-
-  await input.press('Escape');
-  await expect(palette).toHaveCount(0);
+  await expect.poll(() => log.jsonValue()).toEqual({ prevented: true, returns: 1 });
+  await expect(page.getByTestId('fc-palette-root')).toHaveCount(0);
   await expect(trigger).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(300);
+  await expect(trigger).not.toBeFocused();
+  expect((await log.jsonValue()).returns).toBe(1);
 });
+
+// Observe actual composed focus, including the semantics exposed at entry. A later
+// render can make the final tree correct while changing the focused control's role.
+for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 }]) {
+  test(`palette enters a named combobox once per open and coalesces AM-28 at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/counter');
+    await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+    const trigger = page.getByTestId('fc-palette-trigger');
+    const palette = page.getByTestId('fc-palette-root');
+    const input = palette.getByTestId('fc-palette-search').locator('input');
+    const live = palette.getByTestId('fc-palette-live');
+    const label = 'Search projections, commands, recent… (type ? for shortcuts)';
+    await trigger.focus();
+
+    for (let open = 0; open < 2; open++) {
+      const writes = await observeAnnouncements(page.locator('body'), '[data-testid="fc-palette-live"]');
+      const observation = await page.evaluateHandle(() => {
+        const entries: {
+          tag: string; role: string | null; label: string | null; expanded: string | null;
+          controls: boolean; selected: string[]; active: boolean;
+        }[] = [];
+        const controller = new AbortController();
+        const options = { capture: true, signal: controller.signal };
+        document.addEventListener('focusin', event => {
+          const node = event.composedPath()[0] as Element;
+          const list = document.querySelector('[data-testid="fc-palette-root"] [role="listbox"]');
+          const selected = Array.from(list?.querySelectorAll('[role="option"][aria-selected="true"]') ?? []);
+          entries.push({
+            tag: node.tagName, role: node.getAttribute('role'), label: node.getAttribute('aria-label'),
+            expanded: node.getAttribute('aria-expanded'),
+            controls: node.ariaControlsElements?.length === 1 && node.ariaControlsElements[0] === list,
+            selected: selected.map(option => option.id),
+            active: selected.length === 1 && node.ariaActiveDescendantElement === selected[0],
+          });
+        }, options);
+        return () => {
+          controller.abort();
+          return entries;
+        };
+      });
+      await page.keyboard.press('Enter');
+      await expect(input).toBeFocused();
+      await expect(page.getByRole('alertdialog', { name: 'Command palette', exact: true })).toHaveCount(1);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(palette.locator('[role="dialog"], [role="alertdialog"]')).toHaveCount(0);
+      await expect(input).toHaveAccessibleName(label);
+      await expect(palette.locator('[role="status"], [aria-live]')).toHaveCount(1);
+      await expect(live).toHaveAttribute('aria-live', 'polite');
+      await expect(live).toHaveAttribute('aria-atomic', 'true');
+      await expect(live).toBeEmpty();
+      await expect(palette.getByRole('option', { selected: true })).toHaveCount(1);
+
+      await page.keyboard.type('counter');
+      const list = palette.getByRole('listbox', { name: 'Search results' });
+      await expect(list.getByRole('group', { name: 'Projections' })).toHaveCount(1);
+      await expect(list.getByRole('group', { name: 'Commands' })).toHaveCount(1);
+      const selected = list.getByRole('option', { selected: true });
+      await expect(selected).toHaveText('CounterProjection');
+      await page.keyboard.press('ArrowDown');
+      await expect(selected).toHaveText('ConfigureCounterCommand');
+      await page.keyboard.press('ArrowUp');
+      await expect(selected).toHaveText('CounterProjection');
+      // Elapsed time from the final input is only a lower bound. FcCommandPaletteTests
+      // uses a controlled clock for the exact publication delay and supersession.
+      await page.keyboard.type('zx', { delay: 50 });
+      await expect(list).toHaveCount(0);
+      await expect(live).toHaveText('No commands or pages match.');
+      await page.keyboard.type(' ');
+      await expect(input).toHaveValue('counterzx ');
+      // Allow the 150 ms search and 250 ms publication delays to elapse.
+      await page.waitForTimeout(500);
+      const entries = await observation.evaluate(finish => finish());
+      const { stable, messages } = await writes.evaluate(log => {
+        log.stop();
+        return { stable: log.stable(), messages: log.revisions };
+      });
+      expect(stable).toBe(true);
+      expect(messages.map(message => message.text)).toEqual(['No commands or pages match.']);
+      expect(messages[0].delay).toBeGreaterThanOrEqual(250);
+      await expect(input).toBeFocused();
+      expect(entries).toEqual([{
+        tag: 'INPUT', role: 'combobox', label, expanded: 'true', controls: true,
+        selected: [expect.stringMatching(/^fc-palette-result-\d+$/u)], active: true,
+      }]);
+
+      await page.keyboard.press('Escape');
+      await expect(palette).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+    }
+  });
+}
 
 test('palette keeps the active option and hint in view during keyboard search and reflow', async ({ page }) => {
   const constrained = { width: 320, height: 225 };

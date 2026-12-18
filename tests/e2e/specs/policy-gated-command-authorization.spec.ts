@@ -4,6 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from '../fixtures/index.js';
 import { submissionTest } from '../fixtures/command-submission.fixture.js';
+import { observeLiveWrites, observeSummaryFocus } from '../helpers/announcement-observers.js';
 import { expectFieldValue, fieldEditorByLabel, fillFieldByLabel } from '../helpers/fluent-fields.js';
 import { spawnOwnedProcess, stopOwnedProcess, waitForOwnedServer, type OwnedProcess } from '../helpers/owned-process.js';
 import { getSpecimenRoute } from '../helpers/specimen-manifest.js';
@@ -186,10 +187,11 @@ test.describe('Story 13.3: submit-time denial focus', () => {
   });
 });
 
-test.describe('Story 13.3: mapped rejection recovery focus', () => {
+for (const narrow of [false, true]) test.describe('Story 13.3: mapped rejection recovery focus', () => {
   submissionTest.use({ mappedRejectionEnabled: true });
 
-  submissionTest('keyboard dismissal preserves mapped errors and values, then permits a corrected retry', async ({ page, lifecycle, browserName }) => {
+  submissionTest(`keyboard dismissal preserves mapped errors and values, then permits a corrected retry${narrow ? ' at 320×225' : ''}`, async ({ page, lifecycle, browserName }) => {
+    if (narrow) await page.setViewportSize({ width: 320, height: 225 });
     await page.addInitScript(() => {
       window.localStorage.clear();
       window.sessionStorage.clear();
@@ -198,8 +200,10 @@ test.describe('Story 13.3: mapped rejection recovery focus', () => {
     await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
     const form = policyForm(page, REJECTION_FORM_LABEL);
     await fillField(form, 'Amount', '3');
-    await fillField(form, 'Note', 'QA mapped rejection preservation');
-    await form.getByRole('button', { name: REJECTION_ACTION_LABEL, exact: true }).click();
+    await fillField(form, 'Note', 'OI16');
+    const summaries = await observeSummaryFocus(page);
+    const messages = await observeLiveWrites(form);
+    await form.getByRole('button', { name: REJECTION_ACTION_LABEL, exact: true }).press('Enter');
 
     await lifecycle.expectState(REJECTION_COMMAND_ID, 'rejected');
     const summary = form.getByTestId('fc-validation-summary');
@@ -219,7 +223,20 @@ test.describe('Story 13.3: mapped rejection recovery focus', () => {
     }
     const field = form.locator('.fc-command-field').filter({ has: page.locator('fluent-text-input[name="Amount"]') });
     await expect(field.locator('.fluent-validation-message')).toHaveText(error);
-    await expectFieldValue(form, 'Note', 'QA mapped rejection preservation');
+    await expectFieldValue(form, 'Note', 'OI16');
+
+    await expectFieldValue(form, 'Amount', '3');
+    await page.keyboard.press('Tab');
+    await expect(summary.getByRole('link')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(amount).toBeFocused();
+    expect(await summaries()).toEqual([{
+      title: 'Command rejected',
+      description: 'The command was rejected. Correct the mapped error before submitting again. One error.',
+      errors: [error],
+      live: false,
+    }]);
+    expect((await messages()).join(' ')).not.toMatch(/reject|error|conflicts with the specimen limit/i);
 
     const dismiss = form.getByTestId('fc-rejected-mapped-dismiss');
     await dismiss.focus();
@@ -227,7 +244,7 @@ test.describe('Story 13.3: mapped rejection recovery focus', () => {
     await expect(form.getByTestId('fc-rejected-mapped')).toHaveCount(0);
     await expect(amount).toBeFocused();
     await expectFieldValue(form, 'Amount', '3');
-    await expectFieldValue(form, 'Note', 'QA mapped rejection preservation');
+    await expectFieldValue(form, 'Note', 'OI16');
     await expect(field.locator('.fluent-validation-message')).toHaveText(error);
     await expect(amount).toHaveAttribute('aria-invalid', 'true');
     await expect(summary.locator('[data-fc-validation-target]')).toHaveText(error);
@@ -239,7 +256,7 @@ test.describe('Story 13.3: mapped rejection recovery focus', () => {
     await lifecycle.expectState(REJECTION_COMMAND_ID, 'confirmed');
     await expect(form.getByTestId('fc-rejected-mapped')).toHaveCount(0);
     await expect(summary).toHaveCount(0);
-    await expectFieldValue(form, 'Note', 'QA mapped rejection preservation');
+    await expectFieldValue(form, 'Note', 'OI16');
   });
 });
 

@@ -10,8 +10,9 @@
     border-radius: var(--control-corner-radius, 4px);
 }
 
-.fc-lifecycle-wrapper:focus {
-    outline-color: var(--colorStrokeFocus2);
+[data-fc-lifecycle-recovery]:focus {
+    outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+    outline-offset: var(--strokeWidthThick);
     scroll-margin: 8px;
 }
 
@@ -78,7 +79,7 @@
 }
 
 /* Leave room for the submit button's outer focus ring as the prompt changes. */
-.fc-lifecycle-wrapper ::deep form ~ :is([data-testid="fc-action-prompt"], [data-testid="fc-lifecycle-outcome"]) {
+.fc-lifecycle-wrapper ::deep form ~ :is([data-testid="fc-action-prompt"], .fc-lifecycle-outcome) {
     margin-block-start: var(--spacingVerticalXS);
 }
 

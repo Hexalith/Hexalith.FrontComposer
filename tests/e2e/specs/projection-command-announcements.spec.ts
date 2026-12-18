@@ -3,9 +3,10 @@ import { fileURLToPath } from 'node:url';
 import type { Locator } from '@playwright/test';
 
 import { expect, test } from '../fixtures/index.js';
+import { observeStatus } from '../helpers/announcement-observers.js';
 import { spawnOwnedProcess, stopOwnedProcess, waitForOwnedServer } from '../helpers/owned-process.js';
 import { expectFocusVisible, expectKeyboardFocus, expectKeyboardPalette, pressWithoutHorizontalScroll } from '../helpers/responsive-accessibility.js';
-import { fieldByLabel, fillFieldByLabel } from '../helpers/fluent-fields.js';
+import { expectFieldValue, fieldByLabel, fillFieldByLabel } from '../helpers/fluent-fields.js';
 
 test.describe('Story 13.4: projection and command announcements', () => {
   test('server revision adopts text already rendered by Blazor without duplicate mutation', async ({ page }) => {
@@ -673,8 +674,10 @@ test.describe('Story 13.4: projection and command announcements', () => {
   });
 });
 
-const deadlineTest = test.extend<{ deadlineHost: string }>({
-  deadlineHost: async ({}, use) => {
+const deadlineTest = test.extend<{ interval: number; budget: number; deadlineHost: string }>({
+  interval: [1000, { option: true }],
+  budget: [25, { option: true }],
+  deadlineHost: async ({ interval, budget }, use) => {
     const cwd = new URL('../../../samples/Counter/Counter.Web/', import.meta.url);
     const assembly = fileURLToPath(new URL('bin/Release/net11.0/Counter.Web.dll', cwd));
     const host = spawnOwnedProcess('dotnet', [assembly, '--urls', 'http://127.0.0.1:0'], {
@@ -686,7 +689,9 @@ const deadlineTest = test.extend<{ deadlineHost: string }>({
         Hexalith__FrontComposer__Specimens__Enabled: 'true',
         Hexalith__Shell__TimeoutActionThresholdMs: '10000',
         Hexalith__Shell__MaxPendingCommandPollingDurationMs: '17000',
-        Hexalith__FrontComposer__StubCommandService__ConfirmDelayMs: '45000',
+        Hexalith__Shell__PendingCommandPollingIntervalMs: String(interval),
+        Hexalith__Shell__MaxPendingCommandPollingPerTick: String(budget),
+        Hexalith__FrontComposer__StubCommandService__ConfirmDelayMs: '20500',
       },
     });
     try {
@@ -699,37 +704,6 @@ const deadlineTest = test.extend<{ deadlineHost: string }>({
     }
   },
 });
-
-// Count inserted announcement revisions, including duplicate text with a new revision.
-async function observeStatus(surface: Locator) {
-  const status = surface.getByTestId('fc-surface-status');
-  await expect(status).toHaveCount(1);
-  await expect(status).toHaveAttribute('aria-live', 'polite');
-  const observation = await status.evaluateHandle(node => {
-    const revisions: { text: string; live: string | null; at: number }[] = [];
-    new MutationObserver(records => {
-      for (const record of records) for (const added of record.addedNodes) {
-        if (added instanceof Element && added.hasAttribute('data-message-revision')) {
-          revisions.push({ text: added.textContent ?? '', live: node.getAttribute('aria-live'), at: performance.now() });
-        }
-      }
-    }).observe(node, { childList: true });
-    return { node, revisions };
-  });
-  const messages = async () => {
-    await expect(status).toHaveCount(1);
-    expect(await status.evaluate((current, original) => original.node.isConnected && current === original.node, observation)).toBe(true);
-    const revisions = await observation.evaluate(log => log.revisions);
-    for (const { live } of revisions) expect(live).toBe('polite');
-    return revisions.map(revision => revision.text);
-  };
-  const waitFromMessage = (text: string, delay: number) => observation.evaluate(async (log, args) => {
-    const start = log.revisions.find(revision => revision.text === args.text);
-    if (!start) throw new Error(`Missing announcement: ${args.text}`);
-    await new Promise(resolve => setTimeout(resolve, Math.max(0, start.at + args.delay - performance.now())));
-  }, { text, delay });
-  return { status, messages, waitFromMessage };
-}
 
 // Sample in the removal turn after all observers run, before another frame or Blazor round trip.
 async function focusAtRemoval(control: Locator) {
@@ -747,47 +721,66 @@ async function focusAtRemoval(control: Locator) {
 
 for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 }]) {
   const { width, height } = viewport;
-  for (const forcedColors of ['none', 'active'] as const) for (const path of ['Start over', 'surviving submit', 'late move']) {
-    deadlineTest(`deadline recovery at ${width}x${height} with ${path}, forced colors ${forcedColors}`, async ({ page, lifecycle, deadlineHost }, info) => {
-      await page.setViewportSize(viewport);
-      await page.emulateMedia({ forcedColors });
-      await page.goto(`${deadlineHost}/counter`);
-      await expectKeyboardPalette(page, forcedColors, info);
-      await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
-      const form = page.locator('.fc-command-form[aria-label="Batch Increment command form"]');
-      const wrapper = lifecycle.locator('batch-increment');
-      const { status, messages, waitFromMessage } = await observeStatus(wrapper);
-      const degraded = 'Confirmation is taking longer than expected. Review status or continue working.';
-      const exhausted = 'Confirmation was not received. Review status later or continue working.';
-      await fillFieldByLabel(form, 'Amount', '2');
-      await fillFieldByLabel(form, 'Note', 'Deadline recovery');
-      const submit = form.getByRole('button', { name: 'Batch Increment', exact: true });
-      await submit.press('Enter');
-      await expect(status).toHaveText(degraded, { timeout: 16_000 });
-      await expect(submit).toBeFocused();
-      const startOver = wrapper.getByTestId('fc-refresh-action');
-      await expect(startOver).toHaveText('Start over');
-      const sample = await focusAtRemoval(startOver);
-      if (path === 'surviving submit') {
-        await expectFocusVisible(submit);
-      } else {
-        await expectKeyboardFocus(startOver, 'Tab');
-        if (path === 'late move') {
-          // Move back near the end of the seven-second action window.
-          await waitFromMessage(degraded, 5000);
-          await pressWithoutHorizontalScroll(submit, 'Shift+Tab');
-        }
+  for (const [interval, budget] of [[1000, 25], [0, 25], [1000, 0]]) {
+    deadlineTest.describe(`polling ${interval}/${budget}`, () => {
+      deadlineTest.use({ interval, budget });
+      for (const forcedColors of ['none', 'active'] as const) for (const path of ['Start over', 'surviving submit', 'late move']) {
+        deadlineTest(`deadline recovery at ${width}x${height} with ${path}, forced colors ${forcedColors}`, async ({ page, lifecycle, deadlineHost }, info) => {
+          await page.setViewportSize(viewport);
+          await page.emulateMedia({ forcedColors });
+          await page.goto(`${deadlineHost}/counter`);
+          await expectKeyboardPalette(page, forcedColors, info);
+          await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+          const form = page.locator('.fc-command-form[aria-label="Batch Increment command form"]');
+          const wrapper = lifecycle.locator('batch-increment');
+          const { status, messages, waitFromMessage } = await observeStatus(wrapper);
+          const syncing = 'Command accepted. Updating the view.';
+          const degraded = 'Confirmation is taking longer than expected. Review status or continue working.';
+          const exhausted = 'Confirmation was not received. Review status later or continue working.';
+          await fillFieldByLabel(form, 'Amount', '2');
+          await fillFieldByLabel(form, 'Note', 'OI16');
+          const submit = form.getByRole('button', { name: 'Batch Increment', exact: true });
+          await submit.press('Enter');
+          await expect(status).toHaveText(syncing);
+          await expect(status).toHaveText(degraded, { timeout: 16_000 });
+          await expect(submit).toBeFocused();
+          const startOver = wrapper.getByTestId('fc-refresh-action');
+          await expect(startOver).toHaveText('Start over');
+          const sample = await focusAtRemoval(startOver);
+          if (path === 'surviving submit') {
+            await expectFocusVisible(submit);
+          } else {
+            await expectKeyboardFocus(startOver, 'Tab');
+            if (path === 'late move') {
+              // Move back near the end of the seven-second action window.
+              await waitFromMessage(degraded, 5000);
+              await pressWithoutHorizontalScroll(submit, 'Shift+Tab');
+              await expectFocusVisible(submit);
+            }
+          }
+          await expect(status).toHaveText(exhausted);
+          await expect(startOver).toHaveCount(0);
+          const destination = path === 'Start over' ? fieldByLabel(form, 'Amount') : submit;
+          expect(await destination.evaluate((node, atRemoval) => node === atRemoval.active, sample)).toBe(true);
+          await expectFocusVisible(destination);
+          await expectFieldValue(form, 'Amount', '2');
+          await expectFieldValue(form, 'Note', 'OI16');
+          const next = path === 'Start over' ? fieldByLabel(form, 'Note') : page.locator('fluent-accordion-item.inline-section');
+          if (path === 'Start over') {
+            await expect(form.getByRole('textbox', { name: 'Amount, Required', exact: true })).toBeFocused();
+            await pressWithoutHorizontalScroll(form.getByRole('textbox', { name: 'Note, Required', exact: true }), 'Tab');
+          } else {
+            await pressWithoutHorizontalScroll(page.getByRole('button', { name: 'Inline + popover (1 field)', exact: true }), 'Tab');
+          }
+          await expectFocusVisible(next);
+          // AM-12 follows submission, so this covers the delayed confirmation and at least 24 seconds from submit.
+          await waitFromMessage(syncing, 24_000);
+          await expectFocusVisible(next);
+          await expect(wrapper).toHaveAttribute('data-lifecycle-state', 'degraded-exhausted');
+          await expect(status).toHaveText(exhausted);
+          expect(await messages()).toEqual([syncing, degraded, exhausted]);
+        });
       }
-      await expect(status).toHaveText(exhausted);
-      await expect(startOver).toHaveCount(0);
-      const destination = path === 'Start over' ? fieldByLabel(form, 'Amount') : submit;
-      expect(await destination.evaluate((node, atRemoval) => node === atRemoval.active, sample)).toBe(true);
-      await expectFocusVisible(destination);
-      if (path === 'Start over') {
-        await expect(form.getByRole('textbox', { name: 'Amount, Required', exact: true })).toBeFocused();
-        await pressWithoutHorizontalScroll(form.getByRole('textbox', { name: 'Note, Required', exact: true }), 'Tab');
-      }
-      expect((await messages()).filter(text => text === degraded || text === exhausted)).toEqual([degraded, exhausted]);
     });
   }
 

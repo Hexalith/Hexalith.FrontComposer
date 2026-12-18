@@ -290,10 +290,9 @@ test.describe('DW-995: registerShellKeyFilter teardown and reset on reconnect', 
       keyboard.registerShellKeyFilter(node.closest('.fc-shell-root'));
       node.setAttribute('data-fc-active-lifecycle', 'false');
       node.setAttribute('data-lifecycle-state', 'degraded-exhausted');
-      node.setAttribute('role', 'group');
-      node.setAttribute('aria-label', 'Standalone command status');
-      node.setAttribute('tabindex', '-1');
-      node.replaceChildren();
+      node.innerHTML = '<div role="status" aria-live="polite"></div>'
+        + '<div data-fc-lifecycle-recovery role="group" aria-label="Standalone command status" tabindex="-1">'
+        + '<div aria-live="off">Confirmation was not received.</div></div>';
     });
     await expect(page.getByRole('group', { name: 'Standalone command status' })).toBeFocused();
     await wrapper.evaluate(node => {
@@ -309,10 +308,11 @@ test.describe('DW-995: registerShellKeyFilter teardown and reset on reconnect', 
       const watching = typeof shell.__fcStopRecoveryFocus === 'function';
       keyboard.unregisterShellKeyFilter(shell);
       node.setAttribute('data-lifecycle-state', 'degraded-exhausted');
-      node.replaceChildren();
+      node.innerHTML = '<div data-fc-lifecycle-recovery role="group" aria-label="Standalone command status" tabindex="-1"></div>';
       return watching;
     });
     expect(armed).toBe(true);
+    await expect(wrapper.locator('[data-fc-lifecycle-recovery]')).not.toBeFocused();
     await expect(wrapper).not.toBeFocused();
     await expect(page.locator('#route-heading')).not.toBeFocused();
   });

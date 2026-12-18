@@ -290,13 +290,125 @@ hitl = true
 risk = "high"
 
 [[entry]]
+id = 26
+type = "story"
+title = "Deliver the complete deadline instruction once"
+description = "Framework restores the terminal instruction for accepted commands and supplies shared live-write checks for the palette, grid and form stories. QA correlates the failure with native speech."
+verify = "Submit Batch Increment across three polling profiles and three focus paths. Compare complete AM-17 and AM-24 records and silence through late confirmation at both zooms."
+covers = ["R5"]
+after = [24]
+context = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html"]
+references = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-am-1---announcement-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-ae-1---responsive-and-accessibility-evidence-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md#command-authorization-validation-and-lifecycle", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md#shell-sublayers", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html"]
+refine = true
+hitl = true
+risk = "high"
+
+[[entry]]
+id = 27
+type = "story"
+title = "Show the full initial palette selection at 400 percent"
+description = "Operators can identify the selected command before typing on every open. The 17.26 observers establish settled search results for 17.28 and keyboard entry for 17.30."
+verify = "Measure Keyboard Shortcuts and its outline on first open, repeat and Ctrl+K reopen before input. Check search, selection, activation and dismissal without assisted scrolling."
+covers = ["R1", "R2"]
+after = [26]
+context = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-responsive-navigation.html"]
+references = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-am-1---announcement-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-ae-1---responsive-and-accessibility-evidence-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md#interaction-primitives", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md#shell-sublayers", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-responsive-navigation.html"]
+refine = true
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 28
+type = "story"
+title = "Announce no matches and hidden details after filtering"
+description = "Operators hear the filter outcome and can recover on specimen and generated grids. UX and QA use the 17.27 checks to reconcile hidden details on the specimen shared with 17.29."
+verify = "Compare capped then filtered results on each surface with true empty, reset and reapply. Count AM-27 per filter result and AM-22 per hidden row and result."
+covers = ["R3"]
+after = [27]
+context = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md"]
+references = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-am-1---announcement-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-ae-1---responsive-and-accessibility-evidence-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md#projection-state-by-surface-matrix", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md#shell-sublayers", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md"]
+refine = true
+hitl = true
+risk = "high"
+
+[[entry]]
+id = 29
+type = "story"
+title = "Verify terminal command feedback in flight"
+description = "QA and Framework verify five outcomes on a mounted command and correct lost instructions. Reuse 17.26 observation checks and the specimen updated in 17.28."
+verify = "Induce each outcome after submission at both zooms. Verify terminal speech, keyboard recovery, complete validation and silence through mapped dismissal."
+covers = ["R5"]
+after = [26, 28]
+context = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html"]
+references = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-am-1---announcement-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-ae-1---responsive-and-accessibility-evidence-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md#command-authorization-validation-and-lifecycle", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md#shell-sublayers", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html"]
+refine = true
+hitl = true
+risk = "high"
+
+[[entry]]
+id = 30
+type = "story"
+title = "Restore keyboard access and explain repeated navigation speech"
+description = "UX and QA check header reachability and attribute repeated context with the corrected palette and grid recovery paths. Operators can follow routes and dismiss overlays without losing their place."
+verify = "Tab after Configure Counter, replay drawer routes and Escape, then compare palette, Settings and Projection focus, status and speech on first and repeated entries."
+covers = ["R1", "R2", "R3"]
+after = [28]
+context = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-responsive-navigation.html"]
+references = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-am-1---announcement-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-ae-1---responsive-and-accessibility-evidence-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md#interaction-primitives", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md#shell-sublayers", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-responsive-navigation.html"]
+refine = true
+hitl = true
+risk = "medium"
+
+[[entry]]
+id = 31
+type = "story"
+title = "Verify projection recovery and diagnostic help"
+description = "QA checks projection recovery after the specimen and focus checks in 17.29 and 17.30. The documentation owner verifies the published help destination."
+verify = "Exercise late Retry, settled loads, two connection epochs, polling controls and virtualized Metadata. Follow the link by keyboard and verify the actual HFC1002 page."
+covers = ["R3", "R4"]
+after = [29, 30]
+context = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md"]
+references = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-am-1---announcement-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-ae-1---responsive-and-accessibility-evidence-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md#projection-state-by-surface-matrix", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md#shell-sublayers", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md"]
+refine = true
+hitl = true
+risk = "medium"
+
+[[entry]]
+id = 32
+type = "story"
+title = "Review the integrated accessibility corrections"
+description = "An independent reviewer checks the combined corrections and regression evidence from 17.26 through 17.31. QA receives one reviewed candidate for 17.33."
+verify = "Match full source and Builds revisions to review and green hosted CI. Check the regression matrix, resolve blocking findings and document each residual."
+covers = ["R1", "R2", "R3", "R4", "R5"]
+after = [26, 27, 28, 29, 30, 31]
+context = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-responsive-navigation.html"]
+references = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-am-1---announcement-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-ae-1---responsive-and-accessibility-evidence-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md#accessibility-floor", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md#shell-sublayers", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-responsive-navigation.html"]
+refine = true
+hitl = true
+risk = "high"
+
+[[entry]]
+id = 33
+type = "story"
+title = "Recheck the reviewed candidate with native NVDA and Firefox"
+description = "UX and QA independently repeat the corrected journeys on the exact candidate from 17.32. Product receives a new scoped receipt for 17.25."
+verify = "Compare expected and actual focus, geometry, writes and NVDA records on Windows at 100%, actual 400% and the 900 px cases. Withhold acceptance on missing evidence or failures."
+covers = ["R1", "R2", "R3", "R4", "R5"]
+after = [32]
+context = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-responsive-navigation.html"]
+references = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-am-1---announcement-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-ae-1---responsive-and-accessibility-evidence-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md#accessibility-floor", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md#shell-sublayers", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-responsive-navigation.html"]
+refine = true
+hitl = true
+risk = "high"
+
+[[entry]]
 id = 25
 type = "story"
 title = "Decide OI-16 accessibility acceptance"
-description = "Decide OI-16 accessibility acceptance. Product records the candidate-specific decision with UX, Framework and QA."
+description = "Product decides OI-16 with UX, Framework and QA using the fresh 17.33 receipt. Final product readiness remains a separate decision."
 verify = "Any reuse or capability exception cites original scope and a dated owner decision. Record zero unresolved Critical/High before acceptance; document remaining findings and owners."
 covers = ["R1", "R2", "R3", "R4", "R5"]
-after = [24]
+after = [33]
 context = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md"]
 references = ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-ae-1---responsive-and-accessibility-evidence-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md#ux-am-1---announcement-matrix", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md#evidence-and-open-decisions", "https://github.com/Hexalith/Hexalith.FrontComposer/pull/137#issuecomment-7839095363"]
 refine = true

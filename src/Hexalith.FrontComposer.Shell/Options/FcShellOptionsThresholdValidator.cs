@@ -82,6 +82,8 @@ public sealed class FcShellOptionsThresholdValidator : IValidateOptions<FcShellO
 
         if (options.MaxPendingCommandPollingDurationMs <= lifecycle.TimeoutActionThresholdMs) {
             (failures ??= []).Add($"FcShellOptions.MaxPendingCommandPollingDurationMs ({options.MaxPendingCommandPollingDurationMs}) must be greater than TimeoutActionThresholdMs ({lifecycle.TimeoutActionThresholdMs}) so degraded UI can surface before polling expiry resolves the command to DegradedExhausted.");
+        } else if (options.MaxPendingCommandPollingDurationMs <= FcLifecycleOptions.DegradedAfterAcceptanceMs) {
+            (failures ??= []).Add($"FcShellOptions.MaxPendingCommandPollingDurationMs ({options.MaxPendingCommandPollingDurationMs}) must exceed the degraded threshold ({FcLifecycleOptions.DegradedAfterAcceptanceMs} ms) even when the action prompt starts earlier.");
         }
 
         if (options.CommandDispatchRetryAttempts > 0

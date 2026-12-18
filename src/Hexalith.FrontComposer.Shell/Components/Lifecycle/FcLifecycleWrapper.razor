@@ -10,10 +10,7 @@
      @ref="_wrapperElement"
      data-testid="@LifecycleTestId"
      data-lifecycle-state="@LifecycleStateAttribute"
-     data-fc-active-lifecycle="@(IsActiveLifecycle ? "true" : "false")"
-     role="@(IsExhausted ? "group" : null)"
-     aria-label="@(IsExhausted ? LifecycleHeading : null)"
-     tabindex="@(IsExhausted ? "-1" : null)">
+     data-fc-active-lifecycle="@(IsActiveLifecycle ? "true" : "false")">
     @* Story 13.3 BH5-02 — the heading exists only as the "View active command" focus target: it stays
        rendered but visually hidden, so a submit never shifts the form, and shows while it holds focus. *@
     @if (IsActiveLifecycle) {
@@ -99,12 +96,19 @@
 
     @if (_state.Current is CommandLifecycleState.NeedsReview or CommandLifecycleState.Warning or CommandLifecycleState.DegradedExhausted
             || (_state.Current is CommandLifecycleState.Degraded && _state.TimerPhase is not LifecycleTimerPhase.ActionPrompt)) {
-        <FluentMessageBar Intent="MessageBarIntent.Warning"
-                          Title="@LifecycleStatusTitle"
-                          AllowDismiss="false"
-                          aria-live="off"
-                          data-testid="fc-lifecycle-outcome">
-        </FluentMessageBar>
+        @* Keep the form and polite owner outside the fallback focus target when Start over disappears. *@
+        <div class="fc-lifecycle-outcome"
+             data-fc-lifecycle-recovery="@IsExhausted"
+             role="@(IsExhausted ? "group" : null)"
+             aria-label="@(IsExhausted ? LifecycleHeading : null)"
+             tabindex="@(IsExhausted ? "-1" : null)">
+            <FluentMessageBar Intent="MessageBarIntent.Warning"
+                              Title="@LifecycleStatusTitle"
+                              AllowDismiss="false"
+                              aria-live="off"
+                              data-testid="fc-lifecycle-outcome">
+            </FluentMessageBar>
+        </div>
     }
 
     @if (_state.Current is CommandLifecycleState.Rejected && !MappedRejection) {

@@ -778,7 +778,7 @@ export function watchRecoveryFocus(control, shell) {
         if (document.activeElement !== document.body) return;
         if (wrapper) {
             if (wrapper.dataset.lifecycleState === 'degraded-exhausted' && !focusFirstEditableWithin(wrapper)) {
-                focusTarget(wrapper);
+                focusTarget(wrapper.querySelector(':scope > [data-fc-lifecycle-recovery]'));
             }
         } else {
             // Keep the programmatic destination out of heading navigation until it takes focus.

@@ -1,4 +1,4 @@
-import { watchRecoveryFocus } from './fc-focus.js';
+import { containDialogFocus, watchRecoveryFocus } from './fc-focus.js';
 
 // Same modal containers as fc-focus.js captureOverlayOrigin. A non-modal popover that merely
 // carries role="dialog" does not hold the single modal slot.
@@ -71,6 +71,7 @@ function applyDialogLabels() {
 
 if (!window.__fcDialogLabelObserverInstalled) {
     window.__fcDialogLabelObserverInstalled = true;
+    document.addEventListener('beforetoggle', preparePaletteEntry, true);
     const relevant = `${dialogLabelSelector}, ${dialogHostSelector}`;
     new MutationObserver((records) => {
         const inserted = records.some((record) => Array.from(record.addedNodes).some((node) =>
@@ -78,6 +79,33 @@ if (!window.__fcDialogLabelObserverInstalled) {
         if (inserted) applyDialogLabels();
     }).observe(document.documentElement, { childList: true, subtree: true });
     applyDialogLabels();
+}
+
+// Fluent emits beforetoggle immediately before showModal(), then focuses the
+// autofocus host. Native dialog focus can stop on the frame first, and Blazor's
+// interop registration can arrive after both moves. Prepare the real combobox
+// now and defer only this dialog's initial focus until the opening call returns.
+function preparePaletteEntry(event) {
+    const host = event.target;
+    if (event.detail?.newState !== 'open' || !host.matches?.('fluent-dialog')) return;
+    const palette = host.querySelector('[data-testid="fc-palette-root"]');
+    const searchInput = () => palette?.querySelector('[data-testid="fc-palette-search"][autofocus]')
+        ?.shadowRoot?.querySelector('input');
+    const dialog = host.shadowRoot?.querySelector('dialog');
+    if (!searchInput() || !dialog || dialog.inert) return;
+
+    // Escape can arrive as soon as the editor receives focus.
+    registerPaletteKeyFilter(palette);
+    containDialogFocus('fc-palette-root');
+    const intent = window.__fcOverlayOpenIntent;
+    // Keep the frame out of the synchronous focus search. Restore it in the
+    // same turn, even if opening fails or Fluent never emits its toggle event.
+    dialog.inert = true;
+    queueMicrotask(() => {
+        dialog.inert = false;
+        if (!dialog.open || !palette.isConnected || intent?.moved) return;
+        searchInput()?.focus({ preventScroll: true });
+    });
 }
 
 function isEditableElement(element) {

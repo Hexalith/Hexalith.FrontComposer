@@ -232,18 +232,26 @@ public sealed class FcShellOptionsValidationTests {
         result.FailureMessage.ShouldContain("MaxPendingCommandPollingDurationMs", Case.Insensitive);
     }
 
-    [Fact]
-    public void PendingCommandPollingDuration_MustExceedDegradedThreshold() {
+    [Theory]
+    [InlineData(10_000, 10_000)]
+    [InlineData(5_000, 9_999)]
+    [InlineData(5_000, 10_000)]
+    [InlineData(15_000, 15_000)]
+    public void PendingCommandPollingDuration_MustExceedDegradedThreshold(int prompt, int deadline) {
         FcShellOptions options = new() {
-            TimeoutActionThresholdMs = 10_000,
-            MaxPendingCommandPollingDurationMs = 10_000,
+            TimeoutActionThresholdMs = prompt,
+            MaxPendingCommandPollingDurationMs = deadline,
         };
 
-        ValidateOptionsResult result = new FcShellOptionsThresholdValidator().Validate(null, options);
+        FcShellOptionsThresholdValidator validator = new();
+        ValidateOptionsResult result = validator.Validate(null, options);
 
         result.Failed.ShouldBeTrue();
         result.FailureMessage.ShouldContain("MaxPendingCommandPollingDurationMs", Case.Insensitive);
-        result.FailureMessage.ShouldContain("TimeoutActionThresholdMs", Case.Insensitive);
+        result.FailureMessage.ShouldContain(prompt < 10_000 ? "10000" : "TimeoutActionThresholdMs", Case.Insensitive);
+
+        options.MaxPendingCommandPollingDurationMs = Math.Max(prompt, 10_000) + 1;
+        validator.Validate(null, options).Succeeded.ShouldBeTrue();
     }
 
     [Fact]
