@@ -9658,3 +9658,7 @@ evidence: The polling driver observes live option changes and starts or stops po
 - source_plan: `_bmad-output/initiative-frontcomposer/tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-retain-keyboard-focus-through-recovery-plan.md`
   summary: Check focus when a late confirmation, rejection, warning or needs-review outcome removes a focused Start over action before the deadline.
   evidence: FcLifecycleWrapper renders the prompt only during Syncing or Degraded. Other outcomes already removed the prompt before Story 17.20, whose command recovery is specific to deadline exhaustion. Check the intended destination alongside mapped rejection and explicit focus policies.
+
+- source_plan: `_bmad-output/initiative-frontcomposer/tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-expose-the-whole-metadata-cell-and-focus-rings-plan.md`
+  summary: Unverified medium risk of desktop diagnostic column resizing during virtualization in a grid with widely varying neighboring values.
+  evidence: The generated grid uses automatic column sizing when a placeholder is present. Exercise a long neighboring value entering and leaving the rendered window while Metadata has focus. Compare column widths, measured row height and focus across a page transition to determine whether a remount occurs.

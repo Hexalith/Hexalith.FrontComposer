@@ -45,7 +45,9 @@
     <FcLifecycleWrapper @key="_lifecycleId" CorrelationId="@_lifecycleId" CommandId="ae-state" DisplayLabel="Accessibility specimen">
         <FluentText>Observable lifecycle specimen</FluentText>
     </FcLifecycleWrapper>
-    <div class="fc-specimen__controls">
+    <FluentStack Orientation="Orientation.Horizontal" Wrap="true"
+                 HorizontalGap="var(--spacingHorizontalS)" VerticalGap="var(--spacingVerticalS)"
+                 Style="padding-block: var(--spacingVerticalXS);">
         @foreach (ProjectionConnectionStatus connection in Enum.GetValues<ProjectionConnectionStatus>())
         {
             <FluentButton OnClick="@(() => SetConnection(connection))" data-testid="@($"fc-ae-connection-{connection.ToString().ToLowerInvariant()}")">@connection</FluentButton>
@@ -55,7 +57,7 @@
         <FluentButton OnClick="@(() => Scenarios.CompletePage(true))" data-testid="fc-ae-page-cap">Complete capped page</FluentButton>
         <FluentButton OnClick="ApplyEmptyFilter" data-testid="fc-ae-filter-empty">Apply no-match filter</FluentButton>
         <FluentButton OnClick="ResetEmptyFilter" data-testid="fc-ae-filter-reset">Reset filter</FluentButton>
-    </div>
+    </FluentStack>
     @if (Projection.Value.Items is { Count: 0 } && GridNavigation.Value.ViewStates.TryGetValue("Counter:Counter.Domain.CounterProjection", out var filtered) && filtered.Filters.ContainsKey(ReservedFilterKeys.SearchKey))
     {
         <FcFilterEmptyState ViewKey="Counter:Counter.Domain.CounterProjection" ActiveFilterCount="1" TotalCount="0" EntityPlural="counters" />

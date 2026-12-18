@@ -4,7 +4,7 @@ import type { Locator } from '@playwright/test';
 
 import { expect, test } from '../fixtures/index.js';
 import { spawnOwnedProcess, stopOwnedProcess, waitForOwnedServer } from '../helpers/owned-process.js';
-import { expectFocusVisible } from '../helpers/responsive-accessibility.js';
+import { expectFocusVisible, expectKeyboardFocus, expectKeyboardPalette, pressWithoutHorizontalScroll } from '../helpers/responsive-accessibility.js';
 import { fieldByLabel, fillFieldByLabel } from '../helpers/fluent-fields.js';
 
 test.describe('Story 13.4: projection and command announcements', () => {
@@ -747,10 +747,12 @@ async function focusAtRemoval(control: Locator) {
 
 for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 }]) {
   const { width, height } = viewport;
-  for (const path of ['Start over', 'surviving submit', 'late move']) {
-    deadlineTest(`deadline recovery at ${width}x${height} with ${path}`, async ({ page, lifecycle, deadlineHost }) => {
+  for (const forcedColors of ['none', 'active'] as const) for (const path of ['Start over', 'surviving submit', 'late move']) {
+    deadlineTest(`deadline recovery at ${width}x${height} with ${path}, forced colors ${forcedColors}`, async ({ page, lifecycle, deadlineHost }, info) => {
       await page.setViewportSize(viewport);
+      await page.emulateMedia({ forcedColors });
       await page.goto(`${deadlineHost}/counter`);
+      await expectKeyboardPalette(page, forcedColors, info);
       await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
       const form = page.locator('.fc-command-form[aria-label="Batch Increment command form"]');
       const wrapper = lifecycle.locator('batch-increment');
@@ -769,13 +771,11 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
       if (path === 'surviving submit') {
         await expectFocusVisible(submit);
       } else {
-        await page.keyboard.press('Tab');
-        await expect(startOver).toBeFocused();
+        await expectKeyboardFocus(startOver, 'Tab');
         if (path === 'late move') {
           // Move back near the end of the seven-second action window.
           await waitFromMessage(degraded, 5000);
-          await page.keyboard.press('Shift+Tab');
-          await expect(submit).toBeFocused();
+          await pressWithoutHorizontalScroll(submit, 'Shift+Tab');
         }
       }
       await expect(status).toHaveText(exhausted);
@@ -785,8 +785,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
       await expectFocusVisible(destination);
       if (path === 'Start over') {
         await expect(form.getByRole('textbox', { name: 'Amount, Required', exact: true })).toBeFocused();
-        await page.keyboard.press('Tab');
-        await expect(form.getByRole('textbox', { name: 'Note, Required', exact: true })).toBeFocused();
+        await pressWithoutHorizontalScroll(form.getByRole('textbox', { name: 'Note, Required', exact: true }), 'Tab');
       }
       expect((await messages()).filter(text => text === degraded || text === exhausted)).toEqual([degraded, exhausted]);
     });

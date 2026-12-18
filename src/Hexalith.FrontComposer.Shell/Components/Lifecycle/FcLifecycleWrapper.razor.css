@@ -82,6 +82,17 @@
     margin-block-start: var(--spacingVerticalXS);
 }
 
+/* Reserve space inside the warning border for the action's outer focus ring. */
+.fc-lifecycle-wrapper ::deep [data-testid="fc-action-prompt"] [data-testid="fc-refresh-action"] {
+    margin: var(--spacingVerticalXS) var(--spacingHorizontalXS);
+}
+
+/* When the prompt disappears, recovery can land on a Fluent editor host
+   without a tabindex. Give it the same reveal inset as other shell inputs. */
+.fc-lifecycle-wrapper[data-lifecycle-state="degraded-exhausted"] ::deep [data-fc-validation-field] {
+    scroll-margin-block: var(--spacingVerticalS);
+}
+
 /* Use Fluent's multiline areas when spaced feedback and actions share a narrow
    surface. Keep the native dismiss control inside the message bar's paint box. */
 @media (max-width: 480px) {

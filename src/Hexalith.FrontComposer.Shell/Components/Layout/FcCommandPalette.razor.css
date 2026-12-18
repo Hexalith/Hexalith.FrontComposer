@@ -4,6 +4,9 @@
    stays a <div> because it hosts @ref + @onkeydown; its data-fc-dialog-label is forwarded to
    Fluent's dialog, which is the single named dialog. */
 .fc-palette-root {
+    /* Clear the sticky title when the hint wraps and the input's outer ring in forced colors. */
+    padding-block-start: var(--spacingVerticalXS);
+    padding-inline: var(--spacingHorizontalXXS);
     min-inline-size: 0;
     overflow-wrap: anywhere;
 }

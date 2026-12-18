@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '../fixtures/index.js';
-import { applyTextSpacing, removeTextSpacing, expectFocusVisible, expectNoPageOverflow, expectNoTextClipping, expectTargetSizes, expectTextContrast, expectSurfaceContrast, focusGeometry, inventoryTargets, screenshotPreservingScroll, settlePaint, measureSurfaceContrast, type TargetException } from '../helpers/responsive-accessibility.js';
+import { applyTextSpacing, removeTextSpacing, expectKeyboardFocus, expectKeyboardPalette, pressWithoutHorizontalScroll, expectFocusVisible, expectNoPageOverflow, expectNoTextClipping, expectTargetSizes, expectTextContrast, expectSurfaceContrast, focusGeometry, inventoryTargets, screenshotPreservingScroll, settlePaint, measureSurfaceContrast, type TargetException } from '../helpers/responsive-accessibility.js';
 import { expectNoBlockingAxeViolations } from '../helpers/a11y.js';
 import { specimenManifest } from '../helpers/specimen-manifest.js';
 
@@ -1084,36 +1084,77 @@ test('D2 phone badge-grid cells reached by Tab stay fully visible inside the lab
   expect(stops.filter(stop => stop.problems.length).map(stop => ({ direction: stop.direction, text: stop.text, problems: stop.problems })), 'Every badge-grid Tab stop is fully visible in its scrollport').toEqual([]);
 });
 
-// D2 disposition: the unsupported-field Metadata cell needs more inline space than a 320-pixel viewport.
-// WCAG 2.4.11 (AA) requires a focused component not to be entirely hidden; the canonical helper keeps
-// its stricter whole-target rule and its result is recorded unchanged. The cell's only actionable
-// control, its diagnostic link, must pass that canonical geometry in full.
-test('D2 wider-than-viewport Metadata cell stays partly visible while its link passes the canonical geometry', async ({ page }, info) => {
-  await page.setViewportSize({ width: 320, height: 225 });
-  await page.goto('/__frontcomposer/specimens/type?generatedGrid=true&accessibilityScenarios=true&density=compact&theme=light');
-  await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
-  const grid = page.getByTestId('fc-generated-counter-grid');
-  const cell = grid.locator('td[role="gridcell"].fc-col-unsupported').first();
-  await cell.focus();
-  await settlePaint(page);
-  const cellGeometry = await focusGeometry(cell);
-  const visibility = await cell.evaluate(element => {
-    const box = element.getBoundingClientRect();
-    const region = element.closest('[role="region"]')!.getBoundingClientRect();
-    const left = Math.max(box.left, region.left, 0), right = Math.min(box.right, region.right, innerWidth);
-    const top = Math.max(box.top, region.top, 0), bottom = Math.min(box.bottom, region.bottom, innerHeight);
-    return { width: box.width, viewport: innerWidth, visibleWidth: Math.max(0, right - left), visibleHeight: Math.max(0, bottom - top), height: box.height };
-  });
-  const link = cell.locator('a').first();
-  await link.focus();
-  await settlePaint(page);
-  const linkGeometry = await focusGeometry(link);
-  await info.attach('d2-metadata-disposition', { body: JSON.stringify({ visibility, cellFailures: cellGeometry.failures, linkFailures: linkGeometry.failures, wcag: '2.4.11 Focus Not Obscured (Minimum): partly visible cell; canonical whole-target result recorded unchanged' }, null, 2), contentType: 'application/json' });
-  expect(visibility.width, 'The disposition applies only to a cell wider than the viewport').toBeGreaterThan(visibility.viewport);
-  expect(visibility.visibleWidth, 'The focused cell is not entirely hidden').toBeGreaterThan(0);
-  expect(visibility.visibleHeight, 'The focused cell keeps its full row height visible').toBeGreaterThanOrEqual(visibility.height - 1);
-  expect(linkGeometry.failures, 'The actionable diagnostic link is entirely visible and unobscured').toEqual([]);
+test('keyboard scroll guard detects native scrolling inside hidden overflow', async ({ page }) => {
+  await page.setContent('<button>Start</button><div style="overflow:hidden;width:120px"><button style="margin-left:300px">End</button></div>');
+  await page.getByText('Start').focus();
+  await expect(pressWithoutHorizontalScroll(page.getByText('End'), 'Tab')).rejects.toThrow('Unexpected horizontal scroll');
+  await expect(page.getByText('End')).toBeFocused();
+  expect(await page.locator('div').evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
 });
+
+for (const viewport of [{ width: 320, height: 225 }, { width: 1280, height: 900 }]) {
+  for (const forcedColors of ['none', 'active'] as const) {
+    test.describe(`generated keyboard traversal at ${viewport.width}x${viewport.height}, forced colors ${forcedColors}`, () => {
+      test.use({ viewport, forcedColors });
+      test.beforeEach(async ({ page }, info) => {
+        await page.goto('/__frontcomposer/specimens/type?generatedGrid=true&accessibilityScenarios=true&density=compact&theme=light');
+        await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+        await expectKeyboardPalette(page, forcedColors, info);
+        await expectNoPageOverflow(page);
+      });
+
+      const diagnostic = 'Metadata (System.Collections.Generic.Dictionary) This field requires a custom renderer.';
+      test('D2 Metadata and its diagnostic link stay fully visible in both directions', async ({ page }) => {
+        const grid = page.getByTestId('fc-generated-counter-grid');
+        const cell = grid.locator('td[role="gridcell"].fc-col-unsupported').first();
+        const link = cell.getByRole('link', { name: 'Learn how to customize this field', exact: true });
+        await expect(cell).toContainText(diagnostic);
+        await cell.locator('xpath=preceding-sibling::td[1]').focus();
+        await expectKeyboardFocus(cell, 'ArrowRight');
+        await expectKeyboardFocus(link, 'Tab');
+        await expectKeyboardFocus(cell, 'Shift+Tab');
+        await expectKeyboardFocus(link, 'Tab');
+
+        // Let Enter open the real destination, with a deterministic offline response.
+        const docs = 'https://hexalith.github.io/FrontComposer/diagnostics/HFC1002';
+        await page.context().route(docs, route => route.fulfill({ contentType: 'text/html', body: 'HFC1002' }));
+        const opened = page.waitForEvent('popup');
+        await page.keyboard.press('Enter');
+        const popup = await opened;
+        await expect(popup).toHaveURL(docs);
+        await popup.close();
+      });
+
+      test('D2 Metadata stays below the sticky header across two generated rows', async ({ page }) => {
+        await page.getByTestId('fc-ae-rows-two').press('Enter');
+        const grid = page.getByTestId('fc-generated-counter-grid').locator('[data-fc-datagrid]').first();
+        const cells = grid.locator('td[role="gridcell"].fc-col-unsupported');
+        await expect(cells).toHaveCount(2);
+        await expect(cells).toContainText([diagnostic, diagnostic]);
+        await settlePaint(page);
+        await cells.first().locator('xpath=preceding-sibling::td[1]').focus();
+        await expectKeyboardFocus(cells.first(), 'ArrowRight');
+        const initial = await grid.evaluate(node => node.scrollTop);
+        await expectKeyboardFocus(cells.last(), 'ArrowDown');
+        if (viewport.width === 320) {
+          const pinned = await grid.evaluate(node => {
+            const header = node.querySelector('tr[row-type="sticky-header"] th.fc-col-unsupported')!;
+            const top = node.getBoundingClientRect().top + node.clientTop + parseFloat(getComputedStyle(node).paddingTop);
+            return { scroll: node.scrollTop, offset: header.getBoundingClientRect().top - top };
+          });
+          expect(pinned.scroll).toBeGreaterThan(initial);
+          expect(Math.abs(pinned.offset)).toBeLessThanOrEqual(.5);
+        }
+        await expectKeyboardFocus(cells.first(), 'ArrowUp');
+      });
+
+      test('Tab from Reconnecting exposes the whole Disconnected button and ring', async ({ page }) => {
+        await page.getByTestId('fc-ae-connection-reconnecting').focus();
+        await expectKeyboardFocus(page.getByTestId('fc-ae-connection-disconnected'), 'Tab');
+      });
+    });
+  }
+}
 
 // O1: density hydration and the first measured viewport tier are load-time resolution, not operator changes.
 test('O1 full loads keep the density announcement region silent until an operator changes density', async ({ page }) => {

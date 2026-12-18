@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
 
 export type TargetException = {
   selector: string;
@@ -983,6 +983,173 @@ export async function focusGeometry(target: Locator, { requireIndicator = true }
     }
     return { target: `${element.tagName}#${element.id}`, requireIndicator, box, ring, failures, occluder, shadowBounds };
   }, requireIndicator);
+}
+
+/** WebKit currently switches the media query without replacing authored paint. */
+export async function expectKeyboardPalette(page: Page, mode: 'active' | 'none', info: TestInfo) {
+  const palette = await page.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;left:-10000px;color:red;background:lime;forced-color-adjust:auto';
+    document.body.append(probe);
+    const css = getComputedStyle(probe);
+    const replaced = css.color !== 'rgb(255, 0, 0)' && css.backgroundColor !== 'rgb(0, 255, 0)';
+    probe.remove();
+    return { active: matchMedia('(forced-colors: active)').matches, supported: CSS.supports('forced-color-adjust', 'auto'), replaced };
+  });
+  expect(palette.active).toBe(mode === 'active');
+  if (palette.active && !palette.supported) {
+    expect(info.project.name).toBe('webkit');
+    info.annotations.push({ type: 'forced-colors', description: 'WebKit media query only, no system palette replacement' });
+  }
+  expect(palette.replaced).toBe(palette.active && palette.supported);
+}
+
+/** Hidden overflow can scroll on native focus even when no scrollbar exists. */
+export async function pressWithoutHorizontalScroll(target: Locator, key: string) {
+  const page = target.page();
+  const offsets = await target.evaluateHandle(element => {
+    const ancestors = new Set<Element>();
+    const parent = (node: Element): Element | null => node.assignedSlot ?? node.parentElement
+      ?? (node.getRootNode() as ShadowRoot).host ?? null;
+    for (const stop of [document.activeElement, element]) {
+      for (let node = stop; node; node = parent(node)) {
+        if (!node.matches('[data-fc-datagrid][role="region"][aria-label],fluent-tablist,[role="tablist"]')) ancestors.add(node);
+      }
+    }
+    return [...ancestors].map(node => ({ node, left: node.scrollLeft }));
+  });
+  try {
+    await page.keyboard.press(key);
+    await expect(target).toBeFocused();
+    await settlePaint(page);
+    const changes = await offsets.evaluate(records => records.filter(({ node, left }) => node.scrollLeft !== left)
+      .map(({ node, left }) => ({ ancestor: node.tagName, from: left, to: node.scrollLeft })));
+    expect(changes, 'Unexpected horizontal scroll during keyboard navigation').toEqual([]);
+  } finally { await offsets.dispose(); }
+}
+
+/** Check an actual keyboard stop before the canonical audit probes resting paint.
+ * These Fluent buttons paint a 2px outer shadow (outline in forced colors).
+ * The diagnostic cell and link use inset outlines inside the scrollable table.
+ */
+export async function expectKeyboardFocus(target: Locator, key: string): Promise<void> {
+  const page = target.page();
+  await pressWithoutHorizontalScroll(target, key);
+  await expectNoPageOverflow(page);
+  const observed = await target.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    const css = getComputedStyle(element);
+    const button = element.matches('fluent-button');
+    const extent = button ? 2 : parseFloat(css.outlineOffset) + parseFloat(css.outlineWidth);
+    const ring = {
+      left: rect.left - extent, right: rect.right + extent,
+      top: rect.top - extent, bottom: rect.bottom + extent,
+    };
+    const bounds = {
+      left: Math.min(rect.left, ring.left), right: Math.max(rect.right, ring.right),
+      top: Math.min(rect.top, ring.top), bottom: Math.max(rect.bottom, ring.bottom),
+    };
+    const problems: string[] = [];
+    if (document.activeElement !== element) problems.push('keyboard focus moved');
+    if (!button && (css.outlineStyle !== 'solid' || css.outlineWidth !== '2px')) problems.push('missing diagnostic outline');
+    const grid = element.closest('[data-fc-datagrid][role="region"]');
+    if (!button) {
+      const header = grid?.querySelector('tr[row-type="sticky-header"] th.fc-col-unsupported')?.getBoundingClientRect();
+      if (!grid?.getAttribute('aria-label')?.trim() || !header || bounds.top < header.bottom - .5) {
+        problems.push('missing labelled grid or under sticky header');
+      }
+      const diagnostic = element.closest('td')!.querySelector('.fc-field-placeholder')!;
+      for (const part of diagnostic.children) {
+        const range = document.createRange();
+        range.selectNodeContents(part);
+        const lines = [...range.getClientRects()];
+        if (!lines.length || !part.checkVisibility({ opacityProperty: true, visibilityProperty: true })) problems.push('hidden diagnostic text');
+        for (const line of lines) {
+          for (let node: Element | null = part; node; node = node.parentElement) {
+            const box = node.getBoundingClientRect(), style = getComputedStyle(node);
+            const cell = node.matches('td');
+            if (((cell || style.overflowX !== 'visible') && (line.left < box.left - .5 || line.right > box.right + .5))
+              || ((cell || style.overflowY !== 'visible') && (line.top < box.top - .5 || line.bottom > box.bottom + .5))) {
+              problems.push(`clipped diagnostic text: ${part.textContent}`);
+            }
+            if (cell) break;
+          }
+        }
+      }
+    }
+    const clip = (left: number, top: number, right: number, bottom: number, label: string) => {
+      if (bounds.left < left - .5 || bounds.right > right + .5 || bounds.top < top - .5 || bounds.bottom > bottom + .5) {
+        problems.push(`${label} clips target or ring: ${JSON.stringify({ left, top, right, bottom })}`);
+      }
+    };
+    clip(0, 0, innerWidth, innerHeight, 'viewport');
+    for (let node = element.parentElement; node; node = node.parentElement) {
+      const style = getComputedStyle(node), box = node.getBoundingClientRect();
+      const left = box.left + node.clientLeft, top = box.top + node.clientTop;
+      const clipsX = node === grid || style.overflowX !== 'visible';
+      const clipsY = node === grid || style.overflowY !== 'visible';
+      if (clipsX || clipsY) {
+        clip(clipsX ? left : -Infinity, clipsY ? top : -Infinity, clipsX ? left + node.clientWidth : Infinity,
+          clipsY ? top + node.clientHeight : Infinity, node.tagName);
+      }
+    }
+    return { ring, bounds, problems, inset: extent < 0, radius: parseFloat(css.borderTopLeftRadius) + Math.max(0, extent) };
+  });
+  // Preserve hard edges at fractional CSS coordinates on high-density displays.
+  const image = await page.screenshot({ scale: 'device' });
+  expect(observed.problems, JSON.stringify(observed)).toEqual([]);
+  const failures = await page.evaluate(async ({ png, ring, radius, inset }) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + png;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, image.width, image.height).data;
+    const light = (x: number, y: number) => {
+      if (x < 0 || y < 0 || x >= image.width || y >= image.height) throw new Error('Focus edge outside viewport');
+      const i = (y * image.width + x) * 4;
+      const linear = (value: number) => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4;
+      return .05 + .2126 * linear(pixels[i] / 255) + .7152 * linear(pixels[i + 1] / 255) + .0722 * linear(pixels[i + 2] / 255);
+    };
+    const errors: string[] = [];
+    // Test all device pixels across the 2px stroke against its adjacent background.
+    const scale = image.width / innerWidth;
+    const thickness = Math.round(2 * scale);
+    // The corner arcs are anti-aliased and stay covered by the full geometry check.
+    for (const side of ['left', 'top', 'right', 'bottom'] as const) {
+      const vertical = side === 'left' || side === 'right';
+      const step = side === 'left' || side === 'top' ? 1 : -1;
+      const outside = Math.round(ring[side] * scale) - (step === 1 ? 1 : 0);
+      const start = Math.ceil(((vertical ? ring.top : ring.left) + radius) * scale);
+      const end = Math.floor(((vertical ? ring.bottom : ring.right) - radius) * scale);
+      // At the corners the adjacent inner pixel belongs to the perpendicular stroke.
+      const innerStart = Math.round((vertical ? ring.top : ring.left) * scale) + thickness;
+      const innerEnd = Math.round((vertical ? ring.bottom : ring.right) * scale) - thickness;
+      if (end <= start) errors.push(`No straight ${side} edge`);
+      edge: for (let position = start; position < end; position++) {
+        const sample = (offset: number) => vertical ? light(outside + offset * step, position) : light(position, outside + offset * step);
+        const backgrounds = [sample(0)];
+        if (inset && position >= innerStart && position < innerEnd) backgrounds.push(sample(thickness + 1));
+        const contrast = (value: number) => Math.min(...backgrounds.map(bg => Math.max(value, bg) / Math.min(value, bg)));
+        for (let offset = 1; offset <= thickness; offset++) {
+          if (contrast(sample(offset)) < 3) {
+            errors.push(`${side} edge at ${position}, pixel ${offset} lacks 3:1 contrast`);
+            break edge;
+          }
+        }
+      }
+    }
+    return errors;
+  }, { png: image.toString('base64'), ring: observed.ring, radius: observed.radius, inset: observed.inset });
+  expect(failures, JSON.stringify(observed)).toEqual([]);
+
+  const canonical = await focusGeometry(target);
+  expect(canonical.box).toEqual(observed.bounds);
+  expect(canonical.failures, JSON.stringify(canonical)).toEqual([]);
+  await expect(target).toBeFocused();
 }
 
 export async function expectFocusVisible(target: Locator): Promise<void> {
