@@ -363,6 +363,7 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
         };
     }
 
+    private readonly string _recoveryHeadingId = "fc-projection-" + System.Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture);
     private string? _pendingLoadingGroup;
     private string? _activeFailureGroup;
     private string? _activeFailureIdentity;
@@ -1179,11 +1180,18 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
         builder.AddAttribute(1, "Surface", AnnouncementSurface);
         builder.AddAttribute(2, "ExclusiveOwner", true);
         builder.CloseComponent();
+        builder.OpenElement(3, "h2");
+        builder.SetKey((__scope.Context!.TenantId, __scope.Context.UserId, state.ScopeGeneration, LoadedPageState.Value.ScopeGeneration));
+        builder.AddAttribute(4, "id", _recoveryHeadingId);
+        builder.AddAttribute(5, "class", "fc-projection-recovery");
+        builder.AddAttribute(6, "tabindex", "-1");
+        builder.AddContent(7, "orders");
+        builder.CloseElement();
         #if DEBUG
         if (DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)
         {
-            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(3);
-            builder.AddAttribute(4, "Node", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(
+            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(8);
+            builder.AddAttribute(9, "Node", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(
                 AnnotationKey: "OrderProjection-view",
                 Convention: new global::Hexalith.FrontComposer.Contracts.DevMode.ConventionDescriptor("OrderProjection generated projection view", "Generated projection view surface.", "Use a Level 2 template for body changes, Level 4 for full replacement.", global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Default),
                 ContractTypeName: "OrderProjection",
@@ -1198,7 +1206,7 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
                 SourceComponentIdentity: "OrderProjection.OrderProjection-view",
                 StaleReasons: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeStaleReason>.Empty,
                 IsUnsupported: false));
-            builder.AddAttribute(5, "CssClass", "fc-devmode-annotation");
+            builder.AddAttribute(10, "CssClass", "fc-devmode-annotation");
             builder.CloseComponent();
         }
         #endif
@@ -1209,34 +1217,35 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
         var hiddenColumnSet = new System.Collections.Generic.HashSet<string>(hiddenColumns, StringComparer.Ordinal);
         var anyRealFilterActive = AnyRealFilterActive(gridSnapshot);
 
-        builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionSubtitle>(6);
-        builder.AddAttribute(7, "ProjectionType", typeof(OrderProjection));
-        builder.AddAttribute(8, "Role", (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)null);
-        builder.AddAttribute(9, "WhenState", (string?)null);
-        builder.AddAttribute(10, "FallbackCount", state.Items?.Count ?? 0);
-        builder.AddAttribute(11, "DistinctStatusCount", (int?)null);
-        builder.AddAttribute(12, "EntityLabel", "Order");
-        builder.AddAttribute(13, "EntityPluralLabel", "orders");
-        builder.AddAttribute(14, "IsLoading", state.IsLoading);
+        builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionSubtitle>(11);
+        builder.AddAttribute(12, "ProjectionType", typeof(OrderProjection));
+        builder.AddAttribute(13, "Role", (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)null);
+        builder.AddAttribute(14, "WhenState", (string?)null);
+        builder.AddAttribute(15, "FallbackCount", state.Items?.Count ?? 0);
+        builder.AddAttribute(16, "DistinctStatusCount", (int?)null);
+        builder.AddAttribute(17, "EntityLabel", "Order");
+        builder.AddAttribute(18, "EntityPluralLabel", "orders");
+        builder.AddAttribute(19, "IsLoading", state.IsLoading);
         builder.CloseComponent();
 
-        builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionStaleNotice>(15);
-        builder.AddAttribute(16, "Surface", AnnouncementSurface);
-        builder.AddAttribute(17, "ScopeGeneration", LoadedPageState.Value.ScopeGeneration);
-        builder.AddAttribute(18, "QueryFailureGroup", _activeFailureGroup);
-        builder.AddAttribute(19, "SharedStatusOwner", true);
-        builder.AddAttribute(20, "QueryFailureIdentity", _activeFailureIdentity);
-        builder.AddAttribute(21, "HasCachedRows", state.Items is { Count: > 0 } || LoadedPageState.Value.PagesByKey.Keys.Any(key => string.Equals(key.ViewKey, _viewKey, StringComparison.Ordinal)));
-        builder.AddAttribute(22, "HasFailedRefresh", state.Error is not null || CurrentFailedPage() is not null || LoadedPageState.Value.StalePages.Any(key => string.Equals(key.ViewKey, _viewKey, StringComparison.Ordinal)));
-        builder.AddAttribute(23, "FreshnessIdentity", "pages:" + _currentViewportSkip.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + string.Join("|", LoadedPageState.Value.SuccessfulReadSequenceByPage.Where(entry => string.Equals(entry.Key.ViewKey, _viewKey, StringComparison.Ordinal)).OrderBy(static entry => entry.Key.Skip).Select(static entry => entry.Key.Skip.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + entry.Value.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+        builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionStaleNotice>(20);
+        builder.AddAttribute(21, "Surface", AnnouncementSurface);
+        builder.AddAttribute(22, "ScopeGeneration", LoadedPageState.Value.ScopeGeneration);
+        builder.AddAttribute(23, "QueryFailureGroup", _activeFailureGroup);
+        builder.AddAttribute(24, "SharedStatusOwner", true);
+        builder.AddAttribute(25, "QueryFailureIdentity", _activeFailureIdentity);
+        builder.AddAttribute(26, "HasCachedRows", state.Items is { Count: > 0 } || LoadedPageState.Value.PagesByKey.Keys.Any(key => string.Equals(key.ViewKey, _viewKey, StringComparison.Ordinal)));
+        builder.AddAttribute(27, "HasFailedRefresh", state.Error is not null || CurrentFailedPage() is not null || LoadedPageState.Value.StalePages.Any(key => string.Equals(key.ViewKey, _viewKey, StringComparison.Ordinal)));
+        builder.AddAttribute(28, "FreshnessIdentity", "pages:" + _currentViewportSkip.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + string.Join("|", LoadedPageState.Value.SuccessfulReadSequenceByPage.Where(entry => string.Equals(entry.Key.ViewKey, _viewKey, StringComparison.Ordinal)).OrderBy(static entry => entry.Key.Skip).Select(static entry => entry.Key.Skip.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + entry.Value.ToString(System.Globalization.CultureInfo.InvariantCulture))));
         builder.CloseComponent();
 
         var failedPage = CurrentFailedPage();
         if (state.Error is not null || (failedPage is not null && !LoadedPageState.Value.PagesByKey.Keys.Any(key => string.Equals(key.ViewKey, _viewKey, StringComparison.Ordinal))))
         {
-            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionFailure>(24);
-            builder.AddAttribute(25, "Message", SafePageFailureCopy(state.Error ?? failedPage?.ErrorMessage));
-            builder.AddAttribute(26, "OnRetry", global::Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, RetryProjectionAsync));
+            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionFailure>(29);
+            builder.AddAttribute(30, "Message", SafePageFailureCopy(state.Error ?? failedPage?.ErrorMessage));
+            builder.AddAttribute(31, "RecoveryHeadingId", _recoveryHeadingId);
+            builder.AddAttribute(32, "OnRetry", global::Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, RetryProjectionAsync));
             builder.CloseComponent();
             if (state.Items is not { Count: > 0 } && !LoadedPageState.Value.PagesByKey.Keys.Any(key => string.Equals(key.ViewKey, _viewKey, StringComparison.Ordinal)))
             {
@@ -1244,37 +1253,37 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
             }
         }
 
-        builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DataGrid.FcSlowQueryNotice>(27);
-        builder.AddAttribute(28, "ViewKey", _viewKey);
-        builder.AddAttribute(29, "VisiblePageSkip", _currentViewportSkip);
-        builder.AddAttribute(30, "SharedStatusOwner", true);
+        builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DataGrid.FcSlowQueryNotice>(33);
+        builder.AddAttribute(34, "ViewKey", _viewKey);
+        builder.AddAttribute(35, "VisiblePageSkip", _currentViewportSkip);
+        builder.AddAttribute(36, "SharedStatusOwner", true);
         builder.CloseComponent();
         if (state.IsLoading)
         {
-            builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionLoadingSkeleton>(31);
-            builder.AddAttribute(32, "ColumnCount", 1);
-            builder.AddAttribute(33, "RowCount", 5);
-            builder.AddAttribute(34, "Layout", Hexalith.FrontComposer.Shell.Components.Rendering.SkeletonLayout.DataGrid);
-            builder.AddAttribute(35, "EntityLabel", "orders");
-            builder.AddAttribute(36, "SharedStatusOwner", true);
+            builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionLoadingSkeleton>(37);
+            builder.AddAttribute(38, "ColumnCount", 1);
+            builder.AddAttribute(39, "RowCount", 5);
+            builder.AddAttribute(40, "Layout", Hexalith.FrontComposer.Shell.Components.Rendering.SkeletonLayout.DataGrid);
+            builder.AddAttribute(41, "EntityLabel", "orders");
+            builder.AddAttribute(42, "SharedStatusOwner", true);
             builder.CloseComponent();
             return;
         }
 
         if (state.Items is null || state.Items.Count == 0)
         {
-            builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionEmptyPlaceholder>(37);
-            builder.AddAttribute(38, "ProjectionType", typeof(OrderProjection));
-            builder.AddAttribute(39, "Role", (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)null);
-            builder.AddAttribute(40, "EntityPluralOverride", "orders");
-            builder.AddAttribute(41, "CtaCommandName", (string?)null);
-            builder.AddAttribute(42, "SuppressStandaloneStatus", true);
+            builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionEmptyPlaceholder>(43);
+            builder.AddAttribute(44, "ProjectionType", typeof(OrderProjection));
+            builder.AddAttribute(45, "Role", (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)null);
+            builder.AddAttribute(46, "EntityPluralOverride", "orders");
+            builder.AddAttribute(47, "CtaCommandName", (string?)null);
+            builder.AddAttribute(48, "SuppressStandaloneStatus", true);
             builder.CloseComponent();
             #if DEBUG
             if (DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)
             {
-                builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(43);
-                builder.AddAttribute(44, "Node", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(
+                builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(49);
+                builder.AddAttribute(50, "Node", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(
                     AnnotationKey: "OrderProjection-empty-state" + _devModeAnnotationInstanceKey,
                     Convention: new global::Hexalith.FrontComposer.Contracts.DevMode.ConventionDescriptor("OrderProjection empty projection", "Generated empty projection body.", "Use the empty-state call-to-action annotation to configure the command.", global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Default),
                     ContractTypeName: "OrderProjection",
@@ -1289,7 +1298,7 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
                     SourceComponentIdentity: "OrderProjection.OrderProjection-empty-state",
                     StaleReasons: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeStaleReason>.Empty,
                     IsUnsupported: false));
-                builder.AddAttribute(45, "CssClass", "fc-devmode-annotation");
+                builder.AddAttribute(51, "CssClass", "fc-devmode-annotation");
                 builder.CloseComponent();
             }
             #endif
@@ -1522,27 +1531,28 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
         {
             builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionFailure>(108);
             builder.AddAttribute(109, "Message", SafePageFailureCopy(inlineFailedPage.ErrorMessage));
-            builder.AddAttribute(110, "OnRetry", global::Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, RetryProjectionAsync));
+            builder.AddAttribute(110, "RecoveryHeadingId", _recoveryHeadingId);
+            builder.AddAttribute(111, "OnRetry", global::Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, RetryProjectionAsync));
             builder.CloseComponent();
         }
 
-        builder.OpenRegion(111);
+        builder.OpenRegion(112);
         RenderNewItemIndicators(builder, state.Items, gridSnapshot, __scope.Context!.TenantId, __scope.Context.UserId, __viewOverrideDescriptor is null && __templateDescriptor is null);
         builder.CloseRegion();
 
-        builder.OpenElement(112, "span");
-        builder.AddAttribute(113, "class", "fc-row-count");
-        builder.AddContent(114, $"{state.Items.Count} " + "orders");
+        builder.OpenElement(113, "span");
+        builder.AddAttribute(114, "class", "fc-row-count");
+        builder.AddContent(115, $"{state.Items.Count} " + "orders");
         builder.CloseElement();
 
-        builder.OpenElement(115, "div");
-        builder.AddAttribute(116, "class", GridHostClass());
-        builder.AddAttribute(117, "data-fc-datagrid", _viewKey);
-        builder.AddAttribute(118, "data-fc-datagrid-instance", _gridInstanceId);
-        builder.AddAttribute(119, "role", "region");
-        builder.AddAttribute(120, "aria-label", "orders");
-        builder.AddAttribute(121, "tabindex", "0");
-        builder.AddAttribute(122, "onscroll", global::Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, OnScrollAsync));
+        builder.OpenElement(116, "div");
+        builder.AddAttribute(117, "class", GridHostClass());
+        builder.AddAttribute(118, "data-fc-datagrid", _viewKey);
+        builder.AddAttribute(119, "data-fc-datagrid-instance", _gridInstanceId);
+        builder.AddAttribute(120, "role", "region");
+        builder.AddAttribute(121, "aria-label", "orders");
+        builder.AddAttribute(122, "tabindex", "0");
+        builder.AddAttribute(123, "onscroll", global::Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, OnScrollAsync));
 
         if (__viewOverrideDescriptor is not null)
         {
@@ -1562,9 +1572,9 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
                 rowRenderer: RenderTemplateRow,
                 fieldRenderer: RenderTemplateField);
 
-            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionViewOverrideHost<OrderProjection>>(123);
-            builder.AddAttribute(124, "Descriptor", __viewOverrideDescriptor);
-            builder.AddAttribute(125, "Context", __viewOverrideContext);
+            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionViewOverrideHost<OrderProjection>>(124);
+            builder.AddAttribute(125, "Descriptor", __viewOverrideDescriptor);
+            builder.AddAttribute(126, "Context", __viewOverrideContext);
             builder.CloseComponent();
         }
         else
@@ -1584,9 +1594,9 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
                 rowRenderer: RenderTemplateRow,
                 fieldRenderer: RenderTemplateField);
 
-            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionTemplateHost<OrderProjection>>(126);
-            builder.AddAttribute(127, "Descriptor", __templateDescriptor);
-            builder.AddAttribute(128, "Context", __templateContext);
+            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionTemplateHost<OrderProjection>>(127);
+            builder.AddAttribute(128, "Descriptor", __templateDescriptor);
+            builder.AddAttribute(129, "Context", __templateContext);
             builder.CloseComponent();
         }
         else

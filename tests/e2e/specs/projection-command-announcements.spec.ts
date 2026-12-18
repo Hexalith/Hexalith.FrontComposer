@@ -1,5 +1,11 @@
+import { fileURLToPath } from 'node:url';
+
+import type { Locator } from '@playwright/test';
+
 import { expect, test } from '../fixtures/index.js';
-import { fillFieldByLabel } from '../helpers/fluent-fields.js';
+import { spawnOwnedProcess, stopOwnedProcess, waitForOwnedServer } from '../helpers/owned-process.js';
+import { expectFocusVisible } from '../helpers/responsive-accessibility.js';
+import { fieldByLabel, fillFieldByLabel } from '../helpers/fluent-fields.js';
 
 test.describe('Story 13.4: projection and command announcements', () => {
   test('server revision adopts text already rendered by Blazor without duplicate mutation', async ({ page }) => {
@@ -666,3 +672,155 @@ test.describe('Story 13.4: projection and command announcements', () => {
     await expect(heading).toBeFocused();
   });
 });
+
+const deadlineTest = test.extend<{ deadlineHost: string }>({
+  deadlineHost: async ({}, use) => {
+    const cwd = new URL('../../../samples/Counter/Counter.Web/', import.meta.url);
+    const assembly = fileURLToPath(new URL('bin/Release/net11.0/Counter.Web.dll', cwd));
+    const host = spawnOwnedProcess('dotnet', [assembly, '--urls', 'http://127.0.0.1:0'], {
+      cwd,
+      env: {
+        ...process.env,
+        ASPNETCORE_ENVIRONMENT: 'Test',
+        DOTNET_ENVIRONMENT: 'Test',
+        Hexalith__FrontComposer__Specimens__Enabled: 'true',
+        Hexalith__Shell__TimeoutActionThresholdMs: '10000',
+        Hexalith__Shell__MaxPendingCommandPollingDurationMs: '17000',
+        Hexalith__FrontComposer__StubCommandService__ConfirmDelayMs: '45000',
+      },
+    });
+    try {
+      await expect.poll(() => [...host.listeningOrigins][0], { timeout: 20_000 }).toBeTruthy();
+      const [origin] = host.listeningOrigins;
+      await waitForOwnedServer(host, origin, Date.now() + 10_000);
+      await use(origin);
+    } finally {
+      await stopOwnedProcess(host);
+    }
+  },
+});
+
+// Count inserted announcement revisions, including duplicate text with a new revision.
+async function observeStatus(surface: Locator) {
+  const status = surface.getByTestId('fc-surface-status');
+  await expect(status).toHaveCount(1);
+  await expect(status).toHaveAttribute('aria-live', 'polite');
+  const messages = await status.evaluateHandle(node => {
+    const log: string[] = [];
+    new MutationObserver(records => {
+      for (const record of records) for (const added of record.addedNodes) {
+        if (added instanceof Element && added.hasAttribute('data-message-revision')) log.push(added.textContent ?? '');
+      }
+    }).observe(node, { childList: true });
+    return log;
+  });
+  return { status, messages };
+}
+
+// Sample in the removal turn after all observers run, before another frame or Blazor round trip.
+async function focusAtRemoval(control: Locator) {
+  return control.evaluateHandle(node => {
+    const sample = { active: null as Element | null };
+    const observer = new MutationObserver(() => {
+      if (node.isConnected) return;
+      observer.disconnect();
+      queueMicrotask(() => { sample.active = document.activeElement; });
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return sample;
+  });
+}
+
+for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 }]) {
+  const { width, height } = viewport;
+  for (const path of ['Start over', 'surviving submit', 'late move']) {
+    deadlineTest(`deadline recovery at ${width}x${height} with ${path}`, async ({ page, lifecycle, deadlineHost }) => {
+      await page.setViewportSize(viewport);
+      await page.goto(`${deadlineHost}/counter`);
+      await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+      const form = page.locator('.fc-command-form[aria-label="Batch Increment command form"]');
+      const wrapper = lifecycle.locator('batch-increment');
+      const { status, messages } = await observeStatus(wrapper);
+      const degraded = 'Confirmation is taking longer than expected. Review status or continue working.';
+      const exhausted = 'Confirmation was not received. Review status later or continue working.';
+      await fillFieldByLabel(form, 'Amount', '2');
+      await fillFieldByLabel(form, 'Note', 'Deadline recovery');
+      const submit = form.getByRole('button', { name: 'Batch Increment', exact: true });
+      await submit.press('Enter');
+      await expect(status).toHaveText(degraded, { timeout: 16_000 });
+      await expect(submit).toBeFocused();
+      const startOver = wrapper.getByTestId('fc-refresh-action');
+      await expect(startOver).toHaveText('Start over');
+      const sample = await focusAtRemoval(startOver);
+      if (path !== 'surviving submit') {
+        await page.keyboard.press('Tab');
+        await expect(startOver).toBeFocused();
+        if (path === 'late move') {
+          // Move back near the end of the seven-second action window.
+          await page.waitForTimeout(5000);
+          await page.keyboard.press('Shift+Tab');
+          await expect(submit).toBeFocused();
+        }
+      }
+      await expect(status).toHaveText(exhausted);
+      await expect(startOver).toHaveCount(0);
+      const destination = path === 'Start over' ? fieldByLabel(form, 'Amount') : submit;
+      expect(await destination.evaluate((node, atRemoval) => node === atRemoval.active, sample)).toBe(true);
+      await expectFocusVisible(destination);
+      if (path === 'Start over') {
+        await expect(form.getByRole('textbox', { name: 'Amount, Required', exact: true })).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(form.getByRole('textbox', { name: 'Note, Required', exact: true })).toBeFocused();
+      }
+      await expect(wrapper.getByTestId('fc-surface-status')).toHaveCount(1);
+      expect((await messages.jsonValue()).filter(text => text === degraded || text === exhausted)).toEqual([degraded, exhausted]);
+    });
+  }
+
+  test(`projection recovery at ${width}x${height} keeps focus and announces once`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await page.goto('/__frontcomposer/specimens/type?accessibilityScenarios=true&generatedGrid=true&columnPrioritizer=true');
+    await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+    const grid = page.getByTestId('fc-generated-counter-grid');
+    const controls = page.getByTestId('fc-ae-scenarios');
+    // Exercise the query failure with no cached rows or independent stale-data warning.
+    await controls.getByTestId('fc-ae-rows-empty').click();
+    await expect(grid.getByTestId('fc-surface-status')).toHaveText('No counters available.');
+    const { status, messages } = await observeStatus(grid);
+    await controls.getByTestId('fc-ae-rows-error').click();
+    const failed = 'Data could not be loaded.';
+    await expect(status).toHaveText(failed);
+    const repeat = controls.getByTestId('fc-ae-rows-repeat');
+    await repeat.focus();
+    await page.keyboard.press('Tab');
+    const retry = grid.getByTestId('fc-projection-failure').locator('fluent-button').filter({ hasText: 'Retry' });
+    await expect(retry).toBeFocused();
+    const sample = await focusAtRemoval(retry);
+    await expect(controls).toHaveAttribute('data-operator-requests', '0');
+    await page.keyboard.press('Enter');
+    await expect(grid.getByTestId('fc-projection-failure')).toHaveCount(0);
+    expect(await sample.evaluate(({ active }) => active?.tagName)).toBe('H2');
+    const heading = grid.getByRole('heading', { name: 'counters', exact: true });
+    expect(await heading.evaluate((node, atRemoval) => node === atRemoval.active, sample)).toBe(true);
+    await expectFocusVisible(heading);
+    const loading = 'Loading counters.';
+    await expect(status).toHaveText(loading);
+    await expect(grid.locator('[aria-busy="true"]').first()).toBeVisible();
+    await repeat.dispatchEvent('click');
+    await expect(controls).toHaveAttribute('data-pending-repeats', '1');
+    await expectFocusVisible(heading);
+    expect(await heading.evaluate((node, atRemoval) => node === atRemoval.active, sample)).toBe(true);
+    await page.keyboard.press('Tab');
+    const columns = grid.getByTestId('fc-column-prioritizer-gear');
+    await expect(columns).toBeFocused();
+    await repeat.dispatchEvent('click');
+    await expect(controls).toHaveAttribute('data-pending-repeats', '2');
+    // Wait beyond the announcement coalescing window to catch idle replay.
+    await page.waitForTimeout(500);
+    await expect(columns).toBeFocused();
+    await expect(controls).toHaveAttribute('data-operator-requests', '1');
+    await expect(status).toHaveText(loading);
+    await expect(grid.getByTestId('fc-surface-status')).toHaveCount(1);
+    expect(await messages.jsonValue()).toEqual([failed, loading]);
+  });
+}

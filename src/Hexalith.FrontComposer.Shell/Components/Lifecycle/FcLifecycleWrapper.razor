@@ -10,7 +10,10 @@
      @ref="_wrapperElement"
      data-testid="@LifecycleTestId"
      data-lifecycle-state="@LifecycleStateAttribute"
-    data-fc-active-lifecycle="@(IsActiveLifecycle ? "true" : "false")">
+     data-fc-active-lifecycle="@(IsActiveLifecycle ? "true" : "false")"
+     role="@(IsExhausted ? "group" : null)"
+     aria-label="@(IsExhausted ? LifecycleHeading : null)"
+     tabindex="@(IsExhausted ? "-1" : null)">
     @* Story 13.3 BH5-02 — the heading exists only as the "View active command" focus target: it stays
        rendered but visually hidden, so a submit never shifts the form, and shows while it holds focus. *@
     @if (IsActiveLifecycle) {
@@ -211,6 +214,8 @@
         CommandLifecycleState.Rejected => "rejected",
         _ => "idle",
     };
+
+    private bool IsExhausted => _state.Current == CommandLifecycleState.DegradedExhausted;
 
     private bool IsActiveLifecycle => _state.Current is
         CommandLifecycleState.Submitting or

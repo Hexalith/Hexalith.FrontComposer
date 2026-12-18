@@ -10,6 +10,11 @@
     border-radius: var(--control-corner-radius, 4px);
 }
 
+.fc-lifecycle-wrapper:focus {
+    outline-color: var(--colorStrokeFocus2);
+    scroll-margin: 8px;
+}
+
 /* D10 — outline-color-only pulse keeps descendant focus rings (UX-DR49) untouched. */
 .fc-lifecycle-pulse {
     animation: fc-lifecycle-pulse 1.2s ease-in-out infinite;
@@ -70,6 +75,11 @@
 
 .fc-rejection-mapped {
     margin-block-start: var(--spacingVerticalM);
+}
+
+/* Leave room for the submit button's outer focus ring as the prompt changes. */
+.fc-lifecycle-wrapper ::deep form ~ :is([data-testid="fc-action-prompt"], [data-testid="fc-lifecycle-outcome"]) {
+    margin-block-start: var(--spacingVerticalXS);
 }
 
 /* Use Fluent's multiline areas when spaced feedback and actions share a narrow

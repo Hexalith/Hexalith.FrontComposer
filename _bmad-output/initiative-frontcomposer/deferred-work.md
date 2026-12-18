@@ -9654,3 +9654,7 @@ evidence: The polling driver observes live option changes and starts or stops po
 - source_plan: `_bmad-output/initiative-frontcomposer/tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-i-show-terminal-projection-disconnection-truthfully-plan.md`
   summary: Restore the reviewed Happy-path control pointer in nightly mutation qualification.
   evidence: The qualification caller supplies empty parameter objects and does not export the repository variables read by the aggregate action. The pointer gate rejects an empty run ID after the workers succeed. The [last scheduled aggregate job](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/49354059586/job/152050936241) stopped at the earlier mutation worker gate. The generated caller is owned by Hexalith.CiCd.
+
+- source_plan: `_bmad-output/initiative-frontcomposer/tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-retain-keyboard-focus-through-recovery-plan.md`
+  summary: Check focus when a late confirmation, rejection, warning or needs-review outcome removes a focused Start over action before the deadline.
+  evidence: FcLifecycleWrapper renders the prompt only during Syncing or Degraded. Other outcomes already removed the prompt before Story 17.20, whose command recovery is specific to deadline exhaustion. Check the intended destination alongside mapped rejection and explicit focus policies.

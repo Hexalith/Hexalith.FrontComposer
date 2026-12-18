@@ -741,6 +741,53 @@ export function focusActiveLifecycle() {
     return true;
 }
 
+// Capture the actual nodes while the control owns focus. Scope changes replace the keyed
+// projection heading, even when a new render reuses the same id.
+export function watchRecoveryFocus(control, shell) {
+    if (!(control instanceof HTMLElement) || document.activeElement !== control) return;
+    const wrapper = control.matches('[data-testid="fc-refresh-action"]')
+        ? control.closest('[data-fc-active-lifecycle="true"]') : null;
+    const headingId = control.dataset.fcRetryHeading;
+    const heading = headingId ? document.getElementById(headingId) : null;
+    if (!wrapper && (!heading?.matches('h2.fc-projection-recovery') || !shell.contains(heading))) return;
+
+    const stop = () => {
+        observer.disconnect();
+        if (shell.__fcStopRecoveryFocus === stop) shell.__fcStopRecoveryFocus = null;
+        control.removeEventListener('focusout', onBlur);
+    };
+    const onBlur = (event) => {
+        if (event.relatedTarget) stop();
+        // Chromium can blur during removal while the control is still connected.
+        else queueMicrotask(() => { if (control.isConnected) stop(); });
+    };
+    const observer = new MutationObserver(() => {
+        const owner = wrapper ?? heading;
+        if (!owner.isConnected || !shell.contains(owner)) {
+            stop();
+            return;
+        }
+        if (control.isConnected) return;
+        stop();
+        if (document.activeElement !== document.body) return;
+        if (wrapper) {
+            if (wrapper.dataset.lifecycleState === 'degraded-exhausted' && !focusFirstEditableWithin(wrapper)) {
+                focusTarget(wrapper);
+            }
+        } else {
+            // Keep the programmatic destination out of heading navigation until it takes focus.
+            heading.setAttribute('data-fc-revealed', '');
+            const hide = () => heading.removeAttribute('data-fc-revealed');
+            if (focusTarget(heading)) heading.addEventListener('blur', hide, { once: true });
+            else hide();
+        }
+    });
+    control.addEventListener('focusout', onBlur);
+    // Observe ancestor removal too, so teardown releases the watcher even without a blur.
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+    return stop;
+}
+
 export function hasActiveLifecycle() {
     return activeLifecycleHeading() !== null;
 }

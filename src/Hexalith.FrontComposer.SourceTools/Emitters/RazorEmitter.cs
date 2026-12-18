@@ -1241,6 +1241,7 @@ public static class RazorEmitter {
     private static void EmitLifecycleHooks(StringBuilder sb, RazorModel model) {
         bool isGrid = RoleBodyHelpers.IsGridRenderingStrategy(model.Strategy);
 
+        _ = sb.AppendLine("    private readonly string _recoveryHeadingId = \"fc-projection-\" + System.Guid.NewGuid().ToString(\"N\", System.Globalization.CultureInfo.InvariantCulture);");
         _ = sb.AppendLine("    private string? _pendingLoadingGroup;");
         _ = sb.AppendLine("    private string? _activeFailureGroup;");
         _ = sb.AppendLine("    private string? _activeFailureIdentity;");
@@ -2549,6 +2550,14 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"Surface\", AnnouncementSurface);");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ExclusiveOwner\", true);");
         _ = sb.AppendLine("        builder.CloseComponent();");
+        // Keep the focus target through every render branch, but retire its DOM node on scope changes.
+        _ = sb.AppendLine("        builder.OpenElement(seq++, \"h2\");");
+        _ = sb.AppendLine("        builder.SetKey((__scope.Context!.TenantId, __scope.Context.UserId, state.ScopeGeneration" + (isGrid ? ", LoadedPageState.Value.ScopeGeneration" : string.Empty) + "));");
+        _ = sb.AppendLine("        builder.AddAttribute(seq++, \"id\", _recoveryHeadingId);");
+        _ = sb.AppendLine("        builder.AddAttribute(seq++, \"class\", \"fc-projection-recovery\");");
+        _ = sb.AppendLine("        builder.AddAttribute(seq++, \"tabindex\", \"-1\");");
+        _ = sb.AppendLine("        builder.AddContent(seq++, \"" + RoleBodyHelpers.EscapeString(ResolveEntityPluralLabel(model)) + "\");");
+        _ = sb.AppendLine("        builder.CloseElement();");
         EmitDevModeAnnotation(
             sb,
             "builder",
@@ -2737,6 +2746,7 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        {");
         _ = sb.AppendLine("            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionFailure>(seq++);");
         _ = sb.AppendLine("            builder.AddAttribute(seq++, \"Message\", SafePageFailureCopy(inlineFailedPage.ErrorMessage));");
+        _ = sb.AppendLine("            builder.AddAttribute(seq++, \"RecoveryHeadingId\", _recoveryHeadingId);");
         _ = sb.AppendLine("            builder.AddAttribute(seq++, \"OnRetry\", global::Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, RetryProjectionAsync));");
         _ = sb.AppendLine("            builder.CloseComponent();");
         _ = sb.AppendLine("        }");
@@ -2952,6 +2962,7 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        {");
         _ = sb.AppendLine("            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionFailure>(seq++);");
             _ = sb.AppendLine("            builder.AddAttribute(seq++, \"Message\", " + (isGrid ? "SafePageFailureCopy(state.Error ?? failedPage?.ErrorMessage)" : "SafePageFailureCopy(state.Error)") + ");");
+        _ = sb.AppendLine("            builder.AddAttribute(seq++, \"RecoveryHeadingId\", _recoveryHeadingId);");
         _ = sb.AppendLine("            builder.AddAttribute(seq++, \"OnRetry\", global::Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, RetryProjectionAsync));");
         _ = sb.AppendLine("            builder.CloseComponent();");
         if (isGrid) {

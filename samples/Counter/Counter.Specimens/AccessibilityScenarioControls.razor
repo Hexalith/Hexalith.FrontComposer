@@ -20,10 +20,12 @@
 @inject IState<LoadedPageState> Pages
 @inject IServiceProvider Services
 @inject IDispatcher Dispatcher
+@inject IActionSubscriber Actions
 @inject IState<CounterProjectionState> Projection
 @inject IFrontComposerTenantContextAccessor TenantContext
 
-<section aria-label="Automated accessibility scenarios" data-testid="fc-ae-scenarios">
+<section aria-label="Automated accessibility scenarios" data-testid="fc-ae-scenarios"
+         data-operator-requests="@_operatorRequests" data-pending-repeats="@_pendingRepeats">
     <h2>Fixed accessibility scenarios</h2>
     <div class="fc-specimen__controls">
         @foreach (string outcome in AccessibilitySpecimenState.Outcomes)
@@ -67,14 +69,35 @@
         <FluentButton OnClick="CompleteMissingAfterDelay" data-testid="fc-ae-rows-delayed">Complete delayed missing result</FluentButton>
         <FluentButton OnClick="@(() => ChangeScope(true))" data-testid="fc-ae-scope-tenant">Change fixed tenant</FluentButton>
         <FluentButton OnClick="@(() => ChangeScope(false))" data-testid="fc-ae-scope-user">Change fixed user</FluentButton>
-        <FluentButton OnClick="Repeat" data-testid="fc-ae-rows-repeat">Repeat completed result</FluentButton>
+        <FluentButton OnClick="RepeatAsync" data-testid="fc-ae-rows-repeat">Repeat result</FluentButton>
     </div>
 </section>
 
 @code {
+    /// <summary>Renders the parent and its generated grid again without issuing a load.</summary>
+    [Parameter]
+    public EventCallback RenderGrid { get; set; }
+
+    private int _operatorRequests;
+    private int _pendingRepeats;
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        Actions.SubscribeToAction<CounterProjectionLoadRequestedAction>(this, action =>
+        {
+            if (action.OperatorInitiated)
+            {
+                _operatorRequests++;
+                _ = InvokeAsync(StateHasChanged);
+            }
+        });
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
+        Actions.UnsubscribeFromAllActions(this);
         _lifetime.Cancel();
         _lifetime.Dispose();
         Scenarios.CancelPage();
@@ -155,9 +178,14 @@
 
     private void Select(string outcome) => Scenarios.Select(outcome);
 
-    private void Repeat()
+    private async Task RepeatAsync()
     {
-        if (_lastResult is not null) Dispatcher.Dispatch(_lastResult);
+        if (Projection.Value.IsLoading)
+        {
+            await RenderGrid.InvokeAsync();
+            _pendingRepeats++;
+        }
+        else if (_lastResult is not null) Dispatcher.Dispatch(_lastResult);
     }
 
     private void Complete(string result)

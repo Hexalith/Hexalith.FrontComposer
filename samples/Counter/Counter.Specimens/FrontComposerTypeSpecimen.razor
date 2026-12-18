@@ -103,7 +103,7 @@
 
     @if (AccessibilityScenarios && SpecimenServices.GetService<AccessibilitySpecimenState>() is not null)
     {
-        <AccessibilityScenarioControls />
+        <AccessibilityScenarioControls RenderGrid="StateHasChanged" />
     }
 
     <section aria-labelledby="fc-counter-grid-title" data-testid="fc-generated-counter-grid">

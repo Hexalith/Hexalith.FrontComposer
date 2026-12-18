@@ -408,6 +408,7 @@ public partial class DetailRecordProjectionView : ComponentBase, IDisposable
         };
     }
 
+    private readonly string _recoveryHeadingId = "fc-projection-" + System.Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture);
     private string? _pendingLoadingGroup;
     private string? _activeFailureGroup;
     private string? _activeFailureIdentity;
@@ -662,11 +663,18 @@ public partial class DetailRecordProjectionView : ComponentBase, IDisposable
         builder.AddAttribute(1, "Surface", AnnouncementSurface);
         builder.AddAttribute(2, "ExclusiveOwner", true);
         builder.CloseComponent();
+        builder.OpenElement(3, "h2");
+        builder.SetKey((__scope.Context!.TenantId, __scope.Context.UserId, state.ScopeGeneration));
+        builder.AddAttribute(4, "id", _recoveryHeadingId);
+        builder.AddAttribute(5, "class", "fc-projection-recovery");
+        builder.AddAttribute(6, "tabindex", "-1");
+        builder.AddContent(7, "detail records");
+        builder.CloseElement();
         #if DEBUG
         if (DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)
         {
-            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(3);
-            builder.AddAttribute(4, "Node", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(
+            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(8);
+            builder.AddAttribute(9, "Node", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(
                 AnnotationKey: "DetailRecordProjection-view",
                 Convention: new global::Hexalith.FrontComposer.Contracts.DevMode.ConventionDescriptor("DetailRecordProjection generated projection view", "Generated projection view surface.", "Use a Level 2 template for body changes, Level 4 for full replacement.", global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Default),
                 ContractTypeName: "DetailRecordProjection",
@@ -681,37 +689,38 @@ public partial class DetailRecordProjectionView : ComponentBase, IDisposable
                 SourceComponentIdentity: "DetailRecordProjection.DetailRecordProjection-view",
                 StaleReasons: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeStaleReason>.Empty,
                 IsUnsupported: false));
-            builder.AddAttribute(5, "CssClass", "fc-devmode-annotation");
+            builder.AddAttribute(10, "CssClass", "fc-devmode-annotation");
             builder.CloseComponent();
         }
         #endif
 
-        builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionSubtitle>(6);
-        builder.AddAttribute(7, "ProjectionType", typeof(DetailRecordProjection));
-        builder.AddAttribute(8, "Role", (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.DetailRecord);
-        builder.AddAttribute(9, "WhenState", (string?)null);
-        builder.AddAttribute(10, "FallbackCount", state.Items?.Count ?? 0);
-        builder.AddAttribute(11, "DistinctStatusCount", (int?)null);
-        builder.AddAttribute(12, "EntityLabel", "Detail Record");
-        builder.AddAttribute(13, "EntityPluralLabel", "detail records");
-        builder.AddAttribute(14, "IsLoading", state.IsLoading);
+        builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionSubtitle>(11);
+        builder.AddAttribute(12, "ProjectionType", typeof(DetailRecordProjection));
+        builder.AddAttribute(13, "Role", (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.DetailRecord);
+        builder.AddAttribute(14, "WhenState", (string?)null);
+        builder.AddAttribute(15, "FallbackCount", state.Items?.Count ?? 0);
+        builder.AddAttribute(16, "DistinctStatusCount", (int?)null);
+        builder.AddAttribute(17, "EntityLabel", "Detail Record");
+        builder.AddAttribute(18, "EntityPluralLabel", "detail records");
+        builder.AddAttribute(19, "IsLoading", state.IsLoading);
         builder.CloseComponent();
 
-        builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionStaleNotice>(15);
-        builder.AddAttribute(16, "Surface", AnnouncementSurface);
-        builder.AddAttribute(17, "QueryFailureGroup", _activeFailureGroup);
-        builder.AddAttribute(18, "SharedStatusOwner", true);
-        builder.AddAttribute(19, "QueryFailureIdentity", _activeFailureIdentity);
-        builder.AddAttribute(20, "HasCachedRows", state.Items is { Count: > 0 });
-        builder.AddAttribute(21, "HasFailedRefresh", state.Error is not null);
-        builder.AddAttribute(22, "FreshnessIdentity", state.IsLoading || state.Error is not null ? null : state.LastResultCorrelationId);
+        builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionStaleNotice>(20);
+        builder.AddAttribute(21, "Surface", AnnouncementSurface);
+        builder.AddAttribute(22, "QueryFailureGroup", _activeFailureGroup);
+        builder.AddAttribute(23, "SharedStatusOwner", true);
+        builder.AddAttribute(24, "QueryFailureIdentity", _activeFailureIdentity);
+        builder.AddAttribute(25, "HasCachedRows", state.Items is { Count: > 0 });
+        builder.AddAttribute(26, "HasFailedRefresh", state.Error is not null);
+        builder.AddAttribute(27, "FreshnessIdentity", state.IsLoading || state.Error is not null ? null : state.LastResultCorrelationId);
         builder.CloseComponent();
 
         if (state.Error is not null)
         {
-            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionFailure>(23);
-            builder.AddAttribute(24, "Message", SafePageFailureCopy(state.Error));
-            builder.AddAttribute(25, "OnRetry", global::Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, RetryProjectionAsync));
+            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionFailure>(28);
+            builder.AddAttribute(29, "Message", SafePageFailureCopy(state.Error));
+            builder.AddAttribute(30, "RecoveryHeadingId", _recoveryHeadingId);
+            builder.AddAttribute(31, "OnRetry", global::Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, RetryProjectionAsync));
             builder.CloseComponent();
             if (state.Items is not { Count: > 0 })
             {
@@ -721,30 +730,30 @@ public partial class DetailRecordProjectionView : ComponentBase, IDisposable
 
         if (state.IsLoading)
         {
-            builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionLoadingSkeleton>(26);
-            builder.AddAttribute(27, "ColumnCount", 8);
-            builder.AddAttribute(28, "RowCount", 5);
-            builder.AddAttribute(29, "Layout", Hexalith.FrontComposer.Shell.Components.Rendering.SkeletonLayout.Card);
-            builder.AddAttribute(30, "EntityLabel", "detail records");
-            builder.AddAttribute(31, "SharedStatusOwner", true);
+            builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionLoadingSkeleton>(32);
+            builder.AddAttribute(33, "ColumnCount", 8);
+            builder.AddAttribute(34, "RowCount", 5);
+            builder.AddAttribute(35, "Layout", Hexalith.FrontComposer.Shell.Components.Rendering.SkeletonLayout.Card);
+            builder.AddAttribute(36, "EntityLabel", "detail records");
+            builder.AddAttribute(37, "SharedStatusOwner", true);
             builder.CloseComponent();
             return;
         }
 
         if (state.Items is null || state.Items.Count == 0)
         {
-            builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionEmptyPlaceholder>(32);
-            builder.AddAttribute(33, "ProjectionType", typeof(DetailRecordProjection));
-            builder.AddAttribute(34, "Role", (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.DetailRecord);
-            builder.AddAttribute(35, "EntityPluralOverride", "detail records");
-            builder.AddAttribute(36, "CtaCommandName", (string?)null);
-            builder.AddAttribute(37, "SuppressStandaloneStatus", true);
+            builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionEmptyPlaceholder>(38);
+            builder.AddAttribute(39, "ProjectionType", typeof(DetailRecordProjection));
+            builder.AddAttribute(40, "Role", (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.DetailRecord);
+            builder.AddAttribute(41, "EntityPluralOverride", "detail records");
+            builder.AddAttribute(42, "CtaCommandName", (string?)null);
+            builder.AddAttribute(43, "SuppressStandaloneStatus", true);
             builder.CloseComponent();
             #if DEBUG
             if (DevModeServices.GetService(typeof(global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)) is global::Hexalith.FrontComposer.Shell.Services.DevMode.IDevModeOverlayController)
             {
-                builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(38);
-                builder.AddAttribute(39, "Node", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(
+                builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DevMode.FcDevModeAnnotation>(44);
+                builder.AddAttribute(45, "Node", new global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeNode(
                     AnnotationKey: "DetailRecordProjection-empty-state" + _devModeAnnotationInstanceKey,
                     Convention: new global::Hexalith.FrontComposer.Contracts.DevMode.ConventionDescriptor("DetailRecordProjection empty projection", "Generated empty projection body.", "Use the empty-state call-to-action annotation to configure the command.", global::Hexalith.FrontComposer.Contracts.DevMode.CustomizationLevel.Default),
                     ContractTypeName: "DetailRecordProjection",
@@ -759,7 +768,7 @@ public partial class DetailRecordProjectionView : ComponentBase, IDisposable
                     SourceComponentIdentity: "DetailRecordProjection.DetailRecordProjection-empty-state",
                     StaleReasons: global::System.Collections.Immutable.ImmutableArray<global::Hexalith.FrontComposer.Contracts.DevMode.ComponentTreeStaleReason>.Empty,
                     IsUnsupported: false));
-                builder.AddAttribute(40, "CssClass", "fc-devmode-annotation");
+                builder.AddAttribute(46, "CssClass", "fc-devmode-annotation");
                 builder.CloseComponent();
             }
             #endif

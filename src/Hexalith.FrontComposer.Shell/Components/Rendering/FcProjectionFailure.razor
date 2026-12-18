@@ -8,13 +8,17 @@
 <FluentCard data-testid="fc-projection-failure">
     <FluentStack Orientation="Orientation.Vertical">
         <FluentText>@(Message ?? Localizer["Am30QueryFailed"].Value)</FluentText>
-        <FluentButton Appearance="ButtonAppearance.Outline" OnClick="OnRetry">@Localizer["ProjectionRetry"].Value</FluentButton>
+        <FluentButton Appearance="ButtonAppearance.Outline" data-fc-retry-heading="@RecoveryHeadingId" OnClick="OnRetry">@Localizer["ProjectionRetry"].Value</FluentButton>
     </FluentStack>
 </FluentCard>
 
 @code {
     [Parameter]
     public string? Message { get; set; }
+
+    /// <summary>Identifies this mounted projection’s persistent focus target.</summary>
+    [Parameter]
+    public string? RecoveryHeadingId { get; set; }
 
     [Parameter]
     public EventCallback OnRetry { get; set; }

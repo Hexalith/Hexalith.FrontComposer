@@ -143,6 +143,25 @@ table.fc-projection-grid > thead > tr > th[cell-type="columnheader"] {
     }
 }
 
+/* Keep the recovery heading mounted without duplicating the projection in heading navigation. */
+.fc-projection-recovery:not([data-fc-revealed]) {
+    display: none;
+}
+.fc-projection-recovery:focus {
+    inline-size: fit-content;
+    overflow-wrap: anywhere;
+    font: inherit;
+    margin: var(--spacingVerticalS) var(--spacingHorizontalS);
+    outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+    outline-offset: var(--strokeWidthThick);
+    scroll-margin: 8px;
+}
+
+/* Keep long labels out of the column control pinned to the upper right. */
+.fc-column-prioritizer .fc-projection-recovery:focus {
+    margin-right: calc(3rem + var(--spacingHorizontalS));
+}
+
 /* The labelled grid alone owns horizontal scrolling; the surrounding page can shrink. */
 [data-fc-datagrid] {
     min-inline-size: 0;

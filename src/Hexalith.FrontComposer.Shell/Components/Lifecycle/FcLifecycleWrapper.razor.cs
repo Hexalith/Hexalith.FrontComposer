@@ -477,8 +477,9 @@ public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisp
                 return;
             }
 
-            // Ignore tick-driven changes once we've reached a terminal display state.
-            if (_state.TimerPhase == LifecycleTimerPhase.Terminal) {
+            // EnterTerminal notifies synchronously inside ApplyTransition. Let that render publish
+            // the outcome and remove the focused action together, never a terminal phase on old state.
+            if (phase == LifecycleTimerPhase.Terminal || _state.TimerPhase == LifecycleTimerPhase.Terminal) {
                 return;
             }
             _state = _state with { TimerPhase = phase };

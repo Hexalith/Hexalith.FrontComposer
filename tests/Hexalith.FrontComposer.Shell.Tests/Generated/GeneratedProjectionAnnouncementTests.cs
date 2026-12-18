@@ -754,6 +754,13 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         await first.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadFailedAction("shared-failure", "This section is being updated") { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
         first.WaitForAssertion(() => first.Find(StatusSelector).TextContent.ShouldBe("This section is being updated"));
         spoken.ShouldBe(["Loading counters.", "This section is being updated"]);
+        string? firstTarget = first.Find("h2.fc-projection-recovery").Id;
+        string? secondTarget = second.Find("h2.fc-projection-recovery").Id;
+        firstTarget.ShouldNotBeNullOrEmpty();
+        secondTarget.ShouldNotBeNullOrEmpty();
+        firstTarget.ShouldNotBe(secondTarget);
+        first.Find("[data-fc-retry-heading]").GetAttribute("data-fc-retry-heading").ShouldBe(firstTarget);
+        second.Find("[data-fc-retry-heading]").GetAttribute("data-fc-retry-heading").ShouldBe(secondTarget);
         first.FindComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcSurfaceStatus>().Instance.Dispose();
         await first.Instance.DisposeAsync();
         first.Dispose();
@@ -1109,7 +1116,8 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
                 .GetMethod("PageRequestIdentity", BindingFlags.NonPublic | BindingFlags.Static)!
                 .Invoke(null, [afterSnapshot])!;
             afterIdentity.ShouldBe(identity);
-            cut.Find("[data-testid='fc-projection-failure']").ShouldNotBeNull();
+            cut.Find("[data-testid='fc-projection-failure'] [data-fc-retry-heading]")
+                .GetAttribute("data-fc-retry-heading").ShouldBe(cut.Find("h2.fc-projection-recovery").Id);
             cut.Find("[data-testid='fc-projection-stale-notice']").TextContent.ShouldContain("Data may be out of date");
             time.Advance(TimeSpan.FromMilliseconds(250));
             cut.WaitForAssertion(() => Services.GetRequiredService<ISurfaceAnnouncementCoordinator>()

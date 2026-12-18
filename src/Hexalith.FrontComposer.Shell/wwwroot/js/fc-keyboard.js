@@ -1,3 +1,5 @@
+import { watchRecoveryFocus } from './fc-focus.js';
+
 // Same modal containers as fc-focus.js captureOverlayOrigin. A non-modal popover that merely
 // carries role="dialog" does not hold the single modal slot.
 const modalContainerSelector = 'fluent-dialog, dialog, [aria-modal="true"]';
@@ -416,6 +418,8 @@ export function registerShellKeyFilter(element) {
     };
     const showFocusedTarget = (event) => {
         const target = event.target;
+        element.__fcStopRecoveryFocus?.();
+        element.__fcStopRecoveryFocus = watchRecoveryFocus(target, element);
         const wasPointerHeading = target === pointerHeading && window.location.href === pointerHeadingLocation;
         announcedHeading = !tabFocusPending && !wasPointerHeading && isRouteHeading(target) ? target : null;
         tabFocusPending = false;
@@ -426,6 +430,9 @@ export function registerShellKeyFilter(element) {
     };
     element.addEventListener('focusin', showFocusedTarget);
     element.__fcShellFocusVisibility = showFocusedTarget;
+    if (element.contains(document.activeElement)) {
+        element.__fcStopRecoveryFocus = watchRecoveryFocus(document.activeElement, element);
+    }
     const showResizedFocus = () => {
         const target = document.activeElement;
         watchHeadingVisibility(target);
@@ -658,6 +665,8 @@ export function unregisterShellKeyFilter(element) {
     window.removeEventListener('resize', element.__fcShellFocusResize);
     element.removeEventListener('wheel', element.__fcShellCancelResizedFocus, true);
     element.__fcShellCancelResizedFocus = null;
+    element.__fcStopRecoveryFocus?.();
+    element.__fcStopRecoveryFocus = null;
     element.__fcShellStopFocusResizeWatch?.();
     element.__fcShellStopHeadingVisibilityWatch?.();
     element.__fcShellStopHeadingVisibilityWatch = null;

@@ -1,13 +1,7 @@
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 
 import { expect, test } from '../fixtures/index.js';
-
-const KEYBOARD_MODULE_SOURCE = readFileSync(
-  resolve(import.meta.dirname, '../../../src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js'),
-  'utf8',
-);
 
 const FIXTURE_ORIGIN = 'http://fc-keyboard.local';
 const FIXTURE_HTML = `<!doctype html>
@@ -28,11 +22,11 @@ const FIXTURE_HTML = `<!doctype html>
 async function mountKeyboardFixture(page: Page): Promise<void> {
   await page.route(`${FIXTURE_ORIGIN}/**`, async (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/fc-keyboard.js') {
+    if (url.pathname === '/fc-keyboard.js' || url.pathname === '/fc-focus.js') {
       await route.fulfill({
         status: 200,
         contentType: 'application/javascript; charset=utf-8',
-        body: KEYBOARD_MODULE_SOURCE,
+        path: resolve(import.meta.dirname, `../../../src/Hexalith.FrontComposer.Shell/wwwroot/js${url.pathname}`),
       });
       return;
     }
@@ -209,6 +203,7 @@ test.describe('DW-995: registerShellKeyFilter teardown and reset on reconnect', 
           '__fcShellFocusResize',
           '__fcShellCancelResizedFocus',
           '__fcShellStopFocusResizeWatch',
+          '__fcStopRecoveryFocus',
           '__fcShellStopHeadingVisibilityWatch',
         ].every((key) => root[key] === null) && root.__fcShellFocusFrame === 0;
 
