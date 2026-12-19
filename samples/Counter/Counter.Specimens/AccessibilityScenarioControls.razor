@@ -58,10 +58,6 @@
         <FluentButton OnClick="ApplyEmptyFilter" data-testid="fc-ae-filter-empty">Apply no-match filter</FluentButton>
         <FluentButton OnClick="ResetEmptyFilter" data-testid="fc-ae-filter-reset">Reset filter</FluentButton>
     </FluentStack>
-    @if (Projection.Value.Items is { Count: 0 } && GridNavigation.Value.ViewStates.TryGetValue("Counter:Counter.Domain.CounterProjection", out var filtered) && filtered.Filters.ContainsKey(ReservedFilterKeys.SearchKey))
-    {
-        <FcFilterEmptyState ViewKey="Counter:Counter.Domain.CounterProjection" ActiveFilterCount="1" TotalCount="0" EntityPlural="counters" />
-    }
     <div class="fc-specimen__controls">
         <FluentButton OnClick="@(() => Complete("two"))" data-testid="fc-ae-rows-two">Load two rows</FluentButton>
         <FluentButton OnClick="@(() => Complete("missing"))" data-testid="fc-ae-rows-missing">Complete missing row result</FluentButton>
@@ -83,6 +79,8 @@
     private int _operatorRequests;
     private int _pendingRepeats;
 
+    private const string CounterViewKey = "Counter:Counter.Domain.CounterProjection";
+
     /// <inheritdoc />
     protected override void OnInitialized()
     {
@@ -92,6 +90,13 @@
             {
                 _operatorRequests++;
                 _ = InvokeAsync(StateHasChanged);
+            }
+        });
+        Actions.SubscribeToAction<FiltersResetAction>(this, action =>
+        {
+            if (string.Equals(action.ViewKey, CounterViewKey, StringComparison.Ordinal))
+            {
+                _ = InvokeAsync(RestoreAfterFilterReset);
             }
         });
     }
@@ -118,14 +123,45 @@
 
     private void ApplyEmptyFilter()
     {
-        Dispatcher.Dispatch(new GlobalSearchChangedAction("Counter:Counter.Domain.CounterProjection", "no-match-ae"));
-        Complete("empty");
+        Dispatcher.Dispatch(new GlobalSearchChangedAction(CounterViewKey, "no-match-ae"));
+        DispatchSpecimenPage("no-match-ae", operatorInitiated: true);
     }
 
     private void ResetEmptyFilter()
     {
-        Dispatcher.Dispatch(new FiltersResetAction("Counter:Counter.Domain.CounterProjection"));
+        Dispatcher.Dispatch(new FiltersResetAction(CounterViewKey));
+    }
+
+    private void RestoreAfterFilterReset()
+    {
         Complete("two");
+        if (Pages.Value.ActiveRequestIdentityByView.ContainsKey(CounterViewKey))
+        {
+            Scenarios.BeginPage();
+            Scenarios.CompletePage();
+            DispatchSpecimenPage(null, operatorInitiated: false);
+        }
+    }
+
+    private void DispatchSpecimenPage(string? searchQuery, bool operatorInitiated)
+    {
+        if (TenantContext.TryGetContext(operationKind: "accessibility-page").Context is not { } scope) return;
+        string? normalized = string.IsNullOrWhiteSpace(searchQuery) ? null : searchQuery.Trim();
+        string requestIdentity = normalized is null
+            ? "-1:0-1:"
+            : "-1:0" + normalized.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + normalized;
+        _pageCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.Dispatch(new LoadPageAction(CounterViewKey, 0, 100,
+            System.Collections.Immutable.ImmutableDictionary<string, string>.Empty, null, false, normalized,
+            _pageCompletion, _lifetime.Token)
+        {
+            OriginTenantId = scope.TenantId,
+            OriginUserId = scope.UserId,
+            OriginScopeGeneration = Pages.Value.ScopeGeneration,
+            RegisteredAt = DateTimeOffset.UtcNow,
+            OperatorInitiated = operatorInitiated,
+            RequestIdentity = requestIdentity,
+        });
     }
 
     private TaskCompletionSource<object>? _pageCompletion;

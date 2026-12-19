@@ -621,47 +621,60 @@ test.describe('Story 13.4: projection and command announcements', () => {
     await expect(status).toHaveCount(1);
   });
 
-  test('a hidden expanded row focuses the described Clear filter button once', async ({ page }) => {
+  test('a hidden expanded row announces politely without stealing external trigger focus', async ({ page }) => {
     await page.goto('/__frontcomposer/specimens/type?announcementFocus=true');
     await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
 
     const fixture = page.getByTestId('fc-announcement-focus-fixture');
-    await fixture.getByTestId('fc-focus-hide-detail').click();
+    const hideTrigger = fixture.getByTestId('fc-focus-hide-detail');
+    const status = fixture.getByTestId('fc-surface-status');
+    await hideTrigger.click();
     const clearFilter = fixture.getByTestId('fc-expanded-row-hidden-banner-clear');
-    await expect(clearFilter).toBeFocused();
-    const descriptionId = await clearFilter.getAttribute('aria-describedby');
-    expect(descriptionId).toBeTruthy();
-    await expect(fixture.locator(`#${descriptionId}`)).toContainText('hidden');
+    await expect(clearFilter).toBeVisible();
+    await expect(hideTrigger).toBeFocused();
+    await expect(clearFilter).not.toHaveAttribute('aria-describedby', /.+/);
+    await expect(status).toHaveText('The expanded row is hidden by the current filters.');
+    const initialRevision = await status.locator('[data-message-revision]').getAttribute('data-message-revision');
+    expect(initialRevision).toBeTruthy();
 
     const laterResult = fixture.getByTestId('fc-focus-repeat-result');
     await laterResult.click();
     await expect(laterResult).toBeFocused();
     await expect(clearFilter).toBeVisible();
+    await expect(status.locator('[data-message-revision]')).not.toHaveAttribute('data-message-revision', initialRevision!);
   });
 
-  test('continuously hidden pending result speaks without refocusing and a visible transition refocuses', async ({ page }) => {
+  test('continuously hidden pending result speaks once per distinct settled result without refocusing', async ({ page }) => {
     await page.goto('/__frontcomposer/specimens/type?announcementFocus=true');
     await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
     const fixture = page.getByTestId('fc-announcement-focus-fixture');
+    const hideTrigger = fixture.getByTestId('fc-focus-hide-detail');
     const clearFilter = fixture.getByTestId('fc-expanded-row-hidden-banner-clear');
-    await fixture.getByTestId('fc-focus-hide-detail').click();
-    await expect(clearFilter).toBeFocused();
+    const status = fixture.getByTestId('fc-surface-status');
+    await hideTrigger.click();
+    await expect(clearFilter).toBeVisible();
+    await expect(hideTrigger).toBeFocused();
+    await expect(status).toHaveText('The expanded row is hidden by the current filters.');
+    const firstRevision = await status.locator('[data-message-revision]').getAttribute('data-message-revision');
+    expect(firstRevision).toBeTruthy();
 
     await fixture.getByTestId('fc-focus-pending-result').click();
     await expect(clearFilter).toBeVisible();
     const settle = fixture.getByTestId('fc-focus-settle-result');
     await settle.click();
     await expect(settle).toBeFocused();
-    const status = fixture.getByTestId('fc-surface-status');
     await expect(status).toHaveText('The expanded row is hidden by the current filters.');
+    await expect(status.locator('[data-message-revision]')).not.toHaveAttribute('data-message-revision', firstRevision!);
     const revision = await status.locator('[data-message-revision]').getAttribute('data-message-revision');
     await settle.click();
     await expect(status.locator('[data-message-revision]')).toHaveAttribute('data-message-revision', revision!);
     await expect(settle).toBeFocused();
 
     await fixture.getByTestId('fc-focus-show-detail').click();
-    await fixture.getByTestId('fc-focus-hide-detail').click();
-    await expect(clearFilter).toBeFocused();
+    await hideTrigger.click();
+    await expect(clearFilter).toBeVisible();
+    await expect(hideTrigger).toBeFocused();
+    await expect(status.locator('[data-message-revision]')).not.toHaveAttribute('data-message-revision', revision!);
   });
 
   test('a blocked scope focuses its replacement heading', async ({ page }) => {

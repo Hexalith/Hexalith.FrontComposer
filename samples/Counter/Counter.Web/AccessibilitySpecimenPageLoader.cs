@@ -13,9 +13,20 @@ internal sealed class AccessibilitySpecimenPageLoader(AccessibilitySpecimenState
     public Task<ProjectionPageResult> LoadPageAsync(string projectionTypeFqn, int skip, int take,
         IImmutableDictionary<string, string> filters, string? sortColumn, bool sortDescending,
         string? searchQuery, CancellationToken cancellationToken)
-        => projectionTypeFqn == "Counter.Domain.CounterProjection" && scenarios.Page is { } page
-            ? string.Equals(searchQuery, "no-match-ae", StringComparison.Ordinal)
-                ? Task.FromResult(new ProjectionPageResult([], 0, null))
-                : page.WaitAsync(cancellationToken)
-            : new NullProjectionPageLoader().LoadPageAsync(projectionTypeFqn, skip, take, filters, sortColumn, sortDescending, searchQuery, cancellationToken);
+    {
+        if (projectionTypeFqn == "Counter.Domain.CounterProjection")
+        {
+            if (string.Equals(searchQuery?.Trim(), "no-match-ae", StringComparison.Ordinal))
+            {
+                return Task.FromResult(new ProjectionPageResult([], 0, null));
+            }
+
+            if (scenarios.Page is { } page)
+            {
+                return page.WaitAsync(cancellationToken);
+            }
+        }
+
+        return new NullProjectionPageLoader().LoadPageAsync(projectionTypeFqn, skip, take, filters, sortColumn, sortDescending, searchQuery, cancellationToken);
+    }
 }

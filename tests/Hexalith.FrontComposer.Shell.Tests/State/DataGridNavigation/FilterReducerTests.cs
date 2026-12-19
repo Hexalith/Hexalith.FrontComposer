@@ -119,6 +119,26 @@ public sealed class FilterReducerTests {
     }
 
     [Fact]
+    public async Task ColumnFilterChanged_TrimsLeadingAndTrailingWhitespace() {
+        (FilterEffects sut, RecordingDispatcher dispatcher) = BuildSut();
+
+        await sut.HandleColumnFilterChanged(new ColumnFilterChangedAction(ViewKey, "Name", "  acme  "), dispatcher);
+
+        CaptureGridStateAction captured = dispatcher.Single<CaptureGridStateAction>();
+        captured.Snapshot.Filters["Name"].ShouldBe("acme");
+    }
+
+    [Fact]
+    public async Task GlobalSearchChanged_TrimsLeadingAndTrailingWhitespace() {
+        (FilterEffects sut, RecordingDispatcher dispatcher) = BuildSut();
+
+        await sut.HandleGlobalSearchChanged(new GlobalSearchChangedAction(ViewKey, "  no-match-ae  "), dispatcher);
+
+        CaptureGridStateAction captured = dispatcher.Single<CaptureGridStateAction>();
+        captured.Snapshot.Filters[ReservedFilterKeys.SearchKey].ShouldBe("no-match-ae");
+    }
+
+    [Fact]
     public async Task SortChanged_UpdatesSortColumnAndDirection() {
         (FilterEffects sut, RecordingDispatcher dispatcher) = BuildSut();
 

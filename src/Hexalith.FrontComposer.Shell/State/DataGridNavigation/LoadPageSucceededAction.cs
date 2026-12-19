@@ -92,4 +92,7 @@ public sealed record LoadPageSucceededAction {
 
     /// <summary>Whether the operator changed the originating request.</summary>
     public bool OperatorInitiated { get; init; }
+
+    /// <summary>Whether the originating request carried real column/status filters or search.</summary>
+    public bool? IsFiltered { get; init; }
 }

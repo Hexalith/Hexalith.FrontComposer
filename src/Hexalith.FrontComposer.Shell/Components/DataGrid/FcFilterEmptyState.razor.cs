@@ -34,15 +34,24 @@ public partial class FcFilterEmptyState : ComponentBase {
     [Parameter]
     public int ActiveFilterCount { get; set; }
 
+    /// <summary>
+    /// Uses the host surface's persistent polite status owner instead of mounting a competing
+    /// live region. Defaults to <see langword="false"/> for standalone callers.
+    /// </summary>
+    [Parameter]
+    public bool SharedStatusOwner { get; set; }
+
     [Inject]
     private IStringLocalizer<FcShellResources> Localizer { get; set; } = default!;
 
     /// <inheritdoc />
     protected override void OnParametersSet() {
         ArgumentOutOfRangeException.ThrowIfNegative(TotalCount);
-        _message = Localizer[
-            "EmptyFilteredStateTemplate",
-            EntityPlural,
-            TotalCount.ToString(CultureInfo.CurrentCulture)].Value;
+        _message = TotalCount > 0
+            ? Localizer[
+                "EmptyFilteredStateTemplate",
+                EntityPlural,
+                TotalCount.ToString(CultureInfo.CurrentCulture)].Value
+            : Localizer["Am27NoMatches", EntityPlural].Value;
     }
 }

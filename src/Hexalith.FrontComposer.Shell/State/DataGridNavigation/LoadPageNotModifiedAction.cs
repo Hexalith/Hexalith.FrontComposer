@@ -76,4 +76,7 @@ public sealed record LoadPageNotModifiedAction {
 
     /// <summary>Gets the originating scope generation for a fallback refresh.</summary>
     internal long? OriginScopeGeneration { get; init; }
+
+    /// <summary>Whether the originating request carried real column/status filters or search.</summary>
+    public bool? IsFiltered { get; init; }
 }

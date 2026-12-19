@@ -35,6 +35,8 @@ public partial class FcExpandedRowHiddenBanner : ComponentBase, IDisposable {
     private bool _focusPending;
     private bool _focusInFlight;
     private int _focusTimeoutRetriesRemaining;
+    private bool _restoreFocusAfterClear;
+    private long _restoreFocusScope;
     private string? _lastAnnouncedResult;
     private long _hiddenEpisode;
     private string? _activeGroup;
@@ -118,6 +120,7 @@ public partial class FcExpandedRowHiddenBanner : ComponentBase, IDisposable {
             _lastAnnouncedResult = null;
             _focusPending = false;
             _focusTimeoutRetriesRemaining = 0;
+            _restoreFocusAfterClear = false;
         }
 
         _bannerMessage = IsHiddenByFilter
@@ -143,6 +146,7 @@ public partial class FcExpandedRowHiddenBanner : ComponentBase, IDisposable {
             _wasMissing = true;
             _wasHidden = false;
             _focusPending = false;
+            _restoreFocusAfterClear = false;
             return;
         }
         if (IsMissing && !IsHiddenByFilter && _wasMissing) return;
@@ -204,6 +208,7 @@ public partial class FcExpandedRowHiddenBanner : ComponentBase, IDisposable {
             }
         }
         if (newSettledResult) {
+            _restoreFocusAfterClear = false;
             if (!_wasHidden) {
                 _focusPending = focusEligible;
                 _focusTimeoutRetriesRemaining = _focusPending ? 1 : 0;
@@ -211,13 +216,14 @@ public partial class FcExpandedRowHiddenBanner : ComponentBase, IDisposable {
             else {
                 _focusPending = false;
                 _focusTimeoutRetriesRemaining = 0;
-                Announcements.Announce(
-                    _boundSurface,
-                    _activeGroup!,
-                    "hidden-detail:" + result,
-                    Localizer["Am22DetailHidden"],
-                    terminal: true);
             }
+
+            Announcements.Announce(
+                _boundSurface,
+                _activeGroup!,
+                "hidden-detail:" + result,
+                Localizer["Am22DetailHidden"],
+                terminal: true);
             _lastAnnouncedResult = result;
         }
 
@@ -241,6 +247,18 @@ public partial class FcExpandedRowHiddenBanner : ComponentBase, IDisposable {
                     return;
                 }
                 await _missingFocusModule.InvokeVoidAsync("trackDetailFocus", _recoveryKey, ViewKey).ConfigureAwait(true);
+                if (_restoreFocusAfterClear && ResultSettled && !IsHiddenByFilter && !IsMissing && _restoreFocusScope == ScopeGeneration)
+                {
+                    _restoreFocusAfterClear = false;
+                    try
+                    {
+                        _ = await _missingFocusModule.InvokeAsync<bool>("focusRestoredExpandedRow", ViewKey, _recoveryKey).ConfigureAwait(true);
+                    }
+                    catch (JSDisconnectedException) { }
+                    catch (JSException) { }
+                    catch (InvalidOperationException) { }
+                    catch (OperationCanceledException) { }
+                }
                 if (_missingPending && IsMissing && !IsHiddenByFilter && ResultSettled
                     && _focusGroupKey is { } missingGroup && _focusOwnership?.TryOwn(missingGroup, this) == true)
                 {
@@ -301,29 +319,22 @@ public partial class FcExpandedRowHiddenBanner : ComponentBase, IDisposable {
                 "import", "./_content/Hexalith.FrontComposer.Shell/js/fc-focus.js").ConfigureAwait(true);
             if (IsCurrentFocus(boundSurface, boundResult, boundEpisode))
             {
-                bool focused = await focus.InvokeAsync<bool>("focusFirstButtonWithin", banner).ConfigureAwait(true);
+                _ = await focus.InvokeAsync<bool>("focusFirstButtonWithin", banner, _recoveryKey).ConfigureAwait(true);
                 if (IsCurrentFocus(boundSurface, boundResult, boundEpisode))
                 {
-                    if (focused)
-                    {
-                        _focusPending = false;
-                        _focusOwnership?.Complete(_focusGroupKey!, this);
-                    }
-                    else
-                    {
-                        AnnounceFailedFocus(boundSurface, boundResult, boundEpisode);
-                    }
+                    _focusPending = false;
+                    _focusOwnership?.Complete(_focusGroupKey!, this);
                 }
             }
         }
         catch (JSDisconnectedException) {
-            AnnounceFailedFocus(boundSurface, boundResult, boundEpisode);
+            CompleteFailedFocus(boundSurface, boundResult, boundEpisode);
         }
         catch (JSException) {
-            AnnounceFailedFocus(boundSurface, boundResult, boundEpisode);
+            CompleteFailedFocus(boundSurface, boundResult, boundEpisode);
         }
         catch (InvalidOperationException) {
-            AnnounceFailedFocus(boundSurface, boundResult, boundEpisode);
+            CompleteFailedFocus(boundSurface, boundResult, boundEpisode);
         }
         catch (OperationCanceledException) {
             if (IsCurrentFocus(boundSurface, boundResult, boundEpisode))
@@ -335,7 +346,7 @@ public partial class FcExpandedRowHiddenBanner : ComponentBase, IDisposable {
                 }
                 else
                 {
-                    AnnounceFailedFocus(boundSurface, boundResult, boundEpisode);
+                    CompleteFailedFocus(boundSurface, boundResult, boundEpisode);
                 }
             }
         }
@@ -382,7 +393,7 @@ public partial class FcExpandedRowHiddenBanner : ComponentBase, IDisposable {
             && string.Equals(boundSurface, _boundSurface, StringComparison.Ordinal)
             && string.Equals(boundResult, _lastAnnouncedResult, StringComparison.Ordinal);
 
-    private void AnnounceFailedFocus(string boundSurface, string? boundResult, long boundEpisode)
+    private void CompleteFailedFocus(string boundSurface, string? boundResult, long boundEpisode)
     {
         if (!IsCurrentFocus(boundSurface, boundResult, boundEpisode))
         {
@@ -391,11 +402,11 @@ public partial class FcExpandedRowHiddenBanner : ComponentBase, IDisposable {
 
         _focusPending = false;
         _focusOwnership?.Complete(_focusGroupKey!, this);
-        Announcements.Announce(_boundSurface, _activeGroup!, "hidden-detail:" + boundResult,
-            Localizer["Am22DetailHidden"], terminal: true);
     }
 
     private Task OnClearFilterClickedAsync() {
+        _restoreFocusAfterClear = true;
+        _restoreFocusScope = ScopeGeneration;
         Dispatcher.Dispatch(new FiltersResetAction(ViewKey));
         return Task.CompletedTask;
     }

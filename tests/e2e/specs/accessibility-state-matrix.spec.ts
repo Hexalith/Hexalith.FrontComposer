@@ -742,9 +742,13 @@ for (const theme of ['light', 'dark']) {
     const grid = page.getByTestId('fc-badge-grid');
     await grid.getByRole('gridcell', { name: 'FC-1000', exact: true }).click();
     await expect(grid.locator('.fc-expand-in-row-detail')).toContainText('FC-1000');
-    await grid.locator('[data-fc-status-chip="Success"]').click();
+    const successChip = grid.locator('[data-fc-status-chip="Success"]');
+    await successChip.click();
     const clear = grid.getByTestId('fc-expanded-row-hidden-banner-clear');
-    await expect(clear).toBeFocused();
+    await expect(clear).toBeVisible();
+    await expect(clear).not.toHaveAttribute('aria-describedby', /.+/);
+    await expect(successChip).toBeFocused();
+    await expect(grid.getByTestId('fc-surface-status')).toHaveText('The expanded row is hidden by the current filters.');
     await expect(grid.getByTestId('fc-expanded-row-hidden-banner')).toContainText('hidden');
     await expect(grid.getByTestId('fc-expanded-row-hidden-banner')).not.toContainText('not in the current results');
     await evidence(page, grid.getByTestId('fc-expanded-row-hidden-banner'), `filter-hidden-detail-${theme}`, info);

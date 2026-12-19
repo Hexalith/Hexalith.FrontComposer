@@ -116,7 +116,7 @@ public sealed class LoadPageEffects {
                     items: Array.Empty<object>(),
                     totalCount: maxUnfilteredItems,
                     elapsedMs: 0,
-                    completion: action.Completion) { RequestIdentity = action.RequestIdentity, RequestGeneration = action.RequestGeneration, OperatorInitiated = action.OperatorInitiated, Take = action.Take, OriginScopeGeneration = action.OriginScopeGeneration });
+                    completion: action.Completion) { RequestIdentity = action.RequestIdentity, RequestGeneration = action.RequestGeneration, OperatorInitiated = action.OperatorInitiated, Take = action.Take, OriginScopeGeneration = action.OriginScopeGeneration, IsFiltered = hasRealFilter });
                 return;
             }
 
@@ -152,7 +152,7 @@ public sealed class LoadPageEffects {
                     viewKey: action.ViewKey,
                     skip: action.Skip,
                     cachedItems: result.Items,
-                    completion: action.Completion) { RequestIdentity = action.RequestIdentity, RequestGeneration = action.RequestGeneration, OriginScopeGeneration = action.OriginScopeGeneration, TotalCount = result.TotalCount, MaxCachedPages = _options.CurrentValue.MaxCachedPages });
+                    completion: action.Completion) { RequestIdentity = action.RequestIdentity, RequestGeneration = action.RequestGeneration, OriginScopeGeneration = action.OriginScopeGeneration, TotalCount = result.TotalCount, MaxCachedPages = _options.CurrentValue.MaxCachedPages, IsFiltered = hasRealFilter });
                 return;
             }
 
@@ -166,7 +166,7 @@ public sealed class LoadPageEffects {
                 items: result.Items,
                 totalCount: totalCount,
                 elapsedMs: elapsedMs,
-                completion: action.Completion) { RequestIdentity = action.RequestIdentity, RequestGeneration = action.RequestGeneration, OperatorInitiated = action.OperatorInitiated, Take = action.Take, OriginScopeGeneration = action.OriginScopeGeneration });
+                completion: action.Completion) { RequestIdentity = action.RequestIdentity, RequestGeneration = action.RequestGeneration, OperatorInitiated = action.OperatorInitiated, Take = action.Take, OriginScopeGeneration = action.OriginScopeGeneration, IsFiltered = hasRealFilter });
         }
         catch (OperationCanceledException) {
             dispatcher.Dispatch(new LoadPageCancelledAction(action.ViewKey, action.Skip, action.Completion));

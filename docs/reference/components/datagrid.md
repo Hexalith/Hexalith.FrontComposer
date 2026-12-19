@@ -75,7 +75,7 @@ The focused FC-TBL public baseline currently covers these public types under
 | `FcColumnFilterCell` | Per-column filter input. | `ViewKey`, `ColumnKey`, `ColumnHeader`, `InitialValue`. |
 | `FcFilterSummary` | Active filter/search/sort summary. | `Filters`, `HumanisedColumnHeaders`, `FilteredCount`, `TotalCount`, `SortColumn`, `SortDescending`. |
 | `FcFilterResetButton` | Clear active filters. | `ViewKey`, `HasActiveFilters`, `ActiveFilterCount`. |
-| `FcFilterEmptyState` | Distinct filtered-to-zero state. | `ViewKey`, `ActiveFilterCount`, `EntityPlural`, `TotalCount`. |
+| `FcFilterEmptyState` | Distinct filtered-to-zero state. | `ViewKey`, `ActiveFilterCount`, `EntityPlural`, `TotalCount`, `SharedStatusOwner`. |
 | `FcStatusFilterChips` | Status-slot toggles. | `ViewKey`, `AvailableSlots`, `ActiveSlots`. |
 | `FcProjectionGlobalSearch` | In-grid row search. | `ViewKey`, `InitialValue`. |
 | `FcColumnPrioritizer` | Wide-grid column visibility wrapper. | `ViewKey`, `AllColumns`, `HiddenColumns`, `MaxVisibleColumns`, `ChildContent`. |
@@ -221,6 +221,7 @@ Complete component parameter reference follows. Internal Fluent children are imp
 | `TotalCount` | `int` | Nonnegative row count before filtering. The component throws `ArgumentOutOfRangeException` when it receives a negative count. |
 | `EntityPlural` | `string` | Humanised entity plural. |
 | `ActiveFilterCount` | `int` | Number of currently active filters (for the reset button's aria-label). |
+| `SharedStatusOwner` | `bool` | Uses the host surface's persistent polite status owner instead of mounting a competing live region. Defaults to `false` for standalone callers. |
 
 ### `FcFilterResetButton`
 

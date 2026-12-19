@@ -74,11 +74,30 @@ public sealed class FcFilterEmptyStateTests : BunitContext {
     }
 
     [Fact]
-    public void ZeroTotalCountIsAccepted() {
+    public void ZeroTotalCount_OmitsUnsupportedZeroCountClaimAndUsesCanonicalAm27() {
         using CultureScope culture = new("en");
         IRenderedComponent<FcFilterEmptyState> cut = RenderState(2, 0);
 
-        cut.Markup.ShouldContain("Reset filters to see all 0 orders.");
+        cut.Markup.ShouldContain("No orders match these filters.");
+        cut.Markup.ShouldNotContain("all 0");
+        cut.Markup.ShouldContain("data-testid=\"fc-filter-reset\"");
+    }
+
+    [Fact]
+    public void SharedStatusOwner_RendersNonLiveGroupWithoutCompetingStatusRegion() {
+        using CultureScope culture = new("en");
+        IRenderedComponent<FcFilterEmptyState> cut = Render<FcFilterEmptyState>(parameters => parameters
+            .Add(s => s.ViewKey, ViewKeyValue)
+            .Add(s => s.TotalCount, 10)
+            .Add(s => s.EntityPlural, "orders")
+            .Add(s => s.ActiveFilterCount, 2)
+            .Add(s => s.SharedStatusOwner, true));
+
+        AngleSharp.Dom.IElement root = cut.Find("[data-testid='fc-filter-empty-state']");
+        root.GetAttribute("role").ShouldBe("group");
+        root.HasAttribute("aria-live").ShouldBeFalse();
+        cut.FindAll("[role='status']").ShouldBeEmpty();
+        cut.Markup.ShouldContain("data-testid=\"fc-filter-reset\"");
     }
 
     private IRenderedComponent<FcFilterEmptyState> RenderState(int activeFilterCount, int totalCount = 10)

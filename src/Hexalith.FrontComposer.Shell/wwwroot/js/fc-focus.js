@@ -11,8 +11,26 @@ const dialogReturns = new WeakMap();
 let lastEditedRootRef = null;
 let pendingAbandonmentStay = null;
 
-export function focusFirstButtonWithin(root) {
-    const button = root instanceof HTMLElement ? root.querySelector('fluent-button, button') : null;
+export function focusFirstButtonWithin(root, recoveryKey = null) {
+    let targetRoot = root;
+    if (typeof recoveryKey === 'string' && recoveryKey.length > 0) {
+        const prior = focusBeforeReplacement.get(recoveryKey);
+        focusBeforeReplacement.delete(recoveryKey);
+        const tracker = detailFocusTrackers.get(recoveryKey);
+        if (tracker && tracker.identity !== window.location.pathname + window.location.search) {
+            cancelReplacementFocus(recoveryKey);
+            return false;
+        }
+        if (!(prior instanceof HTMLElement) || prior.isConnected) return false;
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && active !== document.body && active.isConnected) return false;
+        if (tracker?.root && (!(targetRoot instanceof HTMLElement) || targetRoot.closest('[data-fc-datagrid]') !== tracker.root)) {
+            if (!tracker.root.isConnected) return false;
+            targetRoot = Array.from(tracker.root.querySelectorAll('[data-testid="fc-expanded-row-hidden-banner"]'))
+                .find(candidate => candidate.closest('[data-fc-datagrid]') === tracker.root) ?? null;
+        }
+    }
+    const button = targetRoot instanceof HTMLElement ? targetRoot.querySelector('fluent-button, button') : null;
     if (!(button instanceof HTMLElement) || !button.isConnected) return false;
     button.focus({ preventScroll: true });
     return document.activeElement === button || button.contains(document.activeElement);
@@ -732,6 +750,100 @@ export function focusReplacementHeading(key, headingId) {
             .find(candidate => candidate.closest('[data-fc-datagrid]') === tracker.root) ?? null;
     }
     return focusTarget(heading);
+}
+
+function tryFocusRestoredGridTarget(viewKey, preferExpanded, allowFallback, preferredRoot = null) {
+    const grid = (preferredRoot instanceof HTMLElement && preferredRoot.isConnected)
+        ? preferredRoot
+        : document.querySelector(`[data-fc-datagrid="${cssEscape(viewKey)}"]`);
+    if (!(grid instanceof HTMLElement) || !grid.isConnected || !isRendered(grid)) return false;
+    const trySelector = (selector, makeFocusable = false) => {
+        for (const candidate of grid.querySelectorAll(selector)) {
+            if (!(candidate instanceof HTMLElement) || !candidate.isConnected || !isRendered(candidate)) continue;
+            if (makeFocusable && !candidate.hasAttribute('tabindex')) {
+                candidate.setAttribute('tabindex', '-1');
+            }
+            if (focusTarget(candidate)) return true;
+        }
+        return false;
+    };
+    if (preferExpanded) {
+        if (trySelector('.fc-row-expanded .fc-expand-button:not([disabled]), .fc-expand-button[aria-expanded="true"]:not([disabled])')) return true;
+        if (trySelector('.fc-row-expanded td[role="gridcell"][tabindex="0"], .fc-row-expanded td[tabindex="0"]')) return true;
+        if (trySelector('.fc-expand-in-row-detail fluent-button:not([disabled]), .fc-expand-in-row-detail button:not([disabled]), .fc-expand-in-row-detail a[href], .fc-expand-in-row-detail [tabindex]:not([tabindex="-1"])')) return true;
+        if (trySelector('.fc-row-expanded', true)) return true;
+        if (trySelector('.fc-expand-in-row-detail', true)) return true;
+        return allowFallback ? focusTarget(grid) : false;
+    }
+    if (trySelector('tbody tr.fluent-data-grid-row td[role="gridcell"][tabindex="0"], tbody td[role="gridcell"][tabindex="0"], tbody td[tabindex="0"]')) return true;
+    if (trySelector('.fc-expand-button:not([disabled]), tbody fluent-button:not([disabled]), tbody button:not([disabled]), tbody a[href]')) return true;
+    return allowFallback ? focusTarget(grid) : false;
+}
+
+function shouldRestoreLostGridFocus(allowInsideSelector) {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement) || !active.isConnected) return true;
+    if (active === document.body || active === document.documentElement) return true;
+    if (active.hasAttribute('disabled')) return true;
+    return Boolean(allowInsideSelector && active.closest(allowInsideSelector));
+}
+
+function restoreGridFocus(viewKey, preferExpanded, allowInsideSelector, preferredRoot = null) {
+    if (typeof viewKey !== 'string' || viewKey.length === 0) return false;
+    const escapedViewKey = cssEscape(viewKey);
+    const targetRoot = (preferredRoot instanceof HTMLElement && preferredRoot.isConnected)
+        ? preferredRoot
+        : (document.activeElement instanceof HTMLElement
+            ? document.activeElement.closest(`[data-fc-datagrid="${escapedViewKey}"]`)
+            : null);
+    const identity = window.location.pathname + window.location.search;
+    const attempt = (allowFallback) => {
+        if (identity !== window.location.pathname + window.location.search) return false;
+        if (!shouldRestoreLostGridFocus(allowInsideSelector)) return false;
+        return tryFocusRestoredGridTarget(viewKey, preferExpanded, allowFallback, targetRoot);
+    };
+    if (attempt(false)) return true;
+    let settled = false;
+    const guard = new AbortController();
+    const stop = () => {
+        settled = true;
+        observer.disconnect();
+        clearTimeout(timer);
+        guard.abort();
+    };
+    document.addEventListener('keydown', stop, { capture: true, once: true, signal: guard.signal });
+    document.addEventListener('pointerdown', stop, { capture: true, once: true, signal: guard.signal });
+    const tryNow = () => {
+        if (settled) return;
+        if (identity !== window.location.pathname + window.location.search || !shouldRestoreLostGridFocus(allowInsideSelector)) {
+            stop();
+            return;
+        }
+        if (attempt(false)) {
+            stop();
+        }
+    };
+    const observer = new MutationObserver(tryNow);
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'aria-expanded', 'disabled'] });
+    const timer = setTimeout(() => {
+        if (!settled) {
+            attempt(true);
+            stop();
+        }
+    }, 300);
+    runAfterDismiss(tryNow);
+    return false;
+}
+
+export function focusRestoredExpandedRow(viewKey, recoveryKey = null) {
+    const trackedRoot = typeof recoveryKey === 'string' && recoveryKey.length > 0
+        ? detailFocusTrackers.get(recoveryKey)?.root ?? null
+        : null;
+    return restoreGridFocus(viewKey, true, '[data-testid="fc-expanded-row-hidden-banner"]', trackedRoot);
+}
+
+export function focusGridAfterFilterReset(viewKey) {
+    return restoreGridFocus(viewKey, false, '[data-testid="fc-filter-empty-state"], [data-testid="fc-filter-reset"]');
 }
 
 // Story 13.3 FM-09 / BH3-07 — only a rendered active lifecycle heading counts: a lifecycle inside a
