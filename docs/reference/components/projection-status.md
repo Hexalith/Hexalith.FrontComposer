@@ -82,6 +82,7 @@ takes precedence.
 | Parameter | Type | Contract |
 |---|---|---|
 | `Message` | `string?` | Optional localized failure message; omitted values use shell query-failure copy. |
+| `RecoveryHeadingId` | `string?` | Optional ID of the mounted projection heading that receives focus when a focused Retry button disappears. |
 | `OnRetry` | `EventCallback` | Callback for retrying the affected read or boundary; the caller owns the work. |
 
 ### `FcProjectionStaleNotice`

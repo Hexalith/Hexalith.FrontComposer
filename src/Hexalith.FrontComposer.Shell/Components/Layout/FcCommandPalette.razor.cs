@@ -44,6 +44,7 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
     private const string KeyboardModulePath = "./_content/Hexalith.FrontComposer.Shell/js/fc-keyboard.js";
 
     private FluentTextInput? _searchRef;
+    private long _queryRevision;
     private string _localQuery = string.Empty;
     private string _liveRegionText = string.Empty;
     private bool _explicitlyClosed;
@@ -104,6 +105,9 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
             _lastFailureVersion = PaletteState.Value.ActivationFailureVersion;
             _lastInformationalShortcutVersion = PaletteState.Value.InformationalShortcutVersion;
             await RegisterKeyboardInteropAsync();
+            if (_disposed) {
+                return;
+            }
             IJSObjectReference? focus = await EnsureFocusModuleAsync();
             if (focus is not null)
             {
@@ -222,6 +226,7 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
     }
 
     private Task OnQueryChangedAsync(string newQuery) {
+        _queryRevision++;
         _localQuery = newQuery ?? string.Empty;
         _navigatesToOtherRoute = false;
         _liveRegionHoldsActivationStatus = false;
@@ -318,7 +323,7 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
 
     private async Task RegisterKeyboardInteropAsync() {
         IJSObjectReference? keyboardModule = await EnsureKeyboardModuleAsync().ConfigureAwait(false);
-        if (keyboardModule is null) {
+        if (_disposed || keyboardModule is null) {
             return;
         }
 
@@ -369,7 +374,12 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
         }
 
         try {
-            _keyboardModule = await JS.InvokeAsync<IJSObjectReference>("import", KeyboardModulePath).ConfigureAwait(false);
+            IJSObjectReference module = await JS.InvokeAsync<IJSObjectReference>("import", KeyboardModulePath);
+            if (_disposed) {
+                await module.DisposeAsync();
+                return null;
+            }
+            _keyboardModule = module;
         }
         catch (OperationCanceledException) {
             return null;
@@ -495,7 +505,7 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
             }
 
             await InvokeAsync(() => {
-                if (_liveRegionHoldsActivationStatus) {
+                if (_disposed || delay.IsCancellationRequested || !ReferenceEquals(_zeroStatusDelay, delay) || _liveRegionHoldsActivationStatus) {
                     return;
                 }
 

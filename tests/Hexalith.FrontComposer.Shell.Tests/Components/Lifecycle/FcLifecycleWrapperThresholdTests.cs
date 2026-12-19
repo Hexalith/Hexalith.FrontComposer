@@ -211,33 +211,54 @@ public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase 
     }
 
     [Theory]
-    [InlineData("en", "Confirmation is taking longer than expected. Review status or continue working.",
+    [InlineData("en", 120_000, 10_000, "Command accepted. Updating the view.", "Increment command status", "Confirmation is taking longer than expected. Review status or continue working.",
         "Confirmation was not received. Review status later or continue working.")]
-    [InlineData("fr-CA", "La confirmation prend plus de temps que prévu. Consultez l’état ou poursuivez votre travail.",
+    [InlineData("fr-CA", 17_000, 5_000, "Commande acceptée. Mise à jour de la vue.", "État de la commande Increment",
+        "La confirmation prend plus de temps que prévu. Consultez l’état ou poursuivez votre travail.",
         "Confirmation non reçue. Consultez l’état plus tard ou poursuivez votre travail.")]
-    public void AcceptedCommandBecomesDegradedAtTenSecondsAndClosesAtTwoMinutes(string locale, string degraded, string exhausted) {
+    [InlineData("fr-CA", 120_000, 15_000, "Commande acceptée. Mise à jour de la vue.", "État de la commande Increment", "La confirmation prend plus de temps que prévu. Consultez l’état ou poursuivez votre travail.",
+        "Confirmation non reçue. Consultez l’état plus tard ou poursuivez votre travail.")]
+    public void AcceptedCommandBecomesDegradedAtTenSecondsAndClosesAtTwoMinutes(
+        string locale, int deadline, int prompt, string syncing, string heading, string degraded, string exhausted)
+    {
+        Services.Configure<FcShellOptions>(options =>
+        {
+            options.TimeoutActionThresholdMs = prompt;
+            options.MaxPendingCommandPollingDurationMs = deadline;
+        });
         using CultureScope culture = new(locale);
         LifecycleStateService lifecycle = new(
             Microsoft.Extensions.Options.Options.Create(new LifecycleOptions()), FakeTime,
             NullLogger<LifecycleStateService>.Instance);
         RegisterLifecycleService(lifecycle);
         IRenderedComponent<FcLifecycleWrapper> cut = Render<FcLifecycleWrapper>(p => p
-            .Add(c => c.CorrelationId, DefaultCorrelationId));
+            .Add(c => c.CorrelationId, DefaultCorrelationId).Add(c => c.DisplayLabel, "Increment"));
+        List<string> spoken = [];
+        using IDisposable subscription = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>()
+            .Subscribe("lifecycle:" + DefaultCorrelationId, spoken.Add);
 
         lifecycle.Transition(DefaultCorrelationId, CommandLifecycleState.Submitting, "01HVTESTULID");
         lifecycle.Transition(DefaultCorrelationId, CommandLifecycleState.Acknowledged, "01HVTESTULID");
         cut.WaitForAssertion(() => cut.Find(".fc-lifecycle-wrapper")
             .GetAttribute("data-lifecycle-state").ShouldBe("acknowledged"));
 
-        FakeTime.Advance(TimeSpan.FromMilliseconds(9_999));
-        lifecycle.GetState(DefaultCorrelationId).ShouldBe(CommandLifecycleState.Acknowledged);
+        lifecycle.Transition(DefaultCorrelationId, CommandLifecycleState.Syncing, "01HVTESTULID");
+        FakeTime.Advance(TimeSpan.FromMilliseconds(250));
+        cut.WaitForAssertion(() => spoken.ShouldBe([syncing]));
+        FakeTime.Advance(TimeSpan.FromMilliseconds(9_999 - 250));
+        lifecycle.GetState(DefaultCorrelationId).ShouldBe(CommandLifecycleState.Syncing);
+        cut.FindAll("[data-testid='fc-action-prompt']").Count.ShouldBe(prompt < 10_000 ? 1 : 0);
         FakeTime.Advance(TimeSpan.FromMilliseconds(1));
         cut.WaitForAssertion(() => lifecycle.GetState(DefaultCorrelationId)
             .ShouldBe(CommandLifecycleState.Degraded));
         cut.Find("[data-testid='fc-surface-status']").TextContent
             .ShouldBe(degraded);
 
-        FakeTime.Advance(TimeSpan.FromMilliseconds(109_999));
+        if (prompt > 10_000)
+        {
+            AssertStaticOutcome(cut);
+        }
+        FakeTime.Advance(TimeSpan.FromMilliseconds(deadline - 10_001));
         lifecycle.GetState(DefaultCorrelationId).ShouldBe(CommandLifecycleState.Degraded);
         FakeTime.Advance(TimeSpan.FromMilliseconds(1));
         cut.WaitForAssertion(() => lifecycle.GetState(DefaultCorrelationId)
@@ -246,8 +267,11 @@ public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase 
             .ShouldBe(exhausted);
         cut.Find("[data-testid='fc-lifecycle-outcome']").TextContent.ShouldContain(exhausted);
 
+        cut.Find(".fc-lifecycle-wrapper > [data-fc-lifecycle-recovery]").GetAttribute("aria-label").ShouldBe(heading);
         lifecycle.Transition(DefaultCorrelationId, CommandLifecycleState.Confirmed, "01HVTESTULID");
+        FakeTime.Advance(TimeSpan.FromSeconds(7));
         lifecycle.GetState(DefaultCorrelationId).ShouldBe(CommandLifecycleState.DegradedExhausted);
+        spoken.ShouldBe([syncing, degraded, exhausted]);
     }
 
     [Theory]
@@ -295,6 +319,9 @@ public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase 
             .Add(c => c.DisplayLabel, "Increment"));
         IRenderedComponent<FcPendingCommandSummary> summary = Render<FcPendingCommandSummary>();
 
+        long Revision() => long.Parse(wrapper.Find("[data-message-revision]").GetAttribute("data-message-revision")!,
+            System.Globalization.CultureInfo.InvariantCulture);
+        long lastRevision = 0;
         // Reuse the same surface and copy across two distinct accepted operations.
         for (int attempt = 0; attempt < 2; attempt++)
         {
@@ -327,12 +354,15 @@ public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase 
             spoken.ShouldBeEmpty();
             FakeTime.Advance(TimeSpan.FromMilliseconds(1));
             wrapper.WaitForAssertion(() => wrapper.Find("[data-testid='fc-surface-status']").TextContent.ShouldBe(syncing));
+            long acceptedRevision = Revision();
+            acceptedRevision.ShouldBeGreaterThan(lastRevision);
             FakeTime.Advance(TimeSpan.FromMilliseconds(9_999 - 250));
             lifecycle.GetState(correlation).ShouldBe(CommandLifecycleState.Syncing);
             spoken.ShouldBe(new[] { syncing });
 
             FakeTime.Advance(TimeSpan.FromMilliseconds(1));
             wrapper.WaitForAssertion(() => wrapper.Find("[data-testid='fc-surface-status']").TextContent.ShouldBe(degraded));
+            Revision().ShouldBe(acceptedRevision + 1);
             spoken.ShouldBe(new[] { syncing, degraded });
 
             (await coordinator.PollOnceAsync(Xunit.TestContext.Current.CancellationToken)).ShouldBe(0);
@@ -348,17 +378,33 @@ public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase 
                     : "Increment: confirmation was not received. Review the current data before retrying.", attempt + 1)));
             wrapper.FindAll(".fc-lifecycle-wrapper:is([role], [aria-label], [tabindex])").ShouldBeEmpty();
             wrapper.FindAll("[role='status'][aria-live='polite']").Count.ShouldBe(1);
-            var fallback = wrapper.Find("[data-fc-lifecycle-recovery][role='group'][tabindex='-1']");
+            var fallback = wrapper.Find(".fc-lifecycle-wrapper > [data-fc-lifecycle-recovery][role='group'][tabindex='-1']");
             fallback.GetAttribute("aria-label").ShouldBe("Increment command status");
             fallback.QuerySelector("[data-testid='fc-lifecycle-outcome'][aria-live='off']").ShouldNotBeNull();
             fallback.QuerySelector("[data-testid='fc-surface-status']").ShouldBeNull();
 
+            lastRevision = Revision();
+            lastRevision.ShouldBe(acceptedRevision + 2);
+            int requests = statusQuery.ReceivedCalls().Count();
             lifecycle.Transition(correlation, CommandLifecycleState.Confirmed, message);
             FakeTime.Advance(TimeSpan.FromSeconds(7));
+            (await coordinator.PollOnceAsync(Xunit.TestContext.Current.CancellationToken)).ShouldBe(0);
+            statusQuery.ReceivedCalls().Count().ShouldBe(requests);
+            Revision().ShouldBe(lastRevision);
             lifecycle.GetState(correlation).ShouldBe(CommandLifecycleState.DegradedExhausted);
             spoken.ShouldBe(new[] { syncing, degraded, exhausted });
             spoken.Clear();
         }
+        // Resolution before AM-17 closes both timers on this same surface.
+        wrapper.Render(p => p.Add(c => c.CorrelationId, DefaultCorrelationId));
+        lifecycle.Transition(DefaultCorrelationId, CommandLifecycleState.Submitting, "early");
+        lifecycle.Transition(DefaultCorrelationId, CommandLifecycleState.Acknowledged, "early");
+        lifecycle.Transition(DefaultCorrelationId, CommandLifecycleState.Syncing, "early");
+        FakeTime.Advance(TimeSpan.FromMilliseconds(9_999));
+        lifecycle.Transition(DefaultCorrelationId, CommandLifecycleState.Confirmed, "early");
+        FakeTime.Advance(TimeSpan.FromMilliseconds(deadline));
+        spoken.Where(text => text.Length > 0).ShouldBe([syncing, "Command confirmed."]);
+        wrapper.FindAll("[data-fc-lifecycle-recovery]").ShouldBeEmpty();
         if (enabled)
         {
             await statusQuery.ReceivedWithAnyArgs().QueryAsync(default!, Xunit.TestContext.Current.CancellationToken);
@@ -369,8 +415,19 @@ public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase 
         }
     }
 
-    [Fact]
-    public void DegradedStartsAtTenSecondsWhenActionPromptBeginsEarlier() {
+    private static void AssertStaticOutcome(IRenderedComponent<FcLifecycleWrapper> cut)
+    {
+        var outcome = cut.Find(".fc-lifecycle-outcome");
+        foreach (string attribute in new[] { "role", "aria-label", "tabindex", "data-fc-lifecycle-recovery" })
+        {
+            outcome.HasAttribute(attribute).ShouldBeFalse(attribute);
+        }
+    }
+
+    [Theory]
+    [InlineData(CommandLifecycleState.Warning)]
+    [InlineData(CommandLifecycleState.NeedsReview)]
+    public void DegradedStartsAtTenSecondsWhenActionPromptBeginsEarlier(CommandLifecycleState resolution) {
         Services.Configure<FcShellOptions>(options => options.TimeoutActionThresholdMs = 5_000);
         LifecycleStateService lifecycle = new(
             Microsoft.Extensions.Options.Options.Create(new LifecycleOptions()), FakeTime,
@@ -396,6 +453,11 @@ public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase 
         FakeTime.Advance(TimeSpan.FromMilliseconds(1));
         cut.WaitForAssertion(() => lifecycle.GetState(DefaultCorrelationId)
             .ShouldBe(CommandLifecycleState.Degraded));
+        lifecycle.Transition(DefaultCorrelationId, resolution, "01HVTESTULID");
+        cut.WaitForAssertion(() => AssertStaticOutcome(cut));
+        FakeTime.Advance(TimeSpan.FromSeconds(120));
+        lifecycle.GetState(DefaultCorrelationId).ShouldBe(resolution);
+        AssertStaticOutcome(cut);
     }
 
     [Fact]

@@ -54,10 +54,12 @@ First-time adopters can use the one-line `AddHexalithFrontComposerQuickstart()` 
 ### Startup option validation
 
 `AddHexalithFrontComposer()` validates `FcShellOptions` when the host starts. Besides each
-property's own allowed range, the bound values must satisfy these cross-property rules. A host that
-breaks one fails at startup with an `OptionsValidationException` naming both properties and their
-values. One in-range override can break a rule against another property's default, so check these
-pairs when you change shell options or upgrade.
+property's own allowed range, the bound values must satisfy the rules below. A violation causes
+an `OptionsValidationException` at startup. For comparisons between properties, the error names
+both properties and their values. The fixed degraded threshold check names
+`MaxPendingCommandPollingDurationMs`, its value and the 10,000 ms threshold. This check applies
+even if polling is disabled or the action prompt starts earlier. Both deadline errors can appear
+together.
 
 | Rule | Defaults |
 |---|---|
@@ -70,6 +72,7 @@ pairs when you change shell options or upgrade.
 | `MaxPendingCommandPollingPerTick` ≤ `MaxPendingCommandEntries` | 25 ≤ 100 |
 | `PendingCommandPollingIntervalMs` ≤ `MaxPendingCommandPollingDurationMs`, when the interval is above 0 | 1000 ≤ 120000 |
 | `MaxPendingCommandPollingDurationMs` > `TimeoutActionThresholdMs` | 120000 > 10000 |
+| `MaxPendingCommandPollingDurationMs` > 10000 ms (fixed degraded threshold) | 120000 > 10000 |
 | `CommandDispatchRetryDelayMs` ≤ `MaxPendingCommandPollingDurationMs`, when `CommandDispatchRetryAttempts` is above 0 | 250 ≤ 120000 |
 
 For example, `LocalStorageMaxEntries = 100` is within its range but fails against the default

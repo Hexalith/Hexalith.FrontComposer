@@ -87,25 +87,37 @@ if (!window.__fcDialogLabelObserverInstalled) {
 // now and defer only this dialog's initial focus until the opening call returns.
 function preparePaletteEntry(event) {
     const host = event.target;
-    if (event.detail?.newState !== 'open' || !host.matches?.('fluent-dialog')) return;
+    if (event.defaultPrevented || (event.detail?.newState ?? event.newState) !== 'open'
+        || !host.matches?.('fluent-dialog')) return;
     const palette = host.querySelector('[data-testid="fc-palette-root"]');
-    const searchInput = () => palette?.querySelector('[data-testid="fc-palette-search"][autofocus]')
-        ?.shadowRoot?.querySelector('input');
     const dialog = host.shadowRoot?.querySelector('dialog');
-    if (!searchInput() || !dialog || dialog.inert) return;
+    if (!palette || !dialog || dialog.open || dialog.inert) return;
 
-    // Escape can arrive as soon as the editor receives focus.
     registerPaletteKeyFilter(palette);
-    containDialogFocus('fc-palette-root');
-    const intent = window.__fcOverlayOpenIntent;
-    // Keep the frame out of the synchronous focus search. Restore it in the
-    // same turn, even if opening fails or Fluent never emits its toggle event.
+    containDialogFocus(palette);
+    const state = palette.__fcPaletteAccessibility;
     dialog.inert = true;
     queueMicrotask(() => {
         dialog.inert = false;
-        if (!dialog.open || !palette.isConnected || intent?.moved) return;
-        searchInput()?.focus({ preventScroll: true });
+        if (!event.defaultPrevented && dialog.open) enterPalette(palette, state, dialog);
     });
+}
+
+// Fluent and Blazor can arrive in either order. The first successful entry owns
+// focus. Neither a later registration nor a replacement input may undo a Tab.
+function enterPalette(palette, state, dialog) {
+    if (!state || state.disposed || state.entered || !palette.isConnected || dialog.inert) return;
+    state.entered = true;
+    const input = state.sync();
+    if (palette.contains(document.activeElement)) return;
+    // A result can scroll away as selection changes. When the prior target
+    // becomes inert, keep focus on the stable key handler instead of a row.
+    const moved = state.intent?.moved || state.reservation?.moved;
+    if (!moved && input && !input.disabled) input.focus({ preventScroll: true });
+    if (!palette.contains(document.activeElement)) {
+        palette.tabIndex = -1;
+        palette.focus({ preventScroll: true });
+    }
 }
 
 function isEditableElement(element) {
@@ -193,6 +205,15 @@ export function focusElement(element) {
         return;
     }
     const isPaletteEntry = element?.getAttribute?.('data-testid') === 'fc-palette-search';
+    const palette = isPaletteEntry ? element.closest('[data-testid="fc-palette-root"]') : null;
+    const modalHost = palette?.closest('fluent-dialog');
+    if (modalHost) {
+        const state = palette.__fcPaletteAccessibility;
+        if (state?.intent === window.__fcOverlayOpenIntent) window.__fcOverlayOpenIntent = null;
+        const dialog = modalHost.shadowRoot?.querySelector('dialog');
+        if (dialog?.open) enterPalette(palette, state, dialog);
+        return;
+    }
     const intent = isPaletteEntry ? window.__fcOverlayOpenIntent : null;
     if (isPaletteEntry) window.__fcOverlayOpenIntent = null;
     if (intent?.moved) return;
@@ -215,22 +236,7 @@ export function focusElement(element) {
             if (!moved) focus();
         }, 150);
     };
-    const modalHost = isPaletteEntry ? element.closest('fluent-dialog') : null;
-    if (modalHost && !modalHost.shadowRoot?.querySelector('dialog')?.open) {
-        // First render can precede Fluent's queued showModal. A closed dialog cannot focus its
-        // editors; enter when it opens, keeping later operator focus moves authoritative.
-        modalHost.addEventListener('toggle', () => {
-            if (modalHost.shadowRoot?.querySelector('dialog')?.open) enter();
-            else guard.abort();
-        }, { once: true, signal: guard.signal });
-        const observer = new MutationObserver(() => {
-            if (!element.isConnected) guard.abort();
-        });
-        observer.observe(document.body, { childList: true, subtree: true });
-        guard.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
-    } else {
-        enter();
-    }
+    enter();
 }
 
 export function focusVisibleElementById(id) {
@@ -590,16 +596,33 @@ export function registerPaletteKeyFilter(element) {
 // Scroll only the result pane. scrollIntoView would also move the dialog and its focused search field.
 function revealPaletteOption(results, active) {
     if (!active || !results.clientHeight) return;
-    const top = results.getBoundingClientRect().top + results.clientTop;
-    const bottom = top + results.clientHeight;
+    // Fluent scales the dialog during opening. DOMRects include that transform,
+    // whereas clientHeight and scrollTop are unscaled layout pixels.
+    const pane = results.getBoundingClientRect();
+    const scale = pane.height / results.offsetHeight;
+    if (!scale) return;
     const row = active.getBoundingClientRect();
-    if (row.top < top) results.scrollTop += Math.floor(row.top - top);
-    else if (row.bottom > bottom) results.scrollTop += Math.ceil(row.bottom - bottom);
+    const style = getComputedStyle(active);
+    const outset = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+    const top = (row.top - pane.top) / scale - results.clientTop - outset;
+    const bottom = (row.bottom - pane.top) / scale - results.clientTop + outset;
+    // Leave room for fractional layout and device-pixel scroll rounding.
+    const margin = Math.min(1, Math.max(0, (results.clientHeight - (bottom - top)) / 2));
+    if (top < margin) results.scrollTop += Math.floor(top - margin);
+    else if (bottom > results.clientHeight - margin) results.scrollTop += Math.ceil(bottom - results.clientHeight + margin);
 }
 
 function registerPaletteAccessibility(element) {
     if (!(element instanceof HTMLElement) || element.__fcPaletteAccessibility) return;
-    const state = { disposed: false, frame: 0, observer: null, shadowObserver: null, shadowRoot: null };
+    const state = {
+        disposed: false, frame: 0, shadowRoot: null,
+        intent: window.__fcOverlayOpenIntent, reservation: window.__fcModalReservation,
+    };
+    state.trackFocus = event => {
+        const node = event.composedPath()[0];
+        state.focusedEditor = node instanceof HTMLInputElement && node.getRootNode() === state.shadowRoot ? node : null;
+    };
+    document.addEventListener('focusin', state.trackFocus, true);
     const sync = () => {
         if (state.disposed || !element.isConnected) return;
         applyDialogLabel(element);
@@ -614,7 +637,6 @@ function registerPaletteAccessibility(element) {
             }
         }
         const input = host?.shadowRoot?.querySelector('input');
-        if (!(input instanceof HTMLInputElement)) return;
         const resultId = host.getAttribute('data-fc-palette-controls');
         const results = resultId ? element.querySelector(`#${CSS.escape(resultId)}`) : null;
         const listbox = results?.querySelector('[role="listbox"]') ?? null;
@@ -633,6 +655,7 @@ function registerPaletteAccessibility(element) {
             }
         }
         revealPaletteOption(results, active);
+        if (!(input instanceof HTMLInputElement)) return;
         const reflected = 'ariaControlsElements' in input && 'ariaActiveDescendantElement' in input;
         const owner = reflected ? input : host;
         const label = host.getAttribute('aria-label') ?? host.getAttribute('placeholder') ?? '';
@@ -659,7 +682,25 @@ function registerPaletteAccessibility(element) {
             if (activeId) owner.setAttribute('aria-activedescendant', activeId);
             else owner.removeAttribute('aria-activedescendant');
         }
+        // Removing the focused shadow input can leave focus on body without a
+        // focusout event. Repair only that loss, after assigning the new ARIA
+        // references. An intervening focusin cancels the repair.
+        if (state.focusedEditor && !state.focusedEditor.isConnected) {
+            state.focusedEditor = null;
+            const dialog = element.closest('fluent-dialog')?.shadowRoot?.querySelector('dialog');
+            if (document.activeElement === document.body && dialog?.open && !dialog.inert && !input.disabled) {
+                input.focus({ preventScroll: true });
+            }
+        }
+        return input;
     };
+    state.sync = sync;
+    // Early beforetoggle registration may outlive a render disposed before
+    // Blazor has imported this module and can unregister the detached root.
+    state.removal = new MutationObserver(() => {
+        if (!element.isConnected) unregisterPaletteKeyFilter(element);
+    });
+    state.removal.observe(document.body, { childList: true, subtree: true });
     state.resizeObserver = new ResizeObserver(() => {
         if (!state.disposed && element.isConnected) revealPaletteOption(state.results, state.active);
     });
@@ -712,6 +753,8 @@ export function unregisterPaletteKeyFilter(element) {
     const accessibility = element?.__fcPaletteAccessibility;
     if (accessibility) {
         accessibility.disposed = true;
+        document.removeEventListener('focusin', accessibility.trackFocus, true);
+        accessibility.removal.disconnect();
         accessibility.observer.disconnect();
         accessibility.resizeObserver.disconnect();
         accessibility.shadowObserver?.disconnect();

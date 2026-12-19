@@ -271,6 +271,35 @@ test.describe('DW-995: registerShellKeyFilter teardown and reset on reconnect', 
     expect(result.markersCleared).toBe(true);
   });
 
+  for (const recovery of ['missing', 'nested', 'hidden', 'unfocusable']) {
+    test(`Start over removal falls back to a heading when the outcome is ${recovery}`, async ({ page }) => {
+      await mountKeyboardFixture(page);
+      await page.evaluate(async () => {
+        const moduleUrl = '/fc-keyboard.js';
+        const keyboard = await import(moduleUrl);
+        const shell = document.getElementById('shell-root')!;
+        shell.querySelector('main')!.insertAdjacentHTML('beforeend',
+          '<section data-fc-command-form="true"><h2 data-fc-form-heading="true">Other form</h2></section>'
+          + '<section data-fc-command-form="true"><h2 id="current-heading" data-fc-form-heading="true">Form</h2>'
+          + '<div data-fc-active-lifecycle="true"><button data-testid="fc-refresh-action">Start over</button></div></section>');
+        keyboard.registerShellKeyFilter(shell);
+      });
+      const action = page.getByTestId('fc-refresh-action');
+      await action.focus();
+      await action.evaluate((button, recovery) => {
+        const wrapper = button.parentElement!;
+        wrapper.dataset.lifecycleState = 'degraded-exhausted';
+        const heading = wrapper.previousElementSibling!;
+        if (recovery === 'hidden') heading.setAttribute('hidden', '');
+        if (recovery === 'missing') heading.remove();
+        const outcome = '<div data-fc-lifecycle-recovery tabindex="-1">Outcome</div>';
+        wrapper.innerHTML = recovery === 'missing' ? '' : recovery === 'nested' ? '<section>' + outcome + '</section>'
+          : recovery === 'hidden' ? outcome.replace('<div', '<div hidden') : outcome.replace('tabindex="-1"', '');
+      }, recovery);
+      await expect(page.locator(recovery === 'missing' || recovery === 'hidden' ? '#route-heading' : '#current-heading')).toBeFocused();
+    });
+  }
+
   test('reconnect recovers a focused Start over locally and unregister cancels the next transfer', async ({ page }) => {
     await mountKeyboardFixture(page);
     const wrapper = page.locator('#standalone');

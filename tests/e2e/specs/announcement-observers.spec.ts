@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { observeAnnouncements, observeLiveWrites, observeStatus } from '../helpers/announcement-observers.js';
+import { liveRegion, observeAnnouncements, observeLiveWrites, observeStatus, observeSummaryFocus } from '../helpers/announcement-observers.js';
 
 const owner = '<div role="status" aria-live="polite" data-testid="fc-surface-status"></div>';
 
@@ -21,6 +21,12 @@ test('live writes retain transient values, replacements and nested insertions in
     revision.textContent = 'nested';
   }, owner);
   expect(await messages()).toEqual(['first', 'second', 'third', 'third', 'nested', 'nested']);
+});
+
+test('the owner count includes empty implicit live regions and excludes muted ones', async ({ page }) => {
+  await page.setContent(owner + '<div role="status"></div><div role="log"></div><output></output>'
+    + '<output aria-live="off"></output><div role="alert" aria-live="off"></div>');
+  await expect(page.locator(liveRegion)).toHaveCount(4);
 });
 
 test('a populated section reports live siblings in document order', async ({ page }) => {
@@ -86,3 +92,141 @@ for (const change of ['detach', 'duplicate', 'mute']) {
     await expect(messages()).rejects.toThrow();
   });
 }
+
+const statusSelector = '[data-testid="fc-surface-status"]';
+
+test('a late owner cannot mute and restore itself in the insertion batch', async ({ page }) => {
+  await page.setContent('<main></main>');
+  const surface = page.locator('main');
+  const log = await observeAnnouncements(surface, statusSelector);
+  await surface.evaluate((root, html) => {
+    root.innerHTML = html;
+    const node = root.firstElementChild!;
+    node.setAttribute('aria-live', 'off');
+    node.textContent = 'silent';
+    node.setAttribute('aria-live', 'polite');
+    node.textContent = 'spoken';
+  }, owner);
+  expect(await log.evaluate(log => log.stable())).toBe(false);
+  expect(await log.evaluate(log => log.revisions.map(r => r.text))).toEqual(['spoken']);
+});
+
+for (const [kind, html] of [['existing', owner + owner], ['nested', owner.replace('</div>', owner + '</div>')]]) {
+  test(`rejects ${kind} duplicate owners even if removed before sampling`, async ({ page }) => {
+    await page.setContent(html);
+    const log = await observeAnnouncements(page.locator('body'), statusSelector);
+    await page.locator(statusSelector).last().evaluate(node => node.remove());
+    expect(await log.evaluate(log => log.stable())).toBe(false);
+  });
+}
+
+test('a newly inserted nested owner invalidates the single owner', async ({ page }) => {
+  await page.setContent(owner);
+  const log = await observeAnnouncements(page.locator('body'), statusSelector);
+  await page.locator(statusSelector).evaluate((node, html) => { node.innerHTML = html; }, owner);
+  expect(await log.evaluate(log => log.stable())).toBe(false);
+});
+
+test('each write uses the role and live boundary at mutation time', async ({ page }) => {
+  await page.setContent('<main></main>');
+  const surface = page.locator('main');
+  const messages = await observeLiveWrites(surface);
+  await surface.evaluate(root => {
+    root.innerHTML = '<div role="log">first</div>';
+    const node = root.firstElementChild!;
+    node.removeAttribute('role');
+    node.textContent = 'quiet';
+    node.setAttribute('aria-live', 'assertive');
+    node.innerHTML = 'second<span aria-live="off">ignored</span>';
+    node.querySelector('span')!.firstChild!.nodeValue = 'also ignored';
+    node.setAttribute('aria-live', 'off');
+    node.textContent = 'still quiet';
+    node.removeAttribute('aria-live');
+    node.setAttribute('role', 'alert');
+    node.textContent = 'last';
+  });
+  expect(await messages()).toEqual(['first', 'second', 'last']);
+});
+
+test('edits in a detached owner count only on reattachment', async ({ page }) => {
+  await page.setContent(owner);
+  const messages = await observeLiveWrites(page.locator('body'));
+  await page.locator(statusSelector).evaluate(node => {
+    node.textContent = 'before';
+    node.remove();
+    node.firstChild!.nodeValue = 'detached';
+    node.textContent = 'reattached';
+    document.body.append(node);
+    node.textContent = 'after';
+  });
+  expect(await messages()).toEqual(['before', 'reattached', 'after']);
+});
+
+for (const removed of ['main', 'section']) {
+  test(`moving the entire ${removed} interrupts the owner and excludes detached edits`, async ({ page }) => {
+    await page.setContent(`<main><section>${owner}</section></main>`);
+    const surface = page.locator('section');
+    const log = await observeAnnouncements(surface, statusSelector);
+    const messages = await observeLiveWrites(surface);
+    await page.locator(removed).evaluate(root => {
+      const parent = root.parentNode!;
+      const status = root.querySelector('[role="status"]')!;
+      status.textContent = 'before';
+      root.remove();
+      status.textContent = 'detached';
+      status.textContent = 'reattached';
+      parent.appendChild(root);
+      status.textContent = 'after';
+    });
+    expect(await messages()).toEqual(['before', 'reattached', 'after']);
+    expect(await log.evaluate(log => log.stable())).toBe(false);
+  });
+}
+
+test('the surface itself can own live text and stop flushes pending records once', async ({ page }) => {
+  await page.setContent(owner);
+  const log = await observeAnnouncements(page.locator(statusSelector), statusSelector);
+  expect(await log.evaluate(log => log.stable())).toBe(true);
+  await log.evaluate(log => {
+    const node = document.body.firstElementChild!;
+    node.textContent = 'final';
+    log.stop();
+    log.stop();
+    node.textContent = 'ignored';
+  });
+  expect(await log.evaluate(log => log.revisions.map(r => r.text))).toEqual(['final']);
+});
+
+test('an announcement without input never satisfies a debounce interval', async ({ page }) => {
+  await page.setContent(owner);
+  const log = await observeAnnouncements(page.locator('body'), statusSelector);
+  await page.waitForFunction(() => performance.now() >= 250);
+  await page.locator(statusSelector).evaluate(node => { node.textContent = 'unprompted'; });
+  expect(await log.evaluate(log => log.revisions[0].delay)).toBeLessThan(0);
+});
+
+test('waitFromMessage uses the observed write time and rejects absent messages', async ({ page }) => {
+  await page.setContent(owner);
+  const { status, waitFromMessage } = await observeStatus(page.locator('body'));
+  await expect(waitFromMessage('missing', 0)).rejects.toThrow('Missing announcement: missing');
+  const start = await status.evaluate(node => {
+    const time = performance.now();
+    node.textContent = 'ready';
+    return time;
+  });
+  await waitFromMessage('ready', 100);
+  expect(await page.evaluate(() => performance.now()) - start).toBeGreaterThanOrEqual(99);
+});
+
+test('summary focus snapshots ordered ID references and linked and unlinked errors', async ({ page }) => {
+  await page.setContent('<div id="a">First</div><div id="b">Second</div>'
+    + '<section tabindex="-1" data-testid="fc-validation-summary" aria-labelledby="b  a" aria-describedby="a missing b">'
+    + '<ul><li><a data-fc-validation-target="field">Amount</a></li><li>Invalid combination</li></ul></section>');
+  const summaries = await observeSummaryFocus(page);
+  await page.getByTestId('fc-validation-summary').evaluate(node => {
+    (node as HTMLElement).focus();
+    node.replaceChildren();
+  });
+  expect(await summaries()).toEqual([{ title: 'Second First', description: 'First Second',
+    errors: ['Amount', 'Invalid combination'], live: false }]);
+});

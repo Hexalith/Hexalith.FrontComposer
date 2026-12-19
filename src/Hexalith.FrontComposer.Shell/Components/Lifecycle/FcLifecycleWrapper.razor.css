@@ -12,7 +12,7 @@
 
 [data-fc-lifecycle-recovery]:focus {
     outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
-    outline-offset: var(--strokeWidthThick);
+    outline-offset: calc(-1 * var(--strokeWidthThick));
     scroll-margin: 8px;
 }
 

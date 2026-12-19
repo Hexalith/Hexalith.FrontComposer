@@ -1,83 +1,129 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
-const liveRegion = '[aria-live="polite"], [aria-live="assertive"], :is([role="status"], [role="alert"], [role="log"], output):not([aria-live="off"])';
+export const liveRegion = '[aria-live="polite"], [aria-live="assertive"], :is([role="status"], [role="alert"], [role="log"], output):not([aria-live="off"])';
 
 // Mutation records retain node references, not snapshots. Walk each batch backwards,
 // undoing later changes in local maps so even overwritten or detached text is visible.
 export async function observeAnnouncements(root: Locator, selector = liveRegion) {
   return root.evaluateHandle((surface, { selector, single }) => {
     const revisions: { text: string; at: number; delay: number }[] = [];
-    let owner = single ? surface.querySelector(selector) : null;
-    let changed = 0;
-    let churn = false;
+    const owners = () => [...(surface.matches(selector) ? [surface] : []), ...surface.querySelectorAll(selector)];
+    const initial = single ? owners() : [];
+    let owner = initial[0];
+    let churn = initial.length > 1 || !!owner && owner.getAttribute('aria-live') !== 'polite';
+    let changed: number | undefined;
     const input = () => { changed = performance.now(); };
     surface.addEventListener('input', input, true);
 
-    const observer = new MutationObserver(records => {
+    const collect = (records: MutationRecord[]) => {
       const at = performance.now();
       const values = new Map<Node, string>();
       const children = new Map<Node, Node[]>();
-      const parents = new Map<Node, Node>();
+      const parents = new Map<Node, Node | null>();
+      const attributes = new Map<Element, Map<string, string | null>>();
       const batch: string[] = [];
       const contents = (node: Node): Node[] => children.get(node) ?? [...node.childNodes];
-      const text = (node: Node): string => node instanceof Text
-        ? values.get(node) ?? node.data : contents(node).map(text).join('');
-      const inserted = (node: Node) => {
-        if (node instanceof Element && node.matches(selector)) {
-          if (single) {
-            if (owner || node.getAttribute('aria-live') !== 'polite') churn = true;
-            owner = node;
-          }
-          batch.push(text(node));
-        } else {
-          // Visit siblings in reverse too, since the batch is reversed once at delivery.
-          contents(node).slice().reverse().forEach(inserted);
-        }
+      const parent = (node: Node) => parents.has(node) ? parents.get(node)! : node.parentNode;
+      const attr = (node: Element, name: string) => {
+        const saved = attributes.get(node);
+        return saved?.has(name) ? saved.get(name) : node.getAttribute(name);
       };
-      const inside = (node: Node) => {
-        for (let current: Node | null = node; current; current = parents.get(current) ?? current.parentNode) {
-          if (current instanceof Element && current.matches(selector)) return true;
-          if (current === surface) break;
+      const muted = (node: Node) => node instanceof Element && attr(node, 'aria-live') === 'off';
+      const matches = (node: Node): node is Element => {
+        if (!(node instanceof Element)) return false;
+        if (single) return node.matches(selector);
+        const live = attr(node, 'aria-live');
+        return live !== 'off' && (live === 'polite' || live === 'assertive' || node.localName === 'output'
+          || ['status', 'alert', 'log'].includes(attr(node, 'role') ?? ''));
+      };
+      const text = (node: Node): string => node instanceof Text
+        ? values.get(node) ?? node.data : muted(node) ? '' : contents(node).map(text).join('');
+      // An observed removal can still deliver records from its detached subtree.
+      // Resolve the entire historical path before accepting even a matching owner.
+      const ancestry = (node: Node) => {
+        const path: Node[] = [];
+        for (let current: Node | null = node; current; current = parent(current)) path.push(current);
+        return path;
+      };
+      const location = (node: Node) => {
+        const path = ancestry(node);
+        if (!path.includes(document)) return null;
+        let inside: boolean | undefined;
+        for (const current of path) {
+          if (inside === undefined) {
+            if (muted(current)) inside = false;
+            else if (matches(current)) inside = true;
+          }
+          if (current === surface) return { inside };
         }
-        return false;
+        return null;
+      };
+      const visit = (node: Node, added: boolean, covered: boolean) => {
+        if (matches(node)) {
+          if (single) {
+            if (!added || owner || attr(node, 'aria-live') !== 'polite') churn = true;
+            if (added) owner = node;
+          }
+          if (added && !covered) batch.push(text(node));
+          covered = true;
+        }
+        // Count a populated subtree once, but check nested owners independently.
+        if (single || !covered) contents(node).slice().reverse().forEach(child => visit(child, added, covered));
       };
 
       for (const record of records.reverse()) {
         const { target, oldValue } = record;
-        if (record.type === 'attributes') {
-          if (single && target === owner && oldValue !== 'polite') churn = true;
+        const path = location(target);
+        if (record.type === 'attributes' && target instanceof Element) {
+          const name = record.attributeName!;
+          if (path && single && matches(target) && name === 'aria-live'
+            && (oldValue !== 'polite' || attr(target, name) !== 'polite')) churn = true;
+          if (!attributes.has(target)) attributes.set(target, new Map());
+          attributes.get(target)!.set(name, oldValue);
         } else if (record.type === 'characterData') {
-          if (target instanceof Text && inside(target)) batch.push(text(target));
+          if (target instanceof Text && path?.inside) batch.push(text(target));
           values.set(target, oldValue ?? '');
         } else {
           const added: Node[] = [...record.addedNodes];
-          if (inside(target)) batch.push(added.map(text).join(''));
-          else added.reverse().forEach(inserted);
-
+          if (path) {
+            if (path.inside) batch.push(added.map(text).join(''));
+            if (single || !path.inside) added.slice().reverse().forEach(node => visit(node, true, !!path.inside));
+            if (single) record.removedNodes.forEach(node => visit(node, false, true));
+          }
+          // Reattaching the surface or an ancestor inserts its current live text once.
+          if (!path && added.length) {
+            const ancestors = ancestry(surface);
+            if (ancestors.includes(document) && added.some(node => ancestors.includes(node))) {
+              churn = true;
+              visit(surface, true, false);
+            }
+          }
           const prior = contents(target).filter(node => !added.includes(node));
           const index = record.nextSibling ? prior.indexOf(record.nextSibling) : prior.length;
           prior.splice(index, 0, ...record.removedNodes);
           children.set(target, prior);
-          for (const removed of record.removedNodes) {
-            if (owner && removed.contains(owner)) churn = true;
-            parents.set(removed, target);
-          }
+          for (const node of added) parents.set(node, null);
+          for (const node of record.removedNodes) parents.set(node, target);
         }
       }
       for (const value of batch.reverse()) {
-        if (value.trim()) revisions.push({ text: value.trim(), at, delay: at - changed });
+        if (value.trim()) revisions.push({ text: value.trim(), at, delay: changed === undefined ? -1 : at - changed });
       }
-    });
+    };
+    const observer = new MutationObserver(collect);
+    // The surface's own observer cannot see a parent removing it.
+    observer.observe(document, { childList: true, subtree: true });
     observer.observe(surface, {
       childList: true, subtree: true, characterDataOldValue: true,
-      attributeFilter: ['aria-live'], attributeOldValue: true,
+      attributeFilter: ['aria-live', 'role'], attributeOldValue: true,
     });
     return {
       revisions,
-      stable: () => !churn && !!owner && owner.isConnected && owner === surface.querySelector(selector)
+      stable: () => !churn && !!owner && owner.isConnected && owners().length === 1 && owner === owners()[0]
         && owner.getAttribute('aria-live') === 'polite',
       stop: () => {
         surface.removeEventListener('input', input, true);
+        collect(observer.takeRecords());
         observer.disconnect();
       },
     };
@@ -115,11 +161,12 @@ export async function observeSummaryFocus(page: Page) {
       const node = event.composedPath()[0];
       if (!(node instanceof Element) || !node.matches('[data-testid="fc-validation-summary"]')) return;
       const reference = (attribute: string) =>
-        document.getElementById(node.getAttribute(attribute) ?? '')?.textContent?.trim() ?? '';
+        (node.getAttribute(attribute) ?? '').split(/\s+/u)
+          .map(id => document.getElementById(id)?.textContent?.trim()).filter(Boolean).join(' ');
       summaries.push({
         title: reference('aria-labelledby'),
         description: reference('aria-describedby'),
-        errors: Array.from(node.querySelectorAll('[data-fc-validation-target]'), link => link.textContent!.trim()),
+        errors: Array.from(node.querySelectorAll('li'), item => item.textContent!.trim()),
         live: !!node.closest(selector) || !!node.querySelector(selector),
       });
     }, true);

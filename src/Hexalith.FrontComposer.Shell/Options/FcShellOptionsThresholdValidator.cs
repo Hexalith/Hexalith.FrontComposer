@@ -12,6 +12,8 @@ namespace Hexalith.FrontComposer.Shell.Options;
 ///   <item><description><c>SyncPulse &lt; StillSyncing &lt; TimeoutAction</c> (Story 2-4).</description></item>
 ///   <item><description><c>FormAbandonmentThresholdSeconds * 1000 &gt; StillSyncingThresholdMs</c> (Story 2-5) — abandonment must not fire before "Still syncing…" has had a chance to show.</description></item>
 ///   <item><description><c>IdempotentInfoToastDurationMs &lt;= ConfirmedToastDurationMs</c> (Story 2-5) — Info dismisses no later than Success for UX consistency.</description></item>
+///   <item><description><c>MaxPendingCommandPollingDurationMs</c> must exceed both <c>TimeoutActionThresholdMs</c>
+///   and the fixed 10,000 ms degraded threshold, even with polling disabled.</description></item>
 /// </list>
 /// </summary>
 /// <remarks>
@@ -82,7 +84,9 @@ public sealed class FcShellOptionsThresholdValidator : IValidateOptions<FcShellO
 
         if (options.MaxPendingCommandPollingDurationMs <= lifecycle.TimeoutActionThresholdMs) {
             (failures ??= []).Add($"FcShellOptions.MaxPendingCommandPollingDurationMs ({options.MaxPendingCommandPollingDurationMs}) must be greater than TimeoutActionThresholdMs ({lifecycle.TimeoutActionThresholdMs}) so degraded UI can surface before polling expiry resolves the command to DegradedExhausted.");
-        } else if (options.MaxPendingCommandPollingDurationMs <= FcLifecycleOptions.DegradedAfterAcceptanceMs) {
+        }
+
+        if (options.MaxPendingCommandPollingDurationMs <= FcLifecycleOptions.DegradedAfterAcceptanceMs) {
             (failures ??= []).Add($"FcShellOptions.MaxPendingCommandPollingDurationMs ({options.MaxPendingCommandPollingDurationMs}) must exceed the degraded threshold ({FcLifecycleOptions.DegradedAfterAcceptanceMs} ms) even when the action prompt starts earlier.");
         }
 

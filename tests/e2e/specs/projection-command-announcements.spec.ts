@@ -1,9 +1,10 @@
+import { access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 import type { Locator } from '@playwright/test';
 
 import { expect, test } from '../fixtures/index.js';
-import { observeStatus } from '../helpers/announcement-observers.js';
+import { liveRegion, observeLiveWrites, observeStatus } from '../helpers/announcement-observers.js';
 import { spawnOwnedProcess, stopOwnedProcess, waitForOwnedServer } from '../helpers/owned-process.js';
 import { expectFocusVisible, expectKeyboardFocus, expectKeyboardPalette, pressWithoutHorizontalScroll } from '../helpers/responsive-accessibility.js';
 import { expectFieldValue, fieldByLabel, fillFieldByLabel } from '../helpers/fluent-fields.js';
@@ -674,13 +675,17 @@ test.describe('Story 13.4: projection and command announcements', () => {
   });
 });
 
-const deadlineTest = test.extend<{ interval: number; budget: number; deadlineHost: string }>({
-  interval: [1000, { option: true }],
-  budget: [25, { option: true }],
-  deadlineHost: async ({ interval, budget }, use) => {
+// Keep each profile and viewport together so six isolated browser contexts share one host.
+function useDeadlineHost(interval: number, budget: number) {
+  let host: ReturnType<typeof spawnOwnedProcess> | undefined;
+  let origin: string;
+  test.describe.configure({ mode: 'default', timeout: 90_000 });
+  test.beforeAll(async () => {
     const cwd = new URL('../../../samples/Counter/Counter.Web/', import.meta.url);
-    const assembly = fileURLToPath(new URL('bin/Release/net11.0/Counter.Web.dll', cwd));
-    const host = spawnOwnedProcess('dotnet', [assembly, '--urls', 'http://127.0.0.1:0'], {
+    const configuration = process.env.FC_E2E_BUILD_CONFIGURATION ?? 'Release';
+    const assembly = fileURLToPath(new URL(`bin/${configuration}/net11.0/Counter.Web.dll`, cwd));
+    await access(assembly);
+    host = spawnOwnedProcess('dotnet', [assembly, '--urls', 'http://127.0.0.1:0'], {
       cwd,
       env: {
         ...process.env,
@@ -691,19 +696,27 @@ const deadlineTest = test.extend<{ interval: number; budget: number; deadlineHos
         Hexalith__Shell__MaxPendingCommandPollingDurationMs: '17000',
         Hexalith__Shell__PendingCommandPollingIntervalMs: String(interval),
         Hexalith__Shell__MaxPendingCommandPollingPerTick: String(budget),
+        // Leave headroom inside the 250 ms coalescing window for each transition.
+        Hexalith__FrontComposer__StubCommandService__AcknowledgeDelayMs: '25',
+        Hexalith__FrontComposer__StubCommandService__SyncingDelayMs: '25',
         Hexalith__FrontComposer__StubCommandService__ConfirmDelayMs: '20500',
       },
     });
-    try {
-      await expect.poll(() => [...host.listeningOrigins][0], { timeout: 20_000 }).toBeTruthy();
-      const [origin] = host.listeningOrigins;
-      await waitForOwnedServer(host, origin, Date.now() + 10_000);
-      await use(origin);
-    } finally {
-      await stopOwnedProcess(host);
+    const deadline = Date.now() + 45_000;
+    while (!host.listeningOrigins.size) {
+      if (host.error || host.child.exitCode !== null || host.child.signalCode || Date.now() >= deadline) {
+        throw new Error(`Deadline host failed to listen: ${host.error ?? host.child.signalCode ?? host.child.exitCode ?? 'timeout'}\n${host.output}`);
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
     }
-  },
-});
+    [origin] = host.listeningOrigins;
+    await waitForOwnedServer(host, origin, deadline);
+  });
+  test.afterAll(async () => {
+    if (host) await stopOwnedProcess(host);
+  });
+  return () => origin;
+}
 
 // Sample in the removal turn after all observers run, before another frame or Blazor round trip.
 async function focusAtRemoval(control: Locator) {
@@ -722,17 +735,47 @@ async function focusAtRemoval(control: Locator) {
 for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 }]) {
   const { width, height } = viewport;
   for (const [interval, budget] of [[1000, 25], [0, 25], [1000, 0]]) {
-    deadlineTest.describe(`polling ${interval}/${budget}`, () => {
-      deadlineTest.use({ interval, budget });
+    test.describe(`polling ${interval}/${budget} at ${width}x${height}`, () => {
+      const deadlineHost = useDeadlineHost(interval, budget);
+      if (width === 320 && interval === 1000 && budget === 25) {
+        for (const forcedColors of ['none', 'active'] as const) {
+          test(`standalone deadline keeps the entire outcome ring visible, forced colors ${forcedColors}`, async ({ page }, info) => {
+            await page.setViewportSize(viewport);
+            await page.emulateMedia({ forcedColors });
+            await page.goto(`${deadlineHost()}/__frontcomposer/specimens/type?generatedGrid=true&accessibilityScenarios=true`);
+            await expectKeyboardPalette(page, forcedColors, info);
+            await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+            await page.getByTestId('fc-ae-lifecycle-syncing').click();
+            const wrapper = page.getByTestId('fc-lifecycle-ae-state');
+            const action = wrapper.getByTestId('fc-refresh-action');
+            await action.waitFor({ timeout: 18_000 });
+            await action.focus();
+            await expect(action).toBeFocused();
+            const recovery = wrapper.locator(':scope > [data-fc-lifecycle-recovery]');
+            await expect(recovery).toBeFocused({ timeout: 16_000 });
+            await expect(recovery).toHaveAccessibleName('Accessibility specimen command status');
+            await expect(recovery).toHaveCSS('outline-style', 'solid');
+            await expect(recovery).toHaveCSS('outline-width', '2px');
+            await expectFocusVisible(recovery);
+          });
+        }
+      }
       for (const forcedColors of ['none', 'active'] as const) for (const path of ['Start over', 'surviving submit', 'late move']) {
-        deadlineTest(`deadline recovery at ${width}x${height} with ${path}, forced colors ${forcedColors}`, async ({ page, lifecycle, deadlineHost }, info) => {
+        test(`deadline recovery at ${width}x${height} with ${path}, forced colors ${forcedColors}`, async ({ page, lifecycle }, info) => {
           await page.setViewportSize(viewport);
           await page.emulateMedia({ forcedColors });
-          await page.goto(`${deadlineHost}/counter`);
+          await page.goto(`${deadlineHost()}/counter`);
           await expectKeyboardPalette(page, forcedColors, info);
           await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
           const form = page.locator('.fc-command-form[aria-label="Batch Increment command form"]');
           const wrapper = lifecycle.locator('batch-increment');
+          const liveWrites = await observeLiveWrites(form);
+          const checkWrapper = async () => {
+            expect(await wrapper.evaluate(node => ['role', 'aria-label', 'tabindex', 'aria-live']
+              .filter(attribute => node.hasAttribute(attribute)))).toEqual([]);
+            await expect(form.locator(liveRegion)).toHaveCount(1);
+          };
+          await checkWrapper();
           const { status, messages, waitFromMessage } = await observeStatus(wrapper);
           const syncing = 'Command accepted. Updating the view.';
           const degraded = 'Confirmation is taking longer than expected. Review status or continue working.';
@@ -758,7 +801,8 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
               await expectFocusVisible(submit);
             }
           }
-          await expect(status).toHaveText(exhausted);
+          await expect(status).toHaveText(exhausted, { timeout: 16_000 });
+          await checkWrapper();
           await expect(startOver).toHaveCount(0);
           const destination = path === 'Start over' ? fieldByLabel(form, 'Amount') : submit;
           expect(await destination.evaluate((node, atRemoval) => node === atRemoval.active, sample)).toBe(true);
@@ -778,7 +822,9 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
           await expectFocusVisible(next);
           await expect(wrapper).toHaveAttribute('data-lifecycle-state', 'degraded-exhausted');
           await expect(status).toHaveText(exhausted);
+          await checkWrapper();
           expect(await messages()).toEqual([syncing, degraded, exhausted]);
+          expect(await liveWrites()).toEqual([syncing, degraded, exhausted]);
         });
       }
     });

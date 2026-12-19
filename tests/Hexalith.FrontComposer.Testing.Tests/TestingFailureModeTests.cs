@@ -1215,7 +1215,7 @@ public sealed class TestingFailureModeTests {
         UxTiming.FreshRowLifetime.ShouldBe((TimeSpan)Read("Hexalith.FrontComposer.Shell.Services.Announcements.FreshRowAnnouncementLedger", "Lifetime"));
         UxTiming.ProjectionRetryCap.ShouldBe(TimeSpan.FromMilliseconds((int)Read("Hexalith.FrontComposer.Shell.Infrastructure.EventStore.ProjectionHubRetryPolicy", "MaxDelayMilliseconds")));
         UxTiming.ConnectionRestart.ShouldBe((TimeSpan)Read("Hexalith.FrontComposer.Shell.Infrastructure.EventStore.ProjectionSubscriptionService", "ClosedRestartTimeout"));
-        UxTiming.Degraded.ShouldBe(TimeSpan.FromMilliseconds((int)Read("Hexalith.FrontComposer.Shell.Components.Lifecycle.FcLifecycleWrapper", "DegradedAfterAcceptanceMs")));
+        UxTiming.Degraded.ShouldBe(TimeSpan.FromMilliseconds((int)Read("Hexalith.FrontComposer.Shell.Options.FcLifecycleOptions", "DegradedAfterAcceptanceMs")));
     }
 
     [Fact]

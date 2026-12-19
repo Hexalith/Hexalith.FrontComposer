@@ -1,5 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { expect, test } from '../fixtures/index.js';
+import { applyTextSpacing, removeTextSpacing, settlePaint } from '../helpers/responsive-accessibility.js';
 import { observeAnnouncements } from '../helpers/announcement-observers.js';
 
 test('palette keeps native combobox relationships across selection, empty results and reopening', async ({ page }) => {
@@ -177,17 +178,140 @@ test('palette retains host compatibility semantics when native reflection is una
   await expect(host).toHaveAttribute('aria-expanded', 'false');
 });
 
+for (const registration of ['before', 'after']) {
+  test(`delayed palette opening respects Tab with interop ${registration} showModal`, async ({ page }) => {
+    await page.goto('/counter');
+    await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+    const handle = await page.evaluateHandle(async registration => {
+      const path = '/_content/Hexalith.FrontComposer.Shell/js/';
+      const keyboard = await import(path + 'fc-keyboard.js');
+      const focus = await import(path + 'fc-focus.js');
+      const origin = document.createElement('button');
+      const next = document.createElement('button');
+      document.body.append(origin, next);
+      origin.focus();
+      focus.captureOverlayOrigin(null, true);
+      const host = document.createElement('fluent-dialog');
+      host.innerHTML = '<div id="palette" data-testid="fc-palette-root" data-fc-dialog-label="Command palette">'
+        + '<div data-testid="fc-palette-search" autofocus aria-label="Search" data-fc-palette-controls="choices" '
+        + 'data-fc-palette-expanded="true" data-fc-palette-active-descendant="choice"></div>'
+        + '<div id="choices"><ul role="listbox"><li id="choice" role="option" aria-selected="true" tabindex="-1">Choice</li>'
+        + '<li id="second" role="option" tabindex="-1">Second</li></ul></div>'
+        + '<button id="inside">Another target</button></div>';
+      document.body.append(host);
+      const root = host.firstElementChild!;
+      const search = root.firstElementChild!;
+      search.attachShadow({ mode: 'open' }).append(document.createElement('input'));
+      const dialog = host.shadowRoot!.querySelector('dialog')!;
+      root.addEventListener('keydown', event => {
+        if ((event as KeyboardEvent).key !== 'ArrowDown') return;
+        root.querySelector('#choice')!.removeAttribute('aria-selected');
+        root.querySelector('#second')!.setAttribute('aria-selected', 'true');
+        search.setAttribute('data-fc-palette-active-descendant', 'second');
+      });
+      const register = () => {
+        keyboard.registerPaletteKeyFilter(root);
+        keyboard.focusElement(search);
+      };
+      if (registration === 'before') register();
+      const entries: string[] = [];
+      host.addEventListener('focusin', e => {
+        const node = e.composedPath()[0] as HTMLElement;
+        entries.push(node.id || node.tagName);
+      });
+      return {
+        moved: () => document.activeElement === next,
+        show: async () => {
+          host.dispatchEvent(new CustomEvent('beforetoggle', { detail: { newState: 'open' } }));
+          dialog.showModal();
+          await Promise.resolve();
+          if (registration === 'after') register();
+          host.dispatchEvent(new CustomEvent('toggle', { detail: { newState: 'open' } }));
+          return { entries, contained: root.contains(document.activeElement) };
+        },
+        entries,
+      };
+    }, registration);
+    await page.keyboard.press('Tab');
+    expect(await handle.evaluate(h => h.moved())).toBe(true);
+    expect(await handle.evaluate(h => h.show())).toEqual({ entries: ['palette'], contained: true });
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('#second')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#palette')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#inside')).toBeFocused();
+    await settlePaint(page);
+    expect(await handle.evaluate(h => h.entries)).toEqual(['palette', 'inside']);
+  });
+}
+
+test('a replaced editor is synchronized before first focus and early removal cleans up', async ({ page }) => {
+  await page.goto('/counter');
+  await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+  const result = await page.evaluate(async () => {
+    const trigger = document.querySelector<HTMLElement>('[data-testid=fc-palette-trigger]')!;
+    const host = document.createElement('fluent-dialog');
+    host.innerHTML = '<div data-testid="fc-palette-root" data-fc-dialog-label="Command palette">'
+      + '<div data-testid="fc-palette-search" autofocus aria-label="Search" data-fc-palette-controls="choices" '
+      + 'data-fc-palette-expanded="true" data-fc-palette-active-descendant="choice"></div>'
+      + '<div id="choices"><ul role="listbox"><li id="choice" role="option" aria-selected="true" tabindex="-1">Choice</li></ul></div></div>';
+    document.body.append(host);
+    const root = host.firstElementChild!;
+    const shadow = root.firstElementChild!.attachShadow({ mode: 'open' });
+    const dialog = host.shadowRoot!.querySelector('dialog')!;
+    const toggle = () => host.dispatchEvent(new CustomEvent('beforetoggle', { detail: { newState: 'open' } }));
+    shadow.append(document.createElement('input'));
+    trigger.focus();
+    toggle();
+    await Promise.resolve();
+    const cancelled = !dialog.inert && trigger.matches(':focus-within');
+    toggle();
+    dialog.showModal();
+    let replacement = document.createElement('input');
+    const entries: boolean[] = [];
+    host.addEventListener('focusin', e => entries.push(e.composedPath()[0] === replacement
+      && replacement.getAttribute('aria-label') === 'Search' && replacement.role === 'combobox'
+      && replacement.ariaControlsElements?.[0] === root.querySelector('[role=listbox]')
+      && replacement.ariaActiveDescendantElement === root.querySelector('#choice')));
+    shadow.replaceChildren(replacement);
+    await Promise.resolve();
+    replacement = document.createElement('input');
+    shadow.replaceChildren(replacement);
+    await Promise.resolve();
+    const restored = shadow.activeElement === replacement;
+    toggle();
+    const duplicate = dialog.inert;
+    const other = document.createElement('button');
+    root.append(other);
+    shadow.replaceChildren(document.createElement('input'));
+    other.focus();
+    await Promise.resolve();
+    const respected = document.activeElement === other;
+    dialog.close();
+    host.remove();
+    await Promise.resolve();
+    const detached = document.createElement('input');
+    shadow.replaceChildren(detached);
+    return { cancelled, entries, restored, respected, duplicate, cleaned: detached.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'Escape', bubbles: true, composed: true, cancelable: true,
+    })) };
+  });
+  expect(result).toEqual({ cancelled: true, entries: [true, true, false], restored: true, respected: true, duplicate: false, cleaned: true });
+});
+
 test('Escape at first search focus closes the palette and returns once', async ({ page }) => {
   await page.goto('/counter');
   await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
   const trigger = page.getByTestId('fc-palette-trigger');
   await trigger.focus();
   const log = await page.evaluateHandle(() => {
-    const events = { prevented: false, returns: 0 };
+    const events = { prevented: null as boolean | null, returns: 0 };
     document.addEventListener('focusin', event => {
       const node = event.composedPath()[0];
       if (event.target instanceof Element && event.target.matches('[data-testid="fc-palette-trigger"]')) events.returns++;
-      if (!(node instanceof HTMLInputElement)) return;
+      if (events.prevented !== null || !(node instanceof HTMLInputElement)
+        || !(event.target instanceof Element && event.target.matches('[data-testid="fc-palette-search"]'))) return;
+      events.prevented = false;
       // Dispatch synchronously, before a Blazor round trip can install the guards.
       events.prevented = !node.dispatchEvent(new KeyboardEvent('keydown', {
         key: 'Escape', code: 'Escape', bubbles: true, composed: true, cancelable: true,
@@ -199,8 +323,9 @@ test('Escape at first search focus closes the palette and returns once', async (
   await expect.poll(() => log.jsonValue()).toEqual({ prevented: true, returns: 1 });
   await expect(page.getByTestId('fc-palette-root')).toHaveCount(0);
   await expect(trigger).toBeFocused();
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Tab');
-  await page.waitForTimeout(300);
+  await settlePaint(page);
   await expect(trigger).not.toBeFocused();
   expect((await log.jsonValue()).returns).toBe(1);
 });
@@ -267,23 +392,34 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
       await expect(selected).toHaveText('ConfigureCounterCommand');
       await page.keyboard.press('ArrowUp');
       await expect(selected).toHaveText('CounterProjection');
-      // Elapsed time from the final input is only a lower bound. FcCommandPaletteTests
-      // uses a controlled clock for the exact publication delay and supersession.
-      await page.keyboard.type('zx', { delay: 50 });
+      // The marker is present only for the accepted Ready render. A local value change
+      // is earlier than the search debounce and does not establish a silence window.
+      const completion = () => palette.getAttribute('data-fc-search-completed').then(Number);
+      const initial = await completion();
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type('zzx');
+      await expect.poll(completion).toBeGreaterThan(initial);
       await expect(list).toHaveCount(0);
       await expect(live).toHaveText('No commands or pages match.');
+      const previous = await completion();
       await page.keyboard.type(' ');
-      await expect(input).toHaveValue('counterzx ');
-      // Allow the 150 ms search and 250 ms publication delays to elapse.
-      await page.waitForTimeout(500);
+      await expect(input).toHaveValue('zzx ');
+      await expect.poll(completion).toBeGreaterThan(previous);
+      // Observe one full publication window starting at the equivalent Ready render.
+      const settled = await page.evaluate(() => performance.now());
+      await page.waitForFunction(at => performance.now() - at >= 250, settled);
+      // Supersede zzz during search debounce. The following positive completion
+      // must be observed even if Fluent batches the two edits together.
+      const equivalent = await completion();
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.insertText('zzz');
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.insertText('counter');
+      await expect(input).toHaveValue('counter');
+      await expect.poll(completion).toBeGreaterThan(equivalent);
+      await expect(selected).toHaveText('CounterProjection');
+      expect(await writes.evaluate(log => log.stable())).toBe(true);
       const entries = await observation.evaluate(finish => finish());
-      const { stable, messages } = await writes.evaluate(log => {
-        log.stop();
-        return { stable: log.stable(), messages: log.revisions };
-      });
-      expect(stable).toBe(true);
-      expect(messages.map(message => message.text)).toEqual(['No commands or pages match.']);
-      expect(messages[0].delay).toBeGreaterThanOrEqual(250);
       await expect(input).toBeFocused();
       expect(entries).toEqual([{
         tag: 'INPUT', role: 'combobox', label, expanded: 'true', controls: true,
@@ -293,11 +429,18 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
       await page.keyboard.press('Escape');
       await expect(palette).toHaveCount(0);
       await expect(trigger).toBeFocused();
+      const messages = await writes.evaluate(log => {
+        log.stop();
+        return log.revisions;
+      });
+      expect(messages.map(message => message.text)).toEqual(['No commands or pages match.']);
+      expect(messages[0].delay).toBeGreaterThanOrEqual(250);
     }
   });
 }
 
-test('palette keeps the active option and hint in view during keyboard search and reflow', async ({ page }) => {
+for (const viewport of [{ width: 1280, height: 900 }, { width: 900, height: 900 }, { width: 320, height: 225 }]) {
+test(`palette keeps the active option and hint in view during keyboard search and reflow at ${viewport.width}px`, async ({ page }) => {
   const constrained = { width: 320, height: 225 };
   const spacious = { width: 640, height: 480 };
   const projection = 'CounterProjection';
@@ -308,106 +451,156 @@ test('palette keeps the active option and hint in view during keyboard search an
   const input = palette.getByTestId('fc-palette-search').locator('input');
   const press = (key: string) => page.keyboard.press(key);
 
-  async function openPalette() {
-    for (let i = 0; i < 30 && !await trigger.evaluate(node => node.matches(':focus-within')); i++) {
-      await press('Tab');
-    }
-    await expectVisibleFocus(trigger);
-    await press('Enter');
-    await expectVisibleFocus(input);
-    await expect(input).toHaveAccessibleName(hint);
-    await page.keyboard.type('counter');
-    await expect(input).toHaveValue('counter');
-  }
+  await page.setViewportSize(viewport);
+  await page.goto('/counter');
+  await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
 
-  // Read the painted geometry without focusing, scrolling or using locator actions to help the app.
+  // The same read-only probe runs synchronously on entry, at first paint and after reflow.
+  const geometry = await page.evaluateHandle(hint => (focused: Element, label?: string, opening = false) => {
+    const root = document.querySelector('[data-testid="fc-palette-root"]');
+    const results = root?.querySelector('[data-testid="fc-palette-results"]');
+    // Fluent starts its dialog transition at opacity zero. Still check all geometry on that frame.
+    const dialog = root?.closest('fluent-dialog')?.shadowRoot?.querySelector('dialog');
+    const visibility = { checkOpacity: !opening || !dialog || getComputedStyle(dialog).opacity !== '0', checkVisibilityCSS: true };
+    const failures: string[] = [];
+    const parent = (node: Element): Element | null => node.assignedSlot ?? node.parentElement
+      ?? (node.getRootNode() instanceof ShadowRoot ? (node.getRootNode() as ShadowRoot).host : null);
+
+    const scale = (node: Element) => node instanceof HTMLElement && node.offsetHeight
+      ? node.getBoundingClientRect().height / node.offsetHeight : 1;
+    const sticky = [...root?.closest('fluent-dialog-body')?.shadowRoot?.querySelectorAll('*') ?? []]
+      .filter(node => getComputedStyle(node).position === 'sticky');
+    function checkBounds(name: string, container: Element | null, box: DOMRect, outset = 0) {
+      let left = 0, top = 0, right = innerWidth, bottom = innerHeight;
+      for (let ancestor = container; ancestor; ancestor = parent(ancestor)) {
+        const css = getComputedStyle(ancestor);
+        const rect = ancestor.getBoundingClientRect();
+        const x = ancestor instanceof HTMLElement && ancestor.offsetWidth ? rect.width / ancestor.offsetWidth : 1;
+        const y = scale(ancestor);
+        if (ancestor === results || css.overflowX !== 'visible') {
+          left = Math.max(left, rect.left + ancestor.clientLeft * x);
+          right = Math.min(right, rect.left + (ancestor.clientLeft + ancestor.clientWidth) * x);
+        }
+        if (ancestor === results || css.overflowY !== 'visible') {
+          top = Math.max(top, rect.top + ancestor.clientTop * y);
+          bottom = Math.min(bottom, rect.top + (ancestor.clientTop + ancestor.clientHeight) * y);
+        }
+        if (results && ancestor !== results && (ancestor.scrollTop || ancestor.scrollLeft)) {
+          failures.push('unexpected scroll outside results: ' + ancestor.tagName);
+        }
+        if (ancestor.matches(':modal')) break;
+      }
+      for (const header of sticky) {
+        const bounds = header.getBoundingClientRect();
+        if (bounds.width && bounds.height && bounds.right > box.left - outset && bounds.left < box.right + outset
+          && bounds.top < box.bottom + outset && bounds.bottom > box.top - outset) failures.push('sticky overlap: ' + name);
+      }
+      if (!box.width || !box.height || box.left - outset < left - .5 || box.right + outset > right + .5
+        || box.top - outset < top - .5 || box.bottom + outset > bottom + .5) {
+        failures.push(`${name} [${box.left},${box.top},${box.right},${box.bottom}] outside [${left},${top},${right},${bottom}]`);
+      }
+    }
+
+    // Fluent buttons paint a sharp shadow alongside the outline. The route h1 has no ring.
+    function checkFocus(node: Element) {
+      const css = getComputedStyle(node);
+      const outline = css.outlineStyle === 'none' || css.outlineColor === 'rgba(0, 0, 0, 0)'
+        ? 0 : parseFloat(css.outlineWidth) + parseFloat(css.outlineOffset);
+      const spreads = Array.from(css.boxShadow.matchAll(/0px 0px 0px ([\d.]+)px/gu), match => parseFloat(match[1]));
+      const extent = Math.max(0, outline, ...spreads);
+      if (!node.checkVisibility(visibility)) failures.push('hidden focus target');
+      if (node.matches('fluent-button') && !extent) failures.push('missing trigger focus ring');
+      checkBounds(node.tagName, parent(node), node.getBoundingClientRect(), extent * scale(node));
+    }
+
+    if (!focused.matches(':focus')) failures.push('lost keyboard focus');
+    checkFocus(focused);
+    if (focused instanceof HTMLInputElement) {
+      // The text field paints its focus underline inside its shadow wrapper.
+      const wrapper = focused.closest('.root')!;
+      const underline = getComputedStyle(wrapper, '::after');
+      if (!parseFloat(underline.borderBottomWidth) || underline.content === 'none') failures.push('missing search underline');
+      checkFocus(wrapper);
+      checkFocus((focused.getRootNode() as ShadowRoot).host);
+    }
+    if (!label) return failures;
+
+    const selected = results!.querySelectorAll('[role="option"][aria-selected="true"]');
+    const option = selected[0];
+    const text = option?.querySelector('.fc-palette-option-label');
+    const help = root!.querySelector('.fc-palette-hint');
+    if (selected.length !== 1 || focused.ariaActiveDescendantElement !== option) failures.push('wrong active descendant');
+    if (text?.textContent?.trim() !== label) failures.push('expected ' + label);
+    if (option) {
+      const css = getComputedStyle(option);
+      const stroke = parseFloat(css.outlineWidth);
+      if (!stroke || css.outlineStyle === 'none') failures.push('missing selection outline');
+      checkBounds('option', parent(option), option.getBoundingClientRect(), Math.max(0, stroke + parseFloat(css.outlineOffset)) * scale(option));
+    }
+    for (const node of [help, text]) {
+      if (!node || !node.checkVisibility(visibility)) {
+        failures.push('missing hint or option label');
+        continue;
+      }
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      checkBounds(node.textContent!, node, range.getBoundingClientRect());
+    }
+    if (help?.textContent?.trim() !== hint) failures.push('incomplete search hint');
+    if (document.documentElement.scrollWidth > innerWidth) failures.push('horizontal page overflow');
+    return failures;
+  }, hint);
   async function expectVisibleFocus(target: Locator, label?: string) {
     await expect(target).toBeFocused();
-    await expect.poll(() => target.evaluate((focused, { label, hint }) => {
-      const root = document.querySelector('[data-testid="fc-palette-root"]');
-      const results = root?.querySelector('[data-testid="fc-palette-results"]');
-      const failures: string[] = [];
-      const parent = (node: Element): Element | null => node.assignedSlot ?? node.parentElement
-        ?? (node.getRootNode() instanceof ShadowRoot ? (node.getRootNode() as ShadowRoot).host : null);
+    await expect.poll(() => target.evaluate((node, { check, label }) => check(node, label),
+      { check: geometry, label })).toEqual([]);
+  }
 
-      function checkBounds(name: string, container: Element | null, box: DOMRect, outset = 0) {
-        let left = 0, top = 0, right = innerWidth, bottom = innerHeight;
-        for (let ancestor = container; ancestor; ancestor = parent(ancestor)) {
-          const css = getComputedStyle(ancestor);
-          const rect = ancestor.getBoundingClientRect();
-          if (ancestor === results || css.overflowX !== 'visible') {
-            left = Math.max(left, rect.left + ancestor.clientLeft);
-            right = Math.min(right, rect.left + ancestor.clientLeft + ancestor.clientWidth);
-          }
-          if (ancestor === results || css.overflowY !== 'visible') {
-            top = Math.max(top, rect.top + ancestor.clientTop);
-            bottom = Math.min(bottom, rect.top + ancestor.clientTop + ancestor.clientHeight);
-          }
-          if (ancestor.matches(':modal')) break;
-        }
-        if (!box.width || !box.height || box.left - outset < left - .5 || box.right + outset > right + .5
-          || box.top - outset < top - .5 || box.bottom + outset > bottom + .5) {
-          failures.push(`${name} [${box.left},${box.top},${box.right},${box.bottom}] outside [${left},${top},${right},${bottom}]`);
-        }
-      }
-
-      // Fluent buttons paint a sharp shadow alongside the outline. The route h1 has no ring.
-      function checkFocus(node: Element) {
-        const css = getComputedStyle(node);
-        const outline = css.outlineStyle === 'none' || css.outlineColor === 'rgba(0, 0, 0, 0)'
-          ? 0 : parseFloat(css.outlineWidth) + parseFloat(css.outlineOffset);
-        const spreads = Array.from(css.boxShadow.matchAll(/0px 0px 0px ([\d.]+)px/gu), match => parseFloat(match[1]));
-        const extent = Math.max(0, outline, ...spreads);
-        if (!node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) failures.push('hidden focus target');
-        if (node.matches('fluent-button') && !extent) failures.push('missing trigger focus ring');
-        checkBounds(node.tagName, parent(node), node.getBoundingClientRect(), extent);
-      }
-
-      if (!focused.matches(':focus')) failures.push('lost keyboard focus');
-      checkFocus(focused);
-      if (focused instanceof HTMLInputElement) {
-        // The text field paints its focus underline inside its shadow wrapper.
-        const wrapper = focused.closest('.root')!;
-        const underline = getComputedStyle(wrapper, '::after');
-        if (!parseFloat(underline.borderBottomWidth) || underline.content === 'none') failures.push('missing search underline');
-        checkFocus(wrapper);
-        checkFocus((focused.getRootNode() as ShadowRoot).host);
-      }
-      if (!label) return failures;
-
-      const selected = results!.querySelectorAll('[role="option"][aria-selected="true"]');
-      const option = selected[0];
-      const text = option?.querySelector('.fc-palette-option-label');
-      const help = root!.querySelector('.fc-palette-hint');
-      if (selected.length !== 1 || focused.ariaActiveDescendantElement !== option) failures.push('wrong active descendant');
-      if (text?.textContent?.trim() !== label) failures.push('expected ' + label);
-      if (option) {
-        const css = getComputedStyle(option);
-        const stroke = parseFloat(css.outlineWidth);
-        if (!stroke || css.outlineStyle === 'none') failures.push('missing selection outline');
-        checkBounds('option', parent(option), option.getBoundingClientRect(), Math.max(0, stroke + parseFloat(css.outlineOffset)));
-      }
-      for (const node of [help, text]) {
-        if (!node || !node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
-          failures.push('missing hint or option label');
-          continue;
-        }
-        const range = document.createRange();
-        range.selectNodeContents(node);
-        checkBounds(node.textContent!, node, range.getBoundingClientRect());
-      }
-      if (help?.textContent?.trim() !== hint) failures.push('incomplete search hint');
-      if (document.documentElement.scrollWidth > innerWidth) failures.push('horizontal page overflow');
-      return failures;
-    }, { label, hint })).toEqual([]);
+  async function openPalette(key = 'Enter') {
+    if (key === 'Enter') await expectVisibleFocus(trigger);
+    const first = await geometry.evaluateHandle(check => {
+      const samples: string[][] = [];
+      const entry = (event: FocusEvent) => {
+        if (!(event.target instanceof Element && event.target.matches('[data-testid=fc-palette-search]'))) return;
+        document.removeEventListener('focusin', entry, true);
+        const editor = event.composedPath()[0] as HTMLInputElement;
+        const sample = () => { samples.push(check(editor, 'Keyboard Shortcuts', true)); };
+        sample();
+        requestAnimationFrame(sample);
+      };
+      document.addEventListener('focusin', entry, true);
+      return samples;
+    });
+    await press(key);
+    await expect(input).toBeFocused();
+    await expect(input).toHaveAccessibleName(hint);
+    await settlePaint(page);
+    expect(await first.jsonValue(), 'first focus and first paint').toEqual([[], []]);
+    await expectSelection('Keyboard Shortcuts');
+    await settlePaint(page);
+    await expectSelection('Keyboard Shortcuts');
   }
 
   const expectSelection = (label: string) => expectVisibleFocus(input, label);
 
-  await page.setViewportSize(constrained);
-  await page.goto('/counter');
-  await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+  for (let i = 0; i < 30 && !await trigger.evaluate(node => node.matches(':focus-within')); i++) await press('Tab');
   await openPalette();
+  await press('Escape');
+  await expect(palette).toHaveCount(0);
+  await openPalette();
+  await page.setViewportSize(constrained);
+  await expectSelection('Keyboard Shortcuts');
+  await applyTextSpacing(page);
+  await settlePaint(page);
+  await expectSelection('Keyboard Shortcuts');
+  await page.emulateMedia({ forcedColors: 'active' });
+  await settlePaint(page);
+  await expectSelection('Keyboard Shortcuts');
+  await removeTextSpacing(page);
+  await page.emulateMedia({ forcedColors: 'none' });
+  await page.setViewportSize(viewport);
+  await page.keyboard.type('counter');
+  await expect(input).toHaveValue('counter');
   const options = palette.getByRole('option');
   await expect(options).toHaveText([projection, command]);
   await expectSelection(projection);
@@ -444,9 +637,19 @@ test('palette keeps the active option and hint in view during keyboard search an
   await expect(page).toHaveURL(/\/commands\/Counter\/ConfigureCounterCommand$/);
   await expectVisibleFocus(page.getByRole('heading', { level: 1, name: 'Configure Counter', exact: true }));
 
-  await openPalette();
-  await expectSelection(projection);
+  await press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content', exact: true })).toBeFocused();
+  // Let the router announce the destination again without scripted focus.
+  await page.goBack();
+  await expect(page.getByRole('heading', { level: 1, name: 'Counter', exact: true })).toBeFocused();
+  await page.goForward();
+  await expect(page.getByRole('heading', { level: 1, name: 'Configure Counter', exact: true })).toBeFocused();
+  await page.setViewportSize(viewport);
+  await openPalette('Control+k');
   await press('Escape');
   await expect(palette).toHaveCount(0);
-  await expectVisibleFocus(trigger);
+  await expectVisibleFocus(page.getByRole('heading', { level: 1, name: 'Configure Counter', exact: true }));
+  await press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content', exact: true })).toBeFocused();
 });
+}

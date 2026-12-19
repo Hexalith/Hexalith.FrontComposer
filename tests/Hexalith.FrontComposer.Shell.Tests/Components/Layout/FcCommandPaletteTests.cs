@@ -277,7 +277,7 @@ public sealed class FcCommandPaletteTests : LayoutComponentTestBase {
     }
 
     [Fact]
-    public void ZeroResults_AnnouncesOnceAtTrailing250Milliseconds() {
+    public async Task ZeroResults_AnnouncesOnceAtTrailing250Milliseconds() {
         FakeTimeProvider time = new();
         Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(time));
         EnsureStoreInitialized();
@@ -285,14 +285,47 @@ public sealed class FcCommandPaletteTests : LayoutComponentTestBase {
         IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
 
         dispatcher.Dispatch(new PaletteOpenedAction("open-1"));
-        dispatcher.Dispatch(new PaletteQueryChangedAction("query-1", "impossible-query"));
-        dispatcher.Dispatch(new PaletteResultsComputedAction("impossible-query", []));
-        cut.WaitForAssertion(() => cut.Find("[data-testid='fc-palette-search']").ShouldNotBeNull());
+        async Task QueryAsync(string query) =>
+            await cut.InvokeAsync(() => cut.FindComponent<FluentTextInput>().Instance.ValueChanged.InvokeAsync(query));
+        string? Completion() => cut.Find("[data-testid='fc-palette-root']").GetAttribute("data-fc-search-completed");
+        string Status() => cut.Find("[data-testid='fc-palette-live']").TextContent;
 
+        await QueryAsync("zzx");
+        dispatcher.Dispatch(new PaletteResultsComputedAction("zzz", []));
+        Completion().ShouldBeNull();
+        dispatcher.Dispatch(new PaletteResultsComputedAction("zzx", []));
+        cut.WaitForAssertion(() => Completion().ShouldBe("1"));
         time.Advance(TimeSpan.FromMilliseconds(249));
-        cut.Find("[data-testid='fc-palette-live']").TextContent.ShouldBe(string.Empty);
+        Status().ShouldBeEmpty();
         time.Advance(TimeSpan.FromMilliseconds(1));
-        cut.WaitForAssertion(() => cut.Find("[data-testid='fc-palette-live']").TextContent.ShouldBe("No commands or pages match."));
+        cut.WaitForAssertion(() => Status().ShouldBe("No commands or pages match."));
+
+        await QueryAsync("ZZX ");
+        Completion().ShouldBeNull();
+        dispatcher.Dispatch(new PaletteResultsComputedAction("ZZX ", []));
+        cut.WaitForAssertion(() => Completion().ShouldBe("2"));
+        time.Advance(TimeSpan.FromMilliseconds(250));
+        Status().ShouldBeEmpty();
+
+        await QueryAsync("zzz");
+        dispatcher.Dispatch(new PaletteResultsComputedAction("zzz", []));
+        cut.WaitForAssertion(() => Completion().ShouldBe("3"));
+        time.Advance(TimeSpan.FromMilliseconds(249));
+        await QueryAsync("counter");
+        dispatcher.Dispatch(new PaletteResultsComputedAction("counter",
+            [new PaletteResult(PaletteResultCategory.Projection, "Counter", "Counter", "/counter", null, 100, false, typeof(CounterProjectionStub))]));
+        cut.WaitForAssertion(() => Completion().ShouldBe("4"));
+        time.Advance(TimeSpan.FromMilliseconds(2)); // Past the zero deadline, before the next search debounce.
+        cut.Find(".fc-palette-option-label").TextContent.Trim().ShouldBe("Counter");
+        Status().ShouldBeEmpty();
+
+        await QueryAsync("still-empty");
+        dispatcher.Dispatch(new PaletteResultsComputedAction("still-empty", []));
+        cut.WaitForAssertion(() => Completion().ShouldBe("5"));
+        time.Advance(TimeSpan.FromMilliseconds(249));
+        await DisposeComponentsAsync();
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        KeyboardModule.VerifyInvoke("unregisterPaletteKeyFilter", 1);
     }
 
     [Fact]

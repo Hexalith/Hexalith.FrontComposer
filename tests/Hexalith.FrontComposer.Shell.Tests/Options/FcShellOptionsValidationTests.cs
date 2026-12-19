@@ -234,8 +234,12 @@ public sealed class FcShellOptionsValidationTests {
 
     [Theory]
     [InlineData(10_000, 10_000)]
+    [InlineData(5_000, 4_999)]
+    [InlineData(5_000, 5_000)]
     [InlineData(5_000, 9_999)]
     [InlineData(5_000, 10_000)]
+    [InlineData(15_000, 10_000)]
+    [InlineData(15_000, 10_001)]
     [InlineData(15_000, 15_000)]
     public void PendingCommandPollingDuration_MustExceedDegradedThreshold(int prompt, int deadline) {
         FcShellOptions options = new() {
@@ -248,7 +252,10 @@ public sealed class FcShellOptionsValidationTests {
 
         result.Failed.ShouldBeTrue();
         result.FailureMessage.ShouldContain("MaxPendingCommandPollingDurationMs", Case.Insensitive);
-        result.FailureMessage.ShouldContain(prompt < 10_000 ? "10000" : "TimeoutActionThresholdMs", Case.Insensitive);
+        result.FailureMessage.Contains($"TimeoutActionThresholdMs ({prompt})", StringComparison.Ordinal)
+            .ShouldBe(deadline <= prompt);
+        result.FailureMessage.Contains("degraded threshold (10000 ms)", StringComparison.Ordinal)
+            .ShouldBe(deadline <= 10_000);
 
         options.MaxPendingCommandPollingDurationMs = Math.Max(prompt, 10_000) + 1;
         validator.Validate(null, options).Succeeded.ShouldBeTrue();

@@ -262,12 +262,13 @@ const dialogTabbableSelector = [
 
 // A native modal dialog makes the page inert but lets Tab leave the document for browser chrome.
 // Wrap Tab and Shift+Tab across the dialog's own actions so keyboard focus stays contained.
-export function containDialogFocus(testId, retryOnce = true) {
-    const content = document.querySelector(`[data-testid="${cssEscape(testId)}"]`);
+export function containDialogFocus(target, retryOnce = true) {
+    const content = target instanceof HTMLElement ? target : document.querySelector(`[data-testid="${cssEscape(target)}"]`);
+    const testId = content?.dataset.testid;
     const host = content?.closest('fluent-dialog');
     if (!(host instanceof HTMLElement)) {
         // The dialog host can attach one frame after its first render; retry exactly once.
-        if (retryOnce) runAfterDismiss(() => containDialogFocus(testId, false));
+        if (retryOnce) runAfterDismiss(() => containDialogFocus(target, false));
         return false;
     }
     // These shell overlays restore their origin through restoreOverlayOrigin. Fluent also
@@ -778,7 +779,11 @@ export function watchRecoveryFocus(control, shell) {
         if (document.activeElement !== document.body) return;
         if (wrapper) {
             if (wrapper.dataset.lifecycleState === 'degraded-exhausted' && !focusFirstEditableWithin(wrapper)) {
-                focusTarget(wrapper.querySelector(':scope > [data-fc-lifecycle-recovery]'));
+                const form = wrapper.closest('[data-fc-command-form="true"]') ?? wrapper;
+                if (!focusTarget(wrapper.querySelector(':scope > [data-fc-lifecycle-recovery]'))
+                    && !focusTarget(form.querySelector('[data-fc-form-heading="true"]'))) {
+                    focusTarget(shell.querySelector('#fc-main-content h1, main h1'));
+                }
             }
         } else {
             // Keep the programmatic destination out of heading navigation until it takes focus.

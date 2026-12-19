@@ -323,8 +323,9 @@ public sealed class FcShellOptions {
     public int PendingCommandPollingIntervalMs { get; set; } = 1_000;
 
     /// <summary>
-    /// Maximum duration in milliseconds that an unresolved pending command remains eligible for
-    /// command-status polling before the shell resolves it to <c>DegradedExhausted</c>. Default: 120 000 ms.
+    /// Local deadline in milliseconds from acknowledgement to <c>DegradedExhausted</c> for an
+    /// unresolved command. Defaults to 120,000 ms. Even with polling disabled, the deadline must
+    /// exceed both <see cref="TimeoutActionThresholdMs"/> and the fixed 10,000 ms degraded threshold.
     /// </summary>
     [Range(1_000, 3_600_000, ErrorMessage = "MaxPendingCommandPollingDurationMs must be between 1000 and 3600000.")]
     public int MaxPendingCommandPollingDurationMs { get; set; } = 120_000;

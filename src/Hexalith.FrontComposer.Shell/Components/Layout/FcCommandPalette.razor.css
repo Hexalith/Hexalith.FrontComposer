@@ -11,6 +11,15 @@
     overflow-wrap: anywhere;
 }
 
+/* At 480px Fluent pins the title and actions over the content edges.
+   Clear both sticky surfaces, including the title's negative top margin. */
+@media (min-height: 480px) {
+    .fc-palette-root {
+        padding-block-start: var(--spacingVerticalM);
+        padding-block-end: var(--spacingVerticalXS);
+    }
+}
+
 /* Reserve up to 4dvh above Fluent's title and 5rem for its title, gaps and footer.
    Only the results shrink when the search hint wraps. */
 .fc-palette-root ::deep .fc-palette-stack {
