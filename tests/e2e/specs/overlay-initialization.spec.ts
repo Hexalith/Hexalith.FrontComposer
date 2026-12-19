@@ -51,33 +51,23 @@ test.describe('Deferred Fluent modal initialization', () => {
     await page.evaluate(() => {
       const Dialog = customElements.get('fluent-dialog')!;
       const show = Dialog.prototype.show as (this: HTMLElement) => void;
+      const probeWindow = window as Window & { __fcDelayedShowCount?: number };
+      probeWindow.__fcDelayedShowCount = 0;
       Dialog.prototype.show = function (this: HTMLElement): void {
+        probeWindow.__fcDelayedShowCount = (probeWindow.__fcDelayedShowCount ?? 0) + 1;
         setTimeout(() => show.call(this), 400);
-      };
-      const pending: Array<() => void> = [];
-      const schedule = window.setTimeout.bind(window);
-      window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
-        if (delay === 150 && typeof handler === 'function') {
-          pending.push(() => handler(...args));
-          return schedule(() => {}, 0);
-        }
-        return schedule(handler, delay, ...args);
-      }) as typeof window.setTimeout;
-      const probeWindow = window as Window & { __fcReleaseEntryCorrections?: () => void };
-      probeWindow.__fcReleaseEntryCorrections = () => {
-        window.setTimeout = schedule as typeof window.setTimeout;
-        pending.forEach(callback => callback());
       };
     });
 
     await page.getByTestId('fc-palette-trigger').click();
     const search = page.getByTestId('fc-palette-search').locator('input');
     await expect(search).toBeFocused();
+    await expect.poll(() => page.evaluate(() => (window as Window & { __fcDelayedShowCount?: number }).__fcDelayedShowCount ?? 0)).toBeGreaterThanOrEqual(1);
     await search.pressSequentially('Configure');
     await expect(search).toHaveValue('Configure');
 
-    // Release the queued 150ms corrections only after a real Tab move, so this assertion covers
-    // operator intent even when the browser completes typing outside the normal correction window.
+    // Move focus to another control inside the open modal, then fire late palette-entry
+    // callbacks (focusElement + toggle) to verify they never steal operator focus back.
     await page.getByTestId('fc-palette-root').evaluate(root => {
       const button = document.createElement('button');
       button.textContent = 'Deferred modal keyboard target';
@@ -87,10 +77,18 @@ test.describe('Deferred Fluent modal initialization', () => {
     await page.keyboard.press('Tab');
     const keyboardTarget = page.getByTestId('fc-deferred-keyboard-target');
     await expect(keyboardTarget).toBeFocused();
-    await page.evaluate(() => {
-      const probeWindow = window as Window & { __fcReleaseEntryCorrections?: () => void };
-      probeWindow.__fcReleaseEntryCorrections!();
+    const lateCallbacksRan = await page.evaluate(async () => {
+      const modulePath = '/_content/Hexalith.FrontComposer.Shell/js/fc-keyboard.js';
+      const keyboard = await import(modulePath);
+      const searchHost = document.querySelector<HTMLElement>('[data-testid="fc-palette-search"]');
+      const dialogHost = searchHost?.closest('fluent-dialog');
+      if (!searchHost || !dialogHost) return false;
+      keyboard.focusElement(searchHost);
+      dialogHost.dispatchEvent(new CustomEvent('toggle', { detail: { newState: 'open' } }));
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      return true;
     });
+    expect(lateCallbacksRan).toBe(true);
     await expect(keyboardTarget).toBeFocused();
 
     await page.keyboard.press('Escape');

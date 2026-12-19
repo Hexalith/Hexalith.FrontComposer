@@ -105,7 +105,12 @@ public static class CommandPaletteReducers {
             return state;
         }
 
-        return state with { Query = action.Query, LoadState = PaletteLoadState.Searching, ActivationDenial = null };
+        return state with {
+            Query = action.Query,
+            LoadState = PaletteLoadState.Searching,
+            ActivationDenial = null,
+            QueryRevision = state.QueryRevision + 1,
+        };
     }
 
     /// <summary>Displays the existing denial heading without closing or clearing the query.</summary>

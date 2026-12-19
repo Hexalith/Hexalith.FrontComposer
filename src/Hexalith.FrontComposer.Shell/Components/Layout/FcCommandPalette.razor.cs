@@ -44,7 +44,6 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
     private const string KeyboardModulePath = "./_content/Hexalith.FrontComposer.Shell/js/fc-keyboard.js";
 
     private FluentTextInput? _searchRef;
-    private long _queryRevision;
     private string _localQuery = string.Empty;
     private string _liveRegionText = string.Empty;
     private bool _explicitlyClosed;
@@ -109,6 +108,9 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
                 return;
             }
             IJSObjectReference? focus = await EnsureFocusModuleAsync();
+            if (_disposed) {
+                return;
+            }
             if (focus is not null)
             {
                 try { await focus.InvokeVoidAsync("containDialogFocus", "fc-palette-root"); }
@@ -132,6 +134,9 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
             _lastDenialVersion = state.ActivationDenialVersion;
             _navigatesToOtherRoute = false;
             IJSObjectReference? focus = await EnsureFocusModuleAsync();
+            if (_disposed) {
+                return;
+            }
             if (focus is not null) {
                 try { await focus.InvokeVoidAsync("focusOverlayEntry", "fc-palette-denied-heading"); }
                 catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException) { }
@@ -166,8 +171,7 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
     /// <returns>A value task that completes when disposal finishes.</returns>
     public new async ValueTask DisposeAsync() {
         _disposed = true;
-        _zeroStatusDelay?.Cancel();
-        _zeroStatusDelay?.Dispose();
+        CancelPendingZeroStatus();
 
         // D11 dismiss-path catch-all — if the dialog was dismissed without going through Escape /
         // activation (X-button, backdrop click, circuit disconnect), make sure Fluxor still sees a
@@ -189,7 +193,7 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
         if (_navigatesToOtherRoute && _openedRoute is not null) {
             // Search entry normally imports only the keyboard module. Navigation still needs the
             // focus module to release the palette reservation while preserving the route heading.
-            IJSObjectReference? focusModule = await EnsureFocusModuleAsync();
+            IJSObjectReference? focusModule = await EnsureFocusModuleAsync(allowWhenDisposed: true);
             if (focusModule is not null) {
                 try {
                     await focusModule.InvokeVoidAsync("preserveRouteFocusAfterOverlay", _openedRoute);
@@ -202,7 +206,7 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
 
         if (!_navigatesToOtherRoute && _openedRoute is not null
             && string.Equals(new Uri(_openedRoute).AbsolutePath, new Uri(NavigationManager.Uri).AbsolutePath, StringComparison.OrdinalIgnoreCase)) {
-            await RestoreOriginFocusAsync().ConfigureAwait(false);
+            await RestoreOriginFocusAsync();
         }
 
         if (_focusModule is not null) {
@@ -213,7 +217,7 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
             // P9 (2026-04-21 pass-3): release the keydown handler attached by
             // registerPaletteKeyFilter before dropping the module so hot-reload / reconnect paths
             // don't accumulate stale handlers on the palette root element.
-            try { await _keyboardModule.InvokeVoidAsync("unregisterPaletteKeyFilter", _paletteRoot).ConfigureAwait(false); }
+            try { await _keyboardModule.InvokeVoidAsync("unregisterPaletteKeyFilter", _paletteRoot); }
             catch (OperationCanceledException) { }
             catch (JSDisconnectedException) { }
             catch (JSException) { }
@@ -226,7 +230,6 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
     }
 
     private Task OnQueryChangedAsync(string newQuery) {
-        _queryRevision++;
         _localQuery = newQuery ?? string.Empty;
         _navigatesToOtherRoute = false;
         _liveRegionHoldsActivationStatus = false;
@@ -308,13 +311,13 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
     }
 
     private async Task RestoreOriginFocusAsync() {
-        IJSObjectReference? focusModule = await EnsureFocusModuleAsync().ConfigureAwait(false);
+        IJSObjectReference? focusModule = await EnsureFocusModuleAsync(allowWhenDisposed: true);
         if (focusModule is null) {
             return;
         }
 
         try {
-            await focusModule.InvokeVoidAsync("restoreOverlayOrigin").ConfigureAwait(false);
+            await focusModule.InvokeVoidAsync("restoreOverlayOrigin");
         }
         catch (OperationCanceledException) { }
         catch (JSDisconnectedException) { }
@@ -322,13 +325,13 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
     }
 
     private async Task RegisterKeyboardInteropAsync() {
-        IJSObjectReference? keyboardModule = await EnsureKeyboardModuleAsync().ConfigureAwait(false);
+        IJSObjectReference? keyboardModule = await EnsureKeyboardModuleAsync();
         if (_disposed || keyboardModule is null) {
             return;
         }
 
         try {
-            await keyboardModule.InvokeVoidAsync("registerPaletteKeyFilter", _paletteRoot).ConfigureAwait(false);
+            await keyboardModule.InvokeVoidAsync("registerPaletteKeyFilter", _paletteRoot);
         }
         catch (OperationCanceledException) { }
         catch (JSDisconnectedException) { }
@@ -338,19 +341,27 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
     }
 
     private async Task FocusSearchAsync() {
-        if (_searchRef is not { Element: { } element }) {
+        if (_disposed || _searchRef is not { Element: { } element }) {
             return;
         }
 
-        IJSObjectReference? keyboardModule = await EnsureKeyboardModuleAsync().ConfigureAwait(false);
+        IJSObjectReference? keyboardModule = await EnsureKeyboardModuleAsync();
+        if (_disposed) {
+            return;
+        }
+
         if (keyboardModule is not null) {
             try {
-                await keyboardModule.InvokeVoidAsync("focusElement", element).ConfigureAwait(false);
+                await keyboardModule.InvokeVoidAsync("focusElement", element);
                 return;
             }
             catch (OperationCanceledException) { }
             catch (JSDisconnectedException) { }
             catch (JSException) { }
+        }
+
+        if (_disposed) {
+            return;
         }
 
         try {
@@ -376,7 +387,7 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
         try {
             IJSObjectReference module = await JS.InvokeAsync<IJSObjectReference>("import", KeyboardModulePath);
             if (_disposed) {
-                await module.DisposeAsync();
+                try { await module.DisposeAsync(); } catch (OperationCanceledException) { } catch (JSDisconnectedException) { } catch (JSException) { }
                 return null;
             }
             _keyboardModule = module;
@@ -394,13 +405,18 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
         return _keyboardModule;
     }
 
-    private async Task<IJSObjectReference?> EnsureFocusModuleAsync() {
+    private async Task<IJSObjectReference?> EnsureFocusModuleAsync(bool allowWhenDisposed = false) {
         if (_focusModule is not null) {
             return _focusModule;
         }
 
         try {
-            _focusModule = await JS.InvokeAsync<IJSObjectReference>("import", FocusModulePath).ConfigureAwait(false);
+            IJSObjectReference module = await JS.InvokeAsync<IJSObjectReference>("import", FocusModulePath);
+            if (_disposed && !allowWhenDisposed) {
+                try { await module.DisposeAsync(); } catch (OperationCanceledException) { } catch (JSDisconnectedException) { } catch (JSException) { }
+                return null;
+            }
+            _focusModule = module;
         }
         catch (OperationCanceledException) {
             return null;
@@ -455,6 +471,20 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
         StateHasChanged();
     }
 
+    private void CancelPendingZeroStatus() {
+        CancellationTokenSource? pending = _zeroStatusDelay;
+        _zeroStatusDelay = null;
+        _pendingZeroQuery = null;
+        if (pending is not null) {
+            try {
+                pending.Cancel();
+            }
+            catch (ObjectDisposedException) {
+                // AnnounceZeroAfterDelayAsync already completed and disposed its token source.
+            }
+        }
+    }
+
     private void ScheduleZeroResultStatus() {
         FrontComposerCommandPaletteState state = PaletteState.Value;
         string query = state.Query.Trim().ToLowerInvariant();
@@ -463,10 +493,7 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
             if (state.Results.Length > 0) {
                 _announcedZeroQuery = null;
             }
-            _zeroStatusDelay?.Cancel();
-            _zeroStatusDelay?.Dispose();
-            _zeroStatusDelay = null;
-            _pendingZeroQuery = null;
+            CancelPendingZeroStatus();
             if (_liveRegionText.Length > 0 && !_liveRegionHoldsActivationStatus) {
                 _liveRegionText = string.Empty;
                 StateHasChanged();
@@ -478,10 +505,7 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
             return;
         }
 
-        _zeroStatusDelay?.Cancel();
-        _zeroStatusDelay?.Dispose();
-        _zeroStatusDelay = null;
-        _pendingZeroQuery = null;
+        CancelPendingZeroStatus();
         if (_liveRegionText.Length > 0 && !string.Equals(_announcedZeroQuery, query, StringComparison.Ordinal)) {
             _liveRegionText = string.Empty;
             StateHasChanged();
@@ -498,14 +522,15 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
 
     private async Task AnnounceZeroAfterDelayAsync(string query, CancellationTokenSource delay) {
         try {
+            CancellationToken token = delay.Token;
             TimeProvider clock = Services.GetService<TimeProvider>() ?? TimeProvider.System;
-            await Task.Delay(TimeSpan.FromMilliseconds(250), clock, delay.Token);
-            if (_disposed || delay.IsCancellationRequested) {
+            await Task.Delay(TimeSpan.FromMilliseconds(250), clock, token);
+            if (_disposed || token.IsCancellationRequested || !ReferenceEquals(_zeroStatusDelay, delay)) {
                 return;
             }
 
             await InvokeAsync(() => {
-                if (_disposed || delay.IsCancellationRequested || !ReferenceEquals(_zeroStatusDelay, delay) || _liveRegionHoldsActivationStatus) {
+                if (_disposed || token.IsCancellationRequested || !ReferenceEquals(_zeroStatusDelay, delay) || _liveRegionHoldsActivationStatus) {
                     return;
                 }
 
@@ -521,6 +546,9 @@ public partial class FcCommandPalette : Fluxor.Blazor.Web.Components.FluxorCompo
         }
         catch (OperationCanceledException) {
             // A later query or close superseded this status.
+        }
+        catch (ObjectDisposedException) {
+            // Renderer or component tore down before the delayed status dispatch completed.
         }
         finally {
             if (ReferenceEquals(_zeroStatusDelay, delay)) {

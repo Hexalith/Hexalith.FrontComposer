@@ -263,12 +263,15 @@ const dialogTabbableSelector = [
 // A native modal dialog makes the page inert but lets Tab leave the document for browser chrome.
 // Wrap Tab and Shift+Tab across the dialog's own actions so keyboard focus stays contained.
 export function containDialogFocus(target, retryOnce = true) {
+    if (target instanceof HTMLElement && !target.isConnected) return false;
     const content = target instanceof HTMLElement ? target : document.querySelector(`[data-testid="${cssEscape(target)}"]`);
     const testId = content?.dataset.testid;
-    const host = content?.closest('fluent-dialog');
-    if (!(host instanceof HTMLElement)) {
+    const host = content?.isConnected ? content.closest('fluent-dialog') : null;
+    if (!(host instanceof HTMLElement) || !host.isConnected) {
         // The dialog host can attach one frame after its first render; retry exactly once.
-        if (retryOnce) runAfterDismiss(() => containDialogFocus(target, false));
+        if (retryOnce && (typeof target === 'string' || target?.isConnected)) {
+            runAfterDismiss(() => containDialogFocus(target, false));
+        }
         return false;
     }
     // These shell overlays restore their origin through restoreOverlayOrigin. Fluent also

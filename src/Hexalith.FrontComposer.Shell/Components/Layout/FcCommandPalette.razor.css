@@ -11,6 +11,18 @@
     overflow-wrap: anywhere;
 }
 
+.fc-palette-root[tabindex="-1"]:focus {
+    outline: var(--strokeWidthThick) solid var(--colorStrokeFocus2);
+    outline-offset: calc(-1 * var(--strokeWidthThick));
+    border-radius: var(--borderRadiusMedium);
+}
+
+@media (forced-colors: active) {
+    .fc-palette-root[tabindex="-1"]:focus {
+        outline-color: CanvasText;
+    }
+}
+
 /* At 480px Fluent pins the title and actions over the content edges.
    Clear both sticky surfaces, including the title's negative top margin. */
 @media (min-height: 480px) {

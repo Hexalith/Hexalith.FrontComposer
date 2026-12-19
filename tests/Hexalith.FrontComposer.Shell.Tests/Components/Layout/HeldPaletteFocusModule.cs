@@ -11,6 +11,9 @@ internal sealed class HeldPaletteFocusModule : IJSObjectReference
     /// <summary>Gets the number of containment calls for the palette root.</summary>
     public int ContainmentCalls { get; private set; }
 
+    /// <summary>Gets the number of <see cref="DisposeAsync"/> invocations.</summary>
+    public int DisposeCalls { get; private set; }
+
     /// <inheritdoc />
     public async ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
     {
@@ -36,5 +39,9 @@ internal sealed class HeldPaletteFocusModule : IJSObjectReference
     }
 
     /// <inheritdoc />
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    public ValueTask DisposeAsync()
+    {
+        DisposeCalls++;
+        return ValueTask.CompletedTask;
+    }
 }

@@ -49,6 +49,9 @@ public sealed record FrontComposerCommandPaletteState(
 
     internal long InformationalShortcutVersion { get; init; }
 
+    /// <summary>Monotonically increments for each accepted query change while the palette is open.</summary>
+    internal long QueryRevision { get; init; }
+
     internal static ImmutableDictionary<string, string> EmptyRecentRouteLabels { get; } =
         ImmutableDictionary.Create<string, string>(StringComparer.OrdinalIgnoreCase);
 

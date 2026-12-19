@@ -178,72 +178,253 @@ test('palette retains host compatibility semantics when native reflection is una
   await expect(host).toHaveAttribute('aria-expanded', 'false');
 });
 
-for (const registration of ['before', 'after']) {
-  test(`delayed palette opening respects Tab with interop ${registration} showModal`, async ({ page }) => {
-    await page.goto('/counter');
-    await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
-    const handle = await page.evaluateHandle(async registration => {
-      const path = '/_content/Hexalith.FrontComposer.Shell/js/';
-      const keyboard = await import(path + 'fc-keyboard.js');
-      const focus = await import(path + 'fc-focus.js');
-      const origin = document.createElement('button');
-      const next = document.createElement('button');
-      document.body.append(origin, next);
-      origin.focus();
-      focus.captureOverlayOrigin(null, true);
-      const host = document.createElement('fluent-dialog');
-      host.innerHTML = '<div id="palette" data-testid="fc-palette-root" data-fc-dialog-label="Command palette">'
-        + '<div data-testid="fc-palette-search" autofocus aria-label="Search" data-fc-palette-controls="choices" '
-        + 'data-fc-palette-expanded="true" data-fc-palette-active-descendant="choice"></div>'
-        + '<div id="choices"><ul role="listbox"><li id="choice" role="option" aria-selected="true" tabindex="-1">Choice</li>'
-        + '<li id="second" role="option" tabindex="-1">Second</li></ul></div>'
-        + '<button id="inside">Another target</button></div>';
-      document.body.append(host);
-      const root = host.firstElementChild!;
-      const search = root.firstElementChild!;
-      search.attachShadow({ mode: 'open' }).append(document.createElement('input'));
-      const dialog = host.shadowRoot!.querySelector('dialog')!;
-      root.addEventListener('keydown', event => {
-        if ((event as KeyboardEvent).key !== 'ArrowDown') return;
-        root.querySelector('#choice')!.removeAttribute('aria-selected');
-        root.querySelector('#second')!.setAttribute('aria-selected', 'true');
-        search.setAttribute('data-fc-palette-active-descendant', 'second');
-      });
-      const register = () => {
-        keyboard.registerPaletteKeyFilter(root);
-        keyboard.focusElement(search);
-      };
-      if (registration === 'before') register();
-      const entries: string[] = [];
-      host.addEventListener('focusin', e => {
-        const node = e.composedPath()[0] as HTMLElement;
-        entries.push(node.id || node.tagName);
-      });
-      return {
-        moved: () => document.activeElement === next,
-        show: async () => {
-          host.dispatchEvent(new CustomEvent('beforetoggle', { detail: { newState: 'open' } }));
-          dialog.showModal();
-          await Promise.resolve();
-          if (registration === 'after') register();
-          host.dispatchEvent(new CustomEvent('toggle', { detail: { newState: 'open' } }));
-          return { entries, contained: root.contains(document.activeElement) };
-        },
-        entries,
-      };
-    }, registration);
-    await page.keyboard.press('Tab');
-    expect(await handle.evaluate(h => h.moved())).toBe(true);
-    expect(await handle.evaluate(h => h.show())).toEqual({ entries: ['palette'], contained: true });
-    await page.keyboard.press('ArrowDown');
-    await expect(page.locator('#second')).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#palette')).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(page.locator('#inside')).toBeFocused();
-    await settlePaint(page);
-    expect(await handle.evaluate(h => h.entries)).toEqual(['palette', 'inside']);
-  });
+for (const intentSource of ['reservation', 'pre-reservation'] as const) {
+  for (const registration of ['before', 'after'] as const) {
+    test(`delayed palette opening respects Tab with ${intentSource} intent and interop ${registration} showModal`, async ({ page }) => {
+      await page.goto('/counter');
+      await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+      const handle = await page.evaluateHandle(async ({ registration, intentSource }) => {
+        const path = '/_content/Hexalith.FrontComposer.Shell/js/';
+        const keyboard = await import(path + 'fc-keyboard.js');
+        const focus = await import(path + 'fc-focus.js');
+        const w = window as Window & { __fcOverlayOpenIntent?: unknown; __fcModalReservation?: unknown; __fcOverlayOrigin?: unknown };
+        const origin = document.createElement('button');
+        origin.dataset.testid = 'fc-palette-trigger';
+        const next = document.createElement('button');
+        next.id = 'post-tab-outside';
+        document.body.append(origin, next);
+        origin.focus();
+        w.__fcModalReservation = null;
+        w.__fcOverlayOpenIntent = null;
+        if (intentSource === 'reservation') {
+          focus.captureOverlayOrigin(null, true);
+        } else {
+          // Capture only the pre-reservation keyboard intent (no __fcModalReservation yet).
+          origin.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }));
+        }
+        const host = document.createElement('fluent-dialog');
+        host.innerHTML = '<div id="palette" class="fc-palette-root" data-testid="fc-palette-root" data-fc-dialog-label="Command palette">'
+          + '<div data-testid="fc-palette-search" autofocus aria-label="Search" data-fc-palette-controls="choices" '
+          + 'data-fc-palette-expanded="true" data-fc-palette-active-descendant="choice"></div>'
+          + '<div id="choices"><ul role="listbox"><li id="choice" role="option" aria-selected="true" tabindex="-1">Choice</li>'
+          + '<li id="second" role="option" tabindex="-1">Second</li></ul></div>'
+          + '<button id="inside">Another target</button></div>';
+        document.body.append(host);
+        const root = host.firstElementChild as HTMLElement;
+        const search = root.firstElementChild as HTMLElement;
+        search.attachShadow({ mode: 'open' }).append(document.createElement('input'));
+        const dialog = host.shadowRoot!.querySelector('dialog')!;
+        root.addEventListener('keydown', event => {
+          if ((event as KeyboardEvent).key !== 'ArrowDown') return;
+          root.querySelector('#choice')!.removeAttribute('aria-selected');
+          root.querySelector('#second')!.setAttribute('aria-selected', 'true');
+          search.setAttribute('data-fc-palette-active-descendant', 'second');
+        });
+        const register = () => {
+          keyboard.registerPaletteKeyFilter(root);
+          keyboard.focusElement(search);
+        };
+        if (registration === 'before') register();
+        const entries: string[] = [];
+        const focusGuard = new AbortController();
+        const recordFocus = (e: FocusEvent) => {
+          const node = e.composedPath()[0] as HTMLElement;
+          entries.push(node.id || node.tagName);
+        };
+        return {
+          hasPreReservationOnly: () => Boolean(w.__fcOverlayOpenIntent) && !w.__fcModalReservation,
+          moved: () => document.activeElement === next,
+          show: async () => {
+            document.addEventListener('focusin', recordFocus, { capture: true, signal: focusGuard.signal });
+            host.dispatchEvent(new CustomEvent('beforetoggle', { detail: { newState: 'open' } }));
+            dialog.showModal();
+            await Promise.resolve();
+            if (registration === 'after') register();
+            host.dispatchEvent(new CustomEvent('toggle', { detail: { newState: 'open' } }));
+            return { entries, contained: root.contains(document.activeElement) };
+          },
+          entries,
+          cleanup: () => {
+            focusGuard.abort();
+            dialog.close();
+            host.remove();
+            origin.remove();
+            next.remove();
+            w.__fcModalReservation = null;
+            w.__fcOverlayOpenIntent = null;
+          },
+        };
+      }, { registration, intentSource });
+      try {
+        if (intentSource === 'pre-reservation') {
+          expect(await handle.evaluate(h => h.hasPreReservationOnly())).toBe(true);
+        }
+        await page.keyboard.press('Tab');
+        expect(await handle.evaluate(h => h.moved())).toBe(true);
+        expect(await handle.evaluate(h => h.show())).toEqual({ entries: ['palette'], contained: true });
+        await page.keyboard.press('ArrowDown');
+        await expect(page.locator('#second')).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator('#palette')).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(page.locator('#inside')).toBeFocused();
+        await settlePaint(page);
+        expect(await handle.evaluate(h => h.entries)).toEqual(['palette', 'inside']);
+      } finally {
+        await handle.evaluate(h => h.cleanup());
+      }
+    });
+  }
 }
+
+test('palette entry handles deferred editor upgrade, toggle fallback, reopen, blur, tall rows and detached roots', async ({ page }) => {
+  await page.goto('/counter');
+  await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+  const result = await page.evaluate(async () => {
+    const modulePath = '/_content/Hexalith.FrontComposer.Shell/js/fc-keyboard.js';
+    const keyboard = await import(/* @vite-ignore */ modulePath);
+    const frames = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+
+    // 1. Detached element does not leak global listeners or attach accessibility state.
+    const detachedRoot = document.createElement('div');
+    keyboard.registerPaletteKeyFilter(detachedRoot);
+    const detachedSkipped = !(detachedRoot as unknown as { __fcPaletteAccessibility?: unknown }).__fcPaletteAccessibility;
+
+    // 2. Deferred shadow <input> upgrade transfers focus from .fc-palette-root once <input> mounts,
+    //    and reopening a connected dialog resets state.entered.
+    const host = document.createElement('fluent-dialog');
+    host.innerHTML = '<div data-testid="fc-palette-root" data-fc-dialog-label="Command palette">'
+      + '<div data-testid="fc-palette-search" autofocus aria-label="Search" data-fc-palette-controls="tall-results" '
+      + 'data-fc-palette-expanded="true" data-fc-palette-active-descendant="tall-option"></div>'
+      + '<div id="tall-results" style="height: 40px; overflow-y: auto; position: relative">'
+      + '<ul role="listbox" style="margin: 0; padding: 12px 0 0"><li id="tall-option" role="option" aria-selected="true" '
+      + 'style="height: 70px; outline-style: none; outline-width: 8px; outline-offset: 4px">Tall</li></ul></div></div>';
+    document.body.append(host);
+    const root = host.firstElementChild as HTMLElement;
+    const search = root.firstElementChild as HTMLElement;
+    const shadow = search.attachShadow({ mode: 'open' });
+    const dialog = host.shadowRoot!.querySelector('dialog')!;
+    const results = root.querySelector<HTMLElement>('#tall-results')!;
+    const tallOption = root.querySelector<HTMLElement>('#tall-option')!;
+    try {
+      // Open BEFORE shadow <input> exists.
+      host.dispatchEvent(new CustomEvent('beforetoggle', { detail: { newState: 'open' } }));
+      dialog.showModal();
+      await Promise.resolve();
+      const heldOnRoot = document.activeElement === root;
+
+      // Mount the delayed shadow <input>; focus should transfer with combobox ARIA.
+      const upgraded = document.createElement('input');
+      shadow.append(upgraded);
+      await frames();
+      const upgradedFocused = shadow.activeElement === upgraded && upgraded.getAttribute('role') === 'combobox';
+
+      // Tall option keeps top visible without oscillating across frames (and outline-style: none gives 0 outset).
+      const scrollAfterFirst = results.scrollTop;
+      const topAfterFirst = tallOption.getBoundingClientRect().top - results.getBoundingClientRect().top;
+      await frames();
+      const scrollAfterSecond = results.scrollTop;
+      const tallStable = topAfterFirst >= -0.5 && scrollAfterFirst === scrollAfterSecond;
+
+      // Blurring <input> to document.body without focusin clears focusedEditor so later replacement does NOT steal focus.
+      upgraded.blur();
+      await Promise.resolve();
+      const afterBlurReplacement = document.createElement('input');
+      shadow.replaceChildren(afterBlurReplacement);
+      await frames();
+      const blurRespected = shadow.activeElement !== afterBlurReplacement;
+
+      // Reopening the same connected dialog resets state.entered and focuses the editor again.
+      dialog.close();
+      await Promise.resolve();
+      host.dispatchEvent(new CustomEvent('beforetoggle', { detail: { newState: 'open' } }));
+      dialog.showModal();
+      await Promise.resolve();
+      const reopenFocused = shadow.activeElement === afterBlurReplacement;
+
+      dialog.close();
+      keyboard.unregisterPaletteKeyFilter(root);
+
+      // 3. focusElement fallback via toggle when beforetoggle preceded mount and accessibility was absent.
+      const fallbackHost = document.createElement('fluent-dialog');
+      fallbackHost.innerHTML = '<div data-testid="fc-palette-root" data-fc-dialog-label="Command palette">'
+        + '<div data-testid="fc-palette-search" aria-label="Search" data-fc-palette-controls="fb-results" '
+        + 'data-fc-palette-expanded="false"></div><div id="fb-results"></div></div>';
+      document.body.append(fallbackHost);
+      const fbRoot = fallbackHost.firstElementChild as HTMLElement;
+      const fbSearch = fbRoot.firstElementChild as HTMLElement;
+      const fbShadow = fbSearch.attachShadow({ mode: 'open' });
+      const fbInput = document.createElement('input');
+      fbShadow.append(fbInput);
+      const fbDialog = fallbackHost.shadowRoot!.querySelector('dialog')!;
+      try {
+        keyboard.focusElement(fbSearch);
+        fbDialog.showModal();
+        fallbackHost.dispatchEvent(new CustomEvent('toggle', { detail: { newState: 'open' } }));
+        await Promise.resolve();
+        const toggleFallbackFocused = fbShadow.activeElement === fbInput;
+
+        // 4. Pre-focused shadow <input> at registration time still gets replacement repair.
+        keyboard.unregisterPaletteKeyFilter(fbRoot);
+        fbInput.focus();
+        keyboard.registerPaletteKeyFilter(fbRoot);
+        const preFocusedReplacement = document.createElement('input');
+        fbShadow.replaceChildren(preFocusedReplacement);
+        await frames();
+        const preFocusedRepaired = fbShadow.activeElement === preFocusedReplacement;
+
+        fbDialog.close();
+        keyboard.unregisterPaletteKeyFilter(fbRoot);
+        return { detachedSkipped, heldOnRoot, upgradedFocused, tallStable, blurRespected, reopenFocused, toggleFallbackFocused, preFocusedRepaired };
+      } finally {
+        fbDialog.close();
+        keyboard.unregisterPaletteKeyFilter(fbRoot);
+        fallbackHost.remove();
+      }
+    } finally {
+      dialog.close();
+      keyboard.unregisterPaletteKeyFilter(root);
+      host.remove();
+    }
+  });
+  expect(result).toEqual({
+    detachedSkipped: true,
+    heldOnRoot: true,
+    upgradedFocused: true,
+    tallStable: true,
+    blurRespected: true,
+    reopenFocused: true,
+    toggleFallbackFocused: true,
+    preFocusedRepaired: true,
+  });
+
+  // Verify the real Blazor-scoped .fc-palette-root[tabindex="-1"]:focus fallback focus ring.
+  await page.evaluate(() => {
+    const Dialog = customElements.get('fluent-dialog')!;
+    const show = Dialog.prototype.show as (this: HTMLElement) => void;
+    Dialog.prototype.show = function (this: HTMLElement): void {
+      setTimeout(() => show.call(this), 250);
+    };
+  });
+  const trigger = page.getByTestId('fc-palette-trigger');
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  const root = page.getByTestId('fc-palette-root');
+  await expect(root).toBeFocused();
+  const fallbackRing = await root.evaluate(node => {
+    const css = getComputedStyle(node);
+    return {
+      tabIndex: node.getAttribute('tabindex'),
+      outlineStyle: css.outlineStyle,
+      outlineWidth: parseFloat(css.outlineWidth),
+    };
+  });
+  expect(fallbackRing.tabIndex).toBe('-1');
+  expect(fallbackRing.outlineStyle).not.toBe('none');
+  expect(fallbackRing.outlineWidth).toBeGreaterThanOrEqual(2);
+  await page.keyboard.press('Escape');
+  await expect(root).toHaveCount(0);
+});
 
 test('a replaced editor is synchronized before first focus and early removal cleans up', async ({ page }) => {
   await page.goto('/counter');
@@ -304,6 +485,7 @@ test('Escape at first search focus closes the palette and returns once', async (
   await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
   const trigger = page.getByTestId('fc-palette-trigger');
   await trigger.focus();
+  const writes = await observeAnnouncements(page.locator('body'));
   const log = await page.evaluateHandle(() => {
     const events = { prevented: null as boolean | null, returns: 0 };
     document.addEventListener('focusin', event => {
@@ -328,6 +510,11 @@ test('Escape at first search focus closes the palette and returns once', async (
   await settlePaint(page);
   await expect(trigger).not.toBeFocused();
   expect((await log.jsonValue()).returns).toBe(1);
+  const messages = await writes.evaluate(observer => {
+    observer.stop();
+    return observer.revisions.map(revision => revision.text);
+  });
+  expect(messages).toEqual([]);
 });
 
 // Observe actual composed focus, including the semantics exposed at entry. A later
@@ -394,14 +581,16 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
       await expect(selected).toHaveText('CounterProjection');
       // The marker is present only for the accepted Ready render. A local value change
       // is earlier than the search debounce and does not establish a silence window.
-      const completion = () => palette.getAttribute('data-fc-search-completed').then(Number);
-      const initial = await completion();
+      const completion = () => palette.getAttribute('data-fc-search-completed')
+        .then(value => (value === null ? null : Number(value)));
+      await expect.poll(completion).not.toBeNull();
+      const initial = (await completion())!;
       await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.type('zzx');
       await expect.poll(completion).toBeGreaterThan(initial);
       await expect(list).toHaveCount(0);
       await expect(live).toHaveText('No commands or pages match.');
-      const previous = await completion();
+      const previous = (await completion())!;
       await page.keyboard.type(' ');
       await expect(input).toHaveValue('zzx ');
       await expect.poll(completion).toBeGreaterThan(previous);
@@ -409,8 +598,8 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
       const settled = await page.evaluate(() => performance.now());
       await page.waitForFunction(at => performance.now() - at >= 250, settled);
       // Supersede zzz during search debounce. The following positive completion
-      // must be observed even if Fluent batches the two edits together.
-      const equivalent = await completion();
+      // must be observed even if Fluent batches the two edits together, and stay silent for 250 ms while open.
+      const equivalent = (await completion())!;
       await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.insertText('zzz');
       await page.keyboard.press('ControlOrMeta+a');
@@ -418,6 +607,16 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
       await expect(input).toHaveValue('counter');
       await expect.poll(completion).toBeGreaterThan(equivalent);
       await expect(selected).toHaveText('CounterProjection');
+      const supersededAt = await page.evaluate(() => performance.now());
+      await page.waitForFunction(at => performance.now() - at >= 250, supersededAt);
+      await expect(live).toBeEmpty();
+      // Returning to populated results resets the prior zero-result latch so a subsequent zzx announces again.
+      const populated = (await completion())!;
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type('zzx');
+      await expect.poll(completion).toBeGreaterThan(populated);
+      await expect(list).toHaveCount(0);
+      await expect(live).toHaveText('No commands or pages match.');
       expect(await writes.evaluate(log => log.stable())).toBe(true);
       const entries = await observation.evaluate(finish => finish());
       await expect(input).toBeFocused();
@@ -433,8 +632,12 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
         log.stop();
         return log.revisions;
       });
-      expect(messages.map(message => message.text)).toEqual(['No commands or pages match.']);
+      expect(messages.map(message => message.text)).toEqual([
+        'No commands or pages match.',
+        'No commands or pages match.',
+      ]);
       expect(messages[0].delay).toBeGreaterThanOrEqual(250);
+      expect(messages[1].delay).toBeGreaterThanOrEqual(250);
     }
   });
 }
@@ -625,11 +828,23 @@ test(`palette keeps the active option and hint in view during keyboard search an
   await page.setViewportSize(spacious);
   await press('ArrowDown');
   await expectSelection(command);
+  // Verify the @media (min-height: 480px) sticky-header clearance and filtered reflow
+  // under both text spacing and forced colors across spacious and constrained viewports.
+  await applyTextSpacing(page);
+  await settlePaint(page);
+  await expectSelection(command);
+  await page.emulateMedia({ forcedColors: 'active' });
+  await settlePaint(page);
+  await expectSelection(command);
   await page.setViewportSize(constrained);
+  await settlePaint(page);
   await expectSelection(command);
   await page.setViewportSize(spacious);
   await press('ArrowUp');
+  await settlePaint(page);
   await expectSelection(projection);
+  await removeTextSpacing(page);
+  await page.emulateMedia({ forcedColors: 'none' });
   await page.setViewportSize(constrained);
   await press('ArrowDown');
   await expectSelection(command);

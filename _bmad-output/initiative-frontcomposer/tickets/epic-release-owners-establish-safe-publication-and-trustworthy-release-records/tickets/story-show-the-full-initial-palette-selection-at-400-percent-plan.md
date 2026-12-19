@@ -46,15 +46,16 @@ context: ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcompos
 
 ## Code Map
 
-- `src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js` synchronizes shadow ARIA, observes resizing and scrolls the results. Coordinate early entry with `fc-focus.js` modal reservation and containment.
-- `src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.cs` owns registration, disposal and trailing publication. Search debounce is a separate 150 ms.
+- `src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js` synchronizes shadow ARIA, observes resizing and scrolls the results. Coordinate early entry with `src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-focus.js` modal reservation and containment.
+- `src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor`, `FcCommandPalette.razor.cs`, and `FcCommandPalette.razor.css` own registration, disposal, trailing publication, sticky-header clearance at 480 px height, and fallback root focus ring. Search debounce is a separate 150 ms.
+- `src/Hexalith.FrontComposer.Shell/State/CommandPalette/FrontComposerCommandPaletteState.cs` and `CommandPaletteReducers.cs` own the monotonic `QueryRevision` exposed as `data-fc-search-completed` when `LoadState` is `Ready`.
 
 ## Tasks & Acceptance
 
-- [x] `tests/e2e/specs/palette-native-accessibility.spec.ts` — extend geometry checks before typing. Record failing evidence first. Cover the matrix with keyboard, focus and paint observations.
-- [x] `fc-keyboard.js` — correct reveal from measured geometry. Guard opening, retry, editor replacement and cleanup. Adjust `Components/Layout/FcPaletteResultList.razor.css` only if layout prevents visibility.
-- [x] `Components/Layout/FcCommandPalette.razor` and code-behind — expose accepted search completion without query text if needed. Replace fixed waits using `tests/e2e/helpers/announcement-observers.ts` through dismissal. Document reuse for 17.28.
-- [x] `tests/Hexalith.FrontComposer.Shell.Tests/Components/Layout/FcCommandPaletteTests.cs` — extend existing clock and disposal checks.
+- [x] `tests/e2e/specs/palette-native-accessibility.spec.ts` and `tests/e2e/specs/overlay-initialization.spec.ts` — extend geometry checks before typing. Record failing evidence first. Cover the matrix with keyboard, focus and paint observations.
+- [x] `src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js`, `src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-focus.js`, and `src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.css` — correct reveal from measured geometry, guard opening, retry, editor replacement, reopen, blur, tall rows, and cleanup, reserve sticky-header clearance at Fluent's 480 px height breakpoint, and author the `.fc-palette-root[tabindex="-1"]:focus` ring.
+- [x] `src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor`, `FcCommandPalette.razor.cs`, `State/CommandPalette/FrontComposerCommandPaletteState.cs`, and `State/CommandPalette/CommandPaletteReducers.cs` — expose store-owned accepted search completion (`QueryRevision`) without query text, harden disposal/timer ownership, and replace fixed waits using `tests/e2e/helpers/announcement-observers.ts` through dismissal. Document reuse for 17.28.
+- [x] `tests/Hexalith.FrontComposer.Shell.Tests/Components/Layout/FcCommandPaletteTests.cs` — extend existing clock, store-dispatched completion, and disposal checks.
 
 **Acceptance criteria**
 
@@ -71,6 +72,9 @@ context: ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcompos
 The user approved working over 16 modified files on main. Preserve these edits. Use run-with-temp for disposable jobs, with copies and builds beneath $TMPDIR. Keep logs outside it. Native verification precedent is in ~/.local/state/frontcomposer-17-24/verification-205026/native10-driver.py.
 
 ## Plan Change Log
+
+- **2026-12-19 (Implementation):** Kept `FcPaletteResultList.razor.css` unchanged and placed the `@media (min-height: 480px)` sticky-header clearance in `src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.css` because Fluent pins the dialog title over `.fc-palette-root` at 480 px height.
+- **2026-12-19 (Code Review Patch Pass, Option 1):** Updated `Code Map`, `Tasks & Acceptance`, and `Design Notes` to replace the stale `FcPaletteResultList.razor.css` reference with `FcCommandPalette.razor.css` and move `data-fc-search-completed` from component-local `_queryRevision` to store-owned `FrontComposerCommandPaletteState.QueryRevision` (incremented in `CommandPaletteReducers.ReducePaletteQueryChanged`). Applied all 26 `[Review][Patch]` fixes across `fc-keyboard.js`, `fc-focus.js`, `FcCommandPalette.razor(.cs/.css)`, `FrontComposerCommandPaletteState.cs`, `CommandPaletteReducers.cs`, `FcCommandPaletteTests.cs`, `palette-native-accessibility.spec.ts`, and `overlay-initialization.spec.ts`. Kept `status: in-review` pending a clean post-review Windows Firefox/NVDA 100%/400% replay; the 3 pre-existing baseline Release-lane failures remain tracked outside Story 17.27.
 
 ## Review Triage Log
 
@@ -92,7 +96,7 @@ One high, five medium and one low finding. Five patches, one pre-existing issue 
 
 Reuse the existing pane reveal and observer helpers. Keep keyboard focus on the editor during selection. Measure completion independently of input value.
 
-For 17.28, reuse `observeAnnouncements` from before opening through dismissal. Check the stable owner before removal, then flush and inspect revisions after Escape. The palette root exposes only `data-fc-search-completed`, the local edit revision when the store accepts Ready results. Wait for a greater revision and the expected result state before measuring silence. Fluent can batch several keystrokes into one edit. Use the fake clock for exact timer boundaries.
+For 17.28, reuse `observeAnnouncements` from before opening through dismissal. Check the stable owner before removal, then flush and inspect revisions after Escape. The palette root exposes only `data-fc-search-completed`, the store-owned `QueryRevision` when the store accepts Ready results (covering both typed edits and store-dispatched `PaletteQueryChangedAction`). Wait for a greater revision and the expected result state before measuring silence. Fluent can batch several keystrokes into one edit. Use the fake clock for exact timer boundaries.
 
 ## Verification
 
@@ -151,6 +155,20 @@ These checks used uncommitted changes on `8b637bafe8ecb4e93622d5a80f6d22070fcfd4
 - The full Release command in [Release lane before review](#release-lane-before-review) exited 2 after 14m 09s across eight modules. Of 9,384 tests, 9,381 passed, three failed and zero skipped. Both snapshot diffs consist solely of the existing recovery headings. The AppHost check still resolves 7.1.0 against 7.2.0. [Story 17.26](story-deliver-the-complete-deadline-instruction-once-plan.md#L177) records these failures on the same baseline. The Release copy matched all changed product and .NET test files. The final Playwright wait for the Counter heading was added after the Release copy and before the browser run.
 - BMAD Build remains in review pending resolution of those three Release failures and a final Windows replay. No snapshot or dependency changes. The SHA-256 of the post-review evidence manifest `SHA256SUMS` is `c01e933ffcb382414889de2c5585554a1e7682ead521fd28ca9ea4dd7654f82c`.
 
+### Code review patch verification · 2026-12-19
+
+Applied all 26 `[Review][Patch]` items on top of `18235d955ca424564eced6cbf7b0b05f3a73c617` per the resolved Option 1 decision. Local logs and headed zoom screenshots are outside Git under `~/.local/state/frontcomposer-17-27/review-patches-2026-12-19/`. No hosted CI run.
+
+- `dotnet build tests/Hexalith.FrontComposer.Shell.Tests -c Release -m:1 -nr:false` succeeded with zero warnings and zero errors (also building `Hexalith.FrontComposer.Shell` and `Counter.Web` Release).
+- Focused Shell palette bUnit suite (`Fc*Palette*Tests` + `State/CommandPalette/*Tests`) passed **168/168** (`FcCommandPaletteTests` alone: **28/28**), covering disposal during `fc-keyboard.js` import, `registerPaletteKeyFilter`, `fc-focus.js` import, and `focusElement` failure, active timer cancellation on disposal (`TrackingTimeProvider`), and store-dispatched `QueryRevision` tracking.
+- Shell accessibility/string governance checks (`Story13AccessibilityPrimitivesTests` + `Story14ShellStringOwnershipTests`) passed **14/14**. `dotnet run --project eng/analyzer-identifier-inventory -c Release -- .` matched the sealed CA1707 inventory (`3836` / `29213a097d7b0d304d39177ff2577b4cb87a7d57ccbcc4141a49c58736f75ea7`, `93` / `d06bdc08475e5475dcf9b5441e2143fdf8fe42f503ec71f937b23335467b8bb4`) with zero drift.
+- In `tests/e2e` with Node `24.22.1`, `npm run typecheck` passed with exit 0. Against the Release `Counter.Web` loopback host (`PLAYWRIGHT_SKIP_WEBSERVER=1`):
+  - `npx playwright test specs/palette-native-accessibility.spec.ts --workers=1` passed **45/45** across Chromium, Firefox, and WebKit (including pre-reservation & reservation Tab-away with document-level `focusin`, deferred editor upgrade, `toggle` fallback, connected reopen, blur without `focusin`, pre-focused replacement repair, tall option stability with `outline-style: none`, detached-root guard, real Blazor `.fc-palette-root[tabindex="-1"]:focus` ring, Escape live-region silence, non-null `data-fc-search-completed`, open-window supersession silence + `zzx → counter → zzx` reset, and `@media (min-height: 480px)` filtered reflow under text spacing and forced colors).
+  - `npx playwright test specs/overlay-initialization.spec.ts --workers=3` passed **6/6** across Chromium, Firefox, and WebKit (exercising real delayed `show()` + late `focusElement` / `toggle` callbacks).
+  - `npx playwright test specs/{announcement-observers,shell-key-filter-reconnect,route-contract,route-skip-links,overlay-initialization,responsive-accessibility}.spec.ts --workers=3 --project=chromium --grep "palette|[Oo]bserver|[Rr]econnect|[Mm]odal|delayed overlay|owned overlay return|re-registering|client navigation announces"` passed **60/60**.
+- Headed Linux Firefox `157.0` under `env -u WAYLAND_DISPLAY MOZ_ENABLE_WAYLAND=0 GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1600x1200x24'` zoomed 16 `Ctrl+=` steps from `1280×900` (DPR `1`) to `320×225` (DPR `4`, visual viewport scale `1`, CSS zoom `1`). `python3 ~/.local/state/frontcomposer-17-27/checks-1797666856171/edges.py "$LOGS/zoom.log"` confirmed continuous 2-pixel lower outlines ending at `180.0` CSS px inside the pane ending at `181` across all five distinct screenshots (`zoom-first.png`, `zoom-held.png`, `zoom-repeat.png`, `zoom-command.png`, `zoom-shortcut.png`), with `active: true` throughout, Enter focusing `Configure Counter`, `Ctrl+K` reopening on `Keyboard Shortcuts`, Escape restoring `Configure Counter`, and Tab reaching `Skip to content`.
+- **Remaining gate:** Story 17.27 remains `in-review` pending a clean post-review Windows Firefox/NVDA 100%/400% replay. Per the resolved Option 1 decision, the 3 pre-existing baseline Release-lane failures (`CounterStoryVerificationTests` x2 + `ProductBuildContractTests` x1) remain tracked outside Story 17.27's scope.
+
 
 ## Code Review
 
@@ -159,32 +177,32 @@ These checks used uncommitted changes on `8b637bafe8ecb4e93622d5a80f6d22070fcfd4
 **Code review complete.** 1 `decision-needed`, 26 `patch`, 4 `defer`, 6 rejected.
 
 - [x] [Review][Decision] Missing post-review Windows 100%/400% Firefox/NVDA verification and 3 unresolved Release-lane failures — **Resolved (Option 1 selected, 2026-12-19):** Apply Story 17.27 code/test patches now, verify with focused Shell bUnit + Playwright + headed Linux 400% zoom, keep Story 17.27 `in-review` until a clean post-review Windows Firefox/NVDA 100%/400% replay completes, and keep the 3 pre-existing baseline Release-lane failures (`CounterStoryVerificationTests` x2 + `ProductBuildContractTests` x1) tracked outside Story 17.27's scope.
-- [ ] [Review][Patch] `focusElement` clears `window.__fcOverlayOpenIntent` before `dialog.open`, breaking pre-`showModal` Tab-away preservation [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:208]
-- [ ] [Review][Patch] `focusElement` drops `toggle` fallback and silently skips focus when `__fcPaletteAccessibility` is absent or `beforetoggle` preceded mount [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:207]
-- [ ] [Review][Patch] `enterPalette` latches `state.entered` before `<fluent-text-input>` upgrades its shadow `<input>`, stranding focus on `.fc-palette-root` [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:108]
-- [ ] [Review][Patch] `revealPaletteOption` scrolls a tall active option's top out of view and oscillates when option height + outset exceeds `results.clientHeight` [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:607]
-- [ ] [Review][Patch] `registerPaletteAccessibility` leaks global `focusin` listener and `document.body` `MutationObserver` on detached elements [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:615]
-- [ ] [Review][Patch] `registerPaletteAccessibility` misses focus-loss repair when shadow `<input>` already held focus at registration time [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:622]
-- [ ] [Review][Patch] `FcCommandPalette.OnAfterRenderAsync` invokes `containDialogFocus("fc-palette-root")` without a post-await `_disposed` check, and `containDialogFocus` operates on detached dialogs [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.cs:111]
-- [ ] [Review][Patch] `FcCommandPalette.FocusSearchAsync` falls through to `element.FocusAsync()` after disposal [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.cs:341]
-- [ ] [Review][Patch] `FcCommandPalette.razor.cs` retains `.ConfigureAwait(false)` on Blazor component methods [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.cs:204]
-- [ ] [Review][Patch] Dual `CancellationTokenSource` disposal ownership and non-nulled `_zeroStatusDelay` in `FcCommandPalette` [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.cs:165]
-- [ ] [Review][Patch] Fire-and-forget `AnnounceZeroAfterDelayAsync` does not catch `ObjectDisposedException` on teardown [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.cs:495]
-- [ ] [Review][Patch] `data-fc-search-completed` tracks only component-local `_queryRevision` and misses store-dispatched query changes [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor:31]
-- [ ] [Review][Patch] Disposal during `fc-keyboard.js` import or `registerPaletteKeyFilter` is untested [tests/Hexalith.FrontComposer.Shell.Tests/Components/Layout/FcCommandPaletteTests.cs:86]
-- [ ] [Review][Patch] Zero-result disposal assertion does not observe whether the pending 250 ms timer was suppressed [tests/Hexalith.FrontComposer.Shell.Tests/Components/Layout/FcCommandPaletteTests.cs:322]
-- [ ] [Review][Patch] Pre-reservation `window.__fcOverlayOpenIntent.moved` path in `enterPalette` is untested [tests/e2e/specs/palette-native-accessibility.spec.ts:181]
-- [ ] [Review][Patch] `overlay-initialization.spec.ts` 150 ms palette entry-correction harness is now moot [tests/e2e/specs/overlay-initialization.spec.ts:51]
-- [ ] [Review][Patch] `palette-native-accessibility.spec.ts` coerces absent `data-fc-search-completed` (`null`) to `0` [tests/e2e/specs/palette-native-accessibility.spec.ts:397]
-- [ ] [Review][Patch] Zero-result supersession open window and populated-selection reset (`zzx → counter → zzx`) are untested [tests/e2e/specs/palette-native-accessibility.spec.ts:413]
-- [ ] [Review][Patch] `Escape at first search focus` test omits live-region observation for "No extra return or status" [tests/e2e/specs/palette-native-accessibility.spec.ts:302]
-- [ ] [Review][Patch] New `@media (min-height: 480px)` padding and filtered reflow states are untested under text spacing and forced colors [tests/e2e/specs/palette-native-accessibility.spec.ts:590]
-- [ ] [Review][Patch] `delayed palette opening` listens for `focusin` on `host` instead of `document` [tests/e2e/specs/palette-native-accessibility.spec.ts:218]
-- [ ] [Review][Patch] `.fc-palette-root[tabindex="-1"]` fallback focus target has no authored `:focus` ring [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.css:6]
-- [ ] [Review][Patch] `preparePaletteEntry` does not reset `state.entered`/`intent`/`reservation` when a connected palette element reopens [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:90]
-- [ ] [Review][Patch] `revealPaletteOption` computes non-zero `outset` for `outlineStyle === 'none'` and omits `Number.isFinite` / `NaN` guards [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:598]
-- [ ] [Review][Patch] `state.focusedEditor` stays stale after blurring search `<input>` to `document.body` without `focusin` [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:622]
-- [ ] [Review][Patch] Story 17.27 plan leaves `## Plan Change Log` empty and still references `FcPaletteResultList.razor.css` [_bmad-output/initiative-frontcomposer/tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-show-the-full-initial-palette-selection-at-400-percent-plan.md:55]
+- [x] [Review][Patch] `focusElement` clears `window.__fcOverlayOpenIntent` before `dialog.open`, breaking pre-`showModal` Tab-away preservation [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:208]
+- [x] [Review][Patch] `focusElement` drops `toggle` fallback and silently skips focus when `__fcPaletteAccessibility` is absent or `beforetoggle` preceded mount [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:207]
+- [x] [Review][Patch] `enterPalette` latches `state.entered` before `<fluent-text-input>` upgrades its shadow `<input>`, stranding focus on `.fc-palette-root` [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:108]
+- [x] [Review][Patch] `revealPaletteOption` scrolls a tall active option's top out of view and oscillates when option height + outset exceeds `results.clientHeight` [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:607]
+- [x] [Review][Patch] `registerPaletteAccessibility` leaks global `focusin` listener and `document.body` `MutationObserver` on detached elements [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:615]
+- [x] [Review][Patch] `registerPaletteAccessibility` misses focus-loss repair when shadow `<input>` already held focus at registration time [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:622]
+- [x] [Review][Patch] `FcCommandPalette.OnAfterRenderAsync` invokes `containDialogFocus("fc-palette-root")` without a post-await `_disposed` check, and `containDialogFocus` operates on detached dialogs [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.cs:111]
+- [x] [Review][Patch] `FcCommandPalette.FocusSearchAsync` falls through to `element.FocusAsync()` after disposal [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.cs:341]
+- [x] [Review][Patch] `FcCommandPalette.razor.cs` retains `.ConfigureAwait(false)` on Blazor component methods [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.cs:204]
+- [x] [Review][Patch] Dual `CancellationTokenSource` disposal ownership and non-nulled `_zeroStatusDelay` in `FcCommandPalette` [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.cs:165]
+- [x] [Review][Patch] Fire-and-forget `AnnounceZeroAfterDelayAsync` does not catch `ObjectDisposedException` on teardown [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.cs:495]
+- [x] [Review][Patch] `data-fc-search-completed` tracks only component-local `_queryRevision` and misses store-dispatched query changes [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor:31]
+- [x] [Review][Patch] Disposal during `fc-keyboard.js` import or `registerPaletteKeyFilter` is untested [tests/Hexalith.FrontComposer.Shell.Tests/Components/Layout/FcCommandPaletteTests.cs:86]
+- [x] [Review][Patch] Zero-result disposal assertion does not observe whether the pending 250 ms timer was suppressed [tests/Hexalith.FrontComposer.Shell.Tests/Components/Layout/FcCommandPaletteTests.cs:322]
+- [x] [Review][Patch] Pre-reservation `window.__fcOverlayOpenIntent.moved` path in `enterPalette` is untested [tests/e2e/specs/palette-native-accessibility.spec.ts:181]
+- [x] [Review][Patch] `overlay-initialization.spec.ts` 150 ms palette entry-correction harness is now moot [tests/e2e/specs/overlay-initialization.spec.ts:51]
+- [x] [Review][Patch] `palette-native-accessibility.spec.ts` coerces absent `data-fc-search-completed` (`null`) to `0` [tests/e2e/specs/palette-native-accessibility.spec.ts:397]
+- [x] [Review][Patch] Zero-result supersession open window and populated-selection reset (`zzx → counter → zzx`) are untested [tests/e2e/specs/palette-native-accessibility.spec.ts:413]
+- [x] [Review][Patch] `Escape at first search focus` test omits live-region observation for "No extra return or status" [tests/e2e/specs/palette-native-accessibility.spec.ts:302]
+- [x] [Review][Patch] New `@media (min-height: 480px)` padding and filtered reflow states are untested under text spacing and forced colors [tests/e2e/specs/palette-native-accessibility.spec.ts:590]
+- [x] [Review][Patch] `delayed palette opening` listens for `focusin` on `host` instead of `document` [tests/e2e/specs/palette-native-accessibility.spec.ts:218]
+- [x] [Review][Patch] `.fc-palette-root[tabindex="-1"]` fallback focus target has no authored `:focus` ring [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.css:6]
+- [x] [Review][Patch] `preparePaletteEntry` does not reset `state.entered`/`intent`/`reservation` when a connected palette element reopens [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:90]
+- [x] [Review][Patch] `revealPaletteOption` computes non-zero `outset` for `outlineStyle === 'none'` and omits `Number.isFinite` / `NaN` guards [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:598]
+- [x] [Review][Patch] `state.focusedEditor` stays stale after blurring search `<input>` to `document.body` without `focusin` [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:622]
+- [x] [Review][Patch] Story 17.27 plan leaves `## Plan Change Log` empty and still references `FcPaletteResultList.razor.css` [_bmad-output/initiative-frontcomposer/tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-show-the-full-initial-palette-selection-at-400-percent-plan.md:55]
 - [x] [Review][Defer] `announcement-observers.ts` uses `prior.splice(-1, 0, ...)` when `record.nextSibling` is absent from `prior` [tests/e2e/helpers/announcement-observers.ts:99] — deferred: pre-existing Story 17.26 helper file bundled on `main`; preserve existing 17.26 edits per plan
 - [x] [Review][Defer] `announcement-observers.ts` drops an unmuted live descendant inserted inside an `aria-live="off"` wrapper inside a live region [tests/e2e/helpers/announcement-observers.ts:38] — deferred: pre-existing Story 17.26 helper file bundled on `main`; preserve existing 17.26 edits per plan
 - [x] [Review][Defer] `projection-command-announcements.spec.ts` does not trim/fallback empty `FC_E2E_BUILD_CONFIGURATION` [tests/e2e/specs/projection-command-announcements.spec.ts:685] — deferred: pre-existing Story 17.26 spec bundled on `main`; preserve existing 17.26 edits per plan
@@ -198,3 +216,36 @@ These checks used uncommitted changes on `8b637bafe8ecb4e93622d5a80f6d22070fcfd4
 - **R22 (`false`, `tests/e2e/specs/shell-key-filter-reconnect.spec.ts:274-301`)**: All three fallback branches in `fc-focus.js:780-783` are exercised (`nested`/`unfocusable` verify `#current-heading`; `missing`/`hidden` intentionally remove/hide `#current-heading` to verify `#route-heading`).
 - **R23 (`low`, `tests/e2e/specs/projection-command-announcements.spec.ts:682-719`)**: Playwright executes `afterAll` even when `beforeAll` throws (cleaning up `host`), so missing `timeoutMs` only matters on a hard `SIGKILL` of the worker, and the file is a preserved Story 17.26 spec.
 - **R47 (`false`, `tests/e2e/specs/palette-native-accessibility.spec.ts:559-581`)**: `preparePaletteEntry`/`enterPalette` fire `focusin` in the `showModal()` microtask before the first paint frame and sample `requestAnimationFrame` on the first painted frame; no earlier visible active render exists.
+
+### 2026-12-19 (Pass 2 — Group A)
+
+**Code review complete.** 1 `decision-needed`, 19 `patch`, 0 `defer`, 5 rejected.
+
+- [x] [Review][Decision] Post-review Windows Firefox/NVDA 100%/400% replay has not completed on the final patched candidate — **Resolved (Option 1 selected, 2026-12-19):** Handle the 19 `patch` fixes now, verify with focused Shell bUnit + Playwright + headed Linux 400% zoom, and keep Story 17.27 `in-review` until a clean post-patch Windows Firefox/NVDA 100%/400% replay completes.
+- [ ] [Review][Patch] `FcCommandPalette.OnAfterRenderAsync` passes global `"fc-palette-root"` selector to `containDialogFocus`, bypassing connected-element isolation and clobbering `dialogReturns` [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.cs:118]
+- [ ] [Review][Patch] `containDialogFocus` passes `null`/non-string targets to `cssEscape` without a target type guard [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-focus.js:265]
+- [ ] [Review][Patch] `preparePaletteEntry` does not reset `state.focusedEditor` on connected reopen [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:98]
+- [ ] [Review][Patch] Deferred `<fluent-text-input>` upgrade with initial `shadowRoot === null` can permanently strand focus on `.fc-palette-root` [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:714]
+- [ ] [Review][Patch] `focusElement` and `toggleFallback` reuse stale `state.intent`/`state.reservation`/`state.entered` and leak `state.toggleFallback` across entry paths [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:232]
+- [ ] [Review][Patch] Detached-editor repair misses `null`/`documentElement`/disabled replacement, `trackFocus` checks stale `state.shadowRoot`, and fallback `palette.tabIndex = -1` persists [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:781]
+- [ ] [Review][Patch] Detached `fc-palette-search` falls through `focusElement` fallback path, clearing a newer overlay's `__fcOverlayOpenIntent` [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:231]
+- [ ] [Review][Patch] Fractional `margin` in `revealPaletteOption` scrolls `-1px` when pane slack is under 2 px, clipping option bottom [src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:658]
+- [ ] [Review][Patch] `FcCommandPalette.OnAfterRenderAsync` and `ScheduleZeroResultStatus` lack `_disposed` guards after `focusOverlayEntry`/`Dialog.CloseAsync` [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.cs:140]
+- [ ] [Review][Patch] Concurrent JS module imports in `FcCommandPalette` overwrite and leak `IJSObjectReference`s and `DisposeAsync` is non-idempotent [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.cs:408]
+- [ ] [Review][Patch] Store-dispatched `PaletteQueryChangedAction` leaves `_liveRegionHoldsActivationStatus` true (suppressing AM-28) and `AnnounceZeroAfterDelayAsync` does not catch `InvalidOperationException` [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.cs:233]
+- [ ] [Review][Patch] `@media (min-height: 480px)` vertical padding on `.fc-palette-root` is not subtracted from `.fc-palette-stack` `max-block-size`, and 480 px E2E coverage omits full lists and `320×480` [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.css:28]
+- [ ] [Review][Patch] Playwright AM-28 test does not await `toHaveValue('zzx')` before sampling `previous` or confirm `'zzz'` entered `Searching` before `'counter'` supersedes it [tests/e2e/specs/palette-native-accessibility.spec.ts:587]
+- [ ] [Review][Patch] `tallStable` assertion cannot detect `outline-style: none` outset regression or missing tall-row down-scroll [tests/e2e/specs/palette-native-accessibility.spec.ts:321]
+- [ ] [Review][Patch] Early-disposal `EnsureFocusModuleAsync(allowWhenDisposed: true)` origin restoration and route-focus preservation are untested [tests/Hexalith.FrontComposer.Shell.Tests/Components/Layout/FcCommandPaletteTests.cs:116]
+- [ ] [Review][Patch] Operator focus move while `state.awaitingEditor` is true is not tested against late shadow-input upgrade [tests/e2e/specs/palette-native-accessibility.spec.ts:293]
+- [ ] [Review][Patch] Missing `QueryRevision` reducer unit tests, `ActiveTimers == 0` teardown check, and early-disposal module cleanup assertions [tests/Hexalith.FrontComposer.Shell.Tests/State/CommandPalette/CommandPaletteReducerTests.cs:1]
+- [ ] [Review][Patch] `TrackingTimeProvider.CreateTimer` leaves `_activeTimers` inflated if `inner.CreateTimer` throws [tests/Hexalith.FrontComposer.Shell.Tests/Components/Layout/TrackingTimeProvider.cs:33]
+- [ ] [Review][Patch] bUnit fake-clock zero-result tests omit populated-selection reset (`zzx → counter → zzx`) and reopen cycles [tests/Hexalith.FrontComposer.Shell.Tests/Components/Layout/FcCommandPaletteTests.cs:422]
+
+#### Rejected
+
+- **R12 (`false`, `src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-focus.js:782-789`)**: Preserved Story 17.26 `watchRecoveryFocus` fix bundled in `18235d955` and exercised by Group B's `tests/e2e/specs/shell-key-filter-reconnect.spec.ts:274-301`.
+- **R13 (`low`, `src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-keyboard.js:645-652`)**: `outline-style: hidden` is invalid CSS, preserving outset for transparent `outlineColor` protects forced-colors mode, and `scale <= 0` does not occur in Fluent Dialog's `scale(0.85)` transition so adding a stateful retry loop adds unnecessary complexity.
+- **R25 (`low`, `tests/e2e/specs/palette-native-accessibility.spec.ts:181-481`)**: Real Blazor delayed `show()` is already covered in `overlay-initialization.spec.ts:52-66` and `palette-native-accessibility.spec.ts:398-420`; forcing deterministic `beforetoggle`/Blazor registration-order interleavings over SignalR adds complexity and flakiness (the specific `shadowRoot === null` gap is tracked as a patch).
+- **R27 (`false`, `src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-focus.js:782-789`)**: Same preserved Story 17.26 hunk tested by Group B's `shell-key-filter-reconnect.spec.ts:274-301`.
+- **R28 (`false`, `tests/e2e/specs/palette-native-accessibility.spec.ts:664-668`)**: Disabling `checkOpacity` solely while Fluent's entrance animation is at `opacity: 0` is necessary to probe frame-0 geometry (full opacity is enforced on settled checks), multi-line hint bounds are verified via `Range.getBoundingClientRect()`, and held-open stability is sampled after a second paint settle.

@@ -28,7 +28,7 @@
            data-fc-dialog-label to its host aria-label before Fluent opens it, so this root no longer
            nests a second, identically named dialog. *@
         <div class="fc-palette-root" data-fc-dialog-label="@Localizer["CommandPaletteTitle"].Value"
-             data-fc-search-completed="@(PaletteState.Value.LoadState == PaletteLoadState.Ready ? (long?)_queryRevision : null)"
+             data-fc-search-completed="@(PaletteState.Value.LoadState == PaletteLoadState.Ready ? (long?)PaletteState.Value.QueryRevision : null)"
              data-testid="fc-palette-root" @ref="_paletteRoot" @onkeydown="HandleKeyDownAsync"
              @onkeydown:stopPropagation="true">
             @* §4.3 — the palette root (@ref/@onkeydown) stays a <div>; its flex column moves

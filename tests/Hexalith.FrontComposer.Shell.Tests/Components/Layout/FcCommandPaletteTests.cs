@@ -111,6 +111,149 @@ public sealed class FcCommandPaletteTests : LayoutComponentTestBase {
         KeyboardModule.VerifyNotInvoke("focusElement");
     }
 
+    /// <summary>Disposing while importing the keyboard module must dispose the late module and skip setup.</summary>
+    [Fact]
+    public async Task DisposalWhileImportingKeyboardModuleDisposesModuleAndSkipsSetupAsync()
+    {
+        TaskCompletionSource<IJSObjectReference> keyboardImport = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        HeldPaletteKeyboardModule keyboard = new();
+        HeldPaletteFocusModule focus = new();
+        HeldPaletteInteropRuntime runtime = new(
+            JSInterop.JSRuntime,
+            keyboardImport: keyboardImport.Task,
+            focusImport: Task.FromResult<IJSObjectReference>(focus));
+        _ = Services.AddSingleton<IJSRuntime>(runtime);
+
+        Task firstRender;
+        try
+        {
+            IRenderedComponent<AwaitableCommandPalette> cut = Render<AwaitableCommandPalette>();
+            firstRender = cut.Instance.FirstRender;
+            runtime.KeyboardImportCalls.ShouldBe(1);
+            firstRender.IsCompleted.ShouldBeFalse();
+
+            await DisposeComponentsAsync();
+            firstRender.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            _ = keyboardImport.TrySetResult(keyboard);
+        }
+
+        await firstRender.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        keyboard.DisposeCalls.ShouldBe(1);
+        keyboard.RegisterCalls.ShouldBe(0);
+        keyboard.FocusCalls.ShouldBe(0);
+        focus.ContainmentCalls.ShouldBe(0);
+        runtime.DirectFocusCalls.ShouldBe(0);
+    }
+
+    /// <summary>Disposing while registering the palette key filter must skip containment and entry focus.</summary>
+    [Fact]
+    public async Task DisposalWhileRegisteringPaletteKeyFilterSkipsContainmentAndFocusAsync()
+    {
+        HeldPaletteKeyboardModule keyboard = new(holdRegistration: true);
+        HeldPaletteFocusModule focus = new();
+        HeldPaletteInteropRuntime runtime = new(
+            JSInterop.JSRuntime,
+            keyboardImport: Task.FromResult<IJSObjectReference>(keyboard),
+            focusImport: Task.FromResult<IJSObjectReference>(focus));
+        _ = Services.AddSingleton<IJSRuntime>(runtime);
+
+        Task firstRender;
+        try
+        {
+            IRenderedComponent<AwaitableCommandPalette> cut = Render<AwaitableCommandPalette>();
+            firstRender = cut.Instance.FirstRender;
+            keyboard.RegisterCalls.ShouldBe(1);
+            firstRender.IsCompleted.ShouldBeFalse();
+
+            await DisposeComponentsAsync();
+            keyboard.UnregisterCalls.ShouldBe(1);
+            firstRender.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            _ = keyboard.Registration.TrySetResult();
+        }
+
+        await firstRender.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        focus.ContainmentCalls.ShouldBe(0);
+        keyboard.FocusCalls.ShouldBe(0);
+        runtime.DirectFocusCalls.ShouldBe(0);
+    }
+
+    /// <summary>Disposing while importing the focus module must dispose it without invoking containment.</summary>
+    [Fact]
+    public async Task DisposalWhileImportingFocusModuleSkipsContainmentAndDisposesModuleAsync()
+    {
+        HeldPaletteKeyboardModule keyboard = new();
+        TaskCompletionSource<IJSObjectReference> focusImport = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        HeldPaletteFocusModule focus = new();
+        HeldPaletteInteropRuntime runtime = new(
+            JSInterop.JSRuntime,
+            keyboardImport: Task.FromResult<IJSObjectReference>(keyboard),
+            focusImport: focusImport.Task);
+        _ = Services.AddSingleton<IJSRuntime>(runtime);
+
+        Task firstRender;
+        try
+        {
+            IRenderedComponent<AwaitableCommandPalette> cut = Render<AwaitableCommandPalette>();
+            firstRender = cut.Instance.FirstRender;
+            runtime.FocusImportCalls.ShouldBe(1);
+            keyboard.RegisterCalls.ShouldBe(1);
+            firstRender.IsCompleted.ShouldBeFalse();
+
+            await DisposeComponentsAsync();
+            keyboard.UnregisterCalls.ShouldBe(1);
+            firstRender.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            _ = focusImport.TrySetResult(focus);
+        }
+
+        await firstRender.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        focus.ContainmentCalls.ShouldBe(0);
+        focus.DisposeCalls.ShouldBeGreaterThanOrEqualTo(1);
+        keyboard.FocusCalls.ShouldBe(0);
+        runtime.DirectFocusCalls.ShouldBe(0);
+    }
+
+    /// <summary>Disposing during focusElement failure must not fall through to ElementReference.FocusAsync.</summary>
+    [Fact]
+    public async Task DisposalWhileFocusingSearchDoesNotFallBackToElementFocusAsync()
+    {
+        HeldPaletteKeyboardModule keyboard = new(holdFocus: true, throwOnFocus: true);
+        HeldPaletteFocusModule focus = new();
+        _ = focus.Containment.TrySetResult();
+        HeldPaletteInteropRuntime runtime = new(
+            JSInterop.JSRuntime,
+            keyboardImport: Task.FromResult<IJSObjectReference>(keyboard),
+            focusImport: Task.FromResult<IJSObjectReference>(focus));
+        _ = Services.AddSingleton<IJSRuntime>(runtime);
+
+        Task firstRender;
+        try
+        {
+            IRenderedComponent<AwaitableCommandPalette> cut = Render<AwaitableCommandPalette>();
+            firstRender = cut.Instance.FirstRender;
+            keyboard.FocusCalls.ShouldBe(1);
+            firstRender.IsCompleted.ShouldBeFalse();
+
+            await DisposeComponentsAsync();
+            firstRender.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            _ = keyboard.Focus.TrySetResult();
+        }
+
+        await firstRender.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        runtime.DirectFocusCalls.ShouldBe(0);
+    }
+
     [Fact]
     public void AriaLiveRegion_RendersStatusRoleAndPoliteAtomic() {
         EnsureStoreInitialized();
@@ -279,7 +422,8 @@ public sealed class FcCommandPaletteTests : LayoutComponentTestBase {
     [Fact]
     public async Task ZeroResults_AnnouncesOnceAtTrailing250Milliseconds() {
         FakeTimeProvider time = new();
-        Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(time));
+        TrackingTimeProvider trackingTime = new(time);
+        Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(trackingTime));
         EnsureStoreInitialized();
         IRenderedComponent<FcCommandPalette> cut = Render<FcCommandPalette>();
         IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
@@ -323,8 +467,17 @@ public sealed class FcCommandPaletteTests : LayoutComponentTestBase {
         dispatcher.Dispatch(new PaletteResultsComputedAction("still-empty", []));
         cut.WaitForAssertion(() => Completion().ShouldBe("5"));
         time.Advance(TimeSpan.FromMilliseconds(249));
+        trackingTime.ActiveTimers.ShouldBeGreaterThanOrEqualTo(1);
+        int firedBeforeDispose = trackingTime.FiredCallbacks;
+        int disposedBeforeTeardown = trackingTime.DisposedTimers;
+        int rendersAfterDispose = 0;
+        cut.OnMarkupUpdated += (_, _) => rendersAfterDispose++;
         await DisposeComponentsAsync();
+        trackingTime.DisposedTimers.ShouldBeGreaterThan(disposedBeforeTeardown);
         time.Advance(TimeSpan.FromMilliseconds(1));
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        trackingTime.FiredCallbacks.ShouldBe(firedBeforeDispose);
+        rendersAfterDispose.ShouldBe(0);
         KeyboardModule.VerifyInvoke("unregisterPaletteKeyFilter", 1);
     }
 
@@ -335,24 +488,35 @@ public sealed class FcCommandPaletteTests : LayoutComponentTestBase {
         EnsureStoreInitialized();
         IRenderedComponent<FcCommandPalette> cut = Render<FcCommandPalette>();
         IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
+        string? Completion() => cut.Find("[data-testid='fc-palette-root']").GetAttribute("data-fc-search-completed");
 
         dispatcher.Dispatch(new PaletteOpenedAction("open-1"));
+        cut.WaitForAssertion(() => Completion().ShouldBe("0"));
         dispatcher.Dispatch(new PaletteQueryChangedAction("query-1", "first"));
+        Completion().ShouldBeNull();
         dispatcher.Dispatch(new PaletteResultsComputedAction("first", []));
-        cut.WaitForAssertion(() => cut.Find("[data-testid='fc-palette-search']").ShouldNotBeNull());
+        cut.WaitForAssertion(() => Completion().ShouldBe("1"));
         time.Advance(TimeSpan.FromMilliseconds(100));
 
         dispatcher.Dispatch(new PaletteQueryChangedAction("query-2", "second"));
+        Completion().ShouldBeNull();
         dispatcher.Dispatch(new PaletteResultsComputedAction("second", []));
-        cut.WaitForAssertion(() => cut.Find("[data-testid='fc-palette-live']").TextContent.ShouldBe(string.Empty));
+        cut.WaitForAssertion(() => {
+            Completion().ShouldBe("2");
+            cut.Find("[data-testid='fc-palette-live']").TextContent.ShouldBe(string.Empty);
+        });
         time.Advance(TimeSpan.FromMilliseconds(249));
         cut.Find("[data-testid='fc-palette-live']").TextContent.ShouldBe(string.Empty);
         time.Advance(TimeSpan.FromMilliseconds(1));
         cut.WaitForAssertion(() => cut.Find("[data-testid='fc-palette-live']").TextContent.ShouldBe("No commands or pages match."));
 
         dispatcher.Dispatch(new PaletteQueryChangedAction("query-3", "third"));
+        Completion().ShouldBeNull();
         dispatcher.Dispatch(new PaletteResultsComputedAction("third", []));
-        cut.WaitForAssertion(() => cut.Find("[data-testid='fc-palette-live']").TextContent.ShouldBe(string.Empty));
+        cut.WaitForAssertion(() => {
+            Completion().ShouldBe("3");
+            cut.Find("[data-testid='fc-palette-live']").TextContent.ShouldBe(string.Empty);
+        });
         time.Advance(TimeSpan.FromMilliseconds(250));
         cut.WaitForAssertion(() => cut.Find("[data-testid='fc-palette-live']").TextContent.ShouldBe("No commands or pages match."));
     }
