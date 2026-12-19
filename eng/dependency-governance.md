@@ -1,5 +1,21 @@
 # Dependency governance source projection
 
+## 2026-12-19 EventStore 7.4.0 qualification
+
+FrontComposer's standalone restore selects the published EventStore `7.4.0`
+family (with Commons `3.0.9` and Conversations `2.5.2`) from Hexalith.Builds
+`v6.22.2` at `13b0e048675ee8e3aa2a97eaa9e322d87bad680c`. The umbrella guard
+accepts a matching `7.4.0` selection alongside the earlier qualified versions,
+including `7.1.0`. In a standalone checkout the guard rejects a `7.1.0`
+override.
+
+The consumer projection binds the already selected Platform
+`e2985c46a27cc9c29fafb3fbb0ae0c231295202c`, Builds catalog, and MSBuild
+configuration. Both Platform source-file digests and the inventory-only
+identities are retained. The root selector, Platform inventory, and consumer
+configuration digests are recorded in
+[`dependency-graph-policy.json`](dependency-graph-policy.json).
+
 ## 2026-12-17 EventStore 7.1.0 qualification
 
 FrontComposer's standalone restore selects the published EventStore 7.1.0
