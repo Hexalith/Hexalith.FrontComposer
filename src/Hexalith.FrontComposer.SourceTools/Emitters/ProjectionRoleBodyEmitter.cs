@@ -140,7 +140,7 @@ public static class ProjectionRoleBodyEmitter {
         _ = sb.AppendLine("            .OrderByDescending(g => g.Count)");
         _ = sb.AppendLine("            .ThenBy(g => g.SortOrder)");
         _ = sb.AppendLine("            .ToList();");
-        _ = sb.AppendLine("        string? _activeStatusFilter = gridSnapshot?.Filters.TryGetValue(\"" + statusProperty + "\", out string? __selectedStatus) == true ? __selectedStatus : null;");
+        _ = sb.AppendLine("        string? _activeStatusFilter = gridSnapshot?.Filters.TryGetValue(\"" + statusProperty + "\", out string? __selectedStatus) == true ? __selectedStatus?.Trim() : null;");
         _ = sb.AppendLine("        var groupedItems = string.IsNullOrWhiteSpace(_activeStatusFilter) ? unfilteredGroupedItems");
         _ = sb.AppendLine("            : unfilteredGroupedItems.Where(group => string.Equals(group.StatusLabel, _activeStatusFilter, StringComparison.OrdinalIgnoreCase)).ToList();");
         _ = sb.AppendLine();
@@ -188,6 +188,7 @@ public static class ProjectionRoleBodyEmitter {
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ResultSettled\", _statusResultSettled);");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ResultIdentity\", PageRequestIdentity(CurrentGridSnapshot()) + \"|\" + (_expandedItemKey?.ToString() ?? \"none\") + \"|\" + (PrimaryCompletedPage()?.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? state.LastResultCorrelationId ?? \"initial\"));");
         _ = sb.AppendLine("        builder.CloseComponent();");
+        _ = sb.AppendLine("        if (__isFilteredEmpty) { return; }");
 
         _ = sb.AppendLine("        builder.OpenComponent<FluentDataGrid<" + recordTypeName + ">>(seq++);");
         // Story 4-4 T2.1 / D1 / D20 — Virtualize even at low item count keeps emission shape uniform.
@@ -533,9 +534,12 @@ public static class ProjectionRoleBodyEmitter {
             _ = sb.AppendLine("        global::Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowEntry? _expandedEntry = ExpandedRowState.Value.GetEntry(_ephemeralViewKey);");
             _ = sb.AppendLine("        object? _expandedItemKey = _expandedEntry?.ItemKey;");
             _ = sb.AppendLine("        " + model.TypeReference + "? _expandedItem = null;");
-            _ = sb.AppendLine("        if (_expandedItemKey is not null)");
+            _ = sb.AppendLine("        if (_expandedItemKey is not null && !__isFilteredEmpty)");
             _ = sb.AppendLine("        {");
-            _ = sb.AppendLine("            foreach (var __candidate in " + expansionItemsExpression + ")");
+            _ = sb.AppendLine("            System.Collections.Generic.IEnumerable<" + model.TypeReference + "> __visibleExpansionSource = __settledFilteredPage is not null && LoadedPageState.Value.PagesByKey.Keys.Any(entry => string.Equals(entry.ViewKey, _viewKey, StringComparison.Ordinal))");
+            _ = sb.AppendLine("                ? LoadedPageState.Value.PagesByKey.Where(entry => string.Equals(entry.Key.ViewKey, _viewKey, StringComparison.Ordinal)).SelectMany(entry => entry.Value).OfType<" + model.TypeReference + ">()");
+            _ = sb.AppendLine("                : " + expansionItemsExpression + ";");
+            _ = sb.AppendLine("            foreach (var __candidate in __visibleExpansionSource)");
             _ = sb.AppendLine("            {");
             _ = sb.AppendLine("                if (_itemKeyAccessor(__candidate).Equals(_expandedItemKey))");
             _ = sb.AppendLine("                {");
@@ -546,14 +550,15 @@ public static class ProjectionRoleBodyEmitter {
             _ = sb.AppendLine("        }");
             _ = sb.AppendLine("        bool _expandedItemMissing = _expandedItemKey is not null && _expandedItem is null;");
             _ = sb.AppendLine("        bool _expandedResultSettled = !LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey) || PrimaryCompletedPage() is not null;");
+            _ = sb.AppendLine("        bool _pagedFilterHidExpanded = _expandedResultSettled && anyRealFilterActive && __settledFilteredPage is not null && _expandedItemMissing && (!LoadedPageState.Value.UnfilteredTotalCountByKey.TryGetValue(_viewKey, out var __unfilteredTotalForHidden) || __unfilteredTotalForHidden > 0);");
             // ActionQueue's WhenStates predicate is an application rule. Only the
-            // subsequent operator badge filter can justify Clear Filter feedback.
+            // subsequent operator badge filter or a settled paged filter can justify Clear Filter feedback.
             _ = sb.AppendLine(hasBadgeMappings
-                ? "        bool _expandedItemHiddenByFilter = _expandedResultSettled && _expandedItemMissing && " +
+                ? "        bool _expandedItemHiddenByFilter = _pagedFilterHidExpanded || (_expandedResultSettled && _expandedItemMissing && " +
                     (model.Strategy == ProjectionRenderStrategy.ActionQueue ? "filteredItems" : "state.Items") +
                     ".Any(row => _itemKeyAccessor(row).Equals(_expandedItemKey)) && " +
-                    "!_statusFilteredItems.Any(row => _itemKeyAccessor(row).Equals(_expandedItemKey));"
-                : "        bool _expandedItemHiddenByFilter = false;");
+                    "!_statusFilteredItems.Any(row => _itemKeyAccessor(row).Equals(_expandedItemKey)));"
+                : "        bool _expandedItemHiddenByFilter = _pagedFilterHidExpanded;");
             _ = sb.AppendLine();
 
             // Banner above the grid (AC8 breadcrumb).
@@ -569,6 +574,7 @@ public static class ProjectionRoleBodyEmitter {
             _ = sb.AppendLine();
         }
 
+        _ = sb.AppendLine("        if (__isFilteredEmpty) { return; }");
         _ = sb.AppendLine("        builder.OpenComponent<FluentDataGrid<" + model.TypeReference + ">>(seq++);");
         // Story 4-4 T2.1 / D1 / D20 — Virtualize default ON. @key on density forces a Virtualize remount
         // when the user toggles density (Fluent v5 reads ItemSize at initialisation).

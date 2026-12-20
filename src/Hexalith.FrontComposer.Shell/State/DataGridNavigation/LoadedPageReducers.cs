@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 
 using Fluxor;
 
+using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
 using Hexalith.FrontComposer.Shell.State.Navigation;
 using Hexalith.FrontComposer.Shell.State.ProjectionConnection;
@@ -148,12 +149,15 @@ public sealed class LoadedPageReducers {
             ? state.LaneByKey
             : state.LaneByKey.SetItem(action.ViewKey, VirtualizationLane.ServerSide);
 
+        bool isFilteredRequest = HasRealFilter(action.Filters) || !string.IsNullOrWhiteSpace(action.SearchQuery);
         if (ReferenceEquals(nextPending, state.PendingCompletionsByKey)
             && ReferenceEquals(nextAdditional, state.AdditionalPendingCompletionsByKey)
             && ReferenceEquals(nextTake, state.PendingTakeByKey)
             && ReferenceEquals(nextLane, state.LaneByKey)
             && !changedRequest
-            && state.ActiveRequestIdentityByView.ContainsKey(action.ViewKey)) {
+            && state.ActiveRequestIdentityByView.ContainsKey(action.ViewKey)
+            && state.ActiveRequestFilteredByView.TryGetValue(action.ViewKey, out bool priorFiltered)
+            && priorFiltered == isFilteredRequest) {
             return state;
         }
 
@@ -168,6 +172,7 @@ public sealed class LoadedPageReducers {
                 : state.PendingStartedAtByKey).SetItem(key, nextAnchors[nextPending[key]]),
             LaneByKey = nextLane,
             ActiveRequestIdentityByView = state.ActiveRequestIdentityByView.SetItem(action.ViewKey, action.RequestIdentity),
+            ActiveRequestFilteredByView = state.ActiveRequestFilteredByView.SetItem(action.ViewKey, isFilteredRequest),
             ActiveRequestGenerationByView = state.ActiveRequestGenerationByView.SetItem(action.ViewKey, nextGeneration),
             ResultsByPage = changedRequest
                 ? state.ResultsByPage.RemoveRange(state.ResultsByPage.Keys.Where(key => string.Equals(key.ViewKey, action.ViewKey, StringComparison.Ordinal)))
@@ -304,11 +309,16 @@ public sealed class LoadedPageReducers {
             .Where(entry => string.Equals(entry.Key.ViewKey, action.ViewKey, StringComparison.Ordinal) && entry.Value.Failed)
             .Select(entry => entry.Value.ErrorMessage ?? "Am30QueryFailed")
             .FirstOrDefault();
+        bool isFiltered = ResolveIsFiltered(state, action.ViewKey, action.IsFiltered, action.RequestIdentity);
+        ImmutableDictionary<string, int> nextUnfilteredTotal = isFiltered
+            ? state.UnfilteredTotalCountByKey
+            : state.UnfilteredTotalCountByKey.SetItem(action.ViewKey, action.TotalCount);
         long successfulReadSequence = state.SuccessfulReadSequenceByView.GetValueOrDefault(action.ViewKey) + 1;
         return state with {
             StalePages = state.StalePages.Remove((action.ViewKey, action.Skip)),
             PagesByKey = nextPages,
             TotalCountByKey = nextTotal,
+            UnfilteredTotalCountByKey = nextUnfilteredTotal,
             LastElapsedMsByKey = nextElapsed,
             FailureByKey = remainingFailure is null
                 ? state.FailureByKey.Remove(action.ViewKey)
@@ -379,6 +389,7 @@ public sealed class LoadedPageReducers {
             OriginScopeGeneration = page.OriginScopeGeneration,
             RequestIdentity = page.RequestIdentity,
             RequestGeneration = page.RequestGeneration,
+            IsFiltered = page.IsFiltered,
         };
         LoadedPageState refreshed = ReduceLoadPageSucceeded(state, succeeded);
         action.Notification = succeeded with { AlreadyApplied = true };
@@ -518,10 +529,14 @@ public sealed class LoadedPageReducers {
             .Where(entry => string.Equals(entry.Key.ViewKey, action.ViewKey, StringComparison.Ordinal) && entry.Value.Failed)
             .Select(entry => entry.Value.ErrorMessage ?? "Am30QueryFailed")
             .FirstOrDefault();
+        bool isFiltered = ResolveIsFiltered(state, action.ViewKey, action.IsFiltered, action.RequestIdentity);
         return state with {
             PagesByKey = pages,
             PageInsertionOrder = order,
             TotalCountByKey = state.TotalCountByKey.SetItem(action.ViewKey, totalCount),
+            UnfilteredTotalCountByKey = isFiltered
+                ? state.UnfilteredTotalCountByKey
+                : state.UnfilteredTotalCountByKey.SetItem(action.ViewKey, totalCount),
             StalePages = state.StalePages.Remove(key),
             PendingCompletionsByKey = state.PendingCompletionsByKey.Remove(key),
             AdditionalPendingCompletionsByKey = state.AdditionalPendingCompletionsByKey.Remove(key),
@@ -833,4 +848,76 @@ public sealed class LoadedPageReducers {
         => state.ResultSequenceByView.TryGetValue(viewKey, out long previous)
             ? previous + 1
             : state.LastResultByKey.TryGetValue(viewKey, out LoadedPageResult? last) ? last.Identity + 1 : 1;
+
+    private static bool HasRealFilter(IImmutableDictionary<string, string> filters) {
+        foreach (KeyValuePair<string, string> filter in filters) {
+            if ((!filter.Key.StartsWith("__", StringComparison.Ordinal)
+                    || string.Equals(filter.Key, ReservedFilterKeys.StatusKey, StringComparison.Ordinal))
+                && !string.IsNullOrWhiteSpace(filter.Value)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ResolveIsFiltered(LoadedPageState state, string viewKey, bool? explicitIsFiltered, string requestIdentity) {
+        if (explicitIsFiltered.HasValue) {
+            return explicitIsFiltered.Value;
+        }
+
+        if (state.ActiveRequestFilteredByView.TryGetValue(viewKey, out bool activeFiltered)) {
+            return activeFiltered;
+        }
+
+        return IsFilteredRequestIdentity(requestIdentity);
+    }
+
+    private static bool IsFilteredRequestIdentity(string? requestIdentity) {
+        if (string.IsNullOrEmpty(requestIdentity)) {
+            return false;
+        }
+
+        int pos = 0;
+        if (!TrySkipLengthPrefixedPart(requestIdentity, ref pos)) {
+            return false;
+        }
+
+        if (pos >= requestIdentity.Length || (requestIdentity[pos] != '0' && requestIdentity[pos] != '1')) {
+            return false;
+        }
+
+        pos++;
+        int searchStart = pos;
+        if (!TrySkipLengthPrefixedPart(requestIdentity, ref pos)) {
+            return false;
+        }
+
+        if (!requestIdentity.AsSpan(searchStart, pos - searchStart).SequenceEqual("-1:")) {
+            return true;
+        }
+
+        return pos < requestIdentity.Length;
+    }
+
+    private static bool TrySkipLengthPrefixedPart(string input, ref int pos) {
+        int colon = input.IndexOf(':', pos);
+        if (colon < 0) {
+            return false;
+        }
+
+        ReadOnlySpan<char> lengthSpan = input.AsSpan(pos, colon - pos);
+        if (lengthSpan.SequenceEqual("-1")) {
+            pos = colon + 1;
+            return true;
+        }
+
+        if (!int.TryParse(lengthSpan, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int len)
+            || len < 0 || colon + 1 + len > input.Length) {
+            return false;
+        }
+
+        pos = colon + 1 + len;
+        return true;
+    }
 }

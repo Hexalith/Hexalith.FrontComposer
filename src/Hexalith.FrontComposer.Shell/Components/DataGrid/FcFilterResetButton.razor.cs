@@ -7,6 +7,7 @@ using Hexalith.FrontComposer.Shell.Resources;
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Localization;
+using Microsoft.JSInterop;
 
 namespace Hexalith.FrontComposer.Shell.Components.DataGrid;
 
@@ -36,13 +37,36 @@ public partial class FcFilterResetButton : ComponentBase {
     [Inject]
     private IStringLocalizer<FcShellResources> Localizer { get; set; } = default!;
 
+    [Inject]
+    private IJSRuntime JS { get; set; } = default!;
+
     /// <inheritdoc />
     protected override void OnParametersSet() => _ariaLabel = Localizer[
             "FilterResetButtonAriaLabelTemplate",
             ActiveFilterCount.ToString(CultureInfo.CurrentCulture)].Value;
 
-    private Task OnResetClickedAsync() {
+    private async Task OnResetClickedAsync() {
         Dispatcher.Dispatch(new FiltersResetAction(ViewKey));
-        return Task.CompletedTask;
+        IJSObjectReference? focus = null;
+        try {
+            focus = await JS.InvokeAsync<IJSObjectReference>(
+                "import", "./_content/Hexalith.FrontComposer.Shell/js/fc-focus.js").ConfigureAwait(true);
+            await focus.InvokeVoidAsync("focusGridAfterFilterReset", ViewKey).ConfigureAwait(true);
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+        catch (InvalidOperationException) { }
+        catch (OperationCanceledException) { }
+        finally {
+            if (focus is not null) {
+                try {
+                    await focus.DisposeAsync().ConfigureAwait(true);
+                }
+                catch (JSDisconnectedException) { }
+                catch (JSException) { }
+                catch (InvalidOperationException) { }
+                catch (OperationCanceledException) { }
+            }
+        }
     }
 }

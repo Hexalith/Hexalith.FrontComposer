@@ -121,6 +121,46 @@ public class RoleSpecificProjectionApprovalTests {
     }
 
     [Fact]
+    public void ActionQueueWithoutBadgeMappings_HasLocalFilteredZeroReturnsFalse_AndStatusOverviewTrimsStatusFilter() {
+        const string unbadgedActionQueue = @"
+using Hexalith.FrontComposer.Contracts.Attributes;
+
+namespace RoleSpecific.Orders;
+
+[BoundedContext(""Orders"")]
+[Projection]
+[ProjectionRole(ProjectionRole.ActionQueue, WhenState = ""Pending,Submitted"")]
+public partial class UnbadgedActionQueueProjection
+{
+    public string Id { get; set; } = string.Empty;
+    public UnbadgedOrderStatus Status { get; set; }
+}
+
+public enum UnbadgedOrderStatus { Pending, Submitted, Approved }";
+
+        (string actionQueueSource, _) = RunGenerator(
+            unbadgedActionQueue,
+            "RoleSpecific.Orders.UnbadgedActionQueueProjection.g.razor.cs",
+            TestContext.Current.CancellationToken);
+
+        int helperIndex = actionQueueSource.IndexOf("private static bool HasLocalFilteredZero(", StringComparison.Ordinal);
+        helperIndex.ShouldBeGreaterThan(0);
+        int helperEnd = actionQueueSource.IndexOf("ResolveUnfilteredTotalCount(", helperIndex, StringComparison.Ordinal);
+        string helperBody = actionQueueSource[helperIndex..helperEnd];
+        helperBody.ShouldContain("if (state.Items is null || state.Items.Count == 0) { return true; }");
+        helperBody.ShouldContain("return false;");
+        helperBody.ShouldNotContain(".Where(");
+
+        (string statusOverviewSource, _) = RunGenerator(
+            RoleSpecificTestSources.StatusOverviewProjection,
+            "RoleSpecific.Tickets.StatusOverviewProjection.g.razor.cs",
+            TestContext.Current.CancellationToken);
+
+        statusOverviewSource.ShouldContain("selectedStatus?.Trim()");
+        statusOverviewSource.ShouldContain("__selectedStatus?.Trim()");
+    }
+
+    [Fact]
     public void ActionQueueProjection_RendersBadgeColumn_ThroughFcStatusIcon_WithAccessibleColumnHeader() {
         // AC2 badge a11y pin (FC-A11Y Layer-1 invariant for projection output): a [ProjectionBadge]-
         // mapped enum column renders through FcStatusIcon carrying the ColumnHeader that FcStatusIcon

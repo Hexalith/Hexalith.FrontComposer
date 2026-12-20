@@ -439,6 +439,10 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
     private string? _lastPageRequestIdentity;
     private string? _resultPageRequestIdentity;
     private long _pageRequestGeneration;
+    private long _settledFilterRevision;
+    private string? _lastSettledFilterKey;
+    private long _activeFilterSession;
+    private string? _lastAnnouncedZeroFilterKey;
     private int _currentViewportSkip;
     private double _viewportScrollTop;
     private float _measuredRowHeight;
@@ -503,6 +507,9 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
             _resultPageRequestIdentity = null;
             _initialEmptyAnnounced = false;
             _pageRequestGeneration = 0;
+            _lastSettledFilterKey = null;
+            _lastAnnouncedZeroFilterKey = null;
+            _activeFilterSession++;
         }
         var state = StatusOverviewProjectionState.Value;
         if (!global::Hexalith.FrontComposer.Shell.Services.ProjectionStateScopeOwnership.For(Dispatcher).IsCurrent(AnnouncementSurface, state.ScopeTenantId, state.ScopeUserId, currentScope.Context, LoadedPageState.Value.ScopeGeneration, CanClaimUnstampedInitialState(state))) { CancelOwnedAnnouncements(); return; }
@@ -512,31 +519,82 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
         if (_pendingLoadingGroup is { } prior && (!state.IsLoading || !string.Equals(prior, group, StringComparison.Ordinal)))
         { ReleaseAnnouncementGroup(prior); _pendingLoadingGroup = null; }
         if (state.Error is not null)
-        { SetFailureGroup(group, "failure:" + (state.LastResultCorrelationId ?? operation)); Announcements.Announce(AnnouncementSurface, group, _activeFailureIdentity!, SafePageFailureCopy(state.Error), terminal: true); return; }
+        { _lastAnnouncedZeroFilterKey = null; _activeFilterSession++; SetFailureGroup(group, "failure:" + (state.LastResultCorrelationId ?? operation)); Announcements.Announce(AnnouncementSurface, group, _activeFailureIdentity!, SafePageFailureCopy(state.Error), terminal: true); return; }
         if (state.IsLoading && !state.ActiveOperatorInitiated && (state.Items is not null || state.LastResultCorrelationId is not null || LoadedPageState.Value.LastResultByKey.ContainsKey(_viewKey)))
         { RetireEmptyResultAnnouncements(); SetFailureGroup(null); return; }
         if (state.IsLoading)
         { CancelResultAnnouncements(); SetFailureGroup(null); _pendingLoadingGroup = group; ClaimAnnouncementGroup(group); Announcements.Announce(AnnouncementSurface, group, "loading", FcShellLocalizer["Am01Loading", "status overviews"].Value); return; }
-        bool filtered = AnyRealFilterActive(CurrentGridSnapshot());
-        string currentRequestIdentity = PageRequestIdentity(CurrentGridSnapshot());
-        if (_resultPageRequestIdentity is not null && !string.Equals(_resultPageRequestIdentity, currentRequestIdentity, StringComparison.Ordinal)) { CancelResultAnnouncements(); _initialEmptyAnnounced = false; }
+        var currentSnapshot = CurrentGridSnapshot();
+        bool filtered = AnyRealFilterActive(currentSnapshot);
+        string currentRequestIdentity = PageRequestIdentity(currentSnapshot);
+        string normalizedFilterKey = filtered ? NormalizedFilterIdentity(currentSnapshot) : string.Empty;
+        if (!filtered && _lastAnnouncedZeroFilterKey is not null) { _lastAnnouncedZeroFilterKey = null; _activeFilterSession++; }
+        if (_resultPageRequestIdentity is not null && !string.Equals(_resultPageRequestIdentity, currentRequestIdentity, StringComparison.Ordinal))
+        {
+            bool sameNormalizedZero = filtered && _lastAnnouncedZeroFilterKey is not null && string.Equals(_lastAnnouncedZeroFilterKey, normalizedFilterKey, StringComparison.Ordinal);
+            if (!sameNormalizedZero) { CancelResultAnnouncements(); _initialEmptyAnnounced = false; }
+        }
         _resultPageRequestIdentity = currentRequestIdentity;
         var page = CurrentFailedPage() ?? (LoadedPageState.Value.LastResultByKey.TryGetValue(_viewKey, out var lastPage) ? lastPage : null);
+        bool hasPendingPageForCurrent = LoadedPageState.Value.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activePageRequest) && string.Equals(activePageRequest, currentRequestIdentity, StringComparison.Ordinal) && LoadedPageState.Value.PendingCompletionsByKey.Keys.Any(entry => string.Equals(entry.ViewKey, _viewKey, StringComparison.Ordinal));
         if (page is not null)
         {
             if (!string.Equals(page.RequestIdentity, currentRequestIdentity, StringComparison.Ordinal)) { SetFailureGroup(null); return; }
             string pageGroup = "scope:" + scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":page:" + page.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            if (page.Failed) { SetFailureGroup(pageGroup, "failure"); Announcements.Announce(AnnouncementSurface, pageGroup, "failure", SafePageFailureCopy(page.ErrorMessage), terminal: true); return; }
+            if (page.Failed) { _lastAnnouncedZeroFilterKey = null; _activeFilterSession++; SetFailureGroup(pageGroup, "failure"); Announcements.Announce(AnnouncementSurface, pageGroup, "failure", SafePageFailureCopy(page.ErrorMessage), terminal: true); return; }
             SetFailureGroup(null);
-            if (page.TotalCount == 0) { if (page.OperatorInitiated || !_initialEmptyAnnounced) { SetEmptyResultAnnouncementGroup(pageGroup); _initialEmptyAnnounced = true; Announcements.Announce(AnnouncementSurface, pageGroup, filtered ? "filtered-zero" : "empty", filtered ? FcShellLocalizer["Am27NoMatches", "status overviews"].Value : FcShellLocalizer["Am02Empty", "status overviews"].Value, terminal: true); RetireOtherResultAnnouncementGroups(pageGroup); } return; }
+            if (page.TotalCount == 0)
+            {
+                if (filtered)
+                {
+                    if (!string.Equals(_lastAnnouncedZeroFilterKey, normalizedFilterKey, StringComparison.Ordinal))
+                    {
+                        _lastAnnouncedZeroFilterKey = normalizedFilterKey;
+                        _activeFilterSession++;
+                        string filterGroup = "scope:" + scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":filter-zero:" + _activeFilterSession.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        SetEmptyResultAnnouncementGroup(filterGroup);
+                        _initialEmptyAnnounced = true;
+                        Announcements.Announce(AnnouncementSurface, filterGroup, "filtered-zero:" + normalizedFilterKey, FcShellLocalizer["Am27NoMatches", "status overviews"].Value, terminal: true);
+                        RetireOtherResultAnnouncementGroups(filterGroup);
+                    }
+                    RecordSettledFilterState(scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + _activeFilterSession.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|zero|" + normalizedFilterKey);
+                    return;
+                }
+                RecordSettledFilterState(scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|empty|" + page.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                if (page.OperatorInitiated || !_initialEmptyAnnounced) { SetEmptyResultAnnouncementGroup(pageGroup); _initialEmptyAnnounced = true; Announcements.Announce(AnnouncementSurface, pageGroup, "empty", FcShellLocalizer["Am02Empty", "status overviews"].Value, terminal: true); RetireOtherResultAnnouncementGroups(pageGroup); }
+                return;
+            }
+            if (_lastAnnouncedZeroFilterKey is not null) { _lastAnnouncedZeroFilterKey = null; _activeFilterSession++; }
+            RecordSettledFilterState(scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|page|" + page.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + normalizedFilterKey + "|" + page.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
             if (page.OperatorInitiated) { SetLoadedResultAnnouncementGroup(pageGroup); Announcements.Announce(AnnouncementSurface, pageGroup, "loaded", FcShellLocalizer["Am03Loaded", "status overviews"].Value); RetireOtherResultAnnouncementGroups(pageGroup); } else { RetireEmptyResultAnnouncements(); }
             return;
         }
         SetFailureGroup(null);
-        if (filtered) { return; }
+        if (hasPendingPageForCurrent) { return; }
         if (state.Items is null) { return; }
-        if (state.Items.Count == 0)
-        { if (state.LastResultOperatorInitiated || !_initialEmptyAnnounced) { SetEmptyResultAnnouncementGroup(group); _initialEmptyAnnounced = true; Announcements.Announce(AnnouncementSurface, group, "empty:" + (state.LastResultCorrelationId ?? operation) + "|" + filtered, filtered ? FcShellLocalizer["Am27NoMatches", "status overviews"].Value : FcShellLocalizer["Am02Empty", "status overviews"].Value, terminal: true); RetireOtherResultAnnouncementGroups(group); } return; }
+        if (filtered && HasLocalFilteredZero(state, currentSnapshot))
+        {
+            if (!string.Equals(_lastAnnouncedZeroFilterKey, normalizedFilterKey, StringComparison.Ordinal))
+            {
+                _lastAnnouncedZeroFilterKey = normalizedFilterKey;
+                _activeFilterSession++;
+                string filterGroup = "scope:" + scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":filter-zero:" + _activeFilterSession.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                SetEmptyResultAnnouncementGroup(filterGroup);
+                _initialEmptyAnnounced = true;
+                Announcements.Announce(AnnouncementSurface, filterGroup, "filtered-zero:" + normalizedFilterKey, FcShellLocalizer["Am27NoMatches", "status overviews"].Value, terminal: true);
+                RetireOtherResultAnnouncementGroups(filterGroup);
+            }
+            RecordSettledFilterState(scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + _activeFilterSession.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|zero|" + normalizedFilterKey);
+            return;
+        }
+        if (!filtered && state.Items.Count == 0)
+        {
+            RecordSettledFilterState(scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|empty|" + (state.LastResultCorrelationId ?? operation));
+            if (state.LastResultOperatorInitiated || !_initialEmptyAnnounced) { SetEmptyResultAnnouncementGroup(group); _initialEmptyAnnounced = true; Announcements.Announce(AnnouncementSurface, group, "empty:" + (state.LastResultCorrelationId ?? operation) + "|False", FcShellLocalizer["Am02Empty", "status overviews"].Value, terminal: true); RetireOtherResultAnnouncementGroups(group); }
+            return;
+        }
+        if (_lastAnnouncedZeroFilterKey is not null) { _lastAnnouncedZeroFilterKey = null; _activeFilterSession++; }
+        RecordSettledFilterState(scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|local|" + normalizedFilterKey + "|" + state.Items.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + (state.LastResultCorrelationId ?? operation));
         if (state.LastResultOperatorInitiated)
         { SetLoadedResultAnnouncementGroup(group); Announcements.Announce(AnnouncementSurface, group, "data:" + (state.LastResultCorrelationId ?? operation) + "|" + state.Items.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), FcShellLocalizer["Am03Loaded", "status overviews"].Value); RetireOtherResultAnnouncementGroups(group); }
         else { RetireEmptyResultAnnouncements(); }
@@ -1196,6 +1254,66 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
         return false;
     }
 
+    private static int ActiveFilterCount(global::Hexalith.FrontComposer.Contracts.Rendering.GridViewSnapshot? snapshot)
+    {
+        if (snapshot is null) { return 0; }
+        int count = 0;
+        foreach (var filter in snapshot.Filters)
+        {
+            if ((!filter.Key.StartsWith("__", StringComparison.Ordinal) || filter.Key is global::Hexalith.FrontComposer.Contracts.Rendering.ReservedFilterKeys.SearchKey or global::Hexalith.FrontComposer.Contracts.Rendering.ReservedFilterKeys.StatusKey) && !string.IsNullOrWhiteSpace(filter.Value))
+            {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static string NormalizedFilterIdentity(global::Hexalith.FrontComposer.Contracts.Rendering.GridViewSnapshot? snapshot)
+    {
+        if (snapshot is null) { return string.Empty; }
+        var buffer = new System.Text.StringBuilder();
+        static void AppendPart(System.Text.StringBuilder sb, string? value)
+        { if (value is null) { sb.Append("-1:"); return; } sb.Append(value.Length).Append(':').Append(value); }
+        string? search = SearchQuery(snapshot);
+        AppendPart(buffer, search is null ? null : search.Trim());
+        foreach (var filter in QueryFilters(snapshot).OrderBy(static entry => entry.Key, StringComparer.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(filter.Value)) { continue; }
+            if (filter.Key.StartsWith("__", StringComparison.Ordinal) && !string.Equals(filter.Key, global::Hexalith.FrontComposer.Contracts.Rendering.ReservedFilterKeys.StatusKey, StringComparison.Ordinal)) { continue; }
+            string normalizedValue = string.Equals(filter.Key, global::Hexalith.FrontComposer.Contracts.Rendering.ReservedFilterKeys.StatusKey, StringComparison.Ordinal)
+                ? string.Join(",", filter.Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).OrderBy(static slot => slot, StringComparer.Ordinal))
+                : filter.Value.Trim();
+            AppendPart(buffer, filter.Key);
+            AppendPart(buffer, normalizedValue);
+        }
+        return buffer.ToString();
+    }
+
+    private void RecordSettledFilterState(string settledKey)
+    {
+        if (!string.Equals(_lastSettledFilterKey, settledKey, StringComparison.Ordinal))
+        {
+            _lastSettledFilterKey = settledKey;
+            _settledFilterRevision++;
+        }
+    }
+
+    private static bool HasLocalFilteredZero(StatusOverviewProjectionState state, global::Hexalith.FrontComposer.Contracts.Rendering.GridViewSnapshot? snapshot)
+    {
+        if (state.Items is null || state.Items.Count == 0) { return true; }
+        string? activeStatus = snapshot?.Filters.TryGetValue("Status", out string? selectedStatus) == true ? selectedStatus?.Trim() : null;
+        if (!string.IsNullOrWhiteSpace(activeStatus)) { return !state.Items.Any(x => string.Equals(HumanizeEnumLabel(x.Status.ToString()), activeStatus, StringComparison.OrdinalIgnoreCase)); }
+        return false;
+    }
+
+    private int ResolveUnfilteredTotalCount(StatusOverviewProjectionState state, bool pagedMode)
+    {
+        if (LoadedPageState.Value.UnfilteredTotalCountByKey.TryGetValue(_viewKey, out int unfiltered)) { return unfiltered; }
+        if (pagedMode || state.Items is null) { return 0; }
+        return state.Items.Count;
+    }
+
+
     private static string[] ResolveHiddenColumns(global::Hexalith.FrontComposer.Contracts.Rendering.GridViewSnapshot? snapshot)
         => System.Array.Empty<string>();
 
@@ -1387,7 +1505,7 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
             return;
         }
 
-        if (state.Items is null || state.Items.Count == 0)
+        if (!anyRealFilterActive && (state.Items is null || state.Items.Count == 0))
         {
             builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionEmptyPlaceholder>(43);
             builder.AddAttribute(44, "ProjectionType", typeof(StatusOverviewProjection));
@@ -1422,6 +1540,12 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
             return;
         }
 
+        if (state.Items is null) { state = state with { Items = System.Array.Empty<StatusOverviewProjection>() }; }
+        var __settledPrimaryPage = PrimaryCompletedPage();
+        var __settledFilteredPage = __settledPrimaryPage ?? (LoadedPageState.Value.LastResultByKey.TryGetValue(_viewKey, out var __lastFilterPage) && !__lastFilterPage.Failed && string.Equals(__lastFilterPage.RequestIdentity, PageRequestIdentity(gridSnapshot), StringComparison.Ordinal) ? __lastFilterPage : null);
+        bool __hasPendingPagedRequest = LoadedPageState.Value.PendingCompletionsByKey.Keys.Any(entry => string.Equals(entry.ViewKey, _viewKey, StringComparison.Ordinal)) || (LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey) && __settledFilteredPage is null);
+        bool __isFilteredEmpty = anyRealFilterActive && CurrentFailedPage() is null && !__hasPendingPagedRequest && (__settledFilteredPage is not null ? __settledFilteredPage.TotalCount == 0 : HasLocalFilteredZero(state, gridSnapshot));
+        int __unfilteredTotalCount = __isFilteredEmpty ? ResolveUnfilteredTotalCount(state, __settledFilteredPage is not null) : 0;
         global::Microsoft.AspNetCore.Components.RenderFragment defaultBody = (global::Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder __bb) =>
         {
             var builder = __bb;
@@ -1431,7 +1555,7 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
             .OrderByDescending(g => g.Count)
             .ThenBy(g => g.SortOrder)
             .ToList();
-        string? _activeStatusFilter = gridSnapshot?.Filters.TryGetValue("Status", out string? __selectedStatus) == true ? __selectedStatus : null;
+        string? _activeStatusFilter = gridSnapshot?.Filters.TryGetValue("Status", out string? __selectedStatus) == true ? __selectedStatus?.Trim() : null;
         var groupedItems = string.IsNullOrWhiteSpace(_activeStatusFilter) ? unfilteredGroupedItems
             : unfilteredGroupedItems.Where(group => string.Equals(group.StatusLabel, _activeStatusFilter, StringComparison.OrdinalIgnoreCase)).ToList();
 
@@ -1479,6 +1603,7 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
         builder.AddAttribute(106, "ResultSettled", _statusResultSettled);
         builder.AddAttribute(107, "ResultIdentity", PageRequestIdentity(CurrentGridSnapshot()) + "|" + (_expandedItemKey?.ToString() ?? "none") + "|" + (PrimaryCompletedPage()?.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? state.LastResultCorrelationId ?? "initial"));
         builder.CloseComponent();
+        if (__isFilteredEmpty) { return; }
         builder.OpenComponent<FluentDataGrid<StatusOverviewProjectionStatusOverviewRow>>(108);
         builder.SetKey((_density, GridRowHeight));
         builder.AddAttribute(109, "Items", groupedItems.AsQueryable());
@@ -1887,10 +2012,22 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
         builder.AddAttribute(121, "class", GridHostClass());
         builder.AddAttribute(122, "data-fc-datagrid", _viewKey);
         builder.AddAttribute(123, "data-fc-datagrid-instance", _gridInstanceId);
-        builder.AddAttribute(124, "role", "region");
-        builder.AddAttribute(125, "aria-label", "status overviews");
-        builder.AddAttribute(126, "tabindex", "0");
-        builder.AddAttribute(127, "onscroll", global::Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, OnScrollAsync));
+        builder.AddAttribute(124, "data-fc-filter-settled", _settledFilterRevision.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        builder.AddAttribute(125, "role", "region");
+        builder.AddAttribute(126, "aria-label", "status overviews");
+        builder.AddAttribute(127, "tabindex", "0");
+        builder.AddAttribute(128, "onscroll", global::Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, OnScrollAsync));
+
+        if (__isFilteredEmpty)
+        {
+            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DataGrid.FcFilterEmptyState>(129);
+            builder.AddAttribute(130, "ViewKey", _viewKey);
+            builder.AddAttribute(131, "TotalCount", __unfilteredTotalCount);
+            builder.AddAttribute(132, "EntityPlural", "status overviews");
+            builder.AddAttribute(133, "ActiveFilterCount", ActiveFilterCount(gridSnapshot));
+            builder.AddAttribute(134, "SharedStatusOwner", true);
+            builder.CloseComponent();
+        }
 
         if (__viewOverrideDescriptor is not null)
         {
@@ -1898,7 +2035,7 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
                 projectionType: typeof(StatusOverviewProjection),
                 boundedContext: "Tickets",
                 role: (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.StatusOverview,
-                items: TemplateItems(state.Items, gridSnapshot),
+                items: (__isFilteredEmpty ? (System.Collections.Generic.IReadOnlyList<StatusOverviewProjection>)System.Array.Empty<StatusOverviewProjection>() : TemplateItems(state.Items, gridSnapshot)),
                 renderContext: RenderContext,
                 columns: _templateColumnsDescriptor,
                 sections: _templateSectionsDescriptor,
@@ -1910,9 +2047,9 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
                 rowRenderer: RenderTemplateRow,
                 fieldRenderer: RenderTemplateField);
 
-            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionViewOverrideHost<StatusOverviewProjection>>(128);
-            builder.AddAttribute(129, "Descriptor", __viewOverrideDescriptor);
-            builder.AddAttribute(130, "Context", __viewOverrideContext);
+            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionViewOverrideHost<StatusOverviewProjection>>(135);
+            builder.AddAttribute(136, "Descriptor", __viewOverrideDescriptor);
+            builder.AddAttribute(137, "Context", __viewOverrideContext);
             builder.CloseComponent();
         }
         else
@@ -1924,7 +2061,7 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
                 boundedContext: "Tickets",
                 role: (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.StatusOverview,
                 renderContext: RenderContext,
-                items: TemplateItems(state.Items, gridSnapshot),
+                items: (__isFilteredEmpty ? (System.Collections.Generic.IReadOnlyList<StatusOverviewProjection>)System.Array.Empty<StatusOverviewProjection>() : TemplateItems(state.Items, gridSnapshot)),
                 columns: _templateColumnsDescriptor,
                 sections: _templateSectionsDescriptor,
                 defaultBody: defaultBody,
@@ -1932,9 +2069,9 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
                 rowRenderer: RenderTemplateRow,
                 fieldRenderer: RenderTemplateField);
 
-            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionTemplateHost<StatusOverviewProjection>>(131);
-            builder.AddAttribute(132, "Descriptor", __templateDescriptor);
-            builder.AddAttribute(133, "Context", __templateContext);
+            builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionTemplateHost<StatusOverviewProjection>>(138);
+            builder.AddAttribute(139, "Descriptor", __templateDescriptor);
+            builder.AddAttribute(140, "Context", __templateContext);
             builder.CloseComponent();
         }
         else

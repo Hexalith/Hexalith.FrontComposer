@@ -51,6 +51,7 @@ Hexalith.FrontComposer.Shell.Components.DataGrid.FcFilterEmptyState
 Hexalith.FrontComposer.Shell.Components.DataGrid.FcFilterEmptyState.#ctor()
 Hexalith.FrontComposer.Shell.Components.DataGrid.FcFilterEmptyState.ActiveFilterCount:System.Int32:get/set
 Hexalith.FrontComposer.Shell.Components.DataGrid.FcFilterEmptyState.EntityPlural:System.String:get/set
+Hexalith.FrontComposer.Shell.Components.DataGrid.FcFilterEmptyState.SharedStatusOwner:System.Boolean:get/set
 Hexalith.FrontComposer.Shell.Components.DataGrid.FcFilterEmptyState.TotalCount:System.Int32:get/set
 Hexalith.FrontComposer.Shell.Components.DataGrid.FcFilterEmptyState.ViewKey:System.String:get/set
 Hexalith.FrontComposer.Shell.Components.DataGrid.FcFilterResetButton

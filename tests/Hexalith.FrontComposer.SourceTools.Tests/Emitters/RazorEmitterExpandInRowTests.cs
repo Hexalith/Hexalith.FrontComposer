@@ -34,7 +34,7 @@ public sealed class RazorEmitterExpandInRowTests {
         src.ShouldContain("HandleRowClickAsync(row.Item)");
         src.ShouldContain("FcExpandedRowHiddenBanner");
         src.ShouldContain("\"IsHiddenByFilter\", _expandedItemHiddenByFilter");
-        src.ShouldContain("bool _expandedItemHiddenByFilter = false;");
+        src.ShouldContain("bool _expandedItemHiddenByFilter = _pagedFilterHidExpanded;");
         src.ShouldContain("\"IsMissing\", _expandedResultSettled && _expandedItemMissing");
     }
 
@@ -69,7 +69,7 @@ public sealed class RazorEmitterExpandInRowTests {
     {
         string src = RazorEmitter.Emit(Model(ProjectionRenderStrategy.ActionQueue, Col("Id"), Col("Name")));
 
-        src.ShouldContain("bool _expandedItemHiddenByFilter = false;");
+        src.ShouldContain("bool _expandedItemHiddenByFilter = _pagedFilterHidExpanded;");
         src.ShouldNotContain("state.Items.Any(row => _itemKeyAccessor(row).Equals(_expandedItemKey))");
     }
 

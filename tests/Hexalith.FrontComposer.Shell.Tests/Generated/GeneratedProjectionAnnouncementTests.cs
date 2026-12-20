@@ -893,9 +893,9 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
                 new LoadedPageResult(2, requestIdentity, 0, Failed: false, OperatorInitiated: true)),
         }));
         cut.WaitForAssertion(() => {
-            delivered.Count.ShouldBe(2);
+            delivered.Count.ShouldBe(1);
             cut.Find(StatusSelector).TextContent.ShouldBe("No counters match these filters.");
-            Revision(cut).ShouldBeGreaterThan(firstRevision);
+            Revision(cut).ShouldBe(firstRevision);
         });
 
         LoadedPageState second = Services.GetRequiredService<IState<LoadedPageState>>().Value;
@@ -906,10 +906,9 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
                 }),
         }));
         cut.WaitForAssertion(() => {
-            delivered.Count.ShouldBe(3);
+            delivered.Count.ShouldBe(2);
             delivered[0].ShouldBe("No counters match these filters.");
-            delivered[1].ShouldBe("No counters match these filters.");
-            delivered[2].ShouldBe("This section is being updated");
+            delivered[1].ShouldBe("This section is being updated");
             cut.Find(StatusSelector).TextContent.ShouldBe("This section is being updated");
             cut.Find("[data-testid='fc-projection-failure']").TextContent.ShouldContain("This section is being updated");
             cut.FindAll("[role='alert'], [aria-live='assertive']").ShouldBeEmpty();
@@ -1977,6 +1976,541 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         await cut.InvokeAsync(() => pending = (ValueTask<Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<CounterProjection>>)typeof(CounterProjectionView).GetMethod("LoadPageAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
             .Invoke(cut.Instance, [default(Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderRequest<CounterProjection>)])!).ConfigureAwait(true);
         _ = await pending.ConfigureAwait(true);
+    }
+
+    [Fact]
+    public async Task LocalFilteredGrid_ZeroMatches_AnnouncesAm27OnceAndKeepsFilterControlsMounted()
+    {
+        Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
+        await InitializeStoreAsync();
+        IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
+        ISurfaceAnnouncementCoordinator announcements = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        List<string> spoken = [];
+        using IDisposable speech = announcements.Subscribe("projection:" + ViewKey, message =>
+        {
+            if (message.Length > 0) { spoken.Add(message); }
+        });
+
+        dispatcher.Dispatch(new CounterProjectionLoadedAction("seed", [new CounterProjection { Id = "present-row", Count = 1 }])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+        IRenderedComponent<CounterProjectionView> cut = Render<CounterProjectionView>();
+
+        DataGridNavigationFeature navigation = Services.GetRequiredService<DataGridNavigationFeature>();
+        DataGridNavigationState navState = Services.GetRequiredService<IState<DataGridNavigationState>>().Value;
+        await cut.InvokeAsync(() => navigation.RestoreState(navState with
+        {
+            ViewStates = navState.ViewStates.SetItem(ViewKey, new GridViewSnapshot(
+                0,
+                ImmutableDictionary<string, string>.Empty.Add(ReservedFilterKeys.SearchKey, "no-match"),
+                null, false, null, null, DateTimeOffset.UtcNow)),
+        }));
+        await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadRequestedAction("filtered-empty", true)
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
+        await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadedAction("filtered-empty", [])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[role='status']").Count.ShouldBe(1);
+            cut.Find(StatusSelector).TextContent.ShouldBe("No counters match these filters.");
+            spoken.ShouldBe(["No counters match these filters."]);
+            var empty = cut.Find("[data-testid='fc-filter-empty-state']");
+            empty.GetAttribute("role").ShouldBe("group");
+            empty.TextContent.ShouldContain("No counters match these filters.");
+            empty.TextContent.ShouldNotContain("all 0");
+            cut.Find("[data-testid='fc-filter-reset']").ShouldNotBeNull();
+            cut.Find("[data-fc-datagrid]").GetAttribute("data-fc-filter-settled").ShouldNotBeNullOrWhiteSpace();
+        });
+
+        // Rerender same zero-match result produces zero duplicate AM-27 writes.
+        cut.Render();
+        spoken.ShouldBe(["No counters match these filters."]);
+    }
+
+    [Fact]
+    public async Task LocalBadgeGrid_ZeroMatches_AnnouncesAm27OnceShowsHonestTotalAndReannouncesAfterReset()
+    {
+        Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
+        Services.AddFluxor(options => options.ScanTypes(typeof(ActionQueueAnnouncementProjectionFeature),
+            typeof(ActionQueueAnnouncementProjectionReducers)));
+        await InitializeStoreAsync();
+        IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
+        string aqViewKey = "Tickets:" + typeof(ActionQueueAnnouncementProjection).FullName;
+        ISurfaceAnnouncementCoordinator announcements = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        List<string> spoken = [];
+        using IDisposable speech = announcements.Subscribe("projection:" + aqViewKey, message =>
+        {
+            if (message.Length > 0) { spoken.Add(message); }
+        });
+
+        ActionQueueAnnouncementProjection[] rows = [
+            new() { Id = "open-1", Status = StatusOverviewAnnouncementState.Open },
+            new() { Id = "open-2", Status = StatusOverviewAnnouncementState.Open },
+        ];
+        dispatcher.Dispatch(new ActionQueueAnnouncementProjectionLoadedAction("seed", rows)
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+        IRenderedComponent<ActionQueueAnnouncementProjectionView> cut = Render<ActionQueueAnnouncementProjectionView>();
+
+        DataGridNavigationFeature navigation = Services.GetRequiredService<DataGridNavigationFeature>();
+        void SetStatusFilter(string? slot)
+        {
+            DataGridNavigationState nav = Services.GetRequiredService<IState<DataGridNavigationState>>().Value;
+            navigation.RestoreState(slot is null
+                ? nav with { ViewStates = nav.ViewStates.Remove(aqViewKey) }
+                : nav with
+                {
+                    ViewStates = nav.ViewStates.SetItem(aqViewKey, new GridViewSnapshot(
+                        0,
+                        ImmutableDictionary<string, string>.Empty.Add(ReservedFilterKeys.StatusKey, slot),
+                        null, false, null, null, DateTimeOffset.UtcNow)),
+                });
+        }
+
+        await cut.InvokeAsync(() => SetStatusFilter("Neutral"));
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[role='status']").Count.ShouldBe(1);
+            cut.Find(StatusSelector).TextContent.ShouldContain("match these filters");
+            spoken.Count.ShouldBe(1);
+            cut.Find("[data-testid='fc-status-filter-chips']").ShouldNotBeNull();
+            var empty = cut.Find("[data-testid='fc-filter-empty-state']");
+            empty.GetAttribute("role").ShouldBe("group");
+            empty.TextContent.ShouldContain("2");
+            cut.Find("[data-testid='fc-filter-reset']").ShouldNotBeNull();
+        });
+
+        // Rerender stays silent.
+        cut.Render();
+        spoken.Count.ShouldBe(1);
+
+        // Reset restores rows; reapplying announces AM-27 once more.
+        await cut.InvokeAsync(() => SetStatusFilter(null));
+        cut.WaitForAssertion(() => cut.FindAll("[data-testid='fc-filter-empty-state']").ShouldBeEmpty());
+        await cut.InvokeAsync(() => SetStatusFilter("Neutral"));
+        cut.WaitForAssertion(() => spoken.Count.ShouldBe(2));
+    }
+
+    [Fact]
+    public async Task PagedFilteredZero_DeduplicatesEquivalentWhitespaceAndDuplicateResults_ReannouncesAfterReset()
+    {
+        Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
+        await InitializeStoreAsync();
+        Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction(
+            "seed", [new CounterProjection { Id = "present-row", Count = 1 }])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+
+        DataGridNavigationFeature navigation = Services.GetRequiredService<DataGridNavigationFeature>();
+        LoadedPageFeature pages = Services.GetRequiredService<LoadedPageFeature>();
+        ISurfaceAnnouncementCoordinator announcements = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        List<string> spoken = [];
+        using IDisposable speech = announcements.Subscribe("projection:" + ViewKey, message =>
+        {
+            if (message.Length > 0) { spoken.Add(message); }
+        });
+
+        IRenderedComponent<CounterProjectionView> cut = Render<CounterProjectionView>();
+
+        async Task ApplyFilteredZeroAsync(string query, long pageIdentity)
+        {
+            GridViewSnapshot snapshot = new(0,
+                ImmutableDictionary<string, string>.Empty.Add(ReservedFilterKeys.SearchKey, query),
+                null, false, null, null, DateTimeOffset.UtcNow);
+            DataGridNavigationState nav = Services.GetRequiredService<IState<DataGridNavigationState>>().Value;
+            await cut.InvokeAsync(() => navigation.RestoreState(nav with { ViewStates = nav.ViewStates.SetItem(ViewKey, snapshot) })).ConfigureAwait(true);
+            string request = ProjectionRequestIdentity(cut);
+            LoadedPageState pageState = Services.GetRequiredService<IState<LoadedPageState>>().Value;
+            LoadedPageResult result = new(pageIdentity, request, 0, Failed: false, OperatorInitiated: true);
+            await cut.InvokeAsync(() => pages.RestoreState(pageState with
+            {
+                ActiveRequestIdentityByView = pageState.ActiveRequestIdentityByView.SetItem(ViewKey, request),
+                LastResultByKey = pageState.LastResultByKey.SetItem(ViewKey, result),
+                LastSuccessfulPrimaryByView = pageState.LastSuccessfulPrimaryByView.SetItem(ViewKey, result),
+            })).ConfigureAwait(true);
+        }
+
+        await ApplyFilteredZeroAsync("no-match", 1);
+        cut.WaitForAssertion(() => spoken.ShouldBe(["No counters match these filters."]));
+        string firstSettled = cut.Find("[data-fc-datagrid]").GetAttribute("data-fc-filter-settled").ShouldNotBeNull();
+
+        // Duplicate paged zero result for the same filter stays silent.
+        await ApplyFilteredZeroAsync("no-match", 2);
+        spoken.ShouldBe(["No counters match these filters."]);
+
+        // Equivalent whitespace-variant filter stays silent.
+        await ApplyFilteredZeroAsync("  no-match  ", 3);
+        spoken.ShouldBe(["No counters match these filters."]);
+        cut.Find("[data-fc-datagrid]").GetAttribute("data-fc-filter-settled").ShouldBe(firstSettled);
+
+        // Reset restores rows; reapplying announces AM-27 once more.
+        DataGridNavigationState navReset = Services.GetRequiredService<IState<DataGridNavigationState>>().Value;
+        await cut.InvokeAsync(() => navigation.RestoreState(navReset with { ViewStates = navReset.ViewStates.Remove(ViewKey) }));
+        string unfilteredReq = ProjectionRequestIdentity(cut);
+        LoadedPageState pageReset = Services.GetRequiredService<IState<LoadedPageState>>().Value;
+        LoadedPageResult restored = new(4, unfilteredReq, 1, Failed: false, OperatorInitiated: false);
+        await cut.InvokeAsync(() => pages.RestoreState(pageReset with
+        {
+            ActiveRequestIdentityByView = pageReset.ActiveRequestIdentityByView.SetItem(ViewKey, unfilteredReq),
+            LastResultByKey = pageReset.LastResultByKey.SetItem(ViewKey, restored),
+            LastSuccessfulPrimaryByView = pageReset.LastSuccessfulPrimaryByView.SetItem(ViewKey, restored),
+        }));
+
+        await ApplyFilteredZeroAsync("no-match", 5);
+        cut.WaitForAssertion(() => spoken.ShouldBe(["No counters match these filters.", "No counters match these filters."]));
+    }
+
+    [Fact]
+    public async Task SupersededFilterRequest_DiscardsLateCompletionAndAnnouncesOnlyActiveOutcome()
+    {
+        Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
+        await InitializeStoreAsync();
+        IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
+        dispatcher.Dispatch(new CounterProjectionLoadedAction(
+            "seed", [new CounterProjection { Id = "present-row", Count = 1 }])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+
+        IRenderedComponent<CounterProjectionView> cut = Render<CounterProjectionView>();
+        LoadedPageFeature pages = Services.GetRequiredService<LoadedPageFeature>();
+        DataGridNavigationFeature navigation = Services.GetRequiredService<DataGridNavigationFeature>();
+        ISurfaceAnnouncementCoordinator announcements = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        List<string> spoken = [];
+        using IDisposable speech = announcements.Subscribe("projection:" + ViewKey, message =>
+        {
+            if (message.Length > 0) { spoken.Add(message); }
+        });
+
+        var monitor = Substitute.For<IOptionsMonitor<Hexalith.FrontComposer.Shell.Options.FcShellOptions>>();
+        monitor.CurrentValue.Returns(new Hexalith.FrontComposer.Shell.Options.FcShellOptions());
+        LoadedPageReducers reducers = new(monitor, NullLogger<LoadedPageReducers>.Instance);
+
+        // Request A (filter "stale-query", gen 1), then superseded by Request B (filter "active-query", gen 2).
+        TaskCompletionSource<object> compA = new();
+        TaskCompletionSource<object> compB = new();
+        string reqA = "-1:011:stale-query";
+        string reqB = "-1:012:active-query";
+        await cut.InvokeAsync(() =>
+        {
+            DataGridNavigationState nav = Services.GetRequiredService<IState<DataGridNavigationState>>().Value;
+            navigation.RestoreState(nav with
+            {
+                ViewStates = nav.ViewStates.SetItem(ViewKey, new GridViewSnapshot(
+                    0, ImmutableDictionary<string, string>.Empty.Add(ReservedFilterKeys.SearchKey, "active-query"),
+                    null, false, null, null, DateTimeOffset.UtcNow)),
+            });
+            LoadedPageState s0 = Services.GetRequiredService<IState<LoadedPageState>>().Value;
+            LoadedPageState s1 = LoadedPageReducers.ReduceLoadPage(s0, new LoadPageAction(
+                ViewKey, 0, 50, ImmutableDictionary<string, string>.Empty, null, false, "stale-query", compA, CancellationToken.None)
+                { RequestIdentity = reqA, RequestGeneration = 1, OperatorInitiated = true });
+            LoadedPageState s2 = LoadedPageReducers.ReduceLoadPage(s1, new LoadPageAction(
+                ViewKey, 0, 50, ImmutableDictionary<string, string>.Empty, null, false, "active-query", compB, CancellationToken.None)
+                { RequestIdentity = reqB, RequestGeneration = 2, OperatorInitiated = true });
+            // Late completion of A must be discarded.
+            LoadedPageState s3 = reducers.ReduceLoadPageSucceeded(s2, new LoadPageSucceededAction(
+                ViewKey, 0, [], 0, 5, compA)
+                { RequestIdentity = reqA, RequestGeneration = 1, OperatorInitiated = true });
+            pages.RestoreState(s3);
+        });
+
+        spoken.ShouldBeEmpty();
+
+        // Active request B settles with zero matches -> AM-27 announces once.
+        await cut.InvokeAsync(() =>
+        {
+            LoadedPageState s3 = Services.GetRequiredService<IState<LoadedPageState>>().Value;
+            LoadedPageState s4 = reducers.ReduceLoadPageSucceeded(s3, new LoadPageSucceededAction(
+                ViewKey, 0, [], 0, 5, compB)
+                { RequestIdentity = reqB, RequestGeneration = 2, OperatorInitiated = true });
+            pages.RestoreState(s4);
+        });
+
+        cut.WaitForAssertion(() => spoken.ShouldBe(["No counters match these filters."]));
+    }
+
+    [Fact]
+    public async Task CrossGridUnfilteredTotalIsolation_KeepsTotalsAndAnnouncementsScopedPerViewKey()
+    {
+        Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
+        Services.AddFluxor(options => options.ScanTypes(typeof(ActionQueueAnnouncementProjectionFeature),
+            typeof(ActionQueueAnnouncementProjectionReducers)));
+        await InitializeStoreAsync();
+
+        IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
+        dispatcher.Dispatch(new CounterProjectionLoadedAction(
+            "seed-counter", [new CounterProjection { Id = "c1", Count = 1 }])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+        dispatcher.Dispatch(new ActionQueueAnnouncementProjectionLoadedAction(
+            "seed-aq", [new ActionQueueAnnouncementProjection { Id = "aq1", Status = StatusOverviewAnnouncementState.Open }])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+
+        IRenderedComponent<CounterProjectionView> counterCut = Render<CounterProjectionView>();
+        IRenderedComponent<ActionQueueAnnouncementProjectionView> aqCut = Render<ActionQueueAnnouncementProjectionView>();
+        string aqViewKey = "Tickets:" + typeof(ActionQueueAnnouncementProjection).FullName;
+
+        var monitor = Substitute.For<IOptionsMonitor<Hexalith.FrontComposer.Shell.Options.FcShellOptions>>();
+        monitor.CurrentValue.Returns(new Hexalith.FrontComposer.Shell.Options.FcShellOptions());
+        LoadedPageReducers reducers = new(monitor, NullLogger<LoadedPageReducers>.Instance);
+        LoadedPageFeature pages = Services.GetRequiredService<LoadedPageFeature>();
+        DataGridNavigationFeature navigation = Services.GetRequiredService<DataGridNavigationFeature>();
+
+        // Grid 1 (Counter) has an authoritative unfiltered total of 42; Grid 2 (ActionQueue) has NO unfiltered paged total.
+        await counterCut.InvokeAsync(() =>
+        {
+            LoadedPageState s = Services.GetRequiredService<IState<LoadedPageState>>().Value;
+            TaskCompletionSource<object> c1 = new();
+            s = LoadedPageReducers.ReduceLoadPage(s, new LoadPageAction(
+                ViewKey, 0, 50, ImmutableDictionary<string, string>.Empty, null, false, null, c1, CancellationToken.None)
+                { RequestIdentity = "-1:0-1:", RequestGeneration = 1, OperatorInitiated = false });
+            s = reducers.ReduceLoadPageSucceeded(s, new LoadPageSucceededAction(
+                ViewKey, 0, [new CounterProjection { Id = "c1", Count = 1 }], 42, 5, c1)
+                { RequestIdentity = "-1:0-1:", RequestGeneration = 1, OperatorInitiated = false });
+
+            // Apply no-match filter on both grids.
+            DataGridNavigationState nav = Services.GetRequiredService<IState<DataGridNavigationState>>().Value;
+            navigation.RestoreState(nav with
+            {
+                ViewStates = nav.ViewStates
+                    .SetItem(ViewKey, new GridViewSnapshot(0,
+                        ImmutableDictionary<string, string>.Empty.Add(ReservedFilterKeys.SearchKey, "none"),
+                        null, false, null, null, DateTimeOffset.UtcNow))
+                    .SetItem(aqViewKey, new GridViewSnapshot(0,
+                        ImmutableDictionary<string, string>.Empty.Add(ReservedFilterKeys.SearchKey, "none"),
+                        null, false, null, null, DateTimeOffset.UtcNow)),
+            });
+
+            TaskCompletionSource<object> c2 = new();
+            s = LoadedPageReducers.ReduceLoadPage(s, new LoadPageAction(
+                ViewKey, 0, 50, ImmutableDictionary<string, string>.Empty, null, false, "none", c2, CancellationToken.None)
+                { RequestIdentity = "-1:04:none", RequestGeneration = 2, OperatorInitiated = true });
+            s = reducers.ReduceLoadPageSucceeded(s, new LoadPageSucceededAction(
+                ViewKey, 0, [], 0, 5, c2)
+                { RequestIdentity = "-1:04:none", RequestGeneration = 2, OperatorInitiated = true });
+
+            TaskCompletionSource<object> aqComp = new();
+            s = LoadedPageReducers.ReduceLoadPage(s, new LoadPageAction(
+                aqViewKey, 0, 50, ImmutableDictionary<string, string>.Empty, null, false, "none", aqComp, CancellationToken.None)
+                { RequestIdentity = "-1:04:none", RequestGeneration = 1, OperatorInitiated = true });
+            s = reducers.ReduceLoadPageSucceeded(s, new LoadPageSucceededAction(
+                aqViewKey, 0, [], 0, 5, aqComp)
+                { RequestIdentity = "-1:04:none", RequestGeneration = 1, OperatorInitiated = true });
+
+            pages.RestoreState(s);
+        });
+
+        counterCut.WaitForAssertion(() =>
+        {
+            var counterEmpty = counterCut.Find("[data-testid='fc-filter-empty-state']");
+            counterEmpty.TextContent.ShouldContain("42");
+            counterCut.Find(StatusSelector).TextContent.ShouldBe("No counters match these filters.");
+        });
+
+        aqCut.WaitForAssertion(() =>
+        {
+            var aqEmpty = aqCut.Find("[data-testid='fc-filter-empty-state']");
+            aqEmpty.TextContent.ShouldNotContain("42");
+            aqEmpty.TextContent.ShouldNotContain("all 0");
+            aqCut.Find(StatusSelector).TextContent.ShouldContain("match these filters");
+        });
+    }
+
+    [Fact]
+    public async Task ConsecutiveDistinctZeroMatchFiltersAndPostFailureRetry_EachAnnounceAm27ThroughFreshGroup()
+    {
+        Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
+        await InitializeStoreAsync();
+        Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction(
+            "seed", [new CounterProjection { Id = "present-row", Count = 1 }])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+
+        DataGridNavigationFeature navigation = Services.GetRequiredService<DataGridNavigationFeature>();
+        LoadedPageFeature pages = Services.GetRequiredService<LoadedPageFeature>();
+        ISurfaceAnnouncementCoordinator announcements = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        List<string> spoken = [];
+        using IDisposable speech = announcements.Subscribe("projection:" + ViewKey, message =>
+        {
+            if (message.Length > 0) { spoken.Add(message); }
+        });
+
+        IRenderedComponent<CounterProjectionView> cut = Render<CounterProjectionView>();
+
+        async Task SetFilterPageAsync(string query, long identity, bool failed)
+        {
+            GridViewSnapshot snapshot = new(0,
+                ImmutableDictionary<string, string>.Empty.Add(ReservedFilterKeys.SearchKey, query),
+                null, false, null, null, DateTimeOffset.UtcNow);
+            DataGridNavigationState nav = Services.GetRequiredService<IState<DataGridNavigationState>>().Value;
+            await cut.InvokeAsync(() => navigation.RestoreState(nav with { ViewStates = nav.ViewStates.SetItem(ViewKey, snapshot) })).ConfigureAwait(true);
+            string request = ProjectionRequestIdentity(cut);
+            LoadedPageState pageState = Services.GetRequiredService<IState<LoadedPageState>>().Value;
+            LoadedPageResult result = new(identity, request, 0, Failed: failed, OperatorInitiated: true)
+            {
+                ErrorMessage = failed ? "This section is being updated" : null,
+            };
+            await cut.InvokeAsync(() => pages.RestoreState(pageState with
+            {
+                ActiveRequestIdentityByView = pageState.ActiveRequestIdentityByView.SetItem(ViewKey, request),
+                LastResultByKey = pageState.LastResultByKey.SetItem(ViewKey, result),
+                LastSuccessfulPrimaryByView = failed
+                    ? pageState.LastSuccessfulPrimaryByView
+                    : pageState.LastSuccessfulPrimaryByView.SetItem(ViewKey, result),
+            })).ConfigureAwait(true);
+        }
+
+        // First zero-match filter.
+        await SetFilterPageAsync("missing-a", 1, failed: false);
+        cut.WaitForAssertion(() => spoken.ShouldBe(["No counters match these filters."]));
+
+        // Directly editing into a second distinct zero-match filter must open a fresh group and re-announce AM-27.
+        await SetFilterPageAsync("missing-b", 2, failed: false);
+        cut.WaitForAssertion(() => spoken.ShouldBe([
+            "No counters match these filters.",
+            "No counters match these filters.",
+        ]));
+
+        // Query failure resets the zero-match session; retrying the same filter must open a fresh group and announce AM-27.
+        await SetFilterPageAsync("missing-b", 3, failed: true);
+        cut.WaitForAssertion(() => spoken.Count.ShouldBe(3));
+        spoken[2].ShouldBe("This section is being updated");
+
+        await SetFilterPageAsync("missing-b", 4, failed: false);
+        cut.WaitForAssertion(() =>
+        {
+            spoken.Where(m => m == "No counters match these filters.").Count().ShouldBe(3);
+            spoken.Last().ShouldBe("No counters match these filters.");
+            cut.Find(StatusSelector).TextContent.ShouldBe("No counters match these filters.");
+        });
+    }
+
+    [Fact]
+    public async Task PendingAndFailedPagedFilterRequests_DoNotMountFilterEmptyStateOrUnmountGrid()
+    {
+        Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
+        await InitializeStoreAsync();
+        Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction(
+            "seed", [])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+
+        IRenderedComponent<CounterProjectionView> cut = Render<CounterProjectionView>();
+        DataGridNavigationFeature navigation = Services.GetRequiredService<DataGridNavigationFeature>();
+        LoadedPageFeature pages = Services.GetRequiredService<LoadedPageFeature>();
+
+        // Apply a filter while a paged request is in flight -> must NOT render FcFilterEmptyState or unmount the grid.
+        GridViewSnapshot filtered = new(0,
+            ImmutableDictionary<string, string>.Empty.Add(ReservedFilterKeys.SearchKey, "in-flight"),
+            null, false, null, null, DateTimeOffset.UtcNow);
+        await cut.InvokeAsync(() =>
+        {
+            DataGridNavigationState nav = Services.GetRequiredService<IState<DataGridNavigationState>>().Value;
+            navigation.RestoreState(nav with { ViewStates = nav.ViewStates.SetItem(ViewKey, filtered) });
+        });
+        string request = ProjectionRequestIdentity(cut);
+        TaskCompletionSource<object> pending = new();
+        await cut.InvokeAsync(() =>
+        {
+            LoadedPageState s0 = Services.GetRequiredService<IState<LoadedPageState>>().Value;
+            LoadedPageState s1 = LoadedPageReducers.ReduceLoadPage(s0, new LoadPageAction(
+                ViewKey, 0, 50, ImmutableDictionary<string, string>.Empty, null, false, "in-flight", pending, CancellationToken.None)
+                { RequestIdentity = request, RequestGeneration = 1, OperatorInitiated = true });
+            pages.RestoreState(s1);
+        });
+
+        cut.FindAll("[data-testid='fc-filter-empty-state']").ShouldBeEmpty();
+        cut.FindAll("table.fluent-data-grid").Count.ShouldBe(1);
+
+        // Fail the paged filter request with empty local state -> must NOT render FcFilterEmptyState; failure shell renders.
+        await cut.InvokeAsync(() =>
+        {
+            LoadedPageState s1 = Services.GetRequiredService<IState<LoadedPageState>>().Value;
+            LoadedPageResult failed = new(1, request, 0, Failed: true, OperatorInitiated: true)
+            {
+                ErrorMessage = "This section is being updated",
+            };
+            pages.RestoreState(s1 with
+            {
+                PendingCompletionsByKey = s1.PendingCompletionsByKey.Remove((ViewKey, 0)),
+                LastResultByKey = s1.LastResultByKey.SetItem(ViewKey, failed),
+                ResultsByPage = s1.ResultsByPage.SetItem((ViewKey, 0), failed),
+            });
+        });
+
+        cut.FindAll("[data-testid='fc-filter-empty-state']").ShouldBeEmpty();
+        cut.Find("[data-testid='fc-projection-failure']").ShouldNotBeNull();
+
+        // With cached rows, a failed paged filter request keeps the grid mounted and still omits FcFilterEmptyState.
+        await cut.InvokeAsync(() => Services.GetRequiredService<IDispatcher>().Dispatch(
+            new CounterProjectionLoadedAction("seed-cached", [new CounterProjection { Id = "present-row", Count = 1 }])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
+
+        cut.FindAll("[data-testid='fc-filter-empty-state']").ShouldBeEmpty();
+        cut.Find("[data-testid='fc-projection-failure']").ShouldNotBeNull();
+        cut.FindAll("table.fluent-data-grid").Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CappedAndInitiallyFilteredPagedHiddenDetail_RendersClearFilterAndAnnouncesAm22(bool cappedUnfilteredTotal)
+    {
+        Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
+        await InitializeStoreAsync();
+        Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction(
+            "seed", [new CounterProjection { Id = "row-1", Count = 1 }])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+
+        DataGridNavigationFeature navigation = Services.GetRequiredService<DataGridNavigationFeature>();
+        LoadedPageFeature pages = Services.GetRequiredService<LoadedPageFeature>();
+        Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowFeature expanded = Services.GetRequiredService<Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowFeature>();
+        ISurfaceAnnouncementCoordinator announcements = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        List<string> spoken = [];
+        using IDisposable speech = announcements.Subscribe("projection:" + ViewKey, message =>
+        {
+            if (message.Length > 0) { spoken.Add(message); }
+        });
+
+        IRenderedComponent<CounterProjectionView> cut = Render<CounterProjectionView>();
+
+        GridViewSnapshot filtered = new(0,
+            ImmutableDictionary<string, string>.Empty.Add(ReservedFilterKeys.SearchKey, "other"),
+            null, false, null, null, DateTimeOffset.UtcNow);
+        await cut.InvokeAsync(() =>
+        {
+            DataGridNavigationState nav = Services.GetRequiredService<IState<DataGridNavigationState>>().Value;
+            navigation.RestoreState(nav with { ViewStates = nav.ViewStates.SetItem(ViewKey, filtered) });
+        });
+        string request = ProjectionRequestIdentity(cut);
+        string ephemeralViewKey = (string)typeof(CounterProjectionView)
+            .GetField("_ephemeralViewKey", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(cut.Instance)!;
+
+        await cut.InvokeAsync(() =>
+        {
+            Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowState expState = Services.GetRequiredService<IState<Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowState>>().Value;
+            expanded.RestoreState(expState with
+            {
+                ExpandedByViewKey = expState.ExpandedByViewKey.SetItem(
+                    ephemeralViewKey,
+                    new Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowEntry("row-1", DateTimeOffset.UtcNow)),
+            });
+
+            LoadedPageState pageState = Services.GetRequiredService<IState<LoadedPageState>>().Value;
+            int filteredTotal = cappedUnfilteredTotal ? 10_000 : 1;
+            LoadedPageResult result = new(1, request, filteredTotal, Failed: false, OperatorInitiated: true);
+            LoadedPageState updated = pageState with
+            {
+                ActiveRequestIdentityByView = pageState.ActiveRequestIdentityByView.SetItem(ViewKey, request),
+                PagesByKey = pageState.PagesByKey.SetItem((ViewKey, 0), [new CounterProjection { Id = "row-2", Count = 2 }]),
+                LastResultByKey = pageState.LastResultByKey.SetItem(ViewKey, result),
+                LastSuccessfulPrimaryByView = pageState.LastSuccessfulPrimaryByView.SetItem(ViewKey, result),
+                UnfilteredTotalCountByKey = cappedUnfilteredTotal
+                    ? pageState.UnfilteredTotalCountByKey.SetItem(ViewKey, 10_000)
+                    : pageState.UnfilteredTotalCountByKey.Remove(ViewKey),
+            };
+            pages.RestoreState(updated);
+        });
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Find("[data-testid='fc-expanded-row-hidden-banner-clear']").ShouldNotBeNull();
+            spoken.ShouldContain("The expanded row is hidden by the current filters.");
+        });
     }
 
 

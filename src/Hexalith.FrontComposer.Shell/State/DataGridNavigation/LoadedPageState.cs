@@ -41,6 +41,14 @@ public sealed record LoadedPageState {
     public ImmutableDictionary<string, int> TotalCountByKey { get; init; }
         = ImmutableDictionary<string, int>.Empty;
 
+    /// <summary>Gets the last server-reported unfiltered total row count per view key (cleared on scope change).</summary>
+    public ImmutableDictionary<string, int> UnfilteredTotalCountByKey { get; init; }
+        = ImmutableDictionary<string, int>.Empty;
+
+    /// <summary>Whether the active page request for each view carries real filters or search.</summary>
+    internal ImmutableDictionary<string, bool> ActiveRequestFilteredByView { get; init; }
+        = ImmutableDictionary<string, bool>.Empty;
+
     /// <summary>Gets the last measured <c>LoadPageAction</c> elapsed milliseconds per view key.</summary>
     public ImmutableDictionary<string, long> LastElapsedMsByKey { get; init; }
         = ImmutableDictionary<string, long>.Empty;

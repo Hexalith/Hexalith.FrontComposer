@@ -189,6 +189,6 @@ public sealed class FilterEffects {
             return null;
         }
 
-        return value;
+        return value.Trim();
     }
 }

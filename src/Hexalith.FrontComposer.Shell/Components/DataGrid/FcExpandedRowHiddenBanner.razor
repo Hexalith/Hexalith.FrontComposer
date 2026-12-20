@@ -21,7 +21,6 @@
         <span id="@_descriptionId" tabindex="-1" class="fc-expanded-row-hidden-banner-text">@_bannerMessage</span>
         @if (IsHiddenByFilter) {
             <FluentButton Appearance="ButtonAppearance.Subtle"
-                          aria-describedby="@_descriptionId"
                           OnClick="@OnClearFilterClickedAsync"
                           data-testid="fc-expanded-row-hidden-banner-clear">
                 @Localizer["ExpandedRowHiddenByFilterBannerClearLink"].Value

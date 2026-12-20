@@ -284,7 +284,9 @@ public sealed class FcExpandedRowHiddenBannerTests : BunitContext {
         cut.Render();
 
         spoken.Where(static message => message.Length > 0).ShouldBe([
-            "Expanded item hidden by current filter.", "Expanded item hidden by current filter."]);
+            "Expanded item hidden by current filter.",
+            "Expanded item hidden by current filter.",
+            "Expanded item hidden by current filter."]);
         _ = JSInterop.VerifyInvoke("focusFirstButtonWithin", 1);
     }
 
@@ -303,7 +305,9 @@ public sealed class FcExpandedRowHiddenBannerTests : BunitContext {
         cut.Render(p => p.Add(c => c.ResultSettled, false));
         cut.Render(p => p.Add(c => c.ResultSettled, true));
         cut.Render();
-        spoken.Where(static message => message.Length > 0).ShouldBe(["Expanded item hidden by current filter."]);
+        spoken.Where(static message => message.Length > 0).ShouldBe([
+            "Expanded item hidden by current filter.",
+            "Expanded item hidden by current filter."]);
         _ = JSInterop.VerifyInvoke("focusFirstButtonWithin", 1);
     }
 
@@ -393,7 +397,7 @@ public sealed class FcExpandedRowHiddenBannerTests : BunitContext {
         secondModule.FirstButtonFocusCalls.ShouldBe(focusSucceeds ? 1 : 2);
         second.WaitForAssertion(() => Services.GetRequiredService<ISurfaceAnnouncementCoordinator>()
             .Current("projection:orders:Orders")
-            .ShouldBe(focusSucceeds ? string.Empty : "Expanded item hidden by current filter."));
+            .ShouldBe("Expanded item hidden by current filter."));
     }
 
     [Fact]
@@ -447,7 +451,8 @@ public sealed class FcExpandedRowHiddenBannerTests : BunitContext {
         await module.Released.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
         cut.WaitForAssertion(() => module.FirstButtonFocusCalls.ShouldBe(1));
         module.ReplacementHeadingFocusCalls.ShouldBe(0);
-        Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Current("projection:orders:Orders").ShouldBeEmpty();
+        Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Current("projection:orders:Orders")
+            .ShouldBe("Expanded item hidden by current filter.");
     }
 
     [Fact]
@@ -466,7 +471,8 @@ public sealed class FcExpandedRowHiddenBannerTests : BunitContext {
         cut.Render();
         module.ReplacementHeadingFocusCalls.ShouldBe(0);
         module.FirstButtonFocusCalls.ShouldBe(1);
-        Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Current("projection:orders:Orders").ShouldBeEmpty();
+        Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Current("projection:orders:Orders")
+            .ShouldBe("Expanded item hidden by current filter.");
     }
 
     [Fact]
@@ -479,18 +485,18 @@ public sealed class FcExpandedRowHiddenBannerTests : BunitContext {
         typeof(FcExpandedRowHiddenBanner).GetProperty("JS", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(cut.Instance, runtime);
         ISurfaceAnnouncementCoordinator announcements = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
         List<string> delivered = [];
-        using IDisposable subscription = announcements.Subscribe("projection:orders:Orders", delivered.Add);
+        using IDisposable subscription = announcements.Subscribe("projection:orders:Orders", message => { if (message.Length > 0) { delivered.Add(message); } });
         cut.Render(p => p.Add(c => c.IsHiddenByFilter, true).Add(c => c.ResultIdentity, "first"));
         runtime.ImportCalls.ShouldBe(1);
         cut.Render(p => p.Add(c => c.ResultIdentity, "second"));
-        delivered.ShouldBe(["Expanded item hidden by current filter."]);
+        delivered.ShouldBe(["Expanded item hidden by current filter.", "Expanded item hidden by current filter."]);
         runtime.Import.TrySetResult(module);
         await module.Released.Task.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
         cut.Render();
         module.ReplacementHeadingFocusCalls.ShouldBe(0);
         module.FirstButtonFocusCalls.ShouldBe(0);
         runtime.ImportCalls.ShouldBe(1);
-        delivered.ShouldBe(["Expanded item hidden by current filter."]);
+        delivered.ShouldBe(["Expanded item hidden by current filter.", "Expanded item hidden by current filter."]);
     }
 
     [Theory]
@@ -515,7 +521,8 @@ public sealed class FcExpandedRowHiddenBannerTests : BunitContext {
         module.ReplacementHeadingFocusCalls.ShouldBe(0);
         module.FirstButtonFocusCalls.ShouldBe(timedOutCall == "focusFirstButtonWithin" ? 2 : 1);
         runtime.ImportCalls.ShouldBe(timedOutCall == "dispose" ? 1 : 2);
-        Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Current("projection:orders:Orders").ShouldBeEmpty();
+        Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Current("projection:orders:Orders")
+            .ShouldBe("Expanded item hidden by current filter.");
     }
 
     [Theory]
@@ -594,9 +601,7 @@ public sealed class FcExpandedRowHiddenBannerTests : BunitContext {
         banner.GetAttribute("role").ShouldBe("group");
         banner.GetAttribute("aria-live").ShouldBe("off");
         banner.TextContent.ShouldContain("hidden by current filter");
-        string? reasonId = cut.Find("[data-testid='fc-expanded-row-hidden-banner-clear']").GetAttribute("aria-describedby");
-        reasonId.ShouldNotBeNullOrWhiteSpace();
-        cut.Find("#" + reasonId).TextContent.ShouldContain("hidden by current filter");
+        cut.Find("[data-testid='fc-expanded-row-hidden-banner-clear']").HasAttribute("aria-describedby").ShouldBeFalse();
     }
 
     [Fact]
@@ -626,7 +631,9 @@ public sealed class FcExpandedRowHiddenBannerTests : BunitContext {
         cut.Render(p => p.Add(c => c.ViewKey, "orders:Orders").Add(c => c.IsHiddenByFilter, true)
             .Add(c => c.ResultIdentity, "row-b/filter-2"));
 
-        spoken.Where(message => message.Length > 0).ShouldBe(["Expanded item hidden by current filter."]);
+        spoken.Where(message => message.Length > 0).ShouldBe([
+            "Expanded item hidden by current filter.",
+            "Expanded item hidden by current filter."]);
 
         cut.Render(p => p.Add(c => c.ViewKey, "orders:Orders").Add(c => c.IsHiddenByFilter, false)
             .Add(c => c.ResultIdentity, "row-b/filter-2"));
@@ -642,7 +649,7 @@ public sealed class FcExpandedRowHiddenBannerTests : BunitContext {
             .Add(c => c.ViewKey, "orders:Orders").Add(c => c.IsHiddenByFilter, true)
             .Add(c => c.ResultIdentity, "first"));
         cut.FindAll("[role='status'][aria-live='polite']").Count.ShouldBe(1);
-        cut.Find("[data-testid='fc-surface-status']").TextContent.ShouldBeEmpty();
+        cut.Find("[data-testid='fc-surface-status']").TextContent.ShouldBe("Expanded item hidden by current filter.");
 
         cut.Render(p => p.Add(c => c.ResultIdentity, "second"));
         cut.WaitForAssertion(() => cut.Find("[data-testid='fc-surface-status']")
@@ -664,7 +671,7 @@ public sealed class FcExpandedRowHiddenBannerTests : BunitContext {
         cut.Render(p => p.Add(c => c.ViewKey, "orders:Orders").Add(c => c.IsHiddenByFilter, true)
             .Add(c => c.ResultIdentity, "filter-1"));
         cut.WaitForAssertion(() => _ = JSInterop.VerifyInvoke("focusFirstButtonWithin", 1));
-        announcements.Current("projection:orders:Orders").ShouldBe("Data could not be loaded.");
+        announcements.Current("projection:orders:Orders").ShouldBe("Expanded item hidden by current filter.");
 
         cut.Render(p => p.Add(c => c.ViewKey, "orders:Orders").Add(c => c.IsHiddenByFilter, true)
             .Add(c => c.ResultIdentity, "filter-2"));
@@ -720,9 +727,11 @@ public sealed class FcExpandedRowHiddenBannerTests : BunitContext {
         cut.Render(p => p.Add(c => c.ResultIdentity, "B").Add(c => c.ResultSettled, false));
         cut.Render(p => p.Add(c => c.ResultSettled, true));
         _ = JSInterop.VerifyInvoke("focusFirstButtonWithin", 1);
-        spoken.ShouldBe(["Expanded item hidden by current filter."]);
+        spoken.Where(static message => message.Length > 0).ShouldBe([
+            "Expanded item hidden by current filter.",
+            "Expanded item hidden by current filter."]);
         cut.Render();
-        spoken.Count.ShouldBe(1);
+        spoken.Count(static message => message.Length > 0).ShouldBe(2);
 
         cut.Render(p => p.Add(c => c.IsHiddenByFilter, false));
         cut.Render(p => p.Add(c => c.IsHiddenByFilter, true).Add(c => c.ResultIdentity, "C"));
@@ -740,7 +749,7 @@ public sealed class FcExpandedRowHiddenBannerTests : BunitContext {
         announcements.Current("projection:original").ShouldBe("Expanded item hidden by current filter.");
         cut.Render(p => p.Add(c => c.ViewKey, "replacement").Add(c => c.IsHiddenByFilter, true).Add(c => c.ResultIdentity, "second"));
         announcements.Current("projection:original").ShouldBeEmpty();
-        announcements.Current("projection:replacement").ShouldBeEmpty();
+        announcements.Current("projection:replacement").ShouldBe("Expanded item hidden by current filter.");
         cut.Render(p => p.Add(c => c.ViewKey, "replacement").Add(c => c.IsHiddenByFilter, true).Add(c => c.ResultIdentity, "third"));
         announcements.Current("projection:replacement").ShouldBe("Expanded item hidden by current filter.");
         cut.Instance.Dispose();
@@ -789,6 +798,177 @@ public sealed class FcExpandedRowHiddenBannerTests : BunitContext {
         _ = JSInterop.VerifyInvoke("focusFirstButtonWithin", 1);
         Services.GetRequiredService<ISurfaceAnnouncementCoordinator>()
             .Current("projection:orders:Orders").ShouldContain("hidden");
+    }
+
+    [Fact]
+    public void OptionA_FirstAndSubsequentHiddenResultsAnnouncePoliteAm22OnceEachWithoutAriaDescribedBy()
+    {
+        var module = JSInterop.SetupModule("./_content/Hexalith.FrontComposer.Shell/js/fc-focus.js");
+        module.Setup<bool>("focusFirstButtonWithin", _ => true).SetResult(false);
+        ISurfaceAnnouncementCoordinator announcements = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        List<string> spoken = [];
+        using IDisposable subscription = announcements.Subscribe("projection:orders:Orders", message =>
+        {
+            if (message.Length > 0) { spoken.Add(message); }
+        });
+
+        IRenderedComponent<FcExpandedRowHiddenBanner> cut = Render<FcExpandedRowHiddenBanner>(p => p
+            .Add(c => c.ViewKey, "orders:Orders")
+            .Add(c => c.IsHiddenByFilter, true)
+            .Add(c => c.ResultIdentity, "filter-1"));
+
+        cut.Find("[data-testid='fc-expanded-row-hidden-banner-clear']").HasAttribute("aria-describedby").ShouldBeFalse();
+        spoken.ShouldBe(["Expanded item hidden by current filter."]);
+        announcements.Current("projection:orders:Orders").ShouldBe("Expanded item hidden by current filter.");
+        var invocation = module.VerifyInvoke("focusFirstButtonWithin", 1).Single();
+        invocation.Arguments.Count.ShouldBe(2);
+        invocation.Arguments[1].ShouldBeOfType<string>().ShouldNotBeNullOrWhiteSpace();
+
+        // Same-result rerender stays silent.
+        cut.Render(p => p
+            .Add(c => c.ViewKey, "orders:Orders")
+            .Add(c => c.IsHiddenByFilter, true)
+            .Add(c => c.ResultIdentity, "filter-1"));
+        spoken.Count.ShouldBe(1);
+
+        // Distinct still-hidden result announces polite AM-22 once more.
+        cut.Render(p => p
+            .Add(c => c.ViewKey, "orders:Orders")
+            .Add(c => c.IsHiddenByFilter, true)
+            .Add(c => c.ResultIdentity, "filter-2"));
+        spoken.ShouldBe(["Expanded item hidden by current filter.", "Expanded item hidden by current filter."]);
+
+        // Clear/restore then re-hide announces polite AM-22 once more.
+        cut.Render(p => p
+            .Add(c => c.ViewKey, "orders:Orders")
+            .Add(c => c.IsHiddenByFilter, false)
+            .Add(c => c.ResultIdentity, "restored"));
+        announcements.Current("projection:orders:Orders").ShouldBeEmpty();
+
+        cut.Render(p => p
+            .Add(c => c.ViewKey, "orders:Orders")
+            .Add(c => c.IsHiddenByFilter, true)
+            .Add(c => c.ResultIdentity, "filter-1"));
+        spoken.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public void OptionA_ClearFilterActivationTriggersRestoredRowFocusReturn()
+    {
+        var module = JSInterop.SetupModule("./_content/Hexalith.FrontComposer.Shell/js/fc-focus.js");
+        module.Setup<bool>("focusFirstButtonWithin", _ => true).SetResult(true);
+        module.Setup<bool>("focusRestoredExpandedRow", _ => true).SetResult(true);
+
+        IRenderedComponent<FcExpandedRowHiddenBanner> cut = Render<FcExpandedRowHiddenBanner>(p => p
+            .Add(c => c.ViewKey, "orders:Orders")
+            .Add(c => c.IsHiddenByFilter, true)
+            .Add(c => c.ResultIdentity, "filter-1"));
+
+        cut.Find("[data-testid='fc-expanded-row-hidden-banner-clear']").Click();
+        cut.Render(p => p
+            .Add(c => c.ViewKey, "orders:Orders")
+            .Add(c => c.IsHiddenByFilter, false)
+            .Add(c => c.ResultIdentity, "restored"));
+
+        module.VerifyInvoke("focusRestoredExpandedRow", 1).Single().Arguments[0].ShouldBe("orders:Orders");
+    }
+
+    [Fact]
+    public void OptionA_FocusTransferFailurePreservesSinglePoliteAm22Announcement()
+    {
+        var module = JSInterop.SetupModule("./_content/Hexalith.FrontComposer.Shell/js/fc-focus.js");
+        module.Setup<bool>("focusFirstButtonWithin", _ => true).SetException(new JSException("focus failed"));
+        ISurfaceAnnouncementCoordinator announcements = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        List<string> spoken = [];
+        using IDisposable subscription = announcements.Subscribe("projection:orders:Orders", message =>
+        {
+            if (message.Length > 0) { spoken.Add(message); }
+        });
+
+        IRenderedComponent<FcExpandedRowHiddenBanner> cut = Render<FcExpandedRowHiddenBanner>(p => p
+            .Add(c => c.ViewKey, "orders:Orders")
+            .Add(c => c.IsHiddenByFilter, true)
+            .Add(c => c.ResultIdentity, "filter-1"));
+
+        cut.Render();
+        spoken.ShouldBe(["Expanded item hidden by current filter."]);
+        announcements.Current("projection:orders:Orders").ShouldBe("Expanded item hidden by current filter.");
+    }
+
+    [Fact]
+    public void OptionA_ClearFilterWaitsForSettledResultBeforeRestoringFocus()
+    {
+        var module = JSInterop.SetupModule("./_content/Hexalith.FrontComposer.Shell/js/fc-focus.js");
+        module.Setup<bool>("focusFirstButtonWithin", _ => true).SetResult(true);
+        module.Setup<bool>("focusRestoredExpandedRow", _ => true).SetResult(true);
+
+        IRenderedComponent<FcExpandedRowHiddenBanner> cut = Render<FcExpandedRowHiddenBanner>(p => p
+            .Add(c => c.ViewKey, "orders:Orders")
+            .Add(c => c.IsHiddenByFilter, true)
+            .Add(c => c.ResultSettled, true)
+            .Add(c => c.ResultIdentity, "filter-1"));
+
+        cut.Find("[data-testid='fc-expanded-row-hidden-banner-clear']").Click();
+
+        // Unsettled render after Clear filter must NOT fire focusRestoredExpandedRow yet.
+        cut.Render(p => p
+            .Add(c => c.ViewKey, "orders:Orders")
+            .Add(c => c.IsHiddenByFilter, false)
+            .Add(c => c.IsMissing, false)
+            .Add(c => c.ResultSettled, false)
+            .Add(c => c.ResultIdentity, "pending-unfiltered"));
+
+        module.VerifyNotInvoke("focusRestoredExpandedRow");
+
+        // Once settled, focusRestoredExpandedRow fires with ViewKey and recoveryKey.
+        cut.Render(p => p
+            .Add(c => c.ViewKey, "orders:Orders")
+            .Add(c => c.IsHiddenByFilter, false)
+            .Add(c => c.IsMissing, false)
+            .Add(c => c.ResultSettled, true)
+            .Add(c => c.ResultIdentity, "settled-unfiltered"));
+
+        var invocation = module.VerifyInvoke("focusRestoredExpandedRow", 1).Single();
+        invocation.Arguments.Count.ShouldBe(2);
+        invocation.Arguments[0].ShouldBe("orders:Orders");
+        invocation.Arguments[1].ShouldBeOfType<string>().ShouldNotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public void OptionA_ClearFilterFollowedBySettledMissingClearsPendingFocusReturn()
+    {
+        var module = JSInterop.SetupModule("./_content/Hexalith.FrontComposer.Shell/js/fc-focus.js");
+        module.Setup<bool>("focusFirstButtonWithin", _ => true).SetResult(true);
+        module.Setup<bool>("focusRestoredExpandedRow", _ => true).SetResult(true);
+        module.Setup<bool>("focusReplacementHeading", _ => true).SetResult(false);
+
+        IRenderedComponent<FcExpandedRowHiddenBanner> cut = Render<FcExpandedRowHiddenBanner>(p => p
+            .Add(c => c.ViewKey, "orders:Orders")
+            .Add(c => c.IsHiddenByFilter, true)
+            .Add(c => c.ResultSettled, true)
+            .Add(c => c.ResultIdentity, "filter-1"));
+
+        cut.Find("[data-testid='fc-expanded-row-hidden-banner-clear']").Click();
+
+        // Settled missing result after Clear filter clears _restoreFocusAfterClear.
+        cut.Render(p => p
+            .Add(c => c.ViewKey, "orders:Orders")
+            .Add(c => c.IsHiddenByFilter, false)
+            .Add(c => c.IsMissing, true)
+            .Add(c => c.ResultSettled, true)
+            .Add(c => c.ResultIdentity, "missing-after-clear"));
+
+        module.VerifyNotInvoke("focusRestoredExpandedRow");
+
+        // Subsequent non-missing render must not replay a stale clear-filter focus return.
+        cut.Render(p => p
+            .Add(c => c.ViewKey, "orders:Orders")
+            .Add(c => c.IsHiddenByFilter, false)
+            .Add(c => c.IsMissing, false)
+            .Add(c => c.ResultSettled, true)
+            .Add(c => c.ResultIdentity, "later-visible"));
+
+        module.VerifyNotInvoke("focusRestoredExpandedRow");
     }
 
 

@@ -87,7 +87,7 @@ public sealed class RazorEmitterVirtualizationTests {
         src.ShouldContain("\"ActiveSlots\", ActiveStatusSlots(gridSnapshot)");
         src.ShouldContain("ReservedFilterKeys.StatusKey");
         src.ShouldContain("private static System.Collections.Generic.IReadOnlyList<OrderProjection> TemplateItems(System.Collections.Generic.IReadOnlyList<OrderProjection>? items, global::Hexalith.FrontComposer.Contracts.Rendering.GridViewSnapshot? snapshot)");
-        src.ShouldContain("items: TemplateItems(state.Items, gridSnapshot)");
+        src.ShouldContain("TemplateItems(state.Items, gridSnapshot)");
         src.ShouldContain("var __detailItems = TemplateItems(state.Items, CurrentGridSnapshot());");
     }
 
