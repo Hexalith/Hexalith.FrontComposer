@@ -8,8 +8,8 @@ baseline_revision: '355ebc88ee24190901f5caa564d031f258c1abda'
 route: oneshot
 route_source: auto
 risk: high
-review: ''
-review_source: ''
+review: quick
+review_source: pinned
 lenses_ran: []
 review_loop_iteration: 0
 context: ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-responsive-navigation.html"]
@@ -32,6 +32,8 @@ Compare the replacement against 17.24, including preserved 17.19–23 behavior a
 The new review can use a short companion to [the previous record](../../../review-oi-16-story-17-32.md). The product, fixtures and tests are unchanged since that review. Keep its original findings and evidence intact. Run verification in isolated copies and record fresh results separately.
 
 Added the [candidate review](../../../review-oi-16-story-17-32-recheck.md). The hosted run references the correct Builds pin. The critical audit and dependency graph checks still fail. New disposable controls exercise the generated provider and remove specimen assistance on reset.
+
+The candidate remains fixed at the baseline revision above. A concurrent local commit (`d429177780343e47e29566fa0b87d7385f9bae7f`) recorded these two documents while verification was running. It did not change product inputs. This review reports only on the tested pair. Any proposed replacement needs its own review and matching CI.
 
 ## Plan Change Log
 
