@@ -194,10 +194,10 @@ export function observeRowMetrics(viewKey, instanceId, dotnetRef, defaultHeight)
         state.frame = 0;
         if (!container.isConnected || state.focus.signal.aborted) return;
         observeContent();
+        // A virtual window can briefly contain only empty Fluent placeholders.
+        // Measuring them resets ItemSize to the floor, remounting at row one.
+        if (!container.querySelector('tbody tr.fluent-data-grid-row > td:not([grid-cell-placeholder="true"])')) return;
         const cells = container.querySelectorAll('tbody tr.fluent-data-grid-row > td');
-        // Virtualize remounts briefly contain no materialized rows. Keep the last measurement
-        // through that interval instead of resetting to the floor and remounting forever.
-        if (cells.length === 0) return;
         recoverFocus();
         let height = defaultHeight;
         // Read the complete natural row, including stacked blocks and line breaks. Remove only
@@ -275,7 +275,7 @@ export function observeRowMetrics(viewKey, instanceId, dotnetRef, defaultHeight)
     const observed = new WeakSet();
     const observeContent = () => {
         const visit = root => {
-            if (!observed.has(root)) { observed.add(root); state.mutations.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'class'] }); }
+            if (!observed.has(root)) { observed.add(root); state.mutations.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'grid-cell-placeholder'] }); }
             for (const node of root.querySelectorAll('*')) {
                 if (root !== document.documentElement && !observed.has(node)) { observed.add(node); state.resize.observe(node); }
                 if (node.shadowRoot && (contains(container, node) || contains(node, container))) visit(node.shadowRoot);

@@ -254,6 +254,76 @@ test('an application-prevented Tab at the final control cannot impersonate brows
   await expect(verifyKeyboardCycle(page)).rejects.toThrow(/Application trapped Tab/);
 });
 
+for (const mode of ['ordinary', 're-register', 'resize'] as const) {
+  test(`a connection notice keeps the focused action and ring visible without undoing scroll (${mode})`, async ({ page }) => {
+    await page.goto('/home');
+    await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+    await page.evaluate(async () => {
+      const modulePath: string = '/_content/Hexalith.FrontComposer.Shell/js/fc-keyboard.js';
+      const keyboard = await import(modulePath);
+      const root = document.createElement('div');
+      root.id = 'ae-connection-shell';
+      root.className = 'fc-shell-root';
+      root.style.cssText = 'position:fixed;inset:120px 20px auto;height:160px;overflow:auto;overflow-anchor:none;z-index:2000;background:Canvas;scroll-padding:8px';
+      root.innerHTML = '<div id="fc-main-content"><div data-fc-connectivity-binding></div><div style="height:300px"></div><button style="outline:2px solid;scroll-margin:8px">Refresh</button><div style="height:500px"></div></div>';
+      document.body.append(root);
+      keyboard.registerShellKeyFilter(root);
+      root.querySelector('button')!.focus({ preventScroll: true });
+    });
+    const shell = page.locator('#ae-connection-shell');
+    const action = shell.getByRole('button');
+    const notice = shell.locator('[data-fc-connectivity-binding]');
+    try {
+      await settlePaint(page);
+      const bottomGap = () => action.evaluate(button =>
+        button.closest('.fc-shell-root')!.getBoundingClientRect().bottom - button.getBoundingClientRect().bottom);
+      expect(await bottomGap()).toBeGreaterThanOrEqual(2);
+      expect(await bottomGap()).toBeLessThan(48);
+      if (mode === 're-register') {
+        await shell.evaluate(async node => {
+          const modulePath: string = '/_content/Hexalith.FrontComposer.Shell/js/fc-keyboard.js';
+          (await import(modulePath)).registerShellKeyFilter(node);
+        });
+        await settlePaint(page);
+      }
+      const changeNotice = async (height: number) => {
+        await notice.evaluate((node, { height, mode }) => {
+          node.style.height = height + 'px';
+          if (mode === 'resize') window.dispatchEvent(new Event('resize'));
+        }, { height, mode });
+        await settlePaint(page);
+      };
+      const checkRing = async () => {
+        await expect(action).toBeFocused();
+        const gap = await action.evaluate(button => {
+          const bounds = button.closest('.fc-shell-root')!.getBoundingClientRect();
+          const box = button.getBoundingClientRect();
+          return Math.min(box.top - bounds.top, bounds.bottom - box.bottom);
+        });
+        expect(gap).toBeGreaterThanOrEqual(2);
+      };
+      await changeNotice(48);
+      await checkRing();
+      await action.evaluate(node => node.scrollIntoView({ block: 'start', behavior: 'instant' }));
+      await settlePaint(page);
+      await checkRing();
+      await changeNotice(0);
+      await checkRing();
+
+      await shell.evaluate(node => { node.scrollTop = 0; });
+      await changeNotice(48);
+      await settlePaint(page);
+      expect(await shell.evaluate(node => node.scrollTop)).toBe(0);
+    } finally {
+      await shell.evaluate(async node => {
+        const modulePath: string = '/_content/Hexalith.FrontComposer.Shell/js/fc-keyboard.js';
+        (await import(modulePath)).unregisterShellKeyFilter(node);
+        node.remove();
+      });
+    }
+  });
+}
+
 test('shell focus scrolling protects the ring and cancels stale or disposed work', async ({ page }) => {
   await page.goto('/home');
   await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
@@ -1104,19 +1174,68 @@ for (const viewport of [{ width: 320, height: 225 }, { width: 1280, height: 900 
       });
 
       const diagnostic = 'Metadata (System.Collections.Generic.Dictionary) This field requires a custom renderer.';
-      test('D2 Metadata and its diagnostic link stay fully visible in both directions', async ({ page }) => {
-        const grid = page.getByTestId('fc-generated-counter-grid');
-        const cell = grid.locator('td[role="gridcell"].fc-col-unsupported').first();
-        const link = cell.getByRole('link', { name: 'Learn how to customize this field', exact: true });
-        await expect(cell).toContainText(diagnostic);
-        await cell.locator('xpath=preceding-sibling::td[1]').focus();
-        await expectKeyboardFocus(cell, 'ArrowRight');
-        await expectKeyboardFocus(link, 'Tab');
-        await expectKeyboardFocus(cell, 'Shift+Tab');
-        await expectKeyboardFocus(link, 'Tab');
+      const docs = 'https://hexalith.github.io/FrontComposer/diagnostics/HFC1002';
+      test('D2 Metadata and its diagnostic link stay fully visible in both directions', async ({ page }, info) => {
+        const desktop = viewport.width === 1280;
+        await page.getByTestId(desktop ? 'fc-ae-rows-virtual' : 'fc-ae-rows-two').press('Enter');
+        const grid = page.getByTestId('fc-generated-counter-grid').locator('[data-fc-datagrid]').first();
+        const table = grid.locator('table.fluent-data-grid');
+        const cells = table.locator('td[role="gridcell"].fc-col-unsupported');
+        const measurements = [];
+        let previousTable: Awaited<ReturnType<typeof table.elementHandle>> | undefined;
+        for (const index of desktop ? [1, 150, 1] : [1]) {
+          const id = desktop ? index === 1 ? 'FC-V-001' : 'FC-V-150-long-neighbour' : 'FC-AE-1';
+          if (index !== 1 || measurements.length) {
+            await grid.focus();
+            await grid.evaluate((node, index) => {
+              const size = Number(node.querySelector('table')!.getAttribute('data-fc-grid-item-size'));
+              node.scrollTop = (index - 1) * size;
+            }, index);
+          }
+          const row = table.getByRole('row').filter({ has: page.getByRole('gridcell', { name: id, exact: true }) });
+          const cell = row.locator('td.fc-col-unsupported');
+          await expect(cell).toContainText(diagnostic);
+          await settlePaint(page);
+          if (previousTable) await expect(grid).toBeFocused();
+          const next = row.locator('xpath=following-sibling::tr[1]/td[contains(@class,"fc-col-unsupported")]');
+          const link = cell.getByRole('link', { name: 'Learn how to customize this field', exact: true });
+          await cell.locator('xpath=preceding-sibling::td[1]').focus();
+          await expectKeyboardFocus(cell, 'ArrowRight');
+          await expectKeyboardFocus(next, 'ArrowDown');
+          await expectKeyboardFocus(cell, 'ArrowUp');
+          await expectKeyboardFocus(link, 'Tab');
+          await expectKeyboardFocus(cell, 'Shift+Tab');
+          await expectKeyboardFocus(link, 'Tab');
+          const metrics = await cell.evaluate((td, previous) => {
+            const table = td.closest('table')!;
+            const row = td.closest('tr')!;
+            return {
+              width: td.getBoundingClientRect().width, height: row.getBoundingClientRect().height,
+              neighbor: row.querySelector('td')!.getBoundingClientRect().width,
+              itemSize: Number(table.getAttribute('data-fc-grid-item-size')),
+              remounted: previous !== undefined && table !== previous,
+              heights: [...table.querySelectorAll('tbody tr.fluent-data-grid-row')].map(tr => tr.getBoundingClientRect().height),
+            };
+          }, previousTable);
+          previousTable = await table.elementHandle();
+          measurements.push(metrics);
+          expect(await cells.count()).toBeLessThan(300);
+          expect(metrics.heights.every(height => Math.abs(height - metrics.itemSize) < .5)).toBe(true);
+          await expect(link).toBeFocused();
+          if (index === 150) await expect(table.getByText('FC-V-001', { exact: true })).toHaveCount(0);
+        }
+        await info.attach('Metadata virtual windows', { body: JSON.stringify(measurements), contentType: 'application/json' });
+        if (desktop) {
+          expect(measurements[1].neighbor).toBeGreaterThan(measurements[0].neighbor);
+          expect(measurements[1].width).toBeLessThan(measurements[0].width);
+          expect(measurements[2].width).toBeCloseTo(measurements[0].width, 0);
+          expect(measurements[2].height).toBe(measurements[0].height);
+          for (const i of [1, 2]) {
+            expect(measurements[i].remounted).toBe(measurements[i].itemSize !== measurements[i - 1].itemSize);
+          }
+        }
 
-        // Let Enter open the real destination, with a deterministic offline response.
-        const docs = 'https://hexalith.github.io/FrontComposer/diagnostics/HFC1002';
+        // Deterministic new-tab contract only. The publication check runs separately.
         await page.context().route(docs, route => route.fulfill({ contentType: 'text/html', body: 'HFC1002' }));
         const opened = page.waitForEvent('popup');
         await page.keyboard.press('Enter');
@@ -1124,6 +1243,27 @@ for (const viewport of [{ width: 320, height: 225 }, { width: 1280, height: 900 
         await expect(popup).toHaveURL(docs);
         await popup.close();
       });
+
+      if (process.env.FC_VERIFY_PUBLISHED_HELP === '1' && forcedColors === 'none') {
+        test('published HFC1002 explains how to fix the unsupported field', async ({ page }) => {
+          const cell = page.getByTestId('fc-generated-counter-grid').locator('td.fc-col-unsupported').first();
+          await cell.locator('xpath=preceding-sibling::td[1]').focus();
+          await expectKeyboardFocus(cell, 'ArrowRight');
+          await expectKeyboardFocus(cell.getByRole('link'), 'Tab');
+          const opened = page.waitForEvent('popup');
+          await page.keyboard.press('Enter');
+          const popup = await opened;
+          await popup.waitForLoadState();
+          expect.soft(popup.url()).toBe(docs);
+          const status = await popup.evaluate(() => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseStatus);
+          expect.soft(status).toBe(200);
+          expect.soft(await popup.title()).toMatch(/unsupported field type/iu);
+          const content = await popup.locator('body').innerText();
+          expect.soft(content).toContain('HFC1002');
+          expect.soft(content).toMatch(/How To Fix[\s\S]*supported projection property type[\s\S]*custom renderer/iu);
+          await popup.close();
+        });
+      }
 
       test('D2 Metadata stays below the sticky header across two generated rows', async ({ page }) => {
         await page.getByTestId('fc-ae-rows-two').press('Enter');
@@ -1150,7 +1290,15 @@ for (const viewport of [{ width: 320, height: 225 }, { width: 1280, height: 900 
 
       test('Tab from Reconnecting exposes the whole Disconnected button and ring', async ({ page }) => {
         await page.getByTestId('fc-ae-connection-reconnecting').focus();
-        await expectKeyboardFocus(page.getByTestId('fc-ae-connection-disconnected'), 'Tab');
+        const disconnected = page.getByTestId('fc-ae-connection-disconnected');
+        const onward = page.getByTestId('fc-ae-page-start');
+        await expectKeyboardFocus(disconnected, 'Tab');
+        await expectKeyboardFocus(onward, 'Tab');
+        await expectKeyboardFocus(disconnected, 'Shift+Tab');
+        await page.keyboard.press('Enter');
+        await expect(page.getByTestId('fc-projection-connection-status')).toContainText('Live updates are unavailable.');
+        await expectFocusVisible(disconnected);
+        await expectKeyboardFocus(onward, 'Tab');
       });
     });
   }
@@ -2091,7 +2239,23 @@ test('row metrics preserve the compact minimum and report growth with the matchi
   await expect(root).toHaveAttribute('data-floor', '32');
   await root.locator('td').nth(1).evaluate(element => { element.style.fontSize = '16px'; element.style.lineHeight = '20px'; element.innerHTML = '<div>First block</div><div>Second line<br>Third line</div>'; });
   await expect.poll(() => root.evaluate(element => Number((element as HTMLElement).dataset.observed))).toBeGreaterThanOrEqual(60);
-  await root.locator('td').nth(1).evaluate(element => { element.textContent = 'Cell'; });
+  const measured = await root.getAttribute('data-observed');
+  await root.locator('td').evaluateAll(cells => {
+    for (const cell of cells) {
+      cell.setAttribute('grid-cell-placeholder', 'true');
+      cell.textContent = '';
+    }
+  });
+  await settlePaint(page);
+  expect(await root.getAttribute('data-observed')).toBe(measured);
+  await root.locator('td').evaluateAll(cells => {
+    for (const cell of cells) cell.textContent = 'Cell';
+  });
+  await settlePaint(page);
+  expect(await root.getAttribute('data-observed')).toBe(measured);
+  await root.locator('td').evaluateAll(cells => {
+    for (const cell of cells) cell.removeAttribute('grid-cell-placeholder');
+  });
   await expect(root).toHaveAttribute('data-observed', '32');
   await page.evaluate(async () => {
     const modulePath: string = '/_content/Hexalith.FrontComposer.Shell/js/fc-datagrid.js';

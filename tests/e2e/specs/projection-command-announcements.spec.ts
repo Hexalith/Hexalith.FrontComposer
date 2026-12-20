@@ -1,11 +1,8 @@
-import { access } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-
 import type { Locator } from '@playwright/test';
 
 import { expect, test } from '../fixtures/index.js';
 import { liveRegion, observeLiveWrites, observeStatus } from '../helpers/announcement-observers.js';
-import { spawnOwnedProcess, stopOwnedProcess, waitForOwnedServer } from '../helpers/owned-process.js';
+import { useCounterHost } from '../helpers/counter-host.js';
 import { expectFocusVisible, expectKeyboardFocus, expectKeyboardPalette, pressWithoutHorizontalScroll } from '../helpers/responsive-accessibility.js';
 import { expectFieldValue, fieldByLabel, fillFieldByLabel } from '../helpers/fluent-fields.js';
 
@@ -544,7 +541,7 @@ test.describe('Story 13.4: projection and command announcements', () => {
     }
   });
 
-  test('browser offline preserves cached rows and speaks through one connection status without the circuit', async ({ page, tenant }) => {
+  test('browser offline preserves cached rows and speaks through one connection status without the circuit', async ({ page, tenant, browserName }) => {
     expect(tenant.tenantId).toBeTruthy();
     await page.goto('/counter/counter-projection?story13ReadProof=true');
     await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
@@ -555,6 +552,10 @@ test.describe('Story 13.4: projection and command announcements', () => {
     const retainedRows = await rows.count();
 
     const status = page.getByTestId('fc-projection-connection-status');
+    const writes = await observeLiveWrites(connection);
+    const allWrites = await observeLiveWrites(page.locator('body'));
+    const offline = 'You are offline. Data cannot be refreshed.';
+    const stale = 'Data may be out of date.';
     try {
       await page.context().setOffline(true);
       await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
@@ -566,6 +567,12 @@ test.describe('Story 13.4: projection and command announcements', () => {
       await expect(page.getByTestId('fc-projection-stale-notice')).toBeVisible();
       await expect(rows).toHaveCount(retainedRows);
       await expect(connection.locator('[role="alert"], [aria-live="assertive"]')).toHaveCount(0);
+      // Chromium pauses circuit delivery while offline. The other engines reach
+      // the server-side stale state before the online transition as well.
+      const serverOffline = browserName !== 'chromium';
+      await expect(page.locator('[data-fc-browser-stale]')).toHaveAttribute('data-fc-server-stale', String(serverOffline));
+      const offlineWrites = serverOffline ? [offline, stale] : [offline];
+      await expect.poll(allWrites).toEqual(offlineWrites);
 
       await page.context().setOffline(false);
       await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
@@ -574,6 +581,7 @@ test.describe('Story 13.4: projection and command announcements', () => {
       const staleNotice = page.getByTestId('fc-projection-stale-notice');
       await expect(staleNotice).toBeVisible();
       await expect(rows).toHaveCount(retainedRows);
+      await expect.poll(allWrites).toEqual([...offlineWrites, stale]);
 
       const cachedResult = await staleNotice.getAttribute('data-fc-cached-result');
       const retainedLabel = await page.locator('[data-fc-browser-stale]').elementHandle();
@@ -592,6 +600,9 @@ test.describe('Story 13.4: projection and command announcements', () => {
       const pageVersion = (value: string | null) => Number(value?.match(new RegExp(`(?:^|\\|)${pageKey}:(\\d+)`))?.[1] ?? 0);
       expect(pageVersion(refreshedResult)).toBeGreaterThan(pageVersion(cachedResult));
       await expect(page.getByTestId('fc-projection-stale-notice')).toHaveCount(0);
+      await page.waitForTimeout(500);
+      expect(await writes()).toEqual([offline]);
+      expect(await allWrites()).toEqual([...offlineWrites, stale]);
     } finally {
       await page.context().setOffline(false);
     }
@@ -690,46 +701,17 @@ test.describe('Story 13.4: projection and command announcements', () => {
 
 // Keep each profile and viewport together so six isolated browser contexts share one host.
 function useDeadlineHost(interval: number, budget: number, terminal?: string) {
-  let host: ReturnType<typeof spawnOwnedProcess> | undefined;
-  let origin: string;
-  test.describe.configure({ mode: 'default', timeout: 90_000 });
-  test.beforeAll(async () => {
-    const cwd = new URL('../../../samples/Counter/Counter.Web/', import.meta.url);
-    const configuration = process.env.FC_E2E_BUILD_CONFIGURATION ?? 'Release';
-    const assembly = fileURLToPath(new URL(`bin/${configuration}/net11.0/Counter.Web.dll`, cwd));
-    await access(assembly);
-    host = spawnOwnedProcess('dotnet', [assembly, '--urls', 'http://127.0.0.1:0'], {
-      cwd,
-      env: {
-        ...process.env,
-        ASPNETCORE_ENVIRONMENT: 'Test',
-        DOTNET_ENVIRONMENT: 'Test',
-        Hexalith__FrontComposer__Specimens__Enabled: 'true',
-        Hexalith__FrontComposer__Specimens__BatchTerminal: terminal ?? '',
-        Hexalith__Shell__TimeoutActionThresholdMs: terminal ? '5000' : '10000',
-        Hexalith__Shell__MaxPendingCommandPollingDurationMs: '17000',
-        Hexalith__Shell__PendingCommandPollingIntervalMs: String(interval),
-        Hexalith__Shell__MaxPendingCommandPollingPerTick: String(budget),
-        // Leave headroom inside the 250 ms coalescing window for each transition.
-        Hexalith__FrontComposer__StubCommandService__AcknowledgeDelayMs: '25',
-        Hexalith__FrontComposer__StubCommandService__SyncingDelayMs: '25',
-        Hexalith__FrontComposer__StubCommandService__ConfirmDelayMs: terminal ? '8000' : '20500',
-      },
-    });
-    const deadline = Date.now() + 45_000;
-    while (!host.listeningOrigins.size) {
-      if (host.error || host.child.exitCode !== null || host.child.signalCode || Date.now() >= deadline) {
-        throw new Error(`Deadline host failed to listen: ${host.error ?? host.child.signalCode ?? host.child.exitCode ?? 'timeout'}\n${host.output}`);
-      }
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    [origin] = host.listeningOrigins;
-    await waitForOwnedServer(host, origin, deadline);
+  return useCounterHost({
+    Hexalith__FrontComposer__Specimens__BatchTerminal: terminal ?? '',
+    Hexalith__Shell__TimeoutActionThresholdMs: terminal ? '5000' : '10000',
+    Hexalith__Shell__MaxPendingCommandPollingDurationMs: '17000',
+    Hexalith__Shell__PendingCommandPollingIntervalMs: String(interval),
+    Hexalith__Shell__MaxPendingCommandPollingPerTick: String(budget),
+    // Leave headroom inside the 250 ms coalescing window for each transition.
+    Hexalith__FrontComposer__StubCommandService__AcknowledgeDelayMs: '25',
+    Hexalith__FrontComposer__StubCommandService__SyncingDelayMs: '25',
+    Hexalith__FrontComposer__StubCommandService__ConfirmDelayMs: terminal ? '8000' : '20500',
   });
-  test.afterAll(async () => {
-    if (host) await stopOwnedProcess(host);
-  });
-  return () => origin;
 }
 
 // Sample in the removal turn after all observers run, before another frame or Blazor round trip.
@@ -851,6 +833,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
       await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
       const grid = page.getByTestId('fc-generated-counter-grid');
       const controls = page.getByTestId('fc-ae-scenarios');
+      const writes = await observeLiveWrites(page.locator('body'));
       // Exercise the query failure with no cached rows or independent stale-data warning.
       await controls.getByTestId('fc-ae-rows-empty').click();
       await expect(grid.getByTestId('fc-surface-status')).toHaveText('No counters available.');
@@ -859,20 +842,33 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
       const failed = 'Data could not be loaded.';
       await expect(status).toHaveText(failed);
       const repeat = controls.getByTestId('fc-ae-rows-repeat');
-      await repeat.focus();
+      await controls.getByTestId('fc-ae-scope-user').focus();
+      await page.keyboard.press('Tab');
+      await expect(repeat).toBeFocused();
       await page.keyboard.press('Tab');
       const retry = grid.getByTestId('fc-projection-failure').locator('fluent-button').filter({ hasText: 'Retry' });
       await expect(retry).toBeFocused();
       const sample = await focusAtRemoval(retry);
       await expect(controls).toHaveAttribute('data-operator-requests', '0');
       const columns = grid.getByTestId('fc-column-prioritizer-gear');
-      if (move) {
-        // Move after activation, before the server can replace the error card.
-        await retry.evaluate((button, survivor) => {
-          button.addEventListener('click', () => (survivor as HTMLElement).focus(), { once: true });
-        }, await columns.elementHandle());
-      }
+      // Buffer outgoing messages until Tab has moved focus. Tab must move focus while Retry still exists.
+      const release = move && await page.evaluateHandle(() => {
+        const send = WebSocket.prototype.send;
+        const queued: (() => void)[] = [];
+        WebSocket.prototype.send = function (data) { queued.push(() => send.call(this, data)); };
+        return () => {
+          WebSocket.prototype.send = send;
+          for (const deliver of queued) deliver();
+          return queued.length;
+        };
+      });
       await page.keyboard.press('Enter');
+      if (release) {
+        await page.keyboard.press('Tab');
+        await expect(columns).toBeFocused();
+        await expect(retry).toBeVisible();
+        expect(await release.evaluate(resume => resume())).toBeGreaterThan(0);
+      }
       await expect(grid.getByTestId('fc-projection-failure')).toHaveCount(0);
       const destination = move ? columns : grid.getByRole('heading', { name: 'counters', exact: true });
       expect(await destination.evaluate((node, atRemoval) => node === atRemoval.active, sample)).toBe(true);
@@ -898,6 +894,21 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
       await expect(controls).toHaveAttribute('data-operator-requests', '1');
       await expect(status).toHaveText(loading);
       expect(await messages()).toEqual([failed, loading]);
+      await page.keyboard.press('Tab');
+      const onward = page.getByTestId('fc-command-input');
+      await expect(onward).toBeFocused();
+      await controls.getByTestId('fc-ae-finish-request').dispatchEvent('click');
+      await expect(grid.getByRole('gridcell', { name: 'FC-AE-2', exact: true })).toBeVisible();
+      await expect(status).toHaveText('counters loaded.');
+      await repeat.dispatchEvent('click');
+      await expect(controls).toHaveAttribute('data-result-repeats', '1');
+      await controls.getByTestId('fc-ae-rows-two').dispatchEvent('click');
+      await expect(controls).toHaveAttribute('data-background-reads', '3');
+      await page.waitForTimeout(500);
+      await expect(controls).toHaveAttribute('data-operator-requests', '1');
+      await expect(onward).toBeFocused();
+      expect(await messages()).toEqual([failed, loading, 'counters loaded.']);
+      expect(await writes()).toEqual(['No counters available.', failed, loading, 'counters loaded.']);
     });
   }
 }

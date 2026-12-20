@@ -1392,15 +1392,26 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadFailedAction("failed-primary", "This section is being updated") { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
         cut.WaitForAssertion(() => cut.Find("[data-testid='fc-projection-failure']").ShouldNotBeNull());
         List<string> spoken = [];
-        using IDisposable speech = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Subscribe("projection:" + ViewKey, spoken.Add);
+        ISurfaceAnnouncementCoordinator coordinator = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        using IDisposable speech = coordinator.Subscribe("projection:" + ViewKey, message =>
+        {
+            if (message.Length > 0) { spoken.Add(message); }
+        });
         IActionSubscriber actions = Services.GetRequiredService<IActionSubscriber>();
         object owner = new();
-        CounterProjectionLoadRequestedAction? retry = null;
-        actions.SubscribeToAction<CounterProjectionLoadRequestedAction>(owner, action => retry = action);
+        List<CounterProjectionLoadRequestedAction> requests = [];
+        actions.SubscribeToAction<CounterProjectionLoadRequestedAction>(owner, requests.Add);
         try
         {
             cut.Find("[data-testid='fc-projection-failure'] fluent-button, [data-testid='fc-projection-failure'] button").Click();
-            retry.ShouldNotBeNull().OperatorInitiated.ShouldBeTrue();
+            CounterProjectionLoadRequestedAction retry = requests.Single();
+            retry.OperatorInitiated.ShouldBeTrue();
+            if (!terminalDisconnection)
+            {
+                // With retained rows, withdrawing failure first reveals the stale candidate.
+                time.Advance(TimeSpan.FromMilliseconds(250));
+                cut.WaitForAssertion(() => spoken.ShouldBe(["Data may be out of date.", "Loading counters."]));
+            }
             Services.GetRequiredService<IState<CounterProjectionState>>().Value.Items!.Single().Id.ShouldBe(row.Id);
             CounterProjection refreshed = new() { Id = row.Id, Count = 2 };
             await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadedAction(retry.CorrelationId, [refreshed]) { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
@@ -1413,13 +1424,31 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
                 return;
             }
 
-            time.Advance(TimeSpan.FromMilliseconds(249));
-            spoken.Count(message => message == "counters loaded.").ShouldBe(0);
+            // The same operator request yields a second result. An identical
+            // replay and a render must neither flush nor extend its trailing window.
+            time.Advance(TimeSpan.FromMilliseconds(120));
+            CounterProjectionLoadedAction final = new(retry.CorrelationId, [refreshed, new CounterProjection { Id = "last-row" }])
+                { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" };
+            await cut.InvokeAsync(() => dispatcher.Dispatch(final));
+            Services.GetRequiredService<IState<CounterProjectionState>>().Value.Items![^1].Id.ShouldBe("last-row");
+            time.Advance(TimeSpan.FromMilliseconds(100));
+            await cut.InvokeAsync(() => dispatcher.Dispatch(final));
+            cut.Render();
+            time.Advance(TimeSpan.FromMilliseconds(149));
+            spoken.ShouldBe(["Data may be out of date.", "Loading counters."]);
             time.Advance(TimeSpan.FromMilliseconds(1));
             cut.WaitForAssertion(() => cut.Find(StatusSelector).TextContent.ShouldBe("counters loaded."));
+            coordinator.ShouldBeOfType<SurfaceAnnouncementCoordinator>().IsCurrent("projection:" + ViewKey, "load:" + retry.CorrelationId, "data:" + retry.CorrelationId + "|2").ShouldBeTrue();
+            await cut.InvokeAsync(() => dispatcher.Dispatch(final));
             cut.Render();
-            time.Advance(TimeSpan.FromMilliseconds(250));
-            spoken.Count(message => message == "counters loaded.").ShouldBe(1);
+            await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadRequestedAction("background")
+                { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
+            await cut.InvokeAsync(() => dispatcher.Dispatch(final with { CorrelationId = "background" }));
+            Services.GetRequiredService<IState<CounterProjectionState>>().Value.IsLoading.ShouldBeFalse();
+            time.Advance(TimeSpan.FromMilliseconds(500));
+            spoken.ShouldBe(["Data may be out of date.", "Loading counters.", "counters loaded."]);
+            requests.Count.ShouldBe(2);
+            requests[^1].OperatorInitiated.ShouldBeFalse();
             cut.FindAll("[data-testid='fc-projection-stale-notice']").ShouldBeEmpty();
         }
         finally

@@ -64,3 +64,4 @@ Verify: Compare expected and actual focus, geometry, writes and NVDA records on 
 
 High risk because old receipts cannot support a replacement. Independently reconcile raw trial counts and manifest digest before handing the result to 17.25.
 - Replay 17.30 desktop rail from Projection to Counter. NVDA queued a truncated Overview label without the Counter heading on 2/4 activations despite direct h1 focus. Compare Windows focus and cancellation against review-oi-16-story-17-30.md.
+- Recheck the HFC1002 publication dependency in review-oi-16-story-17-31.md. Both native zooms and the public GET returned HTTP 404 on 20 December 2026. Require the final URL, HTTP 200, Unsupported field type title and remediation after publication.

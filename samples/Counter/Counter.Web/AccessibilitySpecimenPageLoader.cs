@@ -14,6 +14,11 @@ internal sealed class AccessibilitySpecimenPageLoader(AccessibilitySpecimenState
         IImmutableDictionary<string, string> filters, string? sortColumn, bool sortDescending,
         string? searchQuery, CancellationToken cancellationToken)
     {
+        if (projectionTypeFqn == "Counter.Specimens.Domain.SpecimenStatusProjection" && scenarios.Page is not null)
+        {
+            return Task.FromResult(AccessibilitySpecimenState.ReadBadgePage());
+        }
+
         if (projectionTypeFqn == "Counter.Domain.CounterProjection")
         {
             if (string.Equals(searchQuery?.Trim(), "no-match-ae", StringComparison.Ordinal))

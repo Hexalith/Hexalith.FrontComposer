@@ -357,15 +357,24 @@ export function registerShellKeyFilter(element) {
     // scrollport and clip its outer focus ring. Run after that native scroll so
     // the authored scroll-margin/scroll-padding can protect the complete target.
     // Keep this within the mounted shell and never move focus or follow a stale target.
+    // A connection notice can move an already focused action past the footer.
+    // Reuse the pre-reflow visibility check without changing route-heading Tab behavior.
+    const connectionHostForAction = target => {
+        if (!(target instanceof HTMLElement) || !target.matches('button, fluent-button')
+            || target.closest(modalContainerSelector)) return null;
+        const main = target.closest('#fc-main-content');
+        return main?.closest('.fc-shell-root') === element
+            ? main.querySelector(':scope > [data-fc-connectivity-binding]') : null;
+    };
     let resizeTarget = null;
-    let visibleHeading = null;
-    let headingIntersecting = true;
-    let headingLayout = null;
-    let headingObserved = false;
-    const rememberHeadingLayout = (requireFullyVisible = false) => {
-        if (!visibleHeading) { headingLayout = null; return; }
+    let watchedTarget = null;
+    let focusIntersecting = true;
+    let focusLayout = null;
+    let focusObserved = false;
+    const rememberFocusLayout = (requireFullyVisible = false) => {
+        if (!watchedTarget) { focusLayout = null; return; }
         const owners = [];
-        for (let owner = visibleHeading.parentElement; owner; owner = owner.parentElement) {
+        for (let owner = watchedTarget.parentElement; owner; owner = owner.parentElement) {
             const box = owner.getBoundingClientRect();
             const style = getComputedStyle(owner);
             owners.push({
@@ -376,20 +385,20 @@ export function registerShellKeyFilter(element) {
                 scrollLeft: owner.scrollLeft, scrollTop: owner.scrollTop,
             });
         }
-        const box = visibleHeading.getBoundingClientRect();
+        const box = watchedTarget.getBoundingClientRect();
         if (requireFullyVisible && (box.left < 0 || box.right > window.innerWidth || box.top < 0 || box.bottom > window.innerHeight
             || owners.some(previous => previous.clipX && (box.left < previous.left || box.right > previous.right)
                 || previous.clipY && (box.top < previous.top || box.bottom > previous.bottom)))) return;
-        headingLayout = { box, owners, width: window.innerWidth, height: window.innerHeight };
+        focusLayout = { box, owners, width: window.innerWidth, height: window.innerHeight };
     };
-    const headingVisibleBeforeResize = () => {
-        if (!headingObserved || !headingLayout) return headingIntersecting;
-        let { left, right, top, bottom } = headingLayout.box;
+    const focusVisibleBeforeResize = () => {
+        if (!focusObserved || !focusLayout) return focusIntersecting;
+        let { left, right, top, bottom } = focusLayout.box;
         let scrolled = false;
         // Apply current scroll offsets to the preceding layout, from inner owners out.
         // This sees same-task application scrolling before IO delivery, without using
-        // post-reflow heading geometry to reject the layout-only reveal it needs.
-        for (const previous of headingLayout.owners) {
+        // post-reflow target geometry to reject the layout-only reveal it needs.
+        for (const previous of focusLayout.owners) {
             const dx = previous.owner.scrollLeft - previous.scrollLeft;
             const dy = previous.owner.scrollTop - previous.scrollTop;
             scrolled ||= dx !== 0 || dy !== 0;
@@ -397,51 +406,54 @@ export function registerShellKeyFilter(element) {
             if (previous.clipX) { left = Math.max(left, previous.left); right = Math.min(right, previous.right); }
             if (previous.clipY) { top = Math.max(top, previous.top); bottom = Math.min(bottom, previous.bottom); }
         }
-        // A zero-threshold IO may not notify when an edge-adjacent heading returns.
+        // A zero-threshold IO may not notify when an edge-adjacent target returns.
         // Scroll-derived positive area therefore also re-arms that recovery path.
-        return scrolled ? Math.min(right, headingLayout.width) > Math.max(left, 0)
-            && Math.min(bottom, headingLayout.height) > Math.max(top, 0) : headingIntersecting;
+        return scrolled ? Math.min(right, focusLayout.width) > Math.max(left, 0)
+            && Math.min(bottom, focusLayout.height) > Math.max(top, 0) : focusIntersecting;
     };
     // Retain preceding visibility across resize-watch releases, until focus exits.
     const intersectionObserver = new IntersectionObserver((entries) => {
         for (const entry of entries) {
-            if (entry.target === visibleHeading) {
+            if (entry.target === watchedTarget) {
                 const visibleArea = entry.isIntersecting && entry.intersectionRect.width > 0 && entry.intersectionRect.height > 0;
-                const reflow = headingObserved && headingLayout && (window.innerWidth !== headingLayout.width || window.innerHeight !== headingLayout.height
-                    || headingLayout.owners.some(previous => previous.owner.clientWidth !== previous.right - previous.left
+                const reflow = focusObserved && focusLayout && (window.innerWidth !== focusLayout.width || window.innerHeight !== focusLayout.height
+                    || focusLayout.owners.some(previous => previous.owner.clientWidth !== previous.right - previous.left
                         || previous.owner.clientHeight !== previous.bottom - previous.top));
                 // IO can run between viewport resizing and the later Fluent layout.
                 // Its temporary offscreen result must retain preceding visibility for
-                // layout-only recovery, while scroll deltas still veto a scrolled-away heading.
-                headingIntersecting = visibleArea || !!reflow && headingVisibleBeforeResize();
-                headingObserved = true;
-                if (!reflow) rememberHeadingLayout();
-                else if (visibleArea) rememberHeadingLayout(true);
+                // layout-only recovery, while scroll deltas still veto a scrolled-away target.
+                focusIntersecting = visibleArea || !!reflow && focusVisibleBeforeResize();
+                focusObserved = true;
+                if (!reflow) rememberFocusLayout();
+                else if (visibleArea) rememberFocusLayout(true);
             }
         }
     });
-    const watchHeadingVisibility = (target) => {
-        if (target === visibleHeading) return;
+    const watchFocusVisibility = (target) => {
+        if (target === watchedTarget) return;
         intersectionObserver.disconnect();
-        visibleHeading = isRouteHeading(target) ? target : null;
+        watchedTarget = isRouteHeading(target) || connectionHostForAction(target) ? target : null;
         // Focus can predate filter registration; allow the first resize until observed.
-        headingIntersecting = true;
-        headingObserved = false;
-        headingLayout = null;
-        if (visibleHeading) intersectionObserver.observe(visibleHeading);
+        focusIntersecting = true;
+        focusObserved = false;
+        focusLayout = null;
+        if (watchedTarget) intersectionObserver.observe(watchedTarget);
     };
     const hideFocusedTarget = (event) => {
-        if (event.target === visibleHeading) watchHeadingVisibility(null);
+        if (event.target === watchedTarget) {
+            stopFocusResizeWatch();
+            watchFocusVisibility(null);
+        }
     };
     element.addEventListener('focusout', hideFocusedTarget);
     element.__fcShellFocusVisibilityExit = hideFocusedTarget;
     element.__fcShellStopHeadingVisibilityWatch = () => {
         pendingInitialFocus = null;
-        watchHeadingVisibility(null);
+        watchFocusVisibility(null);
         intersectionObserver.disconnect();
     };
     const resizeSizes = new Map();
-    // Initial focus must reveal even an offscreen heading; only queued resize recovery
+    // Initial focus must reveal even an offscreen target; only queued resize recovery
     // rechecks visibility to yield to a later application or operator scroll.
     const scheduleFocusVisibility = (target, resizeRecovery = false) => {
         // Reflow in the focus frame must not replace its pending initial reveal.
@@ -452,11 +464,11 @@ export function registerShellKeyFilter(element) {
             pendingInitialFocus = null;
             if (element.isConnected && target instanceof HTMLElement && target.isConnected
                 && (document.activeElement === target || target.matches(':focus-within'))
-                && (!resizeRecovery || target !== visibleHeading || headingVisibleBeforeResize())) {
+                && (!resizeRecovery || target !== watchedTarget || focusVisibleBeforeResize())) {
                 target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
                 // Keep the pre-reflow geometry through transient short scrollports.
-                // Refresh once the reveal can expose the whole heading again.
-                if (target === visibleHeading) rememberHeadingLayout(true);
+                // Refresh once the reveal can expose the whole target again.
+                if (target === watchedTarget) rememberFocusLayout(true);
             }
         });
     };
@@ -468,9 +480,9 @@ export function registerShellKeyFilter(element) {
             if (previous && (previous.width !== box.width || previous.height !== box.height)) changed = true;
             resizeSizes.set(entry.target, { width: box.width, height: box.height });
         }
-        if (changed && resizeTarget && resizeTarget === visibleHeading) {
-            headingIntersecting = headingVisibleBeforeResize();
-            if (headingIntersecting) scheduleFocusVisibility(resizeTarget, true);
+        if (changed && resizeTarget && resizeTarget === watchedTarget) {
+            focusIntersecting = focusVisibleBeforeResize();
+            if (focusIntersecting) scheduleFocusVisibility(resizeTarget, true);
         }
     });
     const stopFocusResizeWatch = () => {
@@ -480,8 +492,15 @@ export function registerShellKeyFilter(element) {
     };
     const watchFocusResize = (target) => {
         stopFocusResizeWatch();
-        if (!isRouteHeading(target)) return;
+        if (!target || target !== watchedTarget) return;
         resizeTarget = target;
+        const connectionHost = connectionHostForAction(target);
+        if (connectionHost) {
+            const box = connectionHost.getBoundingClientRect();
+            resizeSizes.set(connectionHost, { width: box.width, height: box.height });
+            resizeObserver.observe(connectionHost);
+            return;
+        }
         // Zoom can preserve focus while both the viewport and the later Fluent tier
         // layout change. Watch that focused target's owning boxes, without refocusing it.
         for (let owner = target; owner && element.contains(owner); owner = owner.parentElement) {
@@ -498,7 +517,7 @@ export function registerShellKeyFilter(element) {
         announcedHeading = !tabFocusPending && !wasPointerHeading && isRouteHeading(target) ? target : null;
         tabFocusPending = false;
         if (isRouteHeading(target)) headingLocation = window.location.href;
-        watchHeadingVisibility(target);
+        watchFocusVisibility(target);
         watchFocusResize(target);
         scheduleFocusVisibility(target);
     };
@@ -509,13 +528,15 @@ export function registerShellKeyFilter(element) {
     }
     const showResizedFocus = () => {
         const target = document.activeElement;
-        watchHeadingVisibility(target);
-        headingIntersecting = headingVisibleBeforeResize();
+        watchFocusVisibility(target);
+        focusIntersecting = focusVisibleBeforeResize();
         watchFocusResize(target);
-        if (resizeTarget && headingIntersecting) scheduleFocusVisibility(target, true);
+        if (resizeTarget && focusIntersecting) scheduleFocusVisibility(target, true);
     };
     window.addEventListener('resize', showResizedFocus);
-    watchHeadingVisibility(document.activeElement);
+    watchFocusVisibility(document.activeElement);
+    // A reconnected circuit can retain the action without another focusin.
+    if (watchedTarget && !isRouteHeading(watchedTarget)) watchFocusResize(watchedTarget);
     const cancelResizedFocus = (event) => {
         if (event.ctrlKey) return;
         cancelAnimationFrame(element.__fcShellFocusFrame);

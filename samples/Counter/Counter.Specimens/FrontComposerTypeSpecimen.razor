@@ -96,12 +96,21 @@
 
     <section aria-labelledby="fc-badge-grid-title" data-testid="fc-badge-grid">
         <h2 id="fc-badge-grid-title">Generated projection DataGrid and badge states</h2>
-        <CascadingValue Name="SpecimenGeneratedStatusGrid" Value="@(AccessibilityScenarios && SpecimenServices.GetService<AccessibilitySpecimenState>() is not null)">
-            <SpecimenStatusProjectionView />
+        <CascadingValue Name="SpecimenGeneratedStatusGrid" Value="@HasAccessibilityScenarios">
+            @if (HasAccessibilityScenarios && GeneratedGridContext is { } badgeContext)
+            {
+                <CascadingValue Value="@badgeContext">
+                    <SpecimenStatusProjectionView />
+                </CascadingValue>
+            }
+            else
+            {
+                <SpecimenStatusProjectionView />
+            }
         </CascadingValue>
     </section>
 
-    @if (AccessibilityScenarios && SpecimenServices.GetService<AccessibilitySpecimenState>() is not null)
+    @if (HasAccessibilityScenarios)
     {
         <AccessibilityScenarioControls RenderGrid="StateHasChanged" />
     }
@@ -247,6 +256,8 @@
     [Parameter]
     [SupplyParameterFromQuery(Name = "accessibilityScenarios")]
     public bool AccessibilityScenarios { get; set; }
+
+    private bool HasAccessibilityScenarios => AccessibilityScenarios && SpecimenServices.GetService<AccessibilitySpecimenState>() is not null;
 
     private bool _focusHidden;
     private bool _focusMissing;

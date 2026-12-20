@@ -10,6 +10,10 @@ public sealed class AccessibilitySpecimenState
     /// <summary>Gets the currently held deterministic page result.</summary>
     public Task<ProjectionPageResult>? Page => _page?.Task;
 
+    /// <summary>Reads the fixed badge rows when the fallback scheduler checks both cached grids.</summary>
+    public static ProjectionPageResult ReadBadgePage()
+        => new(FrontComposerSpecimenSeedData.StatusRows, FrontComposerSpecimenSeedData.StatusRows.Length, null);
+
     /// <summary>Begins a held result without manufacturing projection banners.</summary>
     public void BeginPage()
     {

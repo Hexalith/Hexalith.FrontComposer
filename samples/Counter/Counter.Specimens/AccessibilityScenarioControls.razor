@@ -1,5 +1,6 @@
 @namespace Counter.Specimens
 @implements IDisposable
+@using Hexalith.FrontComposer.Shell.Infrastructure.ProjectionConnection
 @using Hexalith.FrontComposer.Shell.State.DataGridNavigation
 @using Hexalith.FrontComposer.Shell.State.ProjectionConnection
 @using Hexalith.FrontComposer.Shell.State.ReconnectionReconciliation
@@ -26,7 +27,11 @@
 @inject IFrontComposerTenantContextAccessor TenantContext
 
 <section aria-label="Automated accessibility scenarios" data-testid="fc-ae-scenarios"
-         data-operator-requests="@_operatorRequests" data-pending-repeats="@_pendingRepeats">
+         data-operator-requests="@_operatorRequests" data-pending-repeats="@_pendingRepeats"
+         data-result-repeats="@_resultRepeats" data-background-reads="@_backgroundReads"
+         data-transitions="@_transitions" data-renders="@_renders" data-refreshes="@_refreshes"
+         data-polls="@_polls" data-epoch="@Connection.Current.Epoch"
+         data-read-sequence="@ReadSequence">
     <h2>Fixed accessibility scenarios</h2>
     <div class="fc-specimen__controls">
         @foreach (string outcome in AccessibilitySpecimenState.Outcomes)
@@ -64,6 +69,10 @@
         <FluentButton OnClick="StartPage" data-testid="fc-ae-page-start">Start held page</FluentButton>
         <FluentButton OnClick="@(() => Scenarios.CompletePage())" data-testid="fc-ae-page-complete">Complete held page</FluentButton>
         <FluentButton OnClick="@(() => Scenarios.CompletePage(true))" data-testid="fc-ae-page-cap">Complete capped page</FluentButton>
+        <FluentButton OnClick="RefreshAsync" data-testid="fc-ae-refresh">Refresh counters</FluentButton>
+        <FluentButton OnClick="FinishRequest" data-testid="fc-ae-finish-request">Complete Retry</FluentButton>
+        <FluentButton OnClick="RepeatRenderAsync" data-testid="fc-ae-render">Render grids again</FluentButton>
+        <FluentButton OnClick="@(() => Complete("virtual"))" data-testid="fc-ae-rows-virtual">Load virtual rows</FluentButton>
         <FluentButton OnClick="ApplyEmptyFilter" data-testid="fc-ae-filter-empty">Apply no-match filter</FluentButton>
         <FluentButton OnClick="ResetEmptyFilter" data-testid="fc-ae-filter-reset">Reset filter</FluentButton>
     </FluentStack>
@@ -90,6 +99,16 @@
     private int _commandReplays;
     private int _operatorRequests;
     private int _pendingRepeats;
+    private int _resultRepeats;
+    private CounterProjectionLoadedAction? _replay;
+    private int _backgroundReads;
+    private int _transitions;
+    private int _renders;
+    private int _refreshes;
+    private int _polls;
+    private int _attempt;
+    private CounterProjectionLoadRequestedAction? _request;
+    private long ReadSequence => Pages.Value.SuccessfulReadSequenceByPage.GetValueOrDefault((CounterViewKey, 0));
 
     private const string CounterViewKey = "Counter:Counter.Domain.CounterProjection";
 
@@ -102,12 +121,29 @@
         {
             if (Scenarios.Outcome == "validation") _commandResult = action;
         });
+        // Only dedicated Test hosts register this driver. Observe the actual
+        // generated lane's successful reads, excluding explicit page requests.
+        if (Services.GetService(typeof(ProjectionFallbackPollingDriver)) is ProjectionFallbackPollingDriver driver)
+        {
+            Actions.SubscribeToAction<LoadPageSucceededAction>(this, action => RecordPoll(action.ViewKey, action.Completion));
+            Actions.SubscribeToAction<LoadPageNotModifiedAction>(this, action => RecordPoll(action.ViewKey, action.Completion));
+            driver.Start();
+        }
         Actions.SubscribeToAction<CounterProjectionLoadRequestedAction>(this, action =>
         {
+            _request = action.OperatorInitiated ? action : null;
             if (action.OperatorInitiated)
             {
                 _operatorRequests++;
                 _ = InvokeAsync(StateHasChanged);
+            }
+        });
+        Actions.SubscribeToAction<CounterProjectionLoadedAction>(this, action =>
+        {
+            if (ReferenceEquals(action, _replay) && ReferenceEquals(Projection.Value.Items, action.Items))
+            {
+                _replay = null;
+                _resultRepeats++;
             }
         });
         Actions.SubscribeToAction<FiltersResetAction>(this, action =>
@@ -182,10 +218,40 @@
         });
     }
 
+    private void RecordPoll(string viewKey, TaskCompletionSource<object>? completion)
+    {
+        // Explicit LoadPage requests carry a completion source. The scheduler
+        // publishes its own terminal action after the reducer accepted the read.
+        if (viewKey != CounterViewKey || completion is not null || !Connection.Current.IsDisconnected) return;
+        _ = InvokeAsync(() =>
+        {
+            _polls++;
+            StateHasChanged();
+        });
+    }
+
+    private async Task RefreshAsync()
+    {
+        StartPage();
+        Scenarios.CompletePage();
+        if (_pageCompletion is not null)
+        {
+            await _pageCompletion.Task;
+            _refreshes++;
+        }
+    }
+
     private TaskCompletionSource<object>? _pageCompletion;
     private async Task SetConnection(ProjectionConnectionStatus connection)
     {
-        Connection.Apply(new ProjectionConnectionTransition(connection));
+        if (connection != ProjectionConnectionStatus.Connected && Scenarios.Page is null)
+        {
+            Scenarios.BeginPage();
+            Scenarios.CompletePage();
+        }
+        _attempt = connection == ProjectionConnectionStatus.Reconnecting ? _attempt + 1 : 0;
+        Connection.Apply(new ProjectionConnectionTransition(connection,
+            connection == ProjectionConnectionStatus.Disconnected ? "Closed" : null, _attempt));
         if (connection == ProjectionConnectionStatus.Connected)
         {
             long epoch = Connection.Current.Epoch;
@@ -198,10 +264,12 @@
                 Reconciliation.Complete(epoch, changed: true);
             }
         }
+        _transitions++;
     }
 
     private void StartPage()
     {
+        _pageCompletion = null;
         if (TenantContext.TryGetContext(operationKind: "accessibility-page").Context is not { } scope) return;
         Scenarios.BeginPage();
         _pageCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -270,28 +338,68 @@
             await RenderGrid.InvokeAsync();
             _pendingRepeats++;
         }
-        else if (_lastResult is not null) Dispatcher.Dispatch(_lastResult);
+        else if (_lastResult is not null)
+        {
+            // Keep the result identity, but require the reducer to install this replay's array.
+            CounterProjection[] rows = new CounterProjection[_lastResult.Items.Count];
+            for (int i = 0; i < rows.Length; i++) rows[i] = _lastResult.Items[i];
+            _replay = _lastResult with { Items = rows };
+            try
+            {
+                Dispatcher.Dispatch(_replay);
+            }
+            finally
+            {
+                _replay = null;
+            }
+        }
+    }
+
+    private async Task RepeatRenderAsync()
+    {
+        await RenderGrid.InvokeAsync();
+        _renders++;
+    }
+
+    private void FinishRequest()
+    {
+        if (_request is not { } request || !Projection.Value.IsLoading) return;
+        _request = null;
+        CounterProjectionLoadedAction first = new(request.CorrelationId, [Row("FC-AE-1", 1)])
+        {
+            ScopeTenantId = request.ScopeTenantId,
+            ScopeUserId = request.ScopeUserId,
+            OriginScopeGeneration = request.OriginScopeGeneration,
+        };
+        Dispatcher.Dispatch(first);
+        _lastResult = first with { Items = [first.Items[0], Row("FC-AE-2", 2)] };
+        Dispatcher.Dispatch(_lastResult);
     }
 
     private void Complete(string result)
     {
         if (TenantContext.TryGetContext(operationKind: "accessibility-specimen-result").Context is not { } scope) return;
-        string correlation = Guid.NewGuid().ToString("N");
+        string correlation = Ids.NewUlid();
         long generation = Projection.Value.ScopeGeneration;
         Dispatcher.Dispatch(new CounterProjectionLoadRequestedAction(correlation) { ScopeTenantId = scope.TenantId, ScopeUserId = scope.UserId, OriginScopeGeneration = generation });
         if (result == "loading") return;
         if (result == "error")
         {
+            _backgroundReads++;
             Dispatcher.Dispatch(new CounterProjectionLoadFailedAction(correlation, "The specimen query could not be completed.") { ScopeTenantId = scope.TenantId, ScopeUserId = scope.UserId, OriginScopeGeneration = generation });
             return;
         }
         CounterProjection[] rows = result switch {
             "two" => [Row("FC-AE-1", 1), Row("FC-AE-2", 2)],
+            "virtual" => Enumerable.Range(1, 300)
+                .Select(index => Row($"FC-V-{index:D3}" + (index is > 100 and < 200 ? "-long-neighbour" : string.Empty), index))
+                .ToArray(),
             "missing" => [Row("FC-AE-2", 2)],
             _ => [],
         };
         _lastResult = new CounterProjectionLoadedAction(correlation, rows) { ScopeTenantId = scope.TenantId, ScopeUserId = scope.UserId, OriginScopeGeneration = generation };
         Dispatcher.Dispatch(_lastResult);
+        if (ReferenceEquals(Projection.Value.Items, rows)) _backgroundReads++;
     }
 
     private static CounterProjection Row(string id, int count) => new() { Id = id, Count = count, LastUpdated = DateTimeOffset.Parse("2026-01-15T13:45:00Z", System.Globalization.CultureInfo.InvariantCulture) };

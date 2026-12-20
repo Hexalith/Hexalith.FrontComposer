@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from '../fixtures/index.js';
+import { useCounterHost } from '../helpers/counter-host.js';
 import { fieldEditorByLabel, fillFieldByLabel } from '../helpers/fluent-fields.js';
 import { observeLiveWrites, observeShellFocus, observeStatus, observeSummaryFocus } from '../helpers/announcement-observers.js';
 
@@ -134,31 +135,138 @@ for (const width of [1280, 320]) {
   });
 }
 
-test('AM-04 publishes once in each cached grid per connection epoch', async ({ page }) => {
-  await page.goto('/__frontcomposer/specimens/type?generatedGrid=true&accessibilityScenarios=true&density=compact');
+const specimen = '/__frontcomposer/specimens/type?generatedGrid=true&accessibilityScenarios=true&density=compact';
+
+// The generated views invoke observeRowMetrics from OnAfterRenderAsync.
+// Count completed interop calls per live grid, independent of the controls' callback.
+async function observeGridRenders(page: Page) {
+  await page.route('**/fc-datagrid.js', async route => {
+    const response = await route.fetch();
+    const source = await response.text();
+    await route.fulfill({ response, body: source.replace('export function observeRowMetrics(', 'function measureRows(') + `
+      export function observeRowMetrics(viewKey, instanceId, ...args) {
+        measureRows(viewKey, instanceId, ...args);
+        const grid = findContainer(viewKey, instanceId);
+        if (grid) grid.dataset.testRenders = String(Number(grid.dataset.testRenders || 0) + 1);
+      }` });
+  });
+  const grids = ['fc-badge-grid', 'fc-generated-counter-grid'].map(id =>
+    page.getByTestId(id).locator('[data-fc-datagrid]'));
+  return async (count: number) => {
+    const before = await Promise.all(grids.map(grid => grid.getAttribute('data-test-renders')));
+    await page.getByTestId('fc-ae-render').press('Enter');
+    await expect(page.getByTestId('fc-ae-scenarios')).toHaveAttribute('data-renders', String(count));
+    for (const [i, grid] of grids.entries()) {
+      expect(Number(before[i])).toBeGreaterThan(0);
+      await expect.poll(async () => Number(await grid.getAttribute('data-test-renders'))).toBeGreaterThan(Number(before[i]));
+    }
+  };
+}
+
+test('AM-08 and AM-09 publish once across held, capped and repeated renders', async ({ page }) => {
+  const render = await observeGridRenders(page);
+  await page.goto(specimen);
   await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
-  const grids = [page.getByTestId('fc-badge-grid'), page.getByTestId('fc-generated-counter-grid')];
-  // Seed the last result so Repeat result dispatches a real completed query.
-  await page.getByTestId('fc-ae-rows-two').press('Enter');
-  await expect(grids[1].getByRole('gridcell', { name: 'FC-AE-1', exact: true })).toBeVisible();
-  const observations = await Promise.all(grids.map(observeStatus));
-  const stale = 'Data may be out of date.';
-  for (let epoch = 1; epoch <= 2; epoch++) {
-    for (const state of ['reconnecting', 'reconnecting', 'disconnected']) {
-      await page.getByTestId(`fc-ae-connection-${state}`).press('Enter');
-      for (const grid of grids) await expect(grid.getByTestId('fc-projection-stale-notice')).toBeVisible();
-      for (const observation of observations) await expect(observation.status).toHaveText(stale);
-    }
-    await page.getByTestId('fc-ae-rows-repeat').press('Enter');
-    // Leave the 250 ms coalescing window open for any duplicate on the repeated render.
-    await page.waitForTimeout(350);
-    await page.getByTestId('fc-ae-connection-connected').press('Enter');
-    for (const grid of grids) await expect(grid.getByTestId('fc-projection-stale-notice')).toBeHidden();
-    for (const observation of observations) {
-      expect((await observation.messages()).filter(message => message === stale)).toEqual(Array(epoch).fill(stale));
-    }
-  }
+  const grid = page.getByTestId('fc-generated-counter-grid');
+  const controls = page.getByTestId('fc-ae-scenarios');
+  const writes = await observeLiveWrites(page.locator('body'));
+  await controls.getByTestId('fc-ae-page-start').press('Enter');
+  await expect(grid.getByTestId('fc-slow-query-notice')).toBeVisible();
+  await controls.getByTestId('fc-ae-page-cap').press('Enter');
+  await expect(grid.getByTestId('fc-max-items-cap-notice')).toBeVisible();
+  await render(1);
+  await page.waitForTimeout(500);
+  expect(await writes()).toEqual(['This is taking longer than expected.',
+    'Showing the first 10000 items. Refine filters to narrow the result.']);
 });
+
+for (const disabled of [true, false]) {
+  test.describe(`projection fallback ${disabled ? 'disabled' : 'default'}`, () => {
+    const host = useCounterHost({
+      Hexalith__FrontComposer__Specimens__Polling: 'true',
+      ...(disabled ? { Hexalith__Shell__ProjectionFallbackPollingIntervalSeconds: '0' } : {}),
+    });
+    test('AM-04 publishes once in each cached grid per connection epoch', async ({ page }) => {
+      const render = await observeGridRenders(page);
+      await page.goto(host() + specimen);
+      await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+      const grids = [page.getByTestId('fc-badge-grid'), page.getByTestId('fc-generated-counter-grid')];
+      const controls = page.getByTestId('fc-ae-scenarios');
+      const notice = page.getByTestId('fc-projection-connection-status');
+      await controls.getByTestId('fc-ae-rows-two').press('Enter');
+      await expect(grids[1].getByRole('gridcell', { name: 'FC-AE-1', exact: true })).toBeVisible();
+      const observations = await Promise.all(grids.map(observeStatus));
+      const writes = await observeLiveWrites(page.locator('body'));
+      const stale = 'Data may be out of date.';
+      const lost = 'Connection lost. Reconnecting.';
+      const terminal = disabled ? 'Live updates are unavailable.' : 'Live updates are unavailable. Checking for updates.';
+      const restored = 'Connection restored. Data refreshed.';
+      const expected: string[] = [];
+      let transitions = 0;
+      const transition = async (state: string) => {
+        await controls.getByTestId(`fc-ae-connection-${state}`).press('Enter');
+        await expect(controls).toHaveAttribute('data-transitions', String(++transitions));
+        await page.waitForTimeout(350);
+      };
+      for (let epoch = 1; epoch <= (disabled ? 2 : 1); epoch++) {
+        // The completion task may resolve before the grid paints the new page.
+        // Require the rendered freshness marker to advance, including on an unchanged poll.
+        const pageMarker = grids[1].locator('[data-fc-browser-stale]');
+        const read = async () => Number((await pageMarker.getAttribute('data-fc-cached-result'))?.match(/\|0:(\d+)/u)?.[1] ?? 0);
+        const before = await read();
+        if (disabled) {
+          await transition('reconnecting');
+          expected.push(lost, stale, stale);
+          expect((await writes()).sort()).toEqual([...expected].sort());
+          await transition('reconnecting');
+          expect((await writes()).sort()).toEqual([...expected].sort());
+        }
+        await transition('disconnected');
+        if (!disabled) expected.push(stale, stale);
+        expected.push(terminal);
+        await expect(controls).toHaveAttribute('data-epoch', String(epoch));
+        await expect(notice).toBeVisible();
+        for (const grid of grids) await expect(grid.getByTestId('fc-projection-stale-notice')).toBeVisible();
+        expect((await writes()).sort()).toEqual([...expected].sort());
+        if (disabled) {
+          await controls.getByTestId('fc-ae-refresh').press('Enter');
+          await expect(controls).toHaveAttribute('data-refreshes', String(epoch));
+        } else {
+          await expect(controls).toHaveAttribute('data-polls', '1');
+          await expect.poll(read).toBeGreaterThan(before);
+          const immediate = await read();
+          // Allow one second for the first read to paint before the 15 s tick.
+          await page.waitForTimeout(14_000);
+          expect(await controls.getAttribute('data-polls')).toBe('1');
+          await expect(controls).toHaveAttribute('data-polls', '2', { timeout: 6_000 });
+          await expect.poll(read).toBeGreaterThan(immediate);
+        }
+        await expect.poll(read).toBeGreaterThan(before);
+        await transition('disconnected');
+        await controls.getByTestId('fc-ae-rows-repeat').press('Enter');
+        await expect(controls).toHaveAttribute('data-result-repeats', String(epoch));
+        await page.waitForTimeout(500);
+        expect((await writes()).sort()).toEqual([...expected].sort());
+        await render(epoch);
+        await page.waitForTimeout(500);
+        await expect(controls).toHaveAttribute('data-polls', disabled ? '0' : '2');
+        expect((await writes()).sort()).toEqual([...expected].sort());
+        await transition('connected');
+        await expect(notice).toHaveText(restored);
+        for (const grid of grids) await expect(grid.getByTestId('fc-projection-stale-notice')).toBeHidden();
+        // The transition helper has already waited 350 ms of the 3 s notice.
+        await page.waitForTimeout(2300);
+        await expect(notice).toHaveText(restored, { timeout: 250 });
+        await expect(notice).toBeVisible({ timeout: 250 });
+        await expect(notice).toBeHidden({ timeout: 1500 });
+        await page.waitForTimeout(350);
+        for (const observation of observations) expect(await observation.messages()).toEqual(Array(epoch).fill(stale));
+        expected.push(restored);
+        expect((await writes()).sort()).toEqual([...expected].sort());
+      }
+    });
+  });
+}
 
 for (const width of [1280, 900, 320]) {
   test(`Settings heading, density and return stay silent at ${width}px`, async ({ page }) => {

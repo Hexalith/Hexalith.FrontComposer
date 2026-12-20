@@ -17,59 +17,65 @@ public sealed class ProjectionFallbackPollingDriverTests {
     public async Task Driver_RunsScheduler_OnlyWhileDisconnected_AndStopsOnReconnect() {
         TestableConnectionState state = new();
         TestScheduler scheduler = new();
-        IOptionsMonitor<FcShellOptions> options = Microsoft.Extensions.Options.Options.Create(
-            new FcShellOptions { ProjectionFallbackPollingIntervalSeconds = 1 }).ToMonitor();
-
+        FakeTimeProvider clock = new();
+        TimeProvider timers = Substitute.For<TimeProvider>();
+        TaskCompletionSource registered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        timers.CreateTimer(Arg.Any<TimerCallback>(), Arg.Any<object?>(), Arg.Any<TimeSpan>(), Arg.Any<TimeSpan>())
+            .Returns(call =>
+            {
+                ITimer timer = clock.CreateTimer(call.ArgAt<TimerCallback>(0), call[1], call.ArgAt<TimeSpan>(2), call.ArgAt<TimeSpan>(3));
+                registered.TrySetResult();
+                return timer;
+            });
         ProjectionFallbackPollingDriver sut = new(
-            state,
-            scheduler,
-            options,
-            NullLogger<ProjectionFallbackPollingDriver>.Instance);
-        try {
-            sut.Start();
+            state, scheduler, new MutableOptionsMonitor(new FcShellOptions()),
+            NullLogger<ProjectionFallbackPollingDriver>.Instance, timers);
+        await using var lifetime = sut.ConfigureAwait(true);
+        sut.Start();
+        clock.Advance(TimeSpan.FromMinutes(1));
+        scheduler.TriggerCount.ShouldBe(0);
 
-            // Initial state is Connected → no polling.
-            await Task.Delay(100, TestContext.Current.CancellationToken).ConfigureAwait(true);
-            scheduler.TriggerCount.ShouldBe(0);
-
-            // Disconnect → driver should call TriggerFallbackOnceAsync at least once promptly.
-            state.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Disconnected, FailureCategory: "Closed"));
-            await scheduler.WaitForTriggers(1, TimeSpan.FromSeconds(2)).ConfigureAwait(true);
-            scheduler.TriggerCount.ShouldBeGreaterThanOrEqualTo(1);
-
-            // Reconnect → driver loop must exit and stop firing.
-            state.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Connected));
-            int countAtReconnect = scheduler.TriggerCount;
-            await Task.Delay(150, TestContext.Current.CancellationToken).ConfigureAwait(true);
-            scheduler.TriggerCount.ShouldBeLessThanOrEqualTo(countAtReconnect + 1);
-        }
-        finally {
-            await sut.DisposeAsync().ConfigureAwait(true);
-        }
+        ProjectionConnectionTransition close = new(ProjectionConnectionStatus.Disconnected, FailureCategory: "Closed");
+        state.Apply(close);
+        await registered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        scheduler.TriggerCount.ShouldBe(1);
+        registered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        clock.Advance(TimeSpan.FromMilliseconds(14999));
+        state.Apply(close);
+        scheduler.TriggerCount.ShouldBe(1);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        await registered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        scheduler.TriggerCount.ShouldBe(2);
+        state.Apply(close);
+        state.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Connected));
+        clock.Advance(TimeSpan.FromMinutes(1));
+        scheduler.TriggerCount.ShouldBe(2);
     }
 
     [Fact]
-    public async Task Driver_DoesNotRun_WhenIntervalIsZero() {
+    public async Task Driver_DoesNotRun_WhenIntervalIsZero()
+    {
+        FakeTimeProvider time = new();
         TestableConnectionState state = new();
         TestScheduler scheduler = new();
-        IOptionsMonitor<FcShellOptions> options = Microsoft.Extensions.Options.Options.Create(
-            new FcShellOptions { ProjectionFallbackPollingIntervalSeconds = 0 }).ToMonitor();
-
         ProjectionFallbackPollingDriver sut = new(
-            state,
-            scheduler,
-            options,
-            NullLogger<ProjectionFallbackPollingDriver>.Instance);
-        try {
-            sut.Start();
-
-            state.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Disconnected, FailureCategory: "Closed"));
-            await Task.Delay(150, TestContext.Current.CancellationToken).ConfigureAwait(true);
-
+            state, scheduler, new MutableOptionsMonitor(new FcShellOptions { ProjectionFallbackPollingIntervalSeconds = 0 }),
+            NullLogger<ProjectionFallbackPollingDriver>.Instance, time);
+        await using var lifetime = sut.ConfigureAwait(true);
+        sut.Start();
+        for (int epoch = 0; epoch < 2; epoch++)
+        {
+            for (int attempt = 1; attempt <= 3; attempt++)
+            {
+                state.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Reconnecting, ReconnectAttempt: attempt));
+                time.Advance(TimeSpan.FromSeconds(30));
+            }
+            ProjectionConnectionTransition close = new(ProjectionConnectionStatus.Disconnected, FailureCategory: "Closed");
+            state.Apply(close);
+            state.Apply(close);
+            time.Advance(TimeSpan.FromMinutes(1));
             scheduler.TriggerCount.ShouldBe(0);
-        }
-        finally {
-            await sut.DisposeAsync().ConfigureAwait(true);
+            state.Apply(new ProjectionConnectionTransition(ProjectionConnectionStatus.Connected));
         }
     }
 

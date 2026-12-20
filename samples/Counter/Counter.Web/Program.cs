@@ -192,6 +192,11 @@ if (specimensEnabled)
 {
     // Test-only replacement must follow the ordinary demo-context registration.
     _ = builder.Services.AddAccessibilitySpecimenSeams(builder.Environment);
+    if (builder.Environment.IsEnvironment("Test")
+        && builder.Configuration.GetValue<bool>("Hexalith:FrontComposer:Specimens:Polling"))
+    {
+        builder.Services.AddScoped<Hexalith.FrontComposer.Shell.Infrastructure.ProjectionConnection.ProjectionFallbackPollingDriver>();
+    }
 }
 
 // Slightly higher stub latencies so the 5-state lifecycle is observable in the Counter sample.
