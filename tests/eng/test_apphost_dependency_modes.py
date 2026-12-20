@@ -189,6 +189,7 @@ class AppHostDependencyModeTests(unittest.TestCase):
                 ("HexalithTenantsVersion", "Hexalith.Tenants.Contracts", "8.1.3", "8.2.0"),
                 ("HexalithPartiesVersion", "Hexalith.Parties.Contracts", "4.0.3", "4.1.0"),
                 ("HexalithEventStoreVersion", "Hexalith.EventStore.Contracts", "7.4.0", "7.5.0"),
+                ("HexalithMcpCliVersion", "Hexalith.McpCli.Abstractions", "6.0.0", "6.0.1"),
             )
 
             for catalog in (standalone, umbrella):
