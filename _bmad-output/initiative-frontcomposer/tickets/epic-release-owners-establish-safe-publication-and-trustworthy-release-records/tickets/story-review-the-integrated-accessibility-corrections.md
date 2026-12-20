@@ -123,3 +123,12 @@ Remaining corrections and regression tests
 #### Rejected
 
 - R47 · Overlapping palette import during disposal (false for the claimed sequence). Late imports are released at [src/Hexalith.FrontComposer.Shell/Components/Layout/FcCommandPalette.razor.cs:414–418] and the caller checks disposal again before registering containment at lines 110–116. This does not resolve other potential import races.
+
+### 2026-12-20 · Recheck after Builds v6.22.4 push
+
+**Hold 17.33.** Companion recheck on candidate `355ebc88ee24190901f5caa564d031f258c1abda` with Builds `27a6f6b1123fdc961388b149a0145ffa406a9f97` (`v6.22.4`); [hosted CI #2046 attempt 1](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/50647861249/attempts/1) failed all three browser jobs. See [the companion recheck record](../../../review-oi-16-story-17-32-recheck.md) and its [delta finding register](../../../review-oi-16-story-17-32-recheck.md#delta-finding-register). All 23 prior patch items and 20 routed items remain open (with upgraded reproduction evidence for F2, F3, F15, F19 and F21), local `check.py` was not re-run on `v6.22.4`, and four newly surfaced follow-ups are added below:
+
+- [ ] [Review][Patch] F44 · Blocked-rejection timing race (medium, Framework and QA 17.29) [tests/e2e/specs/projection-command-announcements.spec.ts:994] — Hold rejection until the pre-removal focus check completes, release it, and assert recovery to View active command.
+- [ ] [Review][Patch] F45 · Desktop Chromium Metadata focus and popup timeout (medium, Framework and QA 17.31) [tests/e2e/specs/responsive-accessibility.spec.ts:1203,1240] — Verify Metadata cell focus across remount and keyboard activation opening the locally intercepted popup independently of F25.
+- [ ] [Review][Patch] F46 · Co-mounted grid scroll-throttle race (medium, Framework and QA 17.31) [tests/e2e/specs/projection-command-announcements.spec.ts:462] — Control time around the 33 ms throttle at `fc-datagrid.js:40` to prove pending-call cancellation on disposal and isolation of the surviving grid.
+- [ ] [Review][Patch] F47 · Parallel Release module-run failures (medium, CLI, governance, telemetry and palette owners) [default-final.log] — Retain the `--max-parallel-test-modules 2` failures (CLI abort 134 after 295/393 leaving 98 CLI tests unexecuted, migration/mutation failures, disabled correlation logging 5,024 vs 4,096 B, and F42) for owner triage and confirm concurrent stability.

@@ -33,7 +33,7 @@ The new review can use a short companion to [the previous record](../../../revie
 
 Added the [candidate review](../../../review-oi-16-story-17-32-recheck.md). The hosted run references the correct Builds pin. The critical audit and dependency graph checks still fail. New disposable controls exercise the generated provider and remove specimen assistance on reset.
 
-The candidate remains fixed at the baseline revision above. Concurrent local commits `d429177780343e47e29566fa0b87d7385f9bae7f` and `47fe2f8036444455aaec3cc563ba2dddcb3fef63` recorded these two documents during verification. Neither changed product inputs. This review reports only on the tested pair. Any proposed replacement needs its own review and matching CI.
+The candidate remains fixed at the baseline revision above (`355ebc88ee24190901f5caa564d031f258c1abda` + Builds `27a6f6b1123fdc961388b149a0145ffa406a9f97`, `v6.22.4`). After hosted CI #2046 finished at 17:18 UTC, three local review-documentation commits (`d429177780343e47e29566fa0b87d7385f9bae7f`, `47fe2f8036444455aaec3cc563ba2dddcb3fef63`, and `93af541e35e21b57c4ecdc4eeede3a08a4466874`) recorded these two documents on `main`, advancing `main` ahead of the tested candidate without changing product inputs (leaving F7 provenance open). This review reports only on the tested pair. Any proposed replacement needs its own review and matching CI.
 
 The serial Release run passed 9,418 tests after a partial parallel run. All three hosted browser jobs failed. The report retains the owner register and the unverified native checks. Completion of this plan records a hold on 17.33.
 
@@ -46,6 +46,28 @@ The serial Release run passed 9,418 tests after a partial parallel run. All thre
 
 ## Verification
 
-- Verify both Git revisions, the 17.24 bundle, hosted attempt and review attribution.
-- Run the focused .NET classes and Release default lane. Run Node 24 installation, audit, typecheck, browser journeys and per-engine accessibility validation with unchanged limits.
-- Inspect AE-01–09, AM-01–32, failing controls, omissions, owners and release gates against the [story](story-review-the-integrated-accessibility-corrections.md). Check links and run `git diff --check`.
+- Verified both Git revisions (`355ebc88ee24190901f5caa564d031f258c1abda` and Builds `27a6f6b1123fdc961388b149a0145ffa406a9f97` / `v6.22.4`), the seven 17.24 bundle checksums, hosted CI #2046 attempt 1 (`50647861249`, failed on all three browser jobs), and missing hosted review provenance (F7). Local `python3 references/Hexalith.Builds/check.py` was not re-run on `v6.22.4` and is recorded as an explicit omission.
+- Ran focused Release classes (1,939/0/0 across 114 classes), Release solution default lane (`--max-parallel-test-modules 2`: 9,310/10/0 with 98 CLI tests unexecuted; `--max-parallel-test-modules 1`: 9,418/0/0), `npm ci`/`npm audit --json` (exit 1, critical `cross-spawn` 7.0.6, F8), `npm run typecheck`, `dependency_graph.py validate` (exit 1, F13), browser journeys, per-engine accessibility suites + artifact validation (only WebKit passed locally), and isolated `--last-failed` replays with unchanged limits.
+- Reconciled AE-01–09, AM-01–32, failing controls, omissions, owners, delta findings (`F44`–`F47`), and release gates against the [story](story-review-the-integrated-accessibility-corrections.md); verified source anchors and `git diff --check`.
+
+## Code Review
+
+### 2026-12-20
+
+**Code review complete.** 0 `decision-needed` (1 resolved to `patch`), 9 `patch`, 0 `defer`, 3 rejected.
+
+- [x] [Review][Patch] F1 · Four new recheck follow-ups are unregistered and the story review section still points only to the superseded review [_bmad-output/initiative-frontcomposer/review-oi-16-story-17-32-recheck.md:14,61,66,68]
+- [x] [Review][Patch] F2 · Builds guard (`python3 references/Hexalith.Builds/check.py`) omission not recorded on the updated Builds pin (Option 1: record explicit local omission while noting hosted CI #2046 `Build and tests` passed on `v6.22.4`, keeping `SHA256SUMS` intact) [_bmad-output/initiative-frontcomposer/review-oi-16-story-17-32-recheck.md:10-20]
+- [x] [Review][Patch] F3 · Hosted artifact provenance digests/URLs are omitted and artifact-validation failures are only partially reported [_bmad-output/initiative-frontcomposer/review-oi-16-story-17-32-recheck.md:10,26-32]
+- [x] [Review][Patch] F4 · Initial Chromium AE-05 focus-geometry failure is omitted and accessibility metrics are not reconciled across replays [_bmad-output/initiative-frontcomposer/review-oi-16-story-17-32-recheck.md:64,70-77]
+- [x] [Review][Patch] F5 · Exact verification commands are omitted and reproduction instructions contradict the hardcoded script path [_bmad-output/initiative-frontcomposer/review-oi-16-story-17-32-recheck.md:80-87]
+- [x] [Review][Patch] F6 · Evidentiary upgrades from new recheck controls are not reconciled with the delegated finding register [_bmad-output/initiative-frontcomposer/review-oi-16-story-17-32-recheck.md:14,46-50]
+- [x] [Review][Patch] F7 · Two source line anchors in the recheck report target blank lines [_bmad-output/initiative-frontcomposer/review-oi-16-story-17-32-recheck.md:24,68]
+- [x] [Review][Patch] F8 · Local verification table conventions are inconsistent and obscure 98 unexecuted CLI tests [_bmad-output/initiative-frontcomposer/review-oi-16-story-17-32-recheck.md:55-60]
+- [x] [Review][Patch] F9 · Story plan omits the third post-candidate commit, misstates commit timing, and leaves verification as an imperative checklist [_bmad-output/initiative-frontcomposer/tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-review-the-integrated-accessibility-corrections-plan.md:35,47-51]
+
+#### Rejected
+
+- R13 · Hold verdict instead of QA handoff (`false`). Story 17.32 R4 and R5 require withholding QA handoff and returning blocking findings to their owning stories when CI fails, provenance is missing, or blockers remain, and the frozen plan intent scopes this change to recording that hold decision (`status: built` marks the plan ready for code review, not accepted for 17.33 handoff).
+- R17 · Unchanged scope elements carried forward without re-evidencing (`false`). `git log --stat 94f823d52..355ebc88e` confirms zero product, localization, generated-path, specimen, or test files changed between candidates (only CI/Builds in `d13ba002` and review docs in `355ebc88e`), and the recheck re-executed the Release solution (9,418 tests), focused suites, and browser suites on `355ebc88e` without claiming acceptance from the prior report.
+- R20 · Local `OpenAI Codex` markdown attribution instead of hosted independent review (`false`). The recheck explicitly records missing hosted independent review provenance as blocking finding F7 (`review-oi-16-story-17-32-recheck.md:18`) and withholds QA handoff accordingly.
