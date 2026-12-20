@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from '../fixtures/index.js';
 import { submissionTest } from '../fixtures/command-submission.fixture.js';
-import { observeLiveWrites, observeSummaryFocus } from '../helpers/announcement-observers.js';
+import { observeLiveWrites, observeStatus, observeSummaryFocus } from '../helpers/announcement-observers.js';
 import { expectFieldValue, fieldEditorByLabel, fillFieldByLabel } from '../helpers/fluent-fields.js';
 import { spawnOwnedProcess, stopOwnedProcess, waitForOwnedServer, type OwnedProcess } from '../helpers/owned-process.js';
 import { getSpecimenRoute } from '../helpers/specimen-manifest.js';
@@ -203,6 +203,7 @@ for (const narrow of [false, true]) test.describe('Story 13.3: mapped rejection 
     await fillField(form, 'Note', 'OI16');
     const summaries = await observeSummaryFocus(page);
     const messages = await observeLiveWrites(form);
+    const owner = await observeStatus(form);
     await form.getByRole('button', { name: REJECTION_ACTION_LABEL, exact: true }).press('Enter');
 
     await lifecycle.expectState(REJECTION_COMMAND_ID, 'rejected');
@@ -230,16 +231,11 @@ for (const narrow of [false, true]) test.describe('Story 13.3: mapped rejection 
     await expect(summary.getByRole('link')).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(amount).toBeFocused();
-    expect(await summaries()).toEqual([{
-      title: 'Command rejected',
-      description: 'The command was rejected. Correct the mapped error before submitting again. One error.',
-      errors: [error],
-      live: false,
-    }]);
-    expect((await messages()).join(' ')).not.toMatch(/reject|error|conflicts with the specimen limit/i);
-
     const dismiss = form.getByTestId('fc-rejected-mapped-dismiss');
-    await dismiss.focus();
+    for (let tab = 0; tab < 8 && !await dismiss.evaluate(node => node === document.activeElement); tab++) {
+      await page.keyboard.press('Tab');
+    }
+    await expect(dismiss).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(form.getByTestId('fc-rejected-mapped')).toHaveCount(0);
     await expect(amount).toBeFocused();
@@ -248,6 +244,18 @@ for (const narrow of [false, true]) test.describe('Story 13.3: mapped rejection 
     await expect(field.locator('.fluent-validation-message')).toHaveText(error);
     await expect(amount).toHaveAttribute('aria-invalid', 'true');
     await expect(summary.locator('[data-fc-validation-target]')).toHaveText(error);
+
+    await page.keyboard.press('Tab');
+    await expect(fieldEditorByLabel(form, 'Note')).toBeFocused();
+    await page.waitForTimeout(3100);
+    expect(await summaries()).toEqual([{
+      title: 'Command rejected',
+      description: 'The command was rejected. Correct the mapped error before submitting again. One error.',
+      errors: [error],
+      live: false,
+    }]);
+    expect(await owner.messages()).toEqual([]);
+    expect(await messages()).toEqual([]);
 
     await fillField(form, 'Amount', '4');
     await expect(field.locator('.fluent-validation-message')).toHaveCount(0);

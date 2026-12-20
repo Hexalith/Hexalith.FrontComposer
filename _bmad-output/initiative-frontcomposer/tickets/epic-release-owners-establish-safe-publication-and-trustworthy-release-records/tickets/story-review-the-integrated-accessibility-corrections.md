@@ -60,3 +60,4 @@ Verify: Match full source and Builds revisions to review and green hosted CI. Ch
 
 High risk because a green automated run missed all three failures. Independently challenge one negative control per High and compare the candidate identities across every receipt.
 - Check the 17.26 Q1 delayed timer regression with Framework before QA handoff. At expiry a queued degraded tick can still publish AM-17 immediately before AM-24.
+- 17.29: Review the six native body landings when focused Hide this message expires, default NVDA browse-mode focus-ring loss, and keyboard overlap with speech. See the 17.29 plan and deferred work. Keep audible completion unverified for the fresh run.

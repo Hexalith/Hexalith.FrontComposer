@@ -4,6 +4,8 @@ using Hexalith.FrontComposer.Contracts.Communication;
 using Hexalith.FrontComposer.Contracts.Lifecycle;
 using Hexalith.FrontComposer.Shell.Components.Lifecycle;
 
+using Hexalith.FrontComposer.Shell.Services.Announcements;
+
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -140,9 +142,16 @@ public sealed class FcLifecycleWrapperRejectionTests : LifecycleWrapperTestBase 
         (IRenderedComponent<FcLifecycleWrapper> cut, Action<CommandLifecycleTransition> push) = RenderWrapperWithLiveService(
             rejectionMessage: "Correct Quantity and retry.",
             mappedRejection: true);
+        List<string> writes = [];
+        using IDisposable subscription = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>()
+            .Subscribe("lifecycle:" + DefaultCorrelationId, writes.Add);
+        push(Transition(CommandLifecycleState.Idle, CommandLifecycleState.Submitting));
         push(RejectedNow());
 
         cut.Find("[data-testid='fc-rejected-mapped-dismiss']").Click();
+        cut.Render();
+        FakeTime.Advance(TimeSpan.FromSeconds(4));
+        writes.Where(text => text.Length > 0).ShouldBeEmpty();
 
         cut.WaitForAssertion(() => {
             cut.FindAll("[data-testid='fc-rejected-mapped']").ShouldBeEmpty();

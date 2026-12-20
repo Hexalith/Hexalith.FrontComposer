@@ -11,13 +11,14 @@ async function openCounter(page: Page, width: number) {
   return page.locator('.fc-command-form[aria-label="Create Counter command form"]');
 }
 
-for (const width of [900, 320]) {
+for (const width of [1280, 900, 320]) {
   test(`AM-18 focuses the complete non-live summary once per attempt at ${width}px`, async ({ page }) => {
     const form = await openCounter(page, width);
     const submit = form.getByRole('button', { name: 'Create Counter', exact: true });
     const key = fieldEditorByLabel(form, 'Counter key');
     const summary = form.getByTestId('fc-validation-summary');
     const { messages } = await observeStatus(form);
+    const writes = await observeLiveWrites(form);
     const summaries = await observeSummaryFocus(page);
     const complete = {
       title: 'Validation failed',
@@ -31,16 +32,23 @@ for (const width of [900, 320]) {
       await expect(summary).toBeFocused();
       await expect(summary).toHaveAccessibleName(complete.title);
       await expect(summary).toHaveAccessibleDescription(complete.description);
+      expect(await summaries()).toEqual(Array(attempt).fill(complete));
       await page.keyboard.press('Tab');
       await expect(summary.getByRole('link')).toBeFocused();
       await page.keyboard.press('Enter');
       await expect(key).toBeFocused();
       await expect(key).toHaveAttribute('aria-invalid', 'true');
+      await page.keyboard.press('Tab');
+      await expect(fieldEditorByLabel(form, 'Initial Value')).toBeFocused();
+      await page.waitForTimeout(3100);
+      expect(await writes()).toEqual([]);
       expect(await summaries()).toEqual(Array(attempt).fill(complete));
       expect(await messages()).toEqual([]);
     }
   });
+}
 
+for (const width of [900, 320]) {
   test(`Escape returns once to each invoker at ${width}px`, async ({ page }) => {
     await openCounter(page, width);
     const drawer = page.getByRole('dialog', { name: 'Primary navigation', exact: true });

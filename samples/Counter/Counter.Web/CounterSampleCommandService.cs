@@ -24,6 +24,7 @@ internal sealed class CounterSampleCommandService :
     private readonly IUserContextAccessor _userContext;
     private readonly ILogger<CounterSampleCommandService> _logger;
     private readonly bool _specimenOutcomesEnabled;
+    private readonly CommandLifecycleState? _batchTerminal;
     private readonly bool _mappedRejectionEnabled;
     private readonly AccessibilitySpecimenState? _accessibilityScenarios;
     private readonly bool _dispatchForbiddenEnabled;
@@ -54,6 +55,17 @@ internal sealed class CounterSampleCommandService :
             && configuration is not null
             && FrontComposerSpecimenRoutes.IsEnabled(configuration, environment);
         _accessibilityScenarios = _specimenOutcomesEnabled ? accessibilityScenarios : null;
+        if (_specimenOutcomesEnabled)
+        {
+            _batchTerminal = configuration?["Hexalith:FrontComposer:Specimens:BatchTerminal"] switch
+            {
+                "Rejected" => CommandLifecycleState.Rejected,
+                "IdempotentConfirmed" => CommandLifecycleState.IdempotentConfirmed,
+                "NeedsReview" => CommandLifecycleState.NeedsReview,
+                "Warning" => CommandLifecycleState.Warning,
+                _ => null,
+            };
+        }
         _mappedRejectionEnabled = _specimenOutcomesEnabled
             && string.Equals(configuration?["Hexalith:FrontComposer:Specimens:MappedRejectionEnabled"], "true", StringComparison.OrdinalIgnoreCase);
         _dispatchForbiddenEnabled = _specimenOutcomesEnabled
@@ -151,6 +163,20 @@ internal sealed class CounterSampleCommandService :
             command,
             observation =>
             {
+                // Let the authorized service accept, time and identify the actual operation.
+                // Only a real confirmation can trigger the specimen substitution.
+                if (command is BatchIncrementCommand && _batchTerminal is { } terminal
+                    && observation.State == CommandLifecycleState.Confirmed)
+                {
+                    observation = observation with
+                    {
+                        State = terminal,
+                        Materiality = terminal == CommandLifecycleState.IdempotentConfirmed
+                            ? CommandMateriality.NoOp
+                            : CommandMateriality.Unknown,
+                    };
+                }
+
                 try
                 {
                     onLifecycleObservation?.Invoke(observation);

@@ -14,6 +14,7 @@ using Hexalith.FrontComposer.Shell.Components.Lifecycle;
 using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Infrastructure.Tenancy;
 using Hexalith.FrontComposer.Shell.Resources;
+using Hexalith.FrontComposer.Shell.Services.Announcements;
 using Hexalith.FrontComposer.Shell.Services.Authorization;
 using Hexalith.FrontComposer.Shell.Services.Feedback;
 using Hexalith.FrontComposer.Shell.Services.Lifecycle;
@@ -563,27 +564,31 @@ public sealed class CommandRendererWrapperIntegrationTests : CommandRendererTest
                 Reason = "kept reason",
             }));
 
-        cut.Find("form").Submit();
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            cut.Find("form").Submit();
 
-        cut.WaitForAssertion(() => {
-            IReadOnlyList<AngleSharp.Dom.IElement> summaries = cut.FindAll("[data-testid='fc-validation-summary']");
-            summaries.Count.ShouldBe(1);
-            summaries[0].HasAttribute("aria-live").ShouldBeFalse();
-            summaries[0].GetAttribute("role").ShouldNotBe("alert");
-            AngleSharp.Dom.IElement link = cut.Find("[data-fc-validation-target]");
-            link.GetAttribute("data-fc-validation-target").ShouldNotBeNull().ShouldEndWith("-RecordId");
-            link.TextContent.ShouldContain("Record ID");
-            cut.Markup.ShouldContain("value=\"kept reason\"", Case.Insensitive);
-            // VG10-02 — a described field shows its error exactly once, in Fluent's error styling,
-            // and its declared description still renders beside it.
-            AngleSharp.Dom.IElement recordField = cut.Find("[name='RecordId']").Closest("fluent-field").ShouldNotBeNull();
-            recordField.QuerySelectorAll(".fluent-validation-message").Length.ShouldBe(1);
-            System.Text.RegularExpressions.Regex.Count(recordField.TextContent, "The Record ID field is required\\.").ShouldBe(1);
-            recordField.ParentElement.ShouldNotBeNull()
-                .QuerySelector("[id$='-RecordId-description']").ShouldNotBeNull()
-                .TextContent.Trim().ShouldBe("Record to change.");
-            cut.FindAll("[id$='-RecordId-description']").Count.ShouldBe(1);
-        });
+            cut.WaitForAssertion(() => {
+                IReadOnlyList<AngleSharp.Dom.IElement> summaries = cut.FindAll("[data-testid='fc-validation-summary']");
+                summaries.Count.ShouldBe(1);
+                summaries[0].HasAttribute("aria-live").ShouldBeFalse();
+                summaries[0].GetAttribute("role").ShouldNotBe("alert");
+                AngleSharp.Dom.IElement link = cut.Find("[data-fc-validation-target]");
+                link.GetAttribute("data-fc-validation-target").ShouldNotBeNull().ShouldEndWith("-RecordId");
+                link.TextContent.ShouldContain("Record ID");
+                cut.Markup.ShouldContain("value=\"kept reason\"", Case.Insensitive);
+                // VG10-02 — a described field shows its error exactly once, in Fluent's error styling,
+                // and its declared description still renders beside it.
+                AngleSharp.Dom.IElement recordField = cut.Find("[name='RecordId']").Closest("fluent-field").ShouldNotBeNull();
+                recordField.QuerySelectorAll(".fluent-validation-message").Length.ShouldBe(1);
+                System.Text.RegularExpressions.Regex.Count(recordField.TextContent, "The Record ID field is required\\.").ShouldBe(1);
+                recordField.ParentElement.ShouldNotBeNull()
+                    .QuerySelector("[id$='-RecordId-description']").ShouldNotBeNull()
+                    .TextContent.Trim().ShouldBe("Record to change.");
+                cut.FindAll("[id$='-RecordId-description']").Count.ShouldBe(1);
+            });
+            cut.WaitForAssertion(() => FcFocusModule.Invocations.Count(call => call.Identifier == "focusValidationOutcome").ShouldBe(attempt));
+        }
     }
 
     [Fact]
@@ -591,34 +596,44 @@ public sealed class CommandRendererWrapperIntegrationTests : CommandRendererTest
         Services.Replace(ServiceDescriptor.Scoped<ICommandService>(_ => new MappedRejectingCommandService()));
         await InitializeStoreAsync();
         IState<TwoFieldCompactCommandLifecycleState> state = Services.GetRequiredService<IState<TwoFieldCompactCommandLifecycleState>>();
-        string? submittedCorrelationId = null;
+        List<string> operations = [];
+        List<string> writes = [];
+        using IDisposable subscription = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Subscribe("mapped", writes.Add);
         Services.GetRequiredService<IActionSubscriber>().SubscribeToAction<TwoFieldCompactCommandActions.SubmittedAction>(
-            this, action => submittedCorrelationId = action.CorrelationId);
+            this, action => operations.Add(action.CorrelationId));
         IRenderedComponent<TwoFieldCompactCommandForm> cut = Render<TwoFieldCompactCommandForm>(parameters => parameters
+            .Add(p => p.AnnouncementSurface, "mapped")
             .Add(p => p.InitialValue, new TwoFieldCompactCommand {
                 Name = "preserved name",
                 Amount = 7,
             }));
 
-        cut.Find("form").Submit();
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            cut.Find("form").Submit();
 
-        cut.WaitForAssertion(() => {
-            state.Value.State.ShouldBe(CommandLifecycleState.Rejected);
-            state.Value.HasMappedFieldErrors.ShouldBeTrue();
-            submittedCorrelationId.ShouldNotBeNullOrWhiteSpace();
-            state.Value.CorrelationId.ShouldBe(submittedCorrelationId);
-            AngleSharp.Dom.IElement summary = cut.Find("[data-fc-validation-kind='mapped-server-rejection']");
-            summary.GetAttribute("role").ShouldNotBe("alert");
-            summary.HasAttribute("aria-live").ShouldBeFalse();
-            cut.FindAll("[data-fc-phase='rejected']").ShouldBeEmpty();
-            // VG5-01 — the generic AM-14 rejection bar and its recovery actions are absent, not merely silent.
-            cut.FindAll("[data-testid='fc-rejected']").ShouldBeEmpty();
-            cut.FindAll("[data-testid='fc-rejection-edit-retry']").ShouldBeEmpty();
-            _ = cut.Find("[data-testid='fc-rejected-mapped']");
-            cut.Find("[data-fc-validation-target]").GetAttribute("href").ShouldNotBeNull().ShouldContain("-Name");
-            cut.Markup.ShouldContain("preserved name");
-            cut.Markup.ShouldContain("value=\"7\"", Case.Insensitive);
-        });
+            cut.WaitForAssertion(() => {
+                state.Value.State.ShouldBe(CommandLifecycleState.Rejected);
+                state.Value.HasMappedFieldErrors.ShouldBeTrue();
+                operations.Distinct().Count().ShouldBe(attempt);
+                state.Value.CorrelationId.ShouldBe(operations[^1]);
+                AngleSharp.Dom.IElement summary = cut.Find("[data-fc-validation-kind='mapped-server-rejection']");
+                summary.GetAttribute("role").ShouldNotBe("alert");
+                summary.HasAttribute("aria-live").ShouldBeFalse();
+                cut.FindAll("[data-fc-phase='rejected']").ShouldBeEmpty();
+                // VG5-01 — the generic AM-14 rejection bar and its recovery actions are absent, not merely silent.
+                cut.FindAll("[data-testid='fc-rejected']").ShouldBeEmpty();
+                cut.FindAll("[data-testid='fc-rejection-edit-retry']").ShouldBeEmpty();
+                _ = cut.Find("[data-testid='fc-rejected-mapped']");
+                cut.Find("[data-fc-validation-target]").GetAttribute("href").ShouldNotBeNull().ShouldContain("-Name");
+                cut.Markup.ShouldContain("preserved name");
+                cut.Markup.ShouldContain("value=\"7\"", Case.Insensitive);
+            });
+            cut.WaitForAssertion(() => FcFocusModule.Invocations.Count(call => call.Identifier == "focusValidationOutcome").ShouldBe(attempt));
+            cut.Find("[data-testid='fc-rejected-mapped-dismiss']").Click();
+            cut.WaitForAssertion(() => cut.FindAll("[data-testid='fc-rejected-mapped']").ShouldBeEmpty());
+            writes.Where(text => text.Length != 0).ShouldBeEmpty();
+        }
     }
 
     [Fact]

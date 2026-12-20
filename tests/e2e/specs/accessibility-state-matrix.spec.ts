@@ -1,3 +1,4 @@
+import { observeLiveWrites, observeStatus } from '../helpers/announcement-observers.js';
 import { FORCED_COLORS_MEDIA_ONLY_STATUS } from '../scripts/a11y-state-evidence.mjs';
 import { PageToolbarSpecimenPage } from '../page-objects/page-toolbar-specimen.page.js';
 import { fillFieldByLabel } from '../helpers/fluent-fields.js';
@@ -175,6 +176,9 @@ for (const theme of ['light', 'dark']) {
         await ready(page, `${scenarioPath}&theme=${theme}`, theme);
         const root = page.getByTestId('fc-ae-scenarios');
         await root.getByTestId(`fc-ae-select-${outcome}`).click();
+        const zero = root.getByTestId('fc-ae-zero');
+        const owner = await observeStatus(zero);
+        const writes = await observeLiveWrites(zero);
         const trigger = root.getByRole('button', { name: 'Run accessibility specimen', exact: true });
         await trigger.focus();
         await page.keyboard.press('Shift+Tab');
@@ -194,6 +198,20 @@ for (const theme of ['light', 'dark']) {
         await evidence(page, feedback, `zero-${outcome}-${theme}`, info);
         await expectFocusVisible(trigger);
         const focusContrast = await expectSurfaceContrast(trigger, 'focus');
+        if (outcome === 'validation' || outcome === 'returned-rejection') {
+          const message = outcome === 'validation' ? 'Review the specimen workspace and try again.'
+            : 'Command rejected. Review the message and try again.';
+          await page.keyboard.press('Tab');
+          const idle = root.getByTestId('fc-ae-lifecycle-idle');
+          await expect(idle).toBeFocused();
+          // Replay the captured ResetToIdle or Rejected action on the same renderer.
+          await root.getByTestId('fc-ae-replay-command').dispatchEvent('click');
+          await expect(zero).toHaveAttribute('data-replays', '1');
+          await page.waitForTimeout(3100);
+          await expect(idle).toBeFocused();
+          expect(await owner.messages()).toEqual([message]);
+          expect(await writes()).toEqual([message]);
+        }
         // No automatic pre-accept retry: the independent dispatch counter stays at one (zero for denials).
         await page.waitForTimeout(350);
         await root.getByTestId('fc-ae-select-accepted').click();
