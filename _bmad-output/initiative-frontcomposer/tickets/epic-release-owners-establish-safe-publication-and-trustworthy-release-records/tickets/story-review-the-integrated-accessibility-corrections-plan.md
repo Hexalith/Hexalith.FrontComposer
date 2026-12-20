@@ -3,14 +3,14 @@ title: Review the integrated accessibility corrections
 type: chore
 ticket: 32
 created: '2026-12-20'
-status: in-progress
+status: built
 baseline_revision: '355ebc88ee24190901f5caa564d031f258c1abda'
 route: oneshot
 route_source: auto
 risk: high
 review: quick
 review_source: pinned
-lenses_ran: []
+lenses_ran: [quick]
 review_loop_iteration: 0
 context: ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-responsive-navigation.html"]
 ---
@@ -33,11 +33,16 @@ The new review can use a short companion to [the previous record](../../../revie
 
 Added the [candidate review](../../../review-oi-16-story-17-32-recheck.md). The hosted run references the correct Builds pin. The critical audit and dependency graph checks still fail. New disposable controls exercise the generated provider and remove specimen assistance on reset.
 
-The candidate remains fixed at the baseline revision above. A concurrent local commit (`d429177780343e47e29566fa0b87d7385f9bae7f`) recorded these two documents while verification was running. It did not change product inputs. This review reports only on the tested pair. Any proposed replacement needs its own review and matching CI.
+The candidate remains fixed at the baseline revision above. Concurrent local commits `d429177780343e47e29566fa0b87d7385f9bae7f` and `47fe2f8036444455aaec3cc563ba2dddcb3fef63` recorded these two documents during verification. Neither changed product inputs. This review reports only on the tested pair. Any proposed replacement needs its own review and matching CI.
 
-## Plan Change Log
+The serial Release run passed 9,418 tests after a partial parallel run. All three hosted browser jobs failed. The report retains the owner register and the unverified native checks. Completion of this plan records a hold on 17.33.
 
 ## Review Triage Log
+
+- **Medium, patched (R2, R3).** Both rejection replays passed the initial focus and paint checks before failing at `responsive-accessibility.ts:1152`. Corrected the report to distinguish pre-removal focus from unverified recovery.
+- **Medium, patched (R2, R4).** The Chromium validator excluded ten of 111 files. Matched all 15 missing state names to the separate replay and recorded 101 eligible initial states.
+- **Medium, patched (R2, R5).** The Chromium failures at `responsive-accessibility.spec.ts:1203,1240` concern ArrowRight and a local popup. Assigned both to Framework and QA in 17.31 independently of the live 404.
+- **Medium, patched (R2, R5).** Firefox observed a second scroll callback at `projection-command-announcements.spec.ts:462`. Assigned a controlled timing check to Framework and QA in 17.31 because dispatch can precede disposal after 33 ms.
 
 ## Verification
 
