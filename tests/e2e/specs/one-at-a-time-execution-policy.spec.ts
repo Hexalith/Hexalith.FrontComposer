@@ -1,3 +1,4 @@
+import { observeLiveWrites, observeStatus } from '../helpers/announcement-observers.js';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
@@ -30,6 +31,38 @@ test.describe('Story 4.3: one-at-a-time execution policy', () => {
     ]) {
       expect(contract).toContain(expected);
     }
+  });
+
+  test('AM-20 speaks once for each blocked Update while only Create completes', async ({ page }) => {
+    await gotoCounter(page);
+    const create = commandForm(page, 'Create Counter command form');
+    const update = commandForm(page, 'Update Counter command form');
+    await fillField(create, 'Counter key', 'OI16');
+    await fillField(update, 'Counter key', 'OI16');
+    const first = await observeStatus(create);
+    const second = await observeStatus(update);
+    const firstWrites = await observeLiveWrites(create);
+    const secondWrites = await observeLiveWrites(update);
+    const blocked = 'This command did not run. Another command is already in progress.';
+    const attempt = update.getByRole('button', { name: 'Update Counter', exact: true });
+    const syncing = 'Command accepted. Updating the view.';
+    const confirmed = 'Command confirmed.';
+    await create.getByRole('button', { name: 'Create Counter', exact: true }).press('Enter');
+    await expect(first.status).toHaveText(syncing);
+    for (let count = 1; count <= 2; count++) {
+      await attempt.press('Enter');
+      await expect.poll(secondWrites).toEqual(Array(count).fill(blocked));
+      await expect(attempt).toBeFocused();
+      await expect(update.locator('.fc-lifecycle-wrapper')).toHaveAttribute('data-lifecycle-state', 'idle');
+    }
+    await expect(first.status).toHaveText(confirmed, { timeout: 20_000 });
+    await page.waitForTimeout(3100);
+    await expect(attempt).toBeFocused();
+    await expect(update.locator('.fc-lifecycle-wrapper')).toHaveAttribute('data-lifecycle-state', 'idle');
+    expect(await first.messages()).toEqual([syncing, confirmed]);
+    expect(await firstWrites()).toEqual([syncing, confirmed]);
+    expect(await second.messages()).toEqual([blocked, blocked]);
+    expect(await secondWrites()).toEqual([blocked, blocked]);
   });
 
   test('accepted pending command blocks another generated form until terminal confirmation', async ({

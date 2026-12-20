@@ -893,7 +893,18 @@ export function watchRecoveryFocus(control, shell) {
         stop();
         if (document.activeElement !== document.body) return;
         if (wrapper) {
-            if (wrapper.dataset.lifecycleState === 'degraded-exhausted' && !focusFirstEditableWithin(wrapper)) {
+            const state = wrapper.dataset.lifecycleState;
+            if (state !== 'degraded-exhausted') {
+                if (!['confirmed', 'idempotent-confirmed', 'needs-review', 'warning', 'rejected'].includes(state)) return;
+                if (state === 'rejected') {
+                    // Mapped errors own summary focus. A blocked repeat can put View active
+                    // command after submit. Return to that stop so Tab reaches Edit and retry.
+                    if (!wrapper.querySelector('[data-testid="fc-rejected"]')) return;
+                    if (focusTarget(wrapper.querySelector('form [data-testid="fc-view-active-command"]'))) return;
+                }
+                if (focusTarget(wrapper.querySelector('form [type="submit"]'))) return;
+            }
+            if (!focusFirstEditableWithin(wrapper)) {
                 const form = wrapper.closest('[data-fc-command-form="true"]') ?? wrapper;
                 if (!focusTarget(wrapper.querySelector(':scope > [data-fc-lifecycle-recovery]'))
                     && !focusTarget(form.querySelector('[data-fc-form-heading="true"]'))) {

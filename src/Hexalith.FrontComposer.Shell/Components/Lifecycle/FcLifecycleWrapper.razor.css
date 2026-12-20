@@ -79,7 +79,7 @@
 }
 
 /* Leave room for the submit button's outer focus ring as the prompt changes. */
-.fc-lifecycle-wrapper ::deep form ~ :is([data-testid="fc-action-prompt"], .fc-lifecycle-outcome) {
+.fc-lifecycle-wrapper ::deep form ~ :is(fluent-message-bar, .fc-lifecycle-outcome) {
     margin-block-start: var(--spacingVerticalXS);
 }
 
@@ -90,16 +90,31 @@
 
 /* When the prompt disappears, recovery can land on a Fluent editor host
    without a tabindex. Give it the same reveal inset as other shell inputs. */
-.fc-lifecycle-wrapper[data-lifecycle-state="degraded-exhausted"] ::deep [data-fc-validation-field] {
+.fc-lifecycle-wrapper[data-fc-active-lifecycle="false"]:not([data-lifecycle-state="idle"]) ::deep [data-fc-validation-field] {
     scroll-margin-block: var(--spacingVerticalS);
 }
 
 /* Use Fluent's multiline areas when spaced feedback and actions share a narrow
    surface. Keep the native dismiss control inside the message bar's paint box. */
 @media (max-width: 480px) {
+    .fc-lifecycle-wrapper ::deep [data-testid="fc-rejected"] [slot="actions"] {
+        flex-wrap: wrap;
+        row-gap: var(--spacingVerticalXS);
+        min-inline-size: 0;
+        padding: var(--spacingVerticalXS) var(--spacingHorizontalXS);
+    }
+
     .fc-lifecycle-wrapper ::deep fluent-message-bar {
         grid-template-areas: "icon body dismiss" "actions actions actions";
         grid-template-columns: auto minmax(0, 1fr) auto;
         grid-template-rows: auto auto;
+    }
+}
+
+/* Separate the outer keyboard ring from the adjacent system-color card border. */
+@media (max-width: 480px) and (forced-colors: active) {
+    .fc-lifecycle-wrapper ::deep form fluent-button[type="submit"],
+    .fc-lifecycle-wrapper ::deep form [data-testid="fc-view-active-command"] {
+        margin-inline-start: var(--spacingHorizontalXS);
     }
 }

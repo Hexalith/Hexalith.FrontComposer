@@ -13,6 +13,7 @@
 @using Hexalith.FrontComposer.Shell.Infrastructure.Tenancy
 @using Microsoft.FluentUI.AspNetCore.Components
 @inject ILifecycleStateService Lifecycle
+@inject IUlidFactory Ids
 @inject AccessibilitySpecimenState Scenarios
 @inject IReconnectionReconciliationState Reconciliation
 @inject IProjectionConnectionState Connection
@@ -34,7 +35,9 @@
         }
     </div>
     <p data-testid="fc-ae-command-probe" data-dispatch-count="@Scenarios.DispatchCount" data-outcome="@Scenarios.Outcome">@Scenarios.Outcome</p>
-    <AccessibilityZeroFieldCommandRenderer RenderMode="CommandRenderMode.Inline" />
+    <div data-testid="fc-ae-zero" data-replays="@_commandReplays">
+        <AccessibilityZeroFieldCommandRenderer RenderMode="CommandRenderMode.Inline" InitialValue="@_zeroCommand" />
+    </div>
     <div data-testid="fc-ae-fresh-presentation"><FcNewItemIndicator /></div>
     <div class="fc-specimen__controls">
         @foreach (CommandLifecycleState state in Enum.GetValues<CommandLifecycleState>())
@@ -44,6 +47,12 @@
     </div>
     <FcLifecycleWrapper @key="_lifecycleId" CorrelationId="@_lifecycleId" CommandId="ae-state" DisplayLabel="Accessibility specimen">
         <FluentText>Observable lifecycle specimen</FluentText>
+    </FcLifecycleWrapper>
+    <FluentButton OnClick="ReplayCommand" data-testid="fc-ae-replay-command">Replay command result</FluentButton>
+    <FcLifecycleWrapper CorrelationId="@_submittedId" CommandId="ae-submitted" StatusSurface="ae-submitted"
+                        IdempotentInfoMessage="@_idempotentMessage" DisplayLabel="Submitted specimen">
+        <FluentButton OnClick="@(() => SubmitIdempotentAsync("Already applied."))" data-testid="fc-ae-override">Submit with override</FluentButton>
+        <FluentButton OnClick="@(() => SubmitIdempotentAsync("  "))" data-testid="fc-ae-blank">Submit with blank override</FluentButton>
     </FcLifecycleWrapper>
     <FluentStack Orientation="Orientation.Horizontal" Wrap="true"
                  HorizontalGap="var(--spacingHorizontalS)" VerticalGap="var(--spacingVerticalS)"
@@ -76,6 +85,9 @@
     [Parameter]
     public EventCallback RenderGrid { get; set; }
 
+    private readonly AccessibilityZeroFieldCommand _zeroCommand = new();
+    private object? _commandResult;
+    private int _commandReplays;
     private int _operatorRequests;
     private int _pendingRepeats;
 
@@ -84,6 +96,12 @@
     /// <inheritdoc />
     protected override void OnInitialized()
     {
+        Actions.SubscribeToAction<AccessibilityZeroFieldCommandActions.SubmittedAction>(this, _ => _commandResult = null);
+        Actions.SubscribeToAction<AccessibilityZeroFieldCommandActions.RejectedAction>(this, action => _commandResult = action);
+        Actions.SubscribeToAction<AccessibilityZeroFieldCommandActions.ResetToIdleAction>(this, action =>
+        {
+            if (Scenarios.Outcome == "validation") _commandResult = action;
+        });
         Actions.SubscribeToAction<CounterProjectionLoadRequestedAction>(this, action =>
         {
             if (action.OperatorInitiated)
@@ -194,6 +212,35 @@
                 RegisteredAt = DateTimeOffset.UtcNow,
                 RequestIdentity = "-1:0-1:",
             });
+    }
+
+    private void ReplayCommand()
+    {
+        if (_commandResult is null) return;
+        Dispatcher.Dispatch(_commandResult);
+        _commandReplays++;
+    }
+
+    private string? _submittedId;
+    private string? _idempotentMessage;
+
+    private async Task SubmitIdempotentAsync(string message)
+    {
+        string correlation = _submittedId = Ids.NewUlid();
+        string messageId = Ids.NewUlid();
+        _idempotentMessage = message;
+        Lifecycle.Transition(correlation, CommandLifecycleState.Submitting);
+        Lifecycle.Transition(correlation, CommandLifecycleState.Acknowledged, messageId);
+        Lifecycle.Transition(correlation, CommandLifecycleState.Syncing, messageId);
+        try
+        {
+            await Task.Delay(800, _lifetime.Token);
+            if (correlation != _submittedId) return;
+            Lifecycle.Transition(correlation, CommandLifecycleState.IdempotentConfirmed, messageId);
+            Lifecycle.Transition(correlation, CommandLifecycleState.IdempotentConfirmed, messageId);
+            Lifecycle.Transition(correlation, CommandLifecycleState.Warning, messageId);
+        }
+        catch (OperationCanceledException) { }
     }
 
     private string _lifecycleId = "ae-initial";

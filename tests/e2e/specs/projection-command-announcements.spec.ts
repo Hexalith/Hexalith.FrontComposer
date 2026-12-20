@@ -689,7 +689,7 @@ test.describe('Story 13.4: projection and command announcements', () => {
 });
 
 // Keep each profile and viewport together so six isolated browser contexts share one host.
-function useDeadlineHost(interval: number, budget: number) {
+function useDeadlineHost(interval: number, budget: number, terminal?: string) {
   let host: ReturnType<typeof spawnOwnedProcess> | undefined;
   let origin: string;
   test.describe.configure({ mode: 'default', timeout: 90_000 });
@@ -705,14 +705,15 @@ function useDeadlineHost(interval: number, budget: number) {
         ASPNETCORE_ENVIRONMENT: 'Test',
         DOTNET_ENVIRONMENT: 'Test',
         Hexalith__FrontComposer__Specimens__Enabled: 'true',
-        Hexalith__Shell__TimeoutActionThresholdMs: '10000',
+        Hexalith__FrontComposer__Specimens__BatchTerminal: terminal ?? '',
+        Hexalith__Shell__TimeoutActionThresholdMs: terminal ? '5000' : '10000',
         Hexalith__Shell__MaxPendingCommandPollingDurationMs: '17000',
         Hexalith__Shell__PendingCommandPollingIntervalMs: String(interval),
         Hexalith__Shell__MaxPendingCommandPollingPerTick: String(budget),
         // Leave headroom inside the 250 ms coalescing window for each transition.
         Hexalith__FrontComposer__StubCommandService__AcknowledgeDelayMs: '25',
         Hexalith__FrontComposer__StubCommandService__SyncingDelayMs: '25',
-        Hexalith__FrontComposer__StubCommandService__ConfirmDelayMs: '20500',
+        Hexalith__FrontComposer__StubCommandService__ConfirmDelayMs: terminal ? '8000' : '20500',
       },
     });
     const deadline = Date.now() + 45_000;
@@ -899,4 +900,129 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
       expect(await messages()).toEqual([failed, loading]);
     });
   }
+}
+
+const syncing = 'Command accepted. Updating the view.';
+const confirmed = 'Command confirmed.';
+const terminals = [
+  ['Confirmed', 'confirmed', confirmed],
+  ['Rejected', 'rejected', 'Command rejected. Review the message and try again.'],
+  ['IdempotentConfirmed', 'idempotent-confirmed', confirmed],
+  ['NeedsReview', 'needs-review', 'Command needs review before its result can be confirmed.'],
+  ['Warning', 'warning', 'Command completed with a warning. Review the details.'],
+] as const;
+
+test('fixed terminal mounts replace the owner separately from persistent idempotent submissions', async ({ page }) => {
+  await page.goto('/__frontcomposer/specimens/type?generatedGrid=true&accessibilityScenarios=true');
+  await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+  const controls = page.getByTestId('fc-ae-scenarios');
+  const fixed = controls.getByTestId('fc-lifecycle-ae-state').getByTestId('fc-surface-status');
+  const mounts = await observeLiveWrites(controls);
+  const expected: string[] = [];
+  for (const [name, , message] of terminals) {
+    const prior = await fixed.elementHandle();
+    await controls.getByTestId('fc-ae-lifecycle-' + name.toLowerCase()).press('Enter');
+    await expect(fixed).toHaveText(message);
+    expect(await prior.evaluate(node => node.isConnected)).toBe(false);
+    expected.push(message);
+    expect(await mounts()).toEqual(expected);
+  }
+
+  const persistent = controls.getByTestId('fc-lifecycle-ae-submitted');
+  const owner = await observeStatus(persistent);
+  const writes = await observeLiveWrites(persistent);
+  const submissions: string[] = [];
+  for (const [button, message] of [['override', 'Already applied.'], ['blank', confirmed], ['override', 'Already applied.']]) {
+    await controls.getByTestId('fc-ae-' + button).press('Enter');
+    await expect(owner.status).toHaveText(syncing);
+    await expect(owner.status).toHaveText(message);
+    await expect(persistent).toHaveAttribute('data-lifecycle-state', 'idempotent-confirmed');
+    submissions.push(syncing, message);
+    expect(await owner.messages()).toEqual(submissions);
+    expect(await writes()).toEqual(submissions);
+  }
+});
+
+for (const [name, state, message] of terminals) {
+  test.describe(`in-flight ${name}`, () => {
+    const host = useDeadlineHost(1000, 25, name);
+    for (const forcedColors of ['none', 'active'] as const) {
+      const paths = ['Start over', 'surviving submit', 'late move', 'late field'];
+      if (state === 'rejected') paths.push('blocked same form');
+      for (const path of paths) {
+        test(`${path}, forced colors ${forcedColors}`, async ({ page, lifecycle }, info) => {
+          await page.setViewportSize({ width: 320, height: 225 });
+          await page.emulateMedia({ forcedColors });
+          await page.goto(host() + '/counter');
+          await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+          await expectKeyboardPalette(page, forcedColors, info);
+          const form = page.locator('.fc-command-form[aria-label="Batch Increment command form"]');
+          const wrapper = lifecycle.locator('batch-increment');
+          const submit = form.getByRole('button', { name: 'Batch Increment', exact: true });
+          const start = wrapper.getByTestId('fc-refresh-action');
+          const owner = await observeStatus(wrapper);
+          const writes = await observeLiveWrites(form);
+          await fillFieldByLabel(form, 'Amount', '2');
+          await fillFieldByLabel(form, 'Note', 'OI16');
+          await submit.press('Enter');
+          await expect(owner.status).toHaveText(syncing);
+          const blocked = path === 'blocked same form';
+          const view = form.getByTestId('fc-view-active-command');
+          const expected = [syncing];
+          if (blocked) {
+            const busy = 'This command did not run. Another command is already in progress.';
+            await page.keyboard.press('Enter');
+            await expect(owner.status).toHaveText(busy);
+            await expect(view).toHaveText('View active command');
+            expected.push(busy);
+          }
+          await expect(start).toHaveText('Start over');
+          await expect(submit).toBeFocused();
+          const sample = await focusAtRemoval(start);
+          if (blocked) await expectKeyboardFocus(view, 'Tab');
+          if (path !== 'surviving submit') await expectKeyboardFocus(start, 'Tab');
+          const lateField = path === 'late field';
+          const note = fieldByLabel(form, 'Note');
+          if (path === 'late move' || lateField) {
+            await owner.waitFromMessage(syncing, lateField ? 6000 : 6500);
+            if (lateField) {
+              // Move past submit, the date picker and date editor to a target distinct from recovery.
+              for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+Tab');
+              await expectFocusVisible(note);
+            } else {
+              await expectKeyboardFocus(submit, 'Shift+Tab');
+            }
+          }
+          await expect(owner.status).toHaveText(message);
+          await expect(wrapper).toHaveAttribute('data-lifecycle-state', state);
+          await expect(start).toHaveCount(0);
+          const destination = lateField ? note : blocked ? view : submit;
+          expect(await destination.evaluate((node, atRemoval) => node === atRemoval.active, sample)).toBe(true);
+          await expectFocusVisible(destination);
+          await expectFieldValue(form, 'Amount', '2');
+          await expectFieldValue(form, 'Note', 'OI16');
+          await page.keyboard.press('Tab');
+          if (lateField) {
+            await expectFocusVisible(form.locator('fluent-text-input[name="EffectiveDate"]'));
+          } else if (state === 'rejected') {
+            await expectFocusVisible(wrapper.getByTestId('fc-rejection-edit-retry'));
+            if (blocked) {
+              await expectKeyboardFocus(view, 'Shift+Tab');
+              await page.keyboard.press('Enter');
+              await expect(view).toHaveCount(0);
+              await expectFocusVisible(submit);
+            }
+          } else if (state === 'confirmed' || state === 'idempotent-confirmed') {
+            await expect(wrapper.getByRole('button', { name: 'Hide this message', exact: true })).toBeFocused();
+          } else {
+            await expect(page.getByRole('button', { name: 'Inline + popover (1 field)', exact: true })).toBeFocused();
+          }
+          await page.waitForTimeout(3100);
+          expected.push(message);
+          expect(await writes()).toEqual(expected);
+          expect(await owner.messages()).toEqual(expected);
+        });
+      }
+    }
+  });
 }

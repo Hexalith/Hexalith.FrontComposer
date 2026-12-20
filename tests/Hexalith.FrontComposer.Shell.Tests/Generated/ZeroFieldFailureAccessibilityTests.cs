@@ -13,6 +13,7 @@ using System.Security.Claims;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Time.Testing;
 
 using NSubstitute;
 
@@ -67,21 +68,67 @@ public sealed class ZeroFieldFailureAccessibilityTests : CommandRendererTestBase
         _ = service.Received(1).DispatchAsync(Arg.Any<ZeroFieldInlineCommand>(), Arg.Any<Action<CommandLifecycleObservation>?>(), Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task ReturnedRejectionHasVisibleSafeCopyAndOneLifecycleSpeechOwner()
+    [Theory]
+    [InlineData(true, "en", "Review the workspace.")]
+    [InlineData(false, "en", "Command rejected. Review the message and try again.")]
+    [InlineData(false, "fr", "Commande rejetée. Consultez le message et réessayez.")]
+    public async Task ReturnedRejectionHasVisibleSafeCopyAndOneLifecycleSpeechOwner(bool validation, string culture, string expected)
     {
+        CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+        FakeTimeProvider time = new();
+        Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(time));
+        ISurfaceAnnouncementCoordinator announcements =
+            Substitute.ForTypeForwardingTo<ISurfaceAnnouncementCoordinator, SurfaceAnnouncementCoordinator>(time);
+        Services.Replace(ServiceDescriptor.Singleton(announcements));
         ICommandServiceWithLifecycleObservations service = Substitute.For<ICommandServiceWithLifecycleObservations>();
         _ = service.DispatchAsync(Arg.Any<ZeroFieldInlineCommand>(), Arg.Any<Action<CommandLifecycleObservation>?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromResult(new CommandResult("rejected", CommandResultStatus.Rejected)));
+            .Returns(call => validation
+                ? Task.FromException<CommandResult>(new CommandValidationException(ProblemDetailsPayload.Empty with {
+                    ValidationErrors = new Dictionary<string, IReadOnlyList<string>> { ["TenantId"] = ["Review the workspace."] },
+                }))
+                : Task.FromResult(new CommandResult(call.Arg<ZeroFieldInlineCommand>().MessageId, CommandResultStatus.Rejected)));
         Services.Replace(ServiceDescriptor.Scoped<ICommandService>(_ => service));
         await InitializeStoreAsync();
         IRenderedComponent<ZeroFieldInlineCommandRenderer> cut = Render<ZeroFieldInlineCommandRenderer>();
         List<string> speech = [];
-        using IDisposable subscription = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>()
-            .Subscribe("command-renderer:" + cut.Find("fluent-button").Id, speech.Add);
-        cut.Find("fluent-button").Click();
-        cut.WaitForAssertion(() => cut.Find("[data-testid='fc-zero-field-outcome']").TextContent.ShouldContain("rejected", Case.Insensitive));
-        cut.WaitForAssertion(() => speech.Count(message => message.Contains("rejected", StringComparison.OrdinalIgnoreCase)).ShouldBe(1));
+        string surface = "command-renderer:" + cut.Find("fluent-button").Id;
+        using IDisposable subscription = announcements.Subscribe(surface, speech.Add);
+        string? previousGroup = null;
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            var callback = cut.FindComponent<ZeroFieldInlineCommandForm>().Instance.OnHiddenOutcome;
+            announcements.ClearReceivedCalls();
+            cut.Find("fluent-button").Click();
+            cut.WaitForAssertion(() => cut.Find("[data-testid='fc-zero-field-outcome']").TextContent
+                .ShouldContain(validation ? expected : "Command rejected. Review the command and retry."));
+            cut.WaitForAssertion(() => speech.Where(message => message.Length != 0).ShouldBe(Enumerable.Repeat(expected, attempt)));
+            if (validation)
+            {
+                // The browser replays ResetToIdle, which carries no validation payload.
+                // Replay the generated renderer callback and original announcement as well.
+                callback.HasDelegate.ShouldBeTrue();
+                object?[] args = announcements.ReceivedCalls()
+                    .Where(call => call.GetMethodInfo().Name == nameof(ISurfaceAnnouncementCoordinator.Announce))
+                    .Select(call => call.GetArguments())
+                    .Single(call => Equals(call[3], expected));
+                args[0].ShouldBe(surface);
+                string group = args[1].ShouldBeOfType<string>();
+                group.ShouldStartWith("hidden-outcome:");
+                group.ShouldNotBe(previousGroup);
+                previousGroup = group;
+                string identity = args[2].ShouldBeOfType<string>();
+                identity.ShouldBe("failure");
+                string message = args[3].ShouldBeOfType<string>();
+                args[4].ShouldBe(true);
+                args[5].ShouldBe(false);
+                await cut.InvokeAsync(() => callback.InvokeAsync(message));
+                announcements.Announce(surface, group, identity, message, terminal: true);
+            }
+            cut.Render();
+            time.Advance(TimeSpan.FromSeconds(4));
+            speech.Where(message => message.Length != 0).ShouldBe(Enumerable.Repeat(expected, attempt));
+            _ = service.Received(attempt).DispatchAsync(Arg.Any<ZeroFieldInlineCommand>(), Arg.Any<Action<CommandLifecycleObservation>?>(), Arg.Any<CancellationToken>());
+        }
     }
 
     [Theory]

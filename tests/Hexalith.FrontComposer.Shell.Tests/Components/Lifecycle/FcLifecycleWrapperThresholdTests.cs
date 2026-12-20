@@ -30,9 +30,12 @@ namespace Hexalith.FrontComposer.Shell.Tests.Components.Lifecycle;
 /// </summary>
 public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase {
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void CoMountedWrappersKeepSharedLifecycleStatusUntilFinalOwnerLeaves(bool firstLeaves)
+    [InlineData(true, CommandLifecycleState.Submitting, "Submitting command.")]
+    [InlineData(false, CommandLifecycleState.Acknowledged, "Command accepted. Waiting for confirmation.")]
+    [InlineData(true, CommandLifecycleState.Acknowledged, "Command accepted. Waiting for confirmation.")]
+    [InlineData(false, CommandLifecycleState.Syncing, "Command accepted. Updating the view.")]
+    public void CoMountedWrappersKeepSharedLifecycleStatusUntilFinalOwnerLeaves(
+        bool firstLeaves, CommandLifecycleState lastProgress, string expected)
     {
         using LifecycleStateService lifecycle = new(Microsoft.Extensions.Options.Options.Create(new LifecycleOptions()), FakeTime);
         RegisterLifecycleService(lifecycle);
@@ -46,17 +49,68 @@ public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase 
         (first.FindAll("[data-testid='fc-surface-status']").Count
             + second.FindAll("[data-testid='fc-surface-status']").Count).ShouldBe(1);
         lifecycle.Transition(DefaultCorrelationId, CommandLifecycleState.Submitting, "message");
-        lifecycle.Transition(DefaultCorrelationId, CommandLifecycleState.Acknowledged, "message");
+        if (lastProgress != CommandLifecycleState.Submitting)
+        {
+            FakeTime.Advance(TimeSpan.FromMilliseconds(150));
+            lifecycle.Transition(DefaultCorrelationId, CommandLifecycleState.Acknowledged, "message");
+        }
+        if (lastProgress == CommandLifecycleState.Syncing)
+        {
+            FakeTime.Advance(TimeSpan.FromMilliseconds(150));
+            lifecycle.Transition(DefaultCorrelationId, CommandLifecycleState.Syncing, "message");
+        }
         FakeTime.Advance(TimeSpan.FromMilliseconds(249));
         spoken.ShouldBeEmpty();
         (firstLeaves ? first : second).Instance.Dispose();
         FakeTime.Advance(TimeSpan.FromMilliseconds(1));
         (firstLeaves ? second : first).WaitForAssertion(() => {
-            announcements.Current("shared-command").ShouldBe("Command accepted. Waiting for confirmation.");
-            spoken.ShouldBe(["Command accepted. Waiting for confirmation."]);
+            announcements.Current("shared-command").ShouldBe(expected);
+            spoken.ShouldBe([expected]);
         });
         (firstLeaves ? second : first).Instance.Dispose();
         announcements.Current("shared-command").ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(CommandLifecycleState.Confirmed, "Command confirmed.", "Commande confirmée.")]
+    [InlineData(CommandLifecycleState.IdempotentConfirmed, "Command confirmed.", "Commande confirmée.")]
+    [InlineData(CommandLifecycleState.Rejected, "Command rejected. Review the message and try again.", "Commande rejetée. Consultez le message et réessayez.")]
+    [InlineData(CommandLifecycleState.NeedsReview, "Command needs review before its result can be confirmed.", "La commande doit être examinée avant que son résultat puisse être confirmé.")]
+    [InlineData(CommandLifecycleState.Warning, "Command completed with a warning. Review the details.", "Commande terminée avec un avertissement. Consultez les détails.")]
+    public void FirstTerminalCancelsPendingProgressAcrossOperations(CommandLifecycleState terminal, string english, string french)
+    {
+        using LifecycleStateService lifecycle = new(Microsoft.Extensions.Options.Options.Create(new LifecycleOptions()), FakeTime);
+        RegisterLifecycleService(lifecycle);
+        ISurfaceAnnouncementCoordinator announcements = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>();
+        List<string> writes = [];
+        using IDisposable subscription = announcements.Subscribe("form", text =>
+        {
+            if (text.Length != 0) writes.Add(text);
+        });
+        IRenderedComponent<FcLifecycleWrapper> cut = Render<FcLifecycleWrapper>(p => p.Add(c => c.StatusSurface, "form"));
+        List<string> expected = [];
+        foreach ((string culture, string message) in new[] { ("en", english), ("fr", french) })
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = new(culture);
+            string correlation = "operation-" + culture;
+            string messageId = "message-" + culture;
+            cut.Render(p => p.Add(c => c.CorrelationId, correlation));
+            lifecycle.Transition(correlation, CommandLifecycleState.Submitting);
+            lifecycle.Transition(correlation, CommandLifecycleState.Acknowledged, messageId);
+            lifecycle.Transition(correlation, CommandLifecycleState.Syncing, messageId);
+            FakeTime.Advance(TimeSpan.FromMilliseconds(249));
+            writes.ShouldBe(expected);
+            lifecycle.Transition(correlation, terminal, messageId);
+            expected.Add(message);
+            cut.WaitForAssertion(() => writes.ShouldBe(expected));
+            lifecycle.Transition(correlation, terminal, messageId);
+            lifecycle.Transition(correlation, terminal == CommandLifecycleState.Warning
+                ? CommandLifecycleState.Rejected : CommandLifecycleState.Warning, messageId);
+            cut.Render();
+            FakeTime.Advance(TimeSpan.FromSeconds(4));
+            lifecycle.GetState(correlation).ShouldBe(terminal);
+            writes.ShouldBe(expected);
+        }
     }
 
     [Fact]

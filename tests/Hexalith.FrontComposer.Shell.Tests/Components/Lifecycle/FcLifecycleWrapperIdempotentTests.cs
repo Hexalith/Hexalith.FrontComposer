@@ -124,13 +124,23 @@ public sealed class FcLifecycleWrapperIdempotentTests : LifecycleWrapperTestBase
     private CommandLifecycleTransition IdempotentConfirmed()
         => TransitionAt(CommandLifecycleState.Syncing, CommandLifecycleState.Confirmed, FakeTime.GetUtcNow(), idempotencyResolved: true);
     [Theory]
-    [InlineData("en", "Command confirmed.")]
-    [InlineData("fr", "Commande confirmée.")]
-    public void WhitespaceIdempotentCopyUsesLocalizedConfirmation(string culture, string expected)
+    [InlineData("en", "  ", "Command confirmed.")]
+    [InlineData("fr", "  ", "Commande confirmée.")]
+    [InlineData("fr", null, "Commande confirmée.")]
+    [InlineData("fr", "Déjà appliqué.", "Déjà appliqué.")]
+    [InlineData("en", "Already applied.", "Already applied.")]
+    public void WhitespaceIdempotentCopyUsesLocalizedConfirmation(string culture, string? copy, string expected)
     {
         System.Globalization.CultureInfo.CurrentUICulture = new(culture);
-        var (cut, push) = RenderWrapperWithLiveService(idempotentInfoMessage: "  ");
-        push(IdempotentConfirmed());
+        var (cut, push) = RenderWrapperWithLiveService(idempotentInfoMessage: copy);
+        List<string> writes = [];
+        using IDisposable subscription = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>()
+            .Subscribe("lifecycle:" + DefaultCorrelationId, writes.Add);
+        CommandLifecycleTransition result = IdempotentConfirmed();
+        push(result);
+        push(result);
+        cut.Render();
+        writes.Where(text => text.Length > 0).ShouldBe([expected]);
         cut.Find("[data-testid='fc-surface-status']").TextContent.ShouldBe(expected);
         cut.Find("[data-testid='fc-idempotent']").TextContent.ShouldNotBeEmpty();
     }
