@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from '../fixtures/index.js';
 import { fieldEditorByLabel, fillFieldByLabel } from '../helpers/fluent-fields.js';
-import { observeLiveWrites, observeStatus, observeSummaryFocus } from '../helpers/announcement-observers.js';
+import { observeLiveWrites, observeShellFocus, observeStatus, observeSummaryFocus } from '../helpers/announcement-observers.js';
 
 async function openCounter(page: Page, width: number) {
   await page.setViewportSize({ width, height: width === 320 ? 225 : 900 });
@@ -58,8 +58,10 @@ for (const width of [900, 320]) {
       [page.getByTestId('fc-palette-trigger'), page.getByTestId('fc-palette-search').locator('input')],
     ]) {
       await trigger.press('Enter');
-      if (destination === drawer) await expect(drawer).toBeVisible();
-      else await expect(destination).toBeFocused();
+      if (destination === drawer) {
+        await expect(drawer).toBeVisible();
+        await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('fluent-drawer'))).toBe(true);
+      } else await expect(destination).toBeFocused();
       const returns = await trigger.evaluateHandle(invoker => {
         const events: string[] = [];
         const record = (event: FocusEvent) => {
@@ -157,3 +159,32 @@ test('AM-04 publishes once in each cached grid per connection epoch', async ({ p
     }
   }
 });
+
+for (const width of [1280, 900, 320]) {
+  test(`Settings heading, density and return stay silent at ${width}px`, async ({ page }) => {
+    await openCounter(page, width);
+    const trigger = page.getByTestId('fc-settings-button');
+    const heading = page.locator('#fc-settings-heading');
+    const density = page.getByRole('button', { name: 'Display density', exact: true });
+    await trigger.focus();
+    const live = await observeLiveWrites(page.locator('body'));
+    const focus = await observeShellFocus(page);
+    for (let open = 0; open < (width === 320 ? 9 : 2); open++) {
+      await focus.reset();
+      await page.keyboard.press('Enter');
+      await expect(heading).toBeFocused();
+      await expect(heading.getByRole('heading', { name: 'Settings', level: 2 })).toHaveCount(1);
+      await page.keyboard.press('Tab');
+      await expect(density).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(300);
+      expect(await focus()).toEqual(['dialog', 'fc-settings-heading', 'accordion', 'fc-settings-button']);
+      expect(await live()).toEqual([]);
+    }
+    await page.keyboard.press('Tab');
+    await expect(width === 1280 ? page.getByTestId('fc-nav-context-Counter')
+      : page.getByRole('tab', { name: 'Overview' })).toBeFocused();
+  });
+}

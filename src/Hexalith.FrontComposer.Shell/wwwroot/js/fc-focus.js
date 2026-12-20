@@ -298,6 +298,10 @@ export function containDialogFocus(target, retryOnce = true) {
     // native dialog dismissal and other Fluent dialogs' return behavior intact.
     if (testId === 'fc-palette-root' || testId === 'fc-settings-dialog') {
         host.previousActiveElement = null;
+        // Blazor can remove the palette content before closing its native dialog.
+        if (testId === 'fc-palette-root' && window.__fcModalReservation) {
+            window.__fcModalReservation.paletteHost = host;
+        }
         // Associate every opening, including reuse of a host whose listener already exists.
         dialogReturns.set(host, { reservation: window.__fcModalReservation, intent: window.__fcOverlayOpenIntent });
         if (!containedDialogs.has(host)) {
@@ -1231,56 +1235,94 @@ export function focusOverlayEntry(id, respectOpeningIntent = false) {
 
 export function preserveRouteFocusAfterOverlay(openedRoute) {
     const openedPath = new URL(openedRoute, document.baseURI).pathname;
+    const reservation = window.__fcModalReservation;
+    const moved = reservation?.moved || window.__fcOverlayOpenIntent?.moved;
     const origin = window.__fcOverlayOrigin;
     window.__fcOverlayOrigin = null;
     window.__fcOverlayOpenIntent = null;
     window.__fcModalReservation = null;
-    const focusHeadingIfNeeded = () => {
-        if (window.location.pathname === openedPath) {
-            return;
-        }
+    // The route may have been confirmed while the modal made its heading inert.
+    // Recover that one lost focus after dismissal. Once the heading is reached,
+    // a later Tab or direct focus on the trigger belongs to the operator.
+    const destination = window.location.href;
+    if (window.location.pathname === openedPath || moved) return;
+    const recover = () => {
+        if (window.location.href !== destination || window.__fcModalReservation
+            || window.__fcOverlayOpenIntent || hasOpenModal()) return;
         const active = document.activeElement;
-        if (active !== document.body && active !== origin
-            && !(origin instanceof HTMLElement && active instanceof Node && origin.contains(active))) {
-            return;
-        }
+        if (active !== document.body && active !== origin && !origin?.contains(active)) return;
         const heading = document.querySelector('#fc-main-content h1, main h1');
-        if (heading instanceof HTMLElement) {
-            if (!heading.hasAttribute('tabindex')) {
-                heading.setAttribute('tabindex', '-1');
-            }
+        if (heading instanceof HTMLElement && !document.querySelector('[data-fc-route-authorizing="true"]')) {
+            if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
             heading.focus({ preventScroll: true });
         }
     };
-    const onFocus = (event) => {
-        if (window.location.pathname === openedPath
-            || !(event.target instanceof HTMLElement)
-            || (event.target.getAttribute('data-testid') !== 'fc-palette-trigger'
-                && !(origin instanceof HTMLElement && event.composedPath().includes(origin)))) {
-            return;
-        }
-        const heading = document.querySelector('#fc-main-content h1, main h1');
-        if (heading instanceof HTMLElement) {
-            if (!heading.hasAttribute('tabindex')) {
-                heading.setAttribute('tabindex', '-1');
-            }
-            queueMicrotask(() => heading.focus({ preventScroll: true }));
-            document.removeEventListener('focusin', onFocus, true);
-        }
-    };
-    document.addEventListener('focusin', onFocus, true);
-    runAfterDismiss(focusHeadingIfNeeded);
-    setTimeout(focusHeadingIfNeeded, 150);
-    setTimeout(() => document.removeEventListener('focusin', onFocus, true), 3000);
+    const host = reservation?.paletteHost
+        ?? document.querySelector('[data-testid="fc-palette-root"]')?.closest('fluent-dialog');
+    const dialog = host?.shadowRoot?.querySelector('dialog[open]');
+    if (!dialog?.isConnected) {
+        recover();
+        return;
+    }
+
+    // Blazor can also dispose before the native close or remove the whole host.
+    // Wait only for this dialog, never a later opening.
+    const pending = watchRouteDismissal(document);
+    const observer = new MutationObserver(() => {
+        if (dialog.isConnected && dialog.open && window.location.href === destination) return;
+        pending.abort();
+        recover();
+    });
+    observer.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+    observer.observe(document.body, { childList: true, subtree: true });
+    pending.signal.addEventListener('abort', () => observer.disconnect());
 }
 
-// Fluent schedules a delayed return to the opener after HideAsync. A navigation
-// close hands focus to the route heading instead; Escape keeps the normal return.
+function watchRouteDismissal(root) {
+    const pending = new AbortController();
+    const stop = () => pending.abort();
+    const options = { capture: true, signal: pending.signal };
+    root.addEventListener('keydown', event => {
+        if (event.repeat || ['Shift', 'Control', 'Alt', 'Meta', 'AltGraph'].includes(event.key)) return;
+        stop();
+    }, options);
+    root.addEventListener('pointerdown', stop, options);
+    const timeout = setTimeout(stop, modalReservationRecoveryMs);
+    pending.signal.addEventListener('abort', () => clearTimeout(timeout));
+    return pending;
+}
+
+// A native popover/dialog restores its opener synchronously during close.
+// Make only that opener unavailable for the close task, even if close throws.
+function skipNativeReturn(opener) {
+    if (!(opener instanceof HTMLElement) || opener.inert) return;
+    opener.inert = true;
+    setTimeout(() => { opener.inert = false; }, 0);
+}
+
+// Fluent closes the popover on change, before Blazor receives the selection.
+// Escape and reselecting the current URL retain the usual focus return.
+export function suppressNavigationMenuReturn(event) {
+    const item = event.target;
+    if (!(item instanceof HTMLElement) || !item.matches('fluent-menu-item[data-href]:not([disabled])')
+        || !item.closest('[data-testid="fc-navigation-rail"]')) return;
+    const href = item.dataset.href;
+    if (!href || !URL.canParse(href, document.baseURI) || new URL(href, document.baseURI).href === location.href) return;
+    skipNativeReturn(item.closest('fluent-menu')?.querySelector('fluent-menu-button'));
+}
+
 export function suppressDrawerFocusReturn(navigation) {
     const drawer = navigation?.closest('fluent-drawer');
-    if (drawer) {
+    if (!drawer?.shadowRoot?.querySelector('dialog[open]')) return;
+    // HideAsync crosses an interop boundary. Only suppress the actual route
+    // close, leaving the toggle available if Escape or another input wins.
+    const pending = watchRouteDismissal(drawer);
+    drawer.addEventListener('beforetoggle', event => {
+        if (event.target !== drawer || event.detail?.newState !== 'closed') return;
+        pending.abort();
         drawer.previousActiveElement = null;
-    }
+        skipNativeReturn(drawer.parentElement?.querySelector('[data-testid="fc-hamburger-toggle"]'));
+    }, { capture: true, signal: pending.signal });
 }
 
 export function focusRouteHeading(routeKey, routeFocusOwner, preservePaletteFocus = false, ownedActivation = false, canonicalAlias = false) {

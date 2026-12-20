@@ -1,3 +1,4 @@
+import { observeLiveWrites, observeShellFocus } from '../helpers/announcement-observers.js';
 // ATDD RED PHASE — Story 3-2 Task 10.11 (AC4, AC5, AC7)
 // These specs fail with selector timeouts until the sidebar components render their data-testid
 // markers (Task 6-8) and Counter.Web boots with the framework sidebar (Task 9).
@@ -334,3 +335,113 @@ const assertActiveRailUsesAccentThreadOnly = async (shell: ShellPage): Promise<v
   expect(visual.borderInlineStartColor).toBe(visual.accentBackground);
   expect(visual.backgroundColor).not.toBe(visual.accentBackground);
 };
+
+for (const width of [1280, 900, 320]) {
+  test(`Counter routes without a toggle detour at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 225 : 900 });
+    await page.goto('/counter/counter-projection');
+    await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+    const heading = page.getByRole('main').getByRole('heading', { level: 1 });
+    const toggle = page.getByTestId('fc-hamburger-toggle').getByRole('button');
+    const drawer = page.getByRole('dialog', { name: 'Primary navigation' });
+    const open = async () => {
+      if (width === 1280) return;
+      await toggle.press('Enter');
+      await expect(drawer).toBeVisible();
+      await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('fluent-drawer'))).toBe(true);
+    };
+    await expect(heading).toBeFocused();
+    const live = await observeLiveWrites(page.locator('body'));
+    const focus = await observeShellFocus(page);
+    for (const tab of ['Overview', 'Projection']) {
+      await open();
+      if (tab === 'Projection') await page.getByTestId('fc-nav-flyout-trigger-Counter').press('Enter');
+      const target = page.getByTestId(tab === 'Overview' ? 'fc-nav-context-Counter'
+        : 'fc-nav-flyout-projection-Counter-CounterProjection');
+      await target.focus();
+      await focus.reset();
+      await page.keyboard.press('Enter');
+      await expect(drawer).toBeHidden();
+      await expect(page.getByRole('tab', { selected: true })).toHaveCount(1);
+      await expect(page.getByRole('tab', { selected: true })).toHaveAccessibleName(tab);
+      await expect(heading).toBeFocused();
+      await page.keyboard.press('Tab');
+      await page.waitForTimeout(300);
+      expect.soft(await focus()).toEqual(['Counter', 'Skip to content']);
+      await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+    }
+    if (width !== 1280) {
+      await open();
+      await focus.reset();
+      await page.keyboard.press('Escape');
+      await expect(toggle).toBeFocused();
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Tab');
+      await page.waitForTimeout(300);
+      expect(await focus()).toEqual(['fc-hamburger-toggle', 'Change theme']);
+    }
+    expect(await live()).toEqual([]);
+  });
+}
+
+test('same URL and interrupted drawer route preserve the normal return', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.goto('/counter/counter-projection');
+  await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+  const toggle = page.getByTestId('fc-hamburger-toggle').getByRole('button');
+  const drawer = page.getByRole('dialog', { name: 'Primary navigation' });
+  const live = await observeLiveWrites(page.locator('body'));
+  const focus = await observeShellFocus(page);
+  for (const action of ['same URL', 'interrupted', 'Escape']) {
+    await toggle.press('Enter');
+    await expect(drawer).toBeVisible();
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('fluent-drawer'))).toBe(true);
+    if (action === 'same URL') {
+      await page.getByTestId('fc-nav-flyout-trigger-Counter').press('Enter');
+      await page.getByTestId('fc-nav-flyout-projection-Counter-CounterProjection').focus();
+    } else if (action === 'interrupted') {
+      // Hold the boundary between JS interop and HideAsync. Escape wins the race.
+      await page.getByTestId('fc-navigation-rail').evaluate(async rail => {
+        const path = '/_content/Hexalith.FrontComposer.Shell/js/fc-focus.js';
+        const focus = await import(path);
+        focus.suppressDrawerFocusReturn(rail);
+      });
+    }
+    await focus.reset();
+    await page.keyboard.press(action === 'same URL' ? 'Enter' : 'Escape');
+    await expect(drawer).toBeHidden();
+    await expect(toggle).toBeFocused();
+    await page.waitForTimeout(300);
+    expect(await focus()).toEqual(action === 'same URL'
+      ? ['fc-nav-flyout-trigger-Counter', 'fc-hamburger-toggle'] : ['fc-hamburger-toggle']);
+    await expect(page).toHaveURL(/\/counter\/counter-projection$/u);
+    await expect(page.getByRole('tab', { selected: true })).toHaveAccessibleName('Projection');
+    expect(await live()).toEqual([]);
+  }
+});
+
+for (const input of ['Shift', 'repeated Enter']) {
+  test(`drawer ignores incidental ${input} during a route close`, async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 900 });
+    await page.goto('/counter/counter-projection');
+    await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+    await page.getByTestId('fc-hamburger-toggle').getByRole('button').press('Enter');
+    const counter = page.getByTestId('fc-nav-context-Counter');
+    await counter.focus();
+    // Receive Fluent's close notification before the route guard handles it.
+    await counter.evaluate((tile, key) => {
+      const drawer = tile.closest('fluent-drawer')!;
+      drawer.addEventListener('beforetoggle', () => {
+        tile.dispatchEvent(new KeyboardEvent('keydown', {
+          key: key === 'Shift' ? 'Shift' : 'Enter', repeat: key !== 'Shift', bubbles: true,
+        }));
+      }, { capture: true, once: true });
+    }, input);
+    const focus = await observeShellFocus(page);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(300);
+    expect(await focus()).toEqual(['Counter', 'Skip to content']);
+  });
+}

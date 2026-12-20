@@ -63,3 +63,4 @@ Verify: Compare expected and actual focus, geometry, writes and NVDA records on 
 ## Notes
 
 High risk because old receipts cannot support a replacement. Independently reconcile raw trial counts and manifest digest before handing the result to 17.25.
+- Replay 17.30 desktop rail from Projection to Counter. NVDA queued a truncated Overview label without the Counter heading on 2/4 activations despite direct h1 focus. Compare Windows focus and cancellation against review-oi-16-story-17-30.md.

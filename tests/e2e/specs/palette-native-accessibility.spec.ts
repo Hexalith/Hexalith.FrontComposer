@@ -1,7 +1,8 @@
 import type { Locator } from '@playwright/test';
 import { expect, test } from '../fixtures/index.js';
+import { fieldEditorByLabel } from '../helpers/fluent-fields.js';
 import { applyTextSpacing, removeTextSpacing, settlePaint } from '../helpers/responsive-accessibility.js';
-import { observeAnnouncements } from '../helpers/announcement-observers.js';
+import { observeAnnouncements, observeLiveWrites, observeShellFocus } from '../helpers/announcement-observers.js';
 
 test('palette keeps native combobox relationships across selection, empty results and reopening', async ({ page }) => {
   await page.goto('/counter');
@@ -519,7 +520,7 @@ test('Escape at first search focus closes the palette and returns once', async (
 
 // Observe actual composed focus, including the semantics exposed at entry. A later
 // render can make the final tree correct while changing the focused control's role.
-for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 }]) {
+for (const viewport of [{ width: 1280, height: 900 }, { width: 900, height: 900 }, { width: 320, height: 225 }]) {
   test(`palette enters a named combobox once per open and coalesces AM-28 at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await page.goto('/counter');
@@ -531,6 +532,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
     const label = 'Search projections, commands, recent… (type ? for shortcuts)';
     await trigger.focus();
 
+    const bodyWrites = await observeLiveWrites(page.locator('body'));
     for (let open = 0; open < 2; open++) {
       const writes = await observeAnnouncements(page.locator('body'), '[data-testid="fc-palette-live"]');
       const observation = await page.evaluateHandle(() => {
@@ -636,6 +638,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 
         'No commands or pages match.',
         'No commands or pages match.',
       ]);
+      expect(await bodyWrites()).toEqual(Array(2 * (open + 1)).fill('No commands or pages match.'));
       expect(messages[0].delay).toBeGreaterThanOrEqual(250);
       expect(messages[1].delay).toBeGreaterThanOrEqual(250);
     }
@@ -867,4 +870,144 @@ test(`palette keeps the active option and hint in view during keyboard search an
   await press('Tab');
   await expect(page.getByRole('link', { name: 'Skip to content', exact: true })).toBeFocused();
 });
+}
+
+for (const width of [1280, 320]) {
+  for (const method of ['Tab', 'direct', 'shortcut']) {
+    test(`Configure Counter permits immediate ${method} reopen at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width === 320 ? 225 : 900 });
+      await page.goto('/counter');
+      await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+      const trigger = page.getByTestId('fc-palette-trigger');
+      const input = page.getByTestId('fc-palette-search').locator('input');
+      const heading = page.getByRole('heading', { level: 1, name: 'Configure Counter' });
+      const selected = page.getByRole('option', { selected: true });
+      const press = (key: string) => page.keyboard.press(key);
+      await trigger.press('Enter');
+      await expect(input).toBeFocused();
+      await page.keyboard.type('counter');
+      await expect(selected).toHaveText('CounterProjection');
+      await press('ArrowDown');
+      await expect(selected).toHaveText('ConfigureCounterCommand');
+      const focus = await observeShellFocus(page);
+      const live = await observeLiveWrites(page.locator('body'));
+      await press('Enter');
+      await expect(heading).toBeFocused();
+      const expected = ['Configure Counter'];
+      if (method === 'Tab') {
+        await press('Tab');
+        expected.push('Skip to content');
+        if (width === 1280) {
+          await press('Tab');
+          expected.push('Skip to navigation');
+        }
+        await press('Tab');
+        if (await page.locator('.fluent-layout:focus').count()) {
+          expected.push('layout');
+          await press('Tab');
+        }
+        expected.push('fc-hamburger-toggle');
+        await press('Tab');
+        await expect(page.getByRole('button', { name: /Change theme/ })).toBeFocused();
+        expected.push('Change theme');
+        await press('Tab');
+        expected.push('fc-palette-trigger');
+        expect(await focus()).toEqual(expected);
+        await press('Tab');
+        await expect(page.getByTestId('fc-settings-button')).toBeFocused();
+        await press('Shift+Tab');
+        expected.push('fc-settings-button', 'fc-palette-trigger');
+      } else if (method === 'direct') {
+        await trigger.focus();
+        expected.push('fc-palette-trigger');
+      }
+      expect(await focus()).toEqual(expected);
+      if (method !== 'shortcut') await expect(trigger).toBeFocused();
+      await press(method === 'shortcut' ? 'Control+k' : 'Enter');
+      await expect(input).toBeFocused();
+      await expect(input).toHaveAccessibleName('Search projections, commands, recent… (type ? for shortcuts)');
+      await press('Escape');
+      await expect(method === 'shortcut' ? heading : trigger).toBeFocused();
+      await press('Escape');
+      await page.waitForTimeout(300);
+      expected.push('fc-palette-search', method === 'shortcut' ? 'Configure Counter' : 'fc-palette-trigger');
+      expect(await focus()).toEqual(expected);
+      await press('Tab');
+      if (method === 'shortcut') {
+        await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+      } else {
+        const settings = page.getByTestId('fc-settings-button');
+        await expect(settings).toBeFocused();
+        if (method === 'Tab') {
+          await press('Enter');
+          await expect(page.locator('#fc-settings-heading')).toBeFocused();
+          await press('Tab');
+          await expect(page.getByRole('button', { name: 'Display density', exact: true })).toBeFocused();
+          await press('Escape');
+          await expect(settings).toBeFocused();
+          expected.push('fc-settings-button', 'dialog', 'fc-settings-heading', 'accordion', 'fc-settings-button');
+          expect(await focus()).toEqual(expected);
+        }
+        if (width === 1280) {
+          for (const id of ['fc-nav-context-Counter', 'fc-nav-flyout-trigger-Counter', 'fc-nav-context-Default',
+            'fc-nav-context-Specimens', 'fc-nav-flyout-trigger-Specimens']) {
+            await press('Tab');
+            await expect(page.getByTestId(id)).toBeFocused();
+          }
+        }
+        await press('Tab');
+        await expect(page.getByRole('navigation', { name: 'breadcrumb' }).getByRole('link', { name: 'Counter' })).toBeFocused();
+        await press('Tab');
+        await expect(fieldEditorByLabel(page.locator('.fc-command-form'), 'Name')).toBeFocused();
+      }
+      expect(await live()).toEqual([]);
+    });
+  }
+}
+
+for (const scenario of ['native close', 'content removed', 'host removed', 'Tab', 'superseded URL', 'late disposal']) {
+  test(`delayed palette disposal respects ${scenario}`, async ({ page }) => {
+    await page.goto('/counter');
+    await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+    const heading = page.getByRole('main').getByRole('heading', { level: 1 });
+    await expect(heading).toBeFocused();
+    const trigger = page.getByTestId('fc-palette-trigger');
+    await trigger.press('Enter');
+    await expect(page.getByTestId('fc-palette-search').locator('input')).toBeFocused();
+    const focus = await observeShellFocus(page);
+    // Control the order of native close, DOM removal and the disposal interop.
+    const transition = await page.evaluateHandle(async () => {
+      const modulePath = '/_content/Hexalith.FrontComposer.Shell/js/fc-focus.js';
+      const module = await import(modulePath);
+      const root = document.querySelector('[data-testid="fc-palette-root"]')!;
+      const host = root.closest('fluent-dialog')!;
+      const dialog = host.shadowRoot!.querySelector('dialog')!;
+      return { root, host, dialog, dispose: () => module.preserveRouteFocusAfterOverlay('/previous-route') };
+    });
+    if (scenario === 'late disposal') {
+      await transition.evaluate(({ dialog }) => dialog.close());
+      await expect(trigger).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(page.getByTestId('fc-settings-button')).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      await expect(trigger).toBeFocused();
+      await transition.evaluate(({ dispose }) => dispose());
+    } else {
+      if (scenario === 'content removed') await transition.evaluate(({ root }) => root.remove());
+      await transition.evaluate(({ dispose }) => dispose());
+      if (scenario === 'Tab') await page.keyboard.press('Tab');
+      if (scenario === 'superseded URL') await page.evaluate(() => history.pushState({}, '', '/counter/overview'));
+      if (scenario === 'host removed') await transition.evaluate(({ host }) => host.remove());
+      else await transition.evaluate(({ dialog }) => dialog.close());
+    }
+    const recover = ['native close', 'content removed', 'host removed'].includes(scenario);
+    await expect(recover ? heading : trigger).toBeFocused();
+    await page.keyboard.press('Tab');
+    const next = recover ? page.getByRole('link', { name: 'Skip to content' }) : page.getByTestId('fc-settings-button');
+    await expect(next).toBeFocused();
+    await trigger.focus();
+    await page.waitForTimeout(300);
+    await expect(trigger).toBeFocused();
+    expect((await focus()).filter(stop => stop === 'Counter')).toHaveLength(recover ? 1 : 0);
+  });
 }

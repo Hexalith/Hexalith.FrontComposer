@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 
 import { expect, test } from '../fixtures/index.js';
+import { observeLiveWrites, observeShellFocus } from '../helpers/announcement-observers.js';
 import { fillFieldByLabel } from '../helpers/fluent-fields.js';
 
 const VIEW_KEY = 'Counter:Counter.Domain.CounterProjection';
@@ -348,11 +349,14 @@ if (!process.env.PLAYWRIGHT_SKIP_WEBSERVER) {
         const indicator = surface.getByTestId('fc-new-item-indicator');
         const catchUp = page.getByTestId('epic-9-catch-up');
         const copy = `Updated row: ${key}.`;
+        const selected = page.getByRole('tab', { selected: true });
         const selectProjection = async () => {
-          await overview.press('ArrowRight');
-          await expect(projection).toHaveAttribute('aria-selected', 'true');
+          await expect(overview).toBeFocused();
+          await page.keyboard.press('ArrowRight');
           await expect(projection).toBeFocused();
           await expect(surface).toBeVisible();
+          await expect(selected).toHaveCount(1);
+          await expect(selected).toHaveAccessibleName('Projection');
         };
         await expect(overview).toHaveAttribute('aria-selected', 'true');
         await expect(surface).toBeHidden();
@@ -389,7 +393,12 @@ if (!process.env.PLAYWRIGHT_SKIP_WEBSERVER) {
         const form = page.locator(`.fc-command-form[aria-label="${command} command form"]`);
         await fillFieldByLabel(form, 'Counter key', key);
         await fillFieldByLabel(form, create ? 'Initial Value' : 'Amount', '41');
+        const live = await observeLiveWrites(page.locator('body'));
+        const accepted = 'Command accepted. Updating the view.';
         await form.getByRole('button', { name: command, exact: true }).click();
+        await expect(form.getByTestId('fc-surface-status')).toHaveText(accepted);
+        await overview.focus();
+        const focus = await observeShellFocus(page);
         if (create) {
           await expect(form.getByTestId('fc-surface-status')).toHaveText('Command confirmed.', { timeout: 20_000 });
           await expect(catchUp).toHaveAttribute('data-received', '1', { timeout: 20_000 });
@@ -412,9 +421,12 @@ if (!process.env.PLAYWRIGHT_SKIP_WEBSERVER) {
         await expect(projection).toBeFocused();
         expect(await publications.jsonValue()).toEqual(expected);
 
-        await projection.press('ArrowLeft');
-        await expect(overview).toHaveAttribute('aria-selected', 'true');
+        await page.keyboard.press('ArrowLeft');
+        await expect(overview).toBeFocused();
         await expect(surface).toBeHidden();
+        await expect(page.getByRole('tabpanel', { name: 'Overview', exact: true })).toBeVisible();
+        await expect(selected).toHaveCount(1);
+        await expect(selected).toHaveAccessibleName('Overview');
         await selectProjection();
         await expect(indicator).toBeVisible();
         const row = surface.locator(`[data-fc-datagrid="${VIEW_KEY}"]`).getByText(key, { exact: true });
@@ -432,6 +444,12 @@ if (!process.env.PLAYWRIGHT_SKIP_WEBSERVER) {
         await expect(status).not.toContainText(key);
         await expect(projection).toBeFocused();
         expect(await publications.jsonValue()).toEqual(expected);
+        await page.keyboard.press('Tab');
+        await expect(surface.getByRole('region', { name: 'counters', exact: true })).toBeFocused();
+        await page.waitForTimeout(300);
+        expect(await focus()).toEqual(['counter-projection', 'overview', 'counter-projection', 'fc-counter-projection']);
+        // The confirmation is silent while Overview is hidden.
+        expect(await live()).toEqual(create ? [accepted, 'Command confirmed.', copy] : [accepted, copy]);
       });
     }
   }

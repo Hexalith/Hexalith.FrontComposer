@@ -55,6 +55,7 @@ test.describe('DW-995: registerShellKeyFilter teardown and reset on reconnect', 
 
       const rootActive: ListenerKey[] = [];
       const windowActive: ListenerKey[] = [];
+      const rootListeners = () => rootActive.map(({ type, capture }) => capture ? `${type} (capture)` : type).sort();
 
       const track = (
         target: EventTarget,
@@ -165,7 +166,7 @@ test.describe('DW-995: registerShellKeyFilter teardown and reset on reconnect', 
         const firstKeyHandler = root.__fcShellKeyFilter;
         const firstFocusHandler = root.__fcShellFocusVisibility;
         const firstPendingFrame = root.__fcShellFocusFrame as number;
-        const afterFirstRootCount = rootActive.length;
+        const afterFirstRootListeners = rootListeners();
         const afterFirstWindowCount = windowActive.length;
 
         // Re-register directly (abrupt circuit reconnect without prior unregister).
@@ -175,7 +176,7 @@ test.describe('DW-995: registerShellKeyFilter teardown and reset on reconnect', 
         const firstKeyHandlerDetached = !rootActive.some((entry) => entry.listener === firstKeyHandler);
         const secondKeyHandlerAttached = rootActive.some((entry) => entry.listener === secondKeyHandler);
         const firstFrameCancelledOnReconnect = cancelledFrames.includes(firstPendingFrame);
-        const afterSecondRootCount = rootActive.length;
+        const afterSecondRootListeners = rootListeners();
         const afterSecondWindowCount = windowActive.length;
         const firstIoDisconnectedAfterSecond = intersectionRecords[0]?.disconnected ?? 0;
         const firstRoDisconnectedAfterSecond = resizeRecords[0]?.disconnected ?? 0;
@@ -184,7 +185,7 @@ test.describe('DW-995: registerShellKeyFilter teardown and reset on reconnect', 
         heading.blur();
         keyboard.registerShellKeyFilter(root);
         const thirdKeyHandler = root.__fcShellKeyFilter;
-        const afterThirdRootCount = rootActive.length;
+        const afterThirdRootListeners = rootListeners();
         const afterThirdWindowCount = windowActive.length;
         const secondIoDisconnectedAfterThird = intersectionRecords[1]?.disconnected ?? 0;
         const secondRoDisconnectedAfterThird = resizeRecords[1]?.disconnected ?? 0;
@@ -208,11 +209,11 @@ test.describe('DW-995: registerShellKeyFilter teardown and reset on reconnect', 
         ].every((key) => root[key] === null) && root.__fcShellFocusFrame === 0;
 
         return {
-          afterFirstRootCount,
+          afterFirstRootListeners,
           afterFirstWindowCount,
-          afterSecondRootCount,
+          afterSecondRootListeners,
           afterSecondWindowCount,
-          afterThirdRootCount,
+          afterThirdRootListeners,
           afterThirdWindowCount,
           afterUnregisterRootCount,
           afterUnregisterWindowCount,
@@ -245,11 +246,14 @@ test.describe('DW-995: registerShellKeyFilter teardown and reset on reconnect', 
       }
     });
 
-    expect(result.afterFirstRootCount).toBe(5);
+    const expectedRootListeners = [
+      'change (capture)', 'focusin', 'focusout', 'keydown', 'pointerdown (capture)', 'wheel (capture)',
+    ];
+    expect(result.afterFirstRootListeners).toEqual(expectedRootListeners);
     expect(result.afterFirstWindowCount).toBe(1);
-    expect(result.afterSecondRootCount).toBe(5);
+    expect(result.afterSecondRootListeners).toEqual(expectedRootListeners);
     expect(result.afterSecondWindowCount).toBe(1);
-    expect(result.afterThirdRootCount).toBe(5);
+    expect(result.afterThirdRootListeners).toEqual(expectedRootListeners);
     expect(result.afterThirdWindowCount).toBe(1);
     expect(result.afterUnregisterRootCount).toBe(0);
     expect(result.afterUnregisterWindowCount).toBe(0);

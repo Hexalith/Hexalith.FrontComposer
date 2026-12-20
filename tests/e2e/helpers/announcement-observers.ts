@@ -174,3 +174,27 @@ export async function observeSummaryFocus(page: Page) {
   }, liveRegion);
   return () => events.jsonValue();
 }
+
+// Log every composed stop, including transient returns before a route heading settles.
+export async function observeShellFocus(page: Page) {
+  const events = await page.evaluateHandle(() => {
+    const history: string[] = [];
+    document.addEventListener('focusin', event => {
+      const path = event.composedPath().filter((node): node is HTMLElement => node instanceof HTMLElement);
+      const target = path[0];
+      const id = path.find(node => node.dataset.testid)?.dataset.testid;
+      if (target.matches('h1, .fc-skip-link')) history.push(target.textContent!.trim());
+      else if (target.matches('fluent-tab, #fc-settings-heading')) history.push(target.id);
+      else if (target.matches('.fluent-layout')) history.push('layout');
+      else if (target.matches('fluent-menu-button') && !id) history.push(target.textContent!.trim().split(':')[0]);
+      else if (path.some(node => node.matches('fluent-accordion-item'))) history.push('accordion');
+      else if (!id && path.some(node => node.matches('dialog'))) history.push('dialog');
+      else history.push(id ?? target.tagName);
+    }, true);
+    return history;
+  });
+  // Reuse one listener across repeated openings in the same document.
+  const read = () => events.jsonValue();
+  read.reset = () => events.evaluate(history => { history.length = 0; });
+  return read;
+}

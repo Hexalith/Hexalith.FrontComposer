@@ -1,4 +1,4 @@
-import { containDialogFocus, watchRecoveryFocus } from './fc-focus.js';
+import { containDialogFocus, suppressNavigationMenuReturn, watchRecoveryFocus } from './fc-focus.js';
 
 // Same modal containers as fc-focus.js captureOverlayOrigin. A non-modal popover that merely
 // carries role="dialog" does not hold the single modal slot.
@@ -351,6 +351,7 @@ export function registerShellKeyFilter(element) {
     };
     element.addEventListener('pointerdown', recordPointer, true);
     element.__fcShellSkipPointer = recordPointer;
+    element.addEventListener('change', suppressNavigationMenuReturn, true);
 
     // Native Tab scrolling in WebKit can align the control border with an inner
     // scrollport and clip its outer focus ring. Run after that native scroll so
@@ -824,6 +825,7 @@ export function unregisterShellKeyFilter(element) {
     element.removeEventListener('focusin', element.__fcShellFocusVisibility);
     element.removeEventListener('focusout', element.__fcShellFocusVisibilityExit);
     element.removeEventListener('pointerdown', element.__fcShellSkipPointer, true);
+    element.removeEventListener('change', suppressNavigationMenuReturn, true);
     window.removeEventListener('resize', element.__fcShellFocusResize);
     element.removeEventListener('wheel', element.__fcShellCancelResizedFocus, true);
     element.__fcShellCancelResizedFocus = null;
