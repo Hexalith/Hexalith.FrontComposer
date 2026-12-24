@@ -3734,9 +3734,9 @@
   },
   "consumer_source_projections": {
     "github.com/hexalith/hexalith.platform": {
-      "owner_commit": "e2985c46a27cc9c29fafb3fbb0ae0c231295202c",
+      "owner_commit": "37be3517a6367c7fa91737a6d1e7edea191af2a4",
       "gitmodules_sha256": "0e0b9eaf9e639f24cc4e9816aabbda14909358e70f3ab66d4714a99ae61897bd",
-      "inventory_sha256": "c0f84f6e8ede33e9bbf5d28e2dda0fdfcf804358b6da57f58c2f6f160611ba11",
+      "inventory_sha256": "510039b9a7b63a45d17535e2aaedf6ee425bab86e69d88e10376198bd36fa3ba",
       "inventory_only_identities": [
         "github.com/hexalith/hexalith.agents",
         "github.com/hexalith/hexalith.chatbot",
@@ -3757,10 +3757,10 @@
         "DaprSelfHostedMtls.cs": "Platform/DaprSelfHostedMtls.cs",
         "DaprSelfHostedMtlsSubscriber.cs": "Platform/DaprSelfHostedMtlsSubscriber.cs"
       },
-      "builds_commit": "13b0e048675ee8e3aa2a97eaa9e322d87bad680c",
+      "builds_commit": "7077a301e6156e21f0f5fdf74d9cc3c6e8a2ac73",
       "builds_project": "src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj",
-      "root_selectors_sha256": "38af82da4cf6613ea27300a64fc4c55347792a253818b04ffc5ed2003bae30a9",
-      "consumer_configuration_sha256": "cdb8ca8e7fe32767921c83f79c8319a540bcfb60109eda7cebf42441b6687b32"
+      "root_selectors_sha256": "6c4c570b24c573bc37e248e8c8f4446cd7a600c6cd021d259b79767b11e72d84",
+      "consumer_configuration_sha256": "ef66c51238c03d07cb8199445e861b45717c9250e4a361230f2b19eef531ab0c"
     }
   }
 }

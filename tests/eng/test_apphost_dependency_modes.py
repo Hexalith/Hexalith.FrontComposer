@@ -188,7 +188,7 @@ class AppHostDependencyModeTests(unittest.TestCase):
                 ("HexalithMemoriesVersion", "Hexalith.Memories.Contracts", "4.2.0", "4.3.0"),
                 ("HexalithTenantsVersion", "Hexalith.Tenants.Contracts", "8.1.3", "8.2.0"),
                 ("HexalithPartiesVersion", "Hexalith.Parties.Contracts", "4.0.3", "4.1.0"),
-                ("HexalithEventStoreVersion", "Hexalith.EventStore.Contracts", "7.4.0", "7.5.0"),
+                ("HexalithEventStoreVersion", "Hexalith.EventStore.Contracts", "7.5.1", "7.4.0"),
                 ("HexalithMcpCliVersion", "Hexalith.McpCli.Abstractions", "6.0.0", "6.0.1"),
             )
 
@@ -198,7 +198,8 @@ class AppHostDependencyModeTests(unittest.TestCase):
                 ET.SubElement(properties, "HexalithVersionsLoaded").text = "true"
                 packages = ET.SubElement(project, "ItemGroup")
                 for prop, identity, _, external in versions:
-                    ET.SubElement(properties, prop, Condition=f"'$({prop})' == ''").text = external
+                    version = "7.5.1" if catalog == standalone and prop == "HexalithEventStoreVersion" else external
+                    ET.SubElement(properties, prop, Condition=f"'$({prop})' == ''").text = version
                     ET.SubElement(packages, "PackageVersion", Include=identity, Version=f"$({prop})")
                 catalog.parent.mkdir(parents=True)
                 ET.ElementTree(project).write(catalog, encoding="utf-8")
@@ -274,19 +275,31 @@ class AppHostDependencyModeTests(unittest.TestCase):
             check("7.1.0", False)
             catalog(sibling, "7.5.0")
             check("7.5.0", False)
+            check("7.5.1", False)
+            catalog(sibling, "7.5.1")
+            check("7.5.1", True)
+            check("7.5.0", False)
+            check("7.4.0", False)
+            catalog(sibling, "7.5.2")
+            check("7.5.2", False)
             catalog(sibling, "6.0.1")
             check("6.0.1", False)
             sibling.write_text("<Project />")
             check("5.4.0", False)
-            catalog(owner / "references/Hexalith.Builds/Props/Directory.Packages.props", "5.4.0")
+            standalone = owner / "references/Hexalith.Builds/Props/Directory.Packages.props"
+            catalog(standalone, "5.4.0")
             check("5.4.0", False)
+            check("7.5.1", False)
+            catalog(standalone, "7.5.1")
             check("5.5.1", False)
             check("5.5.2", False)
             check("5.6.0", False)
             check("5.7.0", False)
             check("5.7.1", False)
             check("5.8.0", False)
-            check("7.4.0", True)
+            check("7.4.0", False)
+            check("7.5.0", False)
+            check("7.5.1", True)
             check("7.1.0", False)
             check("7.0.1", False)
             check("6.0.0", False)
@@ -298,10 +311,9 @@ class AppHostDependencyModeTests(unittest.TestCase):
                 '<Project><PropertyGroup><FrontComposerRoot>true</FrontComposerRoot></PropertyGroup>'
                 '<Import Project="Directory.Packages.props"/>'
                 '<Import Project="../../Directory.Build.targets"/></Project>')
-            catalog(owner / "references/Hexalith.Builds/Props/Directory.Packages.props", "5.5.1")
             nested_result = subprocess.run(
                 ["dotnet", "msbuild", str(nested_probe), "-nologo",
-                 "-t:ValidateFrontComposerEventStoreVersion", "-p:HexalithEventStoreVersion=7.4.0"],
+                 "-t:ValidateFrontComposerEventStoreVersion", "-p:HexalithEventStoreVersion=7.5.1"],
                 cwd=nested, capture_output=True, text=True, timeout=30)
             self.assertEqual(nested_result.returncode, 0, nested_result.stdout + nested_result.stderr)
 
