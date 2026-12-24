@@ -17,6 +17,7 @@ using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Tenancy;
 using Hexalith.FrontComposer.Shell.Infrastructure.ProjectionConnection;
 using Hexalith.FrontComposer.Shell.State.DataGridNavigation;
 using Hexalith.FrontComposer.Shell.State.Navigation;
+using Hexalith.FrontComposer.Shell.State.PendingCommands;
 using Hexalith.FrontComposer.Shell.State.ProjectionConnection;
 
 using Microsoft.Extensions.DependencyInjection;
@@ -1452,16 +1453,17 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         return Render<CounterProjectionView>();
     }
 
-    private async Task InitializePagedGridAsync(Func<int, Task<ProjectionPageResult>> read)
+    private async Task InitializePagedGridAsync(Func<int, Task<ProjectionPageResult>> read, bool useFallback = false)
     {
         IProjectionPageLoader loader = Substitute.For<IProjectionPageLoader>();
         loader.LoadPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(),
             Arg.Any<IImmutableDictionary<string, string>>(), Arg.Any<string?>(), Arg.Any<bool>(),
             Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(call => read(call.ArgAt<int>(1)));
         Services.Replace(ServiceDescriptor.Singleton(loader));
+        if (useFallback) { UseFallbackScheduler(loader); }
         Services.AddFluxor(options => options.ScanAssemblies(typeof(CounterProjection).Assembly)
             .ScanTypes(typeof(DataGridNavigationFeature), typeof(DataGridNavigationReducers), typeof(FilterEffects),
-                typeof(LoadedPageFeature), typeof(LoadedPageReducers), typeof(LoadPageEffects)));
+                typeof(LoadedPageFeature), typeof(LoadedPageReducers), typeof(FallbackPageReducer), typeof(LoadPageEffects)));
         Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
         await InitializeStoreAsync().ConfigureAwait(true);
         Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction("seed",
@@ -2376,6 +2378,48 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
             .Instance.Items.ShouldNotBeNull().Count().ShouldBe(500);
     }
 
+    /// <summary>An empty background read preserves the creation link and avoids replaying AM-02.</summary>
+    [Fact]
+    public async Task EmptyFallbackPreservesLocalPlaceholderUntilRowsReturn()
+    {
+        AddAuthorization().SetAuthorized("test-user");
+        ProjectionPageResult response = new([new CounterProjection { Id = "initial" }], 501, null);
+        await InitializePagedGridAsync(_ => Task.FromResult(response), useFallback: true).ConfigureAwait(true);
+        const string createRoute = "/commands/Counter/CreateCounterCommand";
+        Services.GetRequiredService<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>()
+            .Resolve(typeof(CounterProjection)).Returns(new Hexalith.FrontComposer.Shell.Services.EmptyStateCta(
+                "Counter.Domain.CreateCounterCommand", "Create Counter", createRoute));
+        var cut = Render<CounterProjectionView>();
+        await FillGridViewportAsync<CounterProjection>(cut).ConfigureAwait(true);
+        cut.Find(".fc-row-count").TextContent.ShouldContain("501 counters");
+
+        List<string> writes = [];
+        using IDisposable speech = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Subscribe("projection:" + ViewKey, writes.Add);
+        IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
+        await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadRequestedAction("empty", true)
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
+        await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadedAction("empty", [])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
+        cut.Find(".fc-projection-empty-placeholder-cta").GetAttribute("href").ShouldBe(createRoute);
+
+        var scheduler = Services.GetRequiredService<IProjectionFallbackRefreshScheduler>();
+        response = new([], 0, null);
+        var result = await scheduler.TriggerReconciliationOnceAsync(1, Xunit.TestContext.Current.CancellationToken);
+        result.RefreshedCount.ShouldBe(1);
+        cut.Render();
+        cut.Find(".fc-projection-empty-placeholder").ShouldNotBeNull();
+        cut.Find(".fc-projection-empty-placeholder-cta").GetAttribute("href").ShouldBe(createRoute);
+        writes.Count(message => message == "No counters available.").ShouldBe(1);
+
+        response = new([new CounterProjection { Id = "remote-recovery" }], 1, null);
+        result = await scheduler.TriggerReconciliationOnceAsync(2, Xunit.TestContext.Current.CancellationToken);
+        result.RefreshedCount.ShouldBe(1);
+        await FillGridViewportAsync<CounterProjection>(cut).ConfigureAwait(true);
+        cut.Markup.ShouldContain("remote-recovery");
+        cut.FindAll(".fc-projection-empty-placeholder").ShouldBeEmpty();
+        writes.Count(message => message == "No counters available.").ShouldBe(1);
+    }
+
     /// <summary>A successful local reload retires even the first failed page request.</summary>
     [Fact]
     public async Task FreshLocalResultSupersedesAnInitialPageFailure()
@@ -2994,8 +3038,13 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         cut.FindAll(".fc-row-count, .fc-projection-subtitle").ShouldHaveSingleItem().TextContent.ShouldStartWith("1 ");
         cut.Markup.ShouldContain("local-pending");
 
+        var indicators = Services.GetRequiredService<INewItemIndicatorStateService>();
+        await cut.InvokeAsync(() => indicators.Add(new(key, "outside-current-rows", "created", DateTimeOffset.UtcNow)));
+        cut.Render();
+        indicators.Snapshot(key).ShouldHaveSingleItem();
         await cut.InvokeAsync(() => Services.GetRequiredService<DataGridNavigationFeature>().RestoreState(
             nav with { ViewStates = nav.ViewStates.SetItem(key, snapshot) }));
+        indicators.Snapshot(key).ShouldBeEmpty();
         writes.Count(message => message == "No badges match these filters.").ShouldBe(2);
         cut.Find("[data-testid='fc-filter-reset']").ShouldNotBeNull();
 

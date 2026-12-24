@@ -645,14 +645,14 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
             string pageGroup = "scope:" + scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":page:" + page.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture);
             if (page.Failed) { SetFailureGroup(pageGroup, "failure"); Announcements.Announce(AnnouncementSurface, pageGroup, "failure", SafePageFailureCopy(page.ErrorMessage), terminal: true); RetireEmptyResultAnnouncements(); return; }
             SetFailureGroup(null);
-            // A matching page newer than the local reload owns both the count and the rows, including after a 304.
-            if (_supersededPage is not null || state.Items is { Count: 0 }) { _retainPageProvider = true; }
             if (page.TotalCount == 0)
             {
                 RecordSettledFilterState(scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|empty|" + page.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 if (page.OperatorInitiated || !_initialEmptyAnnounced) { SetEmptyResultAnnouncementGroup(pageGroup); _initialEmptyAnnounced = true; Announcements.Announce(AnnouncementSurface, pageGroup, "empty", FcShellLocalizer["Am02Empty", "action queue no enums"].Value, terminal: true); RetireOtherResultAnnouncementGroups(pageGroup); }
                 return;
             }
+            // A matching page newer than the local reload owns both the count and the rows, including after a 304.
+            if (_supersededPage is not null || state.Items is { Count: 0 }) { _retainPageProvider = true; }
             RecordSettledFilterState(scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|page|" + page.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + normalizedFilterKey + "|" + page.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
             if (page.OperatorInitiated) { SetLoadedResultAnnouncementGroup(pageGroup); Announcements.Announce(AnnouncementSurface, pageGroup, "loaded", FcShellLocalizer["Am03Loaded", "action queue no enums"].Value); RetireOtherResultAnnouncementGroups(pageGroup); } else { RetireEmptyResultAnnouncements(); }
             return;
@@ -1242,12 +1242,11 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
         // The scheduler stamps reads with the active provider request. Reset can change the query locally.
         bool canRefresh = !LoadedPageState.Value.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest)
             || string.Equals(activeRequest, PageRequestIdentity(snapshot), StringComparison.Ordinal);
-        if (canRefresh && string.Equals(_registeredProjectionFallbackLaneKey, laneKey, StringComparison.Ordinal))
+        if (string.Equals(_registeredProjectionFallbackLaneKey, laneKey, StringComparison.Ordinal))
         {
-            return;
+            if (canRefresh && _projectionFallbackLaneRegistration is not null) { return; }
         }
-
-        if (_registeredProjectionFallbackLaneKey is not null)
+        else if (_registeredProjectionFallbackLaneKey is not null)
         {
             NewItemIndicators.DismissForFilterChange(_viewKey);
         }
@@ -1256,7 +1255,8 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
         if (!canRefresh)
         {
             _projectionFallbackLaneRegistration = null;
-            _registeredProjectionFallbackLaneKey = null;
+            // Track the visible query while paused so the next filter change retires its indicators.
+            _registeredProjectionFallbackLaneKey = laneKey;
             return;
         }
         _projectionFallbackLaneRegistration = ProjectionFallbackRefreshScheduler.RegisterReplacingLane(new global::Hexalith.FrontComposer.Shell.State.ProjectionConnection.ProjectionFallbackLane(
