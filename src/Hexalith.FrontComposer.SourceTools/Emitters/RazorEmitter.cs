@@ -2854,11 +2854,15 @@ public static class RazorEmitter {
             _ = sb.AppendLine("        builder.CloseComponent();");
         }
         EmitLoadingShell(sb, model);
-        EmitEmptyShell(sb, model);
         if (isGrid) {
             _ = sb.AppendLine("        if (state.Items is null) { state = state with { Items = System.Array.Empty<" + model.TypeReference + ">() }; }");
             if (EmitsPageProvider(model)) {
                 _ = sb.AppendLine("        bool __usePageProvider = UsesPageProvider(state.Items.Count);");
+            }
+        }
+        EmitEmptyShell(sb, model);
+        if (isGrid) {
+            if (EmitsPageProvider(model)) {
                 _ = sb.AppendLine("        _checkDefaultBody = __awaitingFilterResult && !_localReplacement;");
             }
             _ = sb.AppendLine("        int __unfilteredTotalCount = __isFilteredEmpty ? ResolveUnfilteredTotalCount(state, __settledFilteredPage is not null) : 0;");
@@ -3302,10 +3306,18 @@ public static class RazorEmitter {
             : "(" + ProjectionRoleBodyEmitter.ContractsAttributesNamespace + ".ProjectionRole?)"
                 + ProjectionRoleBodyEmitter.ContractsAttributesNamespace + ".ProjectionRole." + model.Strategy.ToString();
 
-        string emptyCondition = RoleBodyHelpers.IsGridRenderingStrategy(model.Strategy)
-            ? "!anyRealFilterActive && !(_retainPageProvider && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey)) && (state.Items is null || state.Items.Count == 0)"
-            : "state.Items is null || state.Items.Count == 0";
-        _ = sb.AppendLine("        if (" + emptyCondition + ")");
+        if (EmitsPageProvider(model)) {
+            // A successful empty refresh supersedes retained local rows. A provider-bound grid
+            // must stay mounted for its next read and for expanded-row recovery after Clear.
+            _ = sb.AppendLine("        if (!anyRealFilterActive && !__usePageProvider");
+            _ = sb.AppendLine("            && (state.Items.Count == 0 || __settledFilteredPage is { Failed: false, TotalCount: 0 }))");
+        }
+        else if (RoleBodyHelpers.IsGridRenderingStrategy(model.Strategy)) {
+            _ = sb.AppendLine("        if (!anyRealFilterActive && !(_retainPageProvider && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey)) && state.Items.Count == 0)");
+        }
+        else {
+            _ = sb.AppendLine("        if (state.Items is null || state.Items.Count == 0)");
+        }
         _ = sb.AppendLine("        {");
         _ = sb.AppendLine("            builder.OpenComponent<" + ProjectionRoleBodyEmitter.ShellRenderingNamespace + ".FcProjectionEmptyPlaceholder>(seq++);");
         _ = sb.AppendLine("            builder.AddAttribute(seq++, \"ProjectionType\", typeof(" + model.TypeReference + "));");

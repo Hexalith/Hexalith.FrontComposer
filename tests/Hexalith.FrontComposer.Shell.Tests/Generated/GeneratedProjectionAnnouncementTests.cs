@@ -814,6 +814,7 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
     [Fact]
     public async Task BackgroundEmptyPageRefreshStaysSilentAndRetainsBoundedResultClaim()
     {
+        Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
         await InitializeStoreAsync();
         Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction("seed",
             [new CounterProjection { Id = "seed", Count = 1 }])
@@ -2004,6 +2005,7 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
     [InlineData(true, "No counters match these filters.")]
     public async Task ZeroCountPageBeyondTheFirstOffsetSpeaksEmptyOrFilteredZeroNotLoaded(bool filtered, string expected)
     {
+        Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
         await InitializeStoreAsync();
         Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction("seed",
             [new CounterProjection { Id = "present-row", Count = 1 }])
@@ -2037,6 +2039,7 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         }));
 
         cut.WaitForAssertion(() => announcements.Current("projection:" + ViewKey).ShouldBe(expected));
+        cut.FindAll(".fc-projection-empty-placeholder").Count.ShouldBe(filtered ? 0 : 1);
         spoken.ShouldBe([expected]);
         spoken.ShouldNotContain("counters loaded.");
     }
@@ -2046,6 +2049,7 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
     {
         FakeTimeProvider time = new();
         Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(time));
+        Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
         await InitializeStoreAsync();
         Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction("seed",
             [new CounterProjection { Id = "present-row", Count = 1 }])
@@ -2378,46 +2382,191 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
             .Instance.Items.ShouldNotBeNull().Count().ShouldBe(500);
     }
 
+    /// <summary>A settled empty page replaces the local row on every mount, with creation gated by authorization.</summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(2, false)]
+    public Task EmptyFallbackAfterSingleLocalRowShowsCreationLink(int mounts, bool authorized)
+        => VerifyEmptyFallbackAsync(mounts, authorized, [new CounterProjection { Id = "single-result" }]);
+
     /// <summary>An empty background read preserves the creation link and avoids replaying AM-02.</summary>
     [Fact]
-    public async Task EmptyFallbackPreservesLocalPlaceholderUntilRowsReturn()
+    public Task EmptyFallbackPreservesLocalPlaceholderUntilRowsReturn()
+        => VerifyEmptyFallbackAsync(1, true, []);
+
+    private async Task VerifyEmptyFallbackAsync(int mounts, bool authorized, CounterProjection[] localRows)
     {
-        AddAuthorization().SetAuthorized("test-user");
+        const string createRoute = "/commands/Counter/CreateCounterCommand";
+        const string empty = "No counters available.";
+        const string counts = ".fc-row-count, .fc-projection-subtitle";
+        const string rows = "tbody tr.fluent-data-grid-row";
+        FakeTimeProvider time = new();
+        Services.Replace(ServiceDescriptor.Singleton<TimeProvider>(time));
+        var auth = AddAuthorization();
+        if (authorized) { auth.SetAuthorized("test-user"); }
+        else { auth.SetNotAuthorized(); }
+
         ProjectionPageResult response = new([new CounterProjection { Id = "initial" }], 501, null);
         await InitializePagedGridAsync(_ => Task.FromResult(response), useFallback: true).ConfigureAwait(true);
-        const string createRoute = "/commands/Counter/CreateCounterCommand";
         Services.GetRequiredService<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>()
             .Resolve(typeof(CounterProjection)).Returns(new Hexalith.FrontComposer.Shell.Services.EmptyStateCta(
                 "Counter.Domain.CreateCounterCommand", "Create Counter", createRoute));
-        var cut = Render<CounterProjectionView>();
-        await FillGridViewportAsync<CounterProjection>(cut).ConfigureAwait(true);
-        cut.Find(".fc-row-count").TextContent.ShouldContain("501 counters");
-
         List<string> writes = [];
-        using IDisposable speech = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Subscribe("projection:" + ViewKey, writes.Add);
+        using IDisposable speech = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Subscribe("projection:" + ViewKey, message =>
+        {
+            if (message.Length > 0) { writes.Add(message); }
+        });
+        var views = Enumerable.Range(0, mounts).Select(_ => Render<CounterProjectionView>()).ToArray();
+        foreach (var view in views)
+        {
+            await FillGridViewportAsync<CounterProjection>(view).ConfigureAwait(true);
+            view.FindAll(counts).ShouldHaveSingleItem().TextContent.ShouldBe("501 counters");
+        }
+
+        void VerifyEmptyViews()
+        {
+            foreach (var view in views)
+            {
+                view.Markup.ShouldNotContain("single-result");
+                view.FindAll(rows).ShouldBeEmpty();
+                view.FindAll(counts).ShouldBeEmpty();
+                view.FindAll("[data-testid='fc-filter-empty-state']").ShouldBeEmpty();
+                var placeholder = view.FindAll(".fc-projection-empty-placeholder").ShouldHaveSingleItem();
+                var links = placeholder.QuerySelectorAll(".fc-projection-empty-placeholder-cta");
+                if (authorized)
+                {
+                    var link = links.ShouldHaveSingleItem();
+                    link.GetAttribute("href").ShouldBe(createRoute);
+                    link.TextContent.ShouldContain("Create Counter");
+                }
+                else
+                {
+                    links.ShouldBeEmpty();
+                }
+            }
+            views.SelectMany(view => view.FindAll(StatusSelector)).ShouldHaveSingleItem().TextContent.ShouldBe(empty);
+        }
+
+        var cut = views[0];
+        string request = ProjectionRequestIdentity(cut);
         IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
         await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadRequestedAction("empty", true)
-            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
-        await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadedAction("empty", [])
-            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
-        cut.Find(".fc-projection-empty-placeholder-cta").GetAttribute("href").ShouldBe(createRoute);
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" })).ConfigureAwait(true);
+        await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadedAction("empty", localRows)
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" })).ConfigureAwait(true);
+        if (localRows.Length == 0)
+        {
+            cut.Find(".fc-projection-empty-placeholder-cta").GetAttribute("href").ShouldBe(createRoute);
+            writes.Count(message => message == empty).ShouldBe(1);
+        }
+        else
+        {
+            foreach (var view in views)
+            {
+                await FillGridViewportAsync<CounterProjection>(view).ConfigureAwait(true);
+                view.FindAll(rows).ShouldHaveSingleItem().TextContent.ShouldContain("single-result");
+                view.FindAll(counts).ShouldHaveSingleItem().TextContent.ShouldStartWith("1 ");
+            }
+            writes.Count(message => message == empty).ShouldBe(0);
+        }
 
+        // Flush the operator load separately so no background read can earn its AM-03.
+        time.Advance(TimeSpan.FromMilliseconds(250));
+        writes.ShouldBe([localRows.Length == 0 ? empty : "counters loaded."]);
+        string[] expected = localRows.Length == 0 ? [empty] : ["counters loaded.", empty];
         var scheduler = Services.GetRequiredService<IProjectionFallbackRefreshScheduler>();
         response = new([], 0, null);
-        var result = await scheduler.TriggerReconciliationOnceAsync(1, Xunit.TestContext.Current.CancellationToken);
-        result.RefreshedCount.ShouldBe(1);
-        cut.Render();
-        cut.Find(".fc-projection-empty-placeholder").ShouldNotBeNull();
-        cut.Find(".fc-projection-empty-placeholder-cta").GetAttribute("href").ShouldBe(createRoute);
-        writes.Count(message => message == "No counters available.").ShouldBe(1);
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            var result = await scheduler.TriggerReconciliationOnceAsync(attempt, Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
+            result.RefreshedCount.ShouldBe(1);
+            var page = Services.GetRequiredService<IState<LoadedPageState>>().Value.LastResultByKey[ViewKey];
+            page.RequestIdentity.ShouldBe(request);
+            page.TotalCount.ShouldBe(0);
+            foreach (var view in views) { view.Render(); }
+            time.Advance(TimeSpan.FromMilliseconds(250));
+            writes.ShouldBe(expected);
+            VerifyEmptyViews();
+        }
 
         response = new([new CounterProjection { Id = "remote-recovery" }], 1, null);
-        result = await scheduler.TriggerReconciliationOnceAsync(2, Xunit.TestContext.Current.CancellationToken);
+        var recovered = await scheduler.TriggerReconciliationOnceAsync(3, Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
+        recovered.RefreshedCount.ShouldBe(1);
+        foreach (var view in views)
+        {
+            await FillGridViewportAsync<CounterProjection>(view).ConfigureAwait(true);
+            view.FindAll(rows).ShouldHaveSingleItem().TextContent.ShouldContain("remote-recovery");
+            view.FindAll(counts).ShouldHaveSingleItem().TextContent.ShouldBe("1 counters");
+            view.Markup.ShouldNotContain("single-result");
+            view.FindAll(".fc-projection-empty-placeholder, .fc-projection-empty-placeholder-cta").ShouldBeEmpty();
+        }
+        time.Advance(TimeSpan.FromMilliseconds(250));
+        writes.ShouldBe(expected);
+    }
+
+    [Fact]
+    public async Task FreshProviderReloadAfterEmptyFallbackReadsNewRows()
+    {
+        ProjectionPageResult response = new([new CounterProjection { Id = "initial" }], 501, null);
+        await InitializePagedGridAsync(_ => Task.FromResult(response), useFallback: true);
+        var cut = Render<CounterProjectionView>();
+        await FillGridViewportAsync<CounterProjection>(cut);
+        IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
+        async Task ReloadAsync(string id, CounterProjection[] items)
+        {
+            await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadRequestedAction(id, true)
+                { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" })).ConfigureAwait(true);
+            await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadedAction(id, items)
+                { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" })).ConfigureAwait(true);
+        }
+
+        await ReloadAsync("local", [new CounterProjection { Id = "single-result" }]);
+        response = new([], 0, null);
+        var scheduler = Services.GetRequiredService<IProjectionFallbackRefreshScheduler>();
+        var result = await scheduler.TriggerReconciliationOnceAsync(1, Xunit.TestContext.Current.CancellationToken);
         result.RefreshedCount.ShouldBe(1);
-        await FillGridViewportAsync<CounterProjection>(cut).ConfigureAwait(true);
-        cut.Markup.ShouldContain("remote-recovery");
+        cut.WaitForAssertion(() => cut.FindAll(".fc-projection-empty-placeholder").Count.ShouldBe(1));
+
+        response = new([new CounterProjection { Id = "fresh-provider" }], 1, null);
+        await ReloadAsync("large", Enumerable.Range(0, 500).Select(i => new CounterProjection { Id = $"new-{i}" }).ToArray());
+        await FillGridViewportAsync<CounterProjection>(cut);
         cut.FindAll(".fc-projection-empty-placeholder").ShouldBeEmpty();
-        writes.Count(message => message == "No counters available.").ShouldBe(1);
+        cut.FindAll("tbody tr.fluent-data-grid-row").ShouldHaveSingleItem().TextContent.ShouldContain("fresh-provider");
+        cut.FindAll(".fc-row-count, .fc-projection-subtitle").ShouldHaveSingleItem().TextContent.ShouldBe("1 counters");
+    }
+
+    [Fact]
+    public async Task ClearAfterDeletionKeepsTheMissingRowExplanationOnAnEmptyProvider()
+    {
+        const string clear = "[data-testid='fc-expanded-row-hidden-banner-clear']";
+        ProjectionPageResult response = new([new CounterProjection { Id = "other" }], 1, null);
+        await InitializePagedGridAsync(_ => Task.FromResult(response));
+        var navigation = Services.GetRequiredService<DataGridNavigationFeature>();
+        var state = Services.GetRequiredService<IState<DataGridNavigationState>>().Value;
+        GridViewSnapshot filter = new(0, ImmutableDictionary<string, string>.Empty.Add(ReservedFilterKeys.SearchKey, "other"),
+            null, false, null, null, DateTimeOffset.UtcNow);
+        navigation.RestoreState(state with { ViewStates = state.ViewStates.SetItem(ViewKey, filter) });
+        var cut = Render<CounterProjectionView>();
+        await FillGridViewportAsync<CounterProjection>(cut);
+        await ExpandRowAsync(cut, "seed-0");
+        string filtered = ProjectionRequestIdentity(cut);
+
+        response = new([], 0, null);
+        await cut.Find(clear).ClickAsync(new());
+        await FillGridViewportAsync<CounterProjection>(cut);
+        var page = Services.GetRequiredService<IState<LoadedPageState>>().Value.LastResultByKey[ViewKey];
+        page.RequestIdentity.ShouldNotBe(filtered);
+        page.TotalCount.ShouldBe(0);
+        cut.FindAll(clear).ShouldBeEmpty();
+        var explanation = cut.Find(".fc-expanded-row-hidden-banner-text");
+        explanation.TextContent.ShouldBe("The expanded item is not in the current results.");
+        explanation.GetAttribute("tabindex").ShouldBe("-1");
+        // The provider can render an empty-data row. Neither the old page nor the seed may remain.
+        string body = cut.Find("tbody").TextContent;
+        body.ShouldNotContain("other");
+        body.ShouldNotContain("seed-");
     }
 
     /// <summary>A successful local reload retires even the first failed page request.</summary>

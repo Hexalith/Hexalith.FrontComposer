@@ -1558,7 +1558,8 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
             return;
         }
 
-        if (!anyRealFilterActive && !(_retainPageProvider && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey)) && (state.Items is null || state.Items.Count == 0))
+        if (state.Items is null) { state = state with { Items = System.Array.Empty<StatusOverviewProjection>() }; }
+        if (!anyRealFilterActive && !(_retainPageProvider && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey)) && state.Items.Count == 0)
         {
             builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionEmptyPlaceholder>(43);
             builder.AddAttribute(44, "ProjectionType", typeof(StatusOverviewProjection));
@@ -1593,7 +1594,6 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
             return;
         }
 
-        if (state.Items is null) { state = state with { Items = System.Array.Empty<StatusOverviewProjection>() }; }
         int __unfilteredTotalCount = __isFilteredEmpty ? ResolveUnfilteredTotalCount(state, __settledFilteredPage is not null) : 0;
         global::Microsoft.AspNetCore.Components.RenderFragment defaultBody = (global::Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder __bb) =>
         {

@@ -1545,7 +1545,10 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
             return;
         }
 
-        if (!anyRealFilterActive && !(_retainPageProvider && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey)) && (state.Items is null || state.Items.Count == 0))
+        if (state.Items is null) { state = state with { Items = System.Array.Empty<OrderProjection>() }; }
+        bool __usePageProvider = UsesPageProvider(state.Items.Count);
+        if (!anyRealFilterActive && !__usePageProvider
+            && (state.Items.Count == 0 || __settledFilteredPage is { Failed: false, TotalCount: 0 }))
         {
             builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionEmptyPlaceholder>(43);
             builder.AddAttribute(44, "ProjectionType", typeof(OrderProjection));
@@ -1580,8 +1583,6 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
             return;
         }
 
-        if (state.Items is null) { state = state with { Items = System.Array.Empty<OrderProjection>() }; }
-        bool __usePageProvider = UsesPageProvider(state.Items.Count);
         _checkDefaultBody = __awaitingFilterResult && !_localReplacement;
         int __unfilteredTotalCount = __isFilteredEmpty ? ResolveUnfilteredTotalCount(state, __settledFilteredPage is not null) : 0;
         global::Microsoft.AspNetCore.Components.RenderFragment defaultBody = (global::Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder __bb) =>
