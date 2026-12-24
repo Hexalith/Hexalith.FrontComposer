@@ -864,6 +864,10 @@ public sealed class FcExpandedRowHiddenBannerTests : BunitContext {
             .Add(c => c.IsHiddenByFilter, true)
             .Add(c => c.ResultIdentity, "filter-1"));
 
+        string? id = cut.Find("[data-testid='fc-expanded-row-hidden-banner-clear']").Id;
+        id.ShouldNotBeNullOrWhiteSpace();
+        _dispatcher.When(dispatcher => dispatcher.Dispatch(Arg.Any<FiltersResetAction>())).Do(call =>
+            module.VerifyInvoke("captureGridRecovery", 1).Single().Arguments[2].ShouldBe(id));
         cut.Find("[data-testid='fc-expanded-row-hidden-banner-clear']").Click();
         cut.Render(p => p
             .Add(c => c.ViewKey, "orders:Orders")
@@ -958,6 +962,8 @@ public sealed class FcExpandedRowHiddenBannerTests : BunitContext {
             .Add(c => c.ResultSettled, true)
             .Add(c => c.ResultIdentity, "missing-after-clear"));
 
+        module.VerifyInvoke("focusReplacementHeading", 1).Single().Arguments[1]
+            .ShouldBe(cut.Find(".fc-expanded-row-hidden-banner-text").Id);
         module.VerifyNotInvoke("focusRestoredExpandedRow");
 
         // Subsequent non-missing render must not replay a stale clear-filter focus return.

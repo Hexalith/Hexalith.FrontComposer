@@ -18,6 +18,13 @@
 @inject IServiceProvider Services
 
 <h1 tabindex="-1">Counter</h1>
+@if (_releaseRejection is not null)
+{
+    @* The probe must release the real callback without taking keyboard focus. *@
+    <div hidden>
+        <FluentButton OnClick="ReleaseRejection" data-testid="fc-release-rejection">Release rejection</FluentButton>
+    </div>
+}
 
 <CascadingValue Value="_demoContext">
     <CounterCommandProjectionCatchUp />
@@ -102,6 +109,20 @@
 
     [Parameter, SupplyParameterFromQuery(Name = "story13CoMounted")]
     public bool Story13CoMounted { get; set; }
+
+    /// <summary>Opts into holding a configured rejection on the Test host.</summary>
+    [SupplyParameterFromQuery(Name = "holdRejection")]
+    private bool HoldRejection { get; set; }
+
+    private CounterSampleCommandService? _rejectionService;
+    private Action? _releaseRejection;
+
+    private void ReleaseRejection()
+    {
+        Action? release = _releaseRejection;
+        _releaseRejection = null;
+        release?.Invoke();
+    }
 
     private int _readProofCount;
     private int _readProofAttempts;
@@ -246,6 +267,15 @@
 
     protected override void OnInitialized()
     {
+        if (HoldRejection && Services.GetService(typeof(IWebHostEnvironment)) is IWebHostEnvironment { EnvironmentName: "Test" })
+        {
+            _rejectionService = Services.GetRequiredService<CounterSampleCommandService>();
+            _rejectionService.HoldBatchRejection = release => _ = InvokeAsync(() =>
+            {
+                _releaseRejection = release;
+                StateHasChanged();
+            });
+        }
         CounterState.StateChanged += OnStateChanged;
         DensityState.StateChanged += OnStateChanged;
         if (CounterState.Value.Items?.Count is not > 0
@@ -280,6 +310,11 @@
 
     public void Dispose()
     {
+        if (_rejectionService is not null)
+        {
+            _rejectionService.HoldBatchRejection = null;
+            ReleaseRejection();
+        }
         CounterState.StateChanged -= OnStateChanged;
         DensityState.StateChanged -= OnStateChanged;
     }

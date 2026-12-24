@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures/index.js';
+import { expectFocusVisible } from '../helpers/responsive-accessibility.js';
 import { liveRegion, observeLiveWrites, observeStatus } from '../helpers/announcement-observers.js';
 
 const scenarioPath = '/__frontcomposer/specimens/type?generatedGrid=true&accessibilityScenarios=true&density=compact';
@@ -39,7 +40,8 @@ for (const viewport of [
       const emptyState = grid.getByTestId('fc-filter-empty-state');
       await expect(emptyState).toBeVisible();
       await expect(emptyState).toHaveAttribute('role', 'group');
-      await expect(emptyState).toContainText('10000');
+      // The loader reports 10,001 rows. The display cap is not the unfiltered total.
+      await expect(emptyState.locator('p')).toHaveText(am27);
       await expect(emptyState).not.toContainText('all 0');
       await expect(grid.locator(liveRegion)).toHaveCount(1);
 
@@ -54,7 +56,7 @@ for (const viewport of [
       await expect(resetButton).toBeFocused();
       await page.keyboard.press('Enter');
       await expect(emptyState).toHaveCount(0);
-      await expect(grid.locator('tbody tr.fluent-data-grid-row').first()).toBeVisible();
+      await expect(grid.getByRole('gridcell', { name: 'FC-AE-PAGE', exact: true })).toBeVisible();
       await expect.poll(() => page.evaluate(() => {
         const active = document.activeElement;
         return Boolean(active && active.tagName !== 'BODY' && active.closest('[data-testid="fc-generated-counter-grid"]'));
@@ -124,25 +126,24 @@ for (const viewport of [
       await expect(warningChip).toBeFocused();
 
       // Clear filter via Enter -> restores FC-1000 row & detail, returns focus to restored expanded row/grid control, next Tab stays in logical grid order.
-      await clearFilter.focus();
+      for (let i = 0; i < 20 && !await clearFilter.evaluate(node => node === document.activeElement); i++) {
+        await page.keyboard.press('Tab');
+      }
       await expect(clearFilter).toBeFocused();
       await page.keyboard.press('Enter');
       await expect(clearFilter).toHaveCount(0);
       await expect(grid.locator('.fc-expand-in-row-detail')).toContainText('FC-1000');
 
-      await expect.poll(async () => page.evaluate(() => {
-        const active = document.activeElement;
-        return Boolean(active && active !== document.body && active.closest('[data-testid="fc-badge-grid"]'));
-      })).toBe(true);
-
+      const restored = viewport.width === 320
+        ? grid.getByRole('gridcell', { name: 'FC-1000', exact: true })
+        : grid.locator('.fc-expand-button[aria-label="Collapse details for FC-1000"]');
+      await expect(restored).toBeFocused();
+      await expect(restored).toBeInViewport({ ratio: 0.99 });
+      await expect.poll(() => restored.evaluate(node => node.matches(':focus-visible'))).toBe(true);
       await page.keyboard.press('Tab');
-      const nextTabTarget = await page.evaluate(() => ({
-        tag: document.activeElement?.tagName ?? 'BODY',
-        text: document.activeElement?.textContent?.trim() ?? '',
-        testId: document.activeElement?.getAttribute('data-testid') ?? '',
-      }));
-      expect(nextTabTarget.text).not.toContain('Skip to content');
-      expect(nextTabTarget.tag).not.toBe('BODY');
+      await expect(grid.getByRole('gridcell', {
+        name: viewport.width === 320 ? 'Neutral projection' : 'FC-1001', exact: true,
+      })).toBeFocused();
 
       // Re-hide after clear/restore -> polite AM-22 announces once more.
       await successChip.click();
@@ -179,3 +180,66 @@ for (const viewport of [
     });
   });
 }
+
+for (const clear of [false, true]) {
+  for (const move of [false, true]) {
+    test(`${clear ? 'Clear' : 'Reset'} recovery ${move ? 'preserves a later focus' : 'stays in the initiating same-key grid'}`, async ({ page }) => {
+      await page.goto('/counter');
+      await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+      await page.evaluate(async ({ clear, move }) => {
+        const path: string = '/_content/Hexalith.FrontComposer.Shell/js/fc-focus.js';
+        const focus = await import(path);
+        for (const id of ['A', 'B']) {
+          const grid = document.createElement('div');
+          grid.dataset.fcDatagrid = 'shared';
+          grid.innerHTML = `<div data-testid="fc-expanded-row-hidden-banner"><button id="action-${id}" data-testid="${clear ? 'fc-expanded-row-hidden-banner-clear' : 'fc-filter-reset'}">Action</button></div>
+            <table><tbody><tr class="fc-row-expanded"><td id="row-${id}" role="gridcell" tabindex="0">Row ${id}</td></tr></tbody></table>`;
+          document.body.append(grid);
+        }
+        const initiator = document.getElementById('action-B')!;
+        initiator.focus();
+        initiator.addEventListener('click', () => {
+          focus.captureGridRecovery('recovery', 'shared', initiator.id);
+          initiator.remove();
+          if (move) document.getElementById('action-A')!.focus();
+          if (clear) focus.focusRestoredExpandedRow('shared', 'recovery');
+          else focus.focusGridAfterFilterReset('shared', 'recovery');
+          // The row-height measurement can replace the whole virtualized table.
+          const row = document.getElementById('row-B')!;
+          row.replaceWith(row.cloneNode(true));
+        });
+      }, { clear, move });
+      await page.keyboard.press('Enter');
+      await expect(page.locator(move ? '#action-A' : '#row-B')).toBeFocused();
+    });
+  }
+}
+
+test('Clear after deletion focuses the missing-row explanation and Tab reaches the next control', async ({ page }) => {
+  await page.goto('/counter');
+  await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+  await page.evaluate(async () => {
+    const path: string = '/_content/Hexalith.FrontComposer.Shell/js/fc-focus.js';
+    const focus = await import(path);
+    const grid = document.createElement('div');
+    grid.dataset.fcDatagrid = 'deleted';
+    grid.style.cssText = 'position:fixed;inset:120px 24px auto;z-index:2000;padding:16px;background:var(--colorNeutralBackground1)';
+    grid.innerHTML = `<div class="fc-expanded-row-hidden-banner" role="group" aria-live="off" data-testid="fc-expanded-row-hidden-banner">
+      <span id="missing" class="fc-expanded-row-hidden-banner-text" tabindex="-1">Hidden</span>
+      <fluent-button id="clear" data-testid="fc-expanded-row-hidden-banner-clear">Clear filter</fluent-button>
+    </div><fluent-button id="next">Next row</fluent-button>`;
+    document.body.append(grid);
+    focus.trackDetailFocus('missing-owner', 'deleted');
+    const clear = document.getElementById('clear')!;
+    clear.addEventListener('click', () => {
+      clear.remove();
+      document.getElementById('missing')!.textContent = 'The expanded item is not in the current results.';
+      focus.focusReplacementHeading('missing-owner', 'missing');
+    });
+    clear.focus();
+  });
+  await page.keyboard.press('Enter');
+  await expectFocusVisible(page.locator('#missing'));
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#next')).toBeFocused();
+});

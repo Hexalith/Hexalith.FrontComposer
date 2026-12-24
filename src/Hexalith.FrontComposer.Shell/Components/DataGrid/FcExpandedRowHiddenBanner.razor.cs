@@ -404,11 +404,26 @@ public partial class FcExpandedRowHiddenBanner : ComponentBase, IDisposable {
         _focusOwnership?.Complete(_focusGroupKey!, this);
     }
 
-    private Task OnClearFilterClickedAsync() {
+    private string ClearButtonId => _descriptionId + "-clear";
+
+    private async Task OnClearFilterClickedAsync() {
+        string key = _recoveryKey;
+        if (_missingFocusModule is not null)
+        {
+            try
+            {
+                await _missingFocusModule.InvokeVoidAsync("captureGridRecovery", key, ViewKey, ClearButtonId).ConfigureAwait(true);
+            }
+            catch (JSDisconnectedException) { }
+            catch (JSException) { }
+            catch (InvalidOperationException) { }
+            catch (OperationCanceledException) { }
+        }
+
+        if (_disposed || key != _recoveryKey || !IsHiddenByFilter) return;
         _restoreFocusAfterClear = true;
         _restoreFocusScope = ScopeGeneration;
         Dispatcher.Dispatch(new FiltersResetAction(ViewKey));
-        return Task.CompletedTask;
     }
 
     private void ReleaseAnnouncement() {

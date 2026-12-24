@@ -40,7 +40,7 @@ public sealed class SurfaceAnnouncementGroupOwnership
     }
 
     /// <summary>Shares an active event among mounted owners and gives a later event a fresh group.</summary>
-    internal IDisposable ClaimEpisode(string surface, string key, out string group)
+    public IDisposable ClaimEpisode(string surface, string key, out string group)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(surface);
         ArgumentException.ThrowIfNullOrWhiteSpace(key);

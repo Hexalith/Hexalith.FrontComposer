@@ -710,6 +710,22 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
+const connectionCopy = {
+  reconnecting: 'Reconnecting...',
+  disconnected: 'Live updates are unavailable. Checking for updates.',
+  connected: 'Connection restored. Data refreshed.',
+};
+
+async function showConnection(page: Page, connection: keyof typeof connectionCopy) {
+  await page.getByTestId(`fc-ae-connection-${connection}`).click();
+  const notice = page.getByTestId('fc-projection-connection-status');
+  await expect(notice).toHaveText(connectionCopy[connection]);
+  await expect(notice).toBeVisible();
+  const stale = page.getByTestId('fc-generated-counter-grid').getByTestId('fc-projection-stale-notice');
+  if (connection === 'connected') await expect(stale).toHaveCount(0);
+  else await expect(stale).toBeVisible();
+}
+
 for (const theme of ['light', 'dark']) {
   const connections = ['reconnecting', 'disconnected', 'connected'] as const;
   for (const [connectionIndex, connection] of connections.entries()) {
@@ -717,10 +733,10 @@ for (const theme of ['light', 'dark']) {
       await ready(page, `${scenarioPath}&theme=${theme}`, theme);
       const grid = page.getByTestId('fc-generated-counter-grid');
       const notice = page.getByTestId('fc-projection-connection-status');
+      await expect(page.getByTestId('fc-ae-scenarios')).toHaveAttribute('data-reconnect-ms', '30000');
       // Exercise the same real transitions before auditing this connection state.
       for (const precedingConnection of connections.slice(0, connectionIndex + 1)) {
-        await page.getByTestId(`fc-ae-connection-${precedingConnection}`).click();
-        await expect(notice).toBeVisible();
+        await showConnection(page, precedingConnection);
       }
       await evidence(page, notice, `connection-${connection}-${theme}`, info, notice, { phase: 'operator-focus-before-projection-surface-scroll' });
       if (connection !== 'connected') {
@@ -734,8 +750,7 @@ for (const theme of ['light', 'dark']) {
     await ready(page, `${scenarioPath}&theme=${theme}`, theme);
     const grid = page.getByTestId('fc-generated-counter-grid');
     for (const connection of connections) {
-      await page.getByTestId(`fc-ae-connection-${connection}`).click();
-      await expect(page.getByTestId('fc-projection-connection-status')).toBeVisible();
+      await showConnection(page, connection);
     }
     await page.getByTestId('fc-ae-page-start').click();
     const slow = grid.getByTestId('fc-slow-query-notice');

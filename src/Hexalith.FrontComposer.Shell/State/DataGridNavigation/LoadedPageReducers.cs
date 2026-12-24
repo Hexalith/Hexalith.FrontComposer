@@ -149,7 +149,7 @@ public sealed class LoadedPageReducers {
             ? state.LaneByKey
             : state.LaneByKey.SetItem(action.ViewKey, VirtualizationLane.ServerSide);
 
-        bool isFilteredRequest = HasRealFilter(action.Filters) || !string.IsNullOrWhiteSpace(action.SearchQuery);
+        bool isFilteredRequest = IsFilteredRequest(action.Filters, action.SearchQuery);
         if (ReferenceEquals(nextPending, state.PendingCompletionsByKey)
             && ReferenceEquals(nextAdditional, state.AdditionalPendingCompletionsByKey)
             && ReferenceEquals(nextTake, state.PendingTakeByKey)
@@ -312,7 +312,9 @@ public sealed class LoadedPageReducers {
         bool isFiltered = ResolveIsFiltered(state, action.ViewKey, action.IsFiltered, action.RequestIdentity);
         ImmutableDictionary<string, int> nextUnfilteredTotal = isFiltered
             ? state.UnfilteredTotalCountByKey
-            : state.UnfilteredTotalCountByKey.SetItem(action.ViewKey, action.TotalCount);
+            : action.IsTotalCountCapped
+                ? state.UnfilteredTotalCountByKey.Remove(action.ViewKey)
+                : state.UnfilteredTotalCountByKey.SetItem(action.ViewKey, action.TotalCount);
         long successfulReadSequence = state.SuccessfulReadSequenceByView.GetValueOrDefault(action.ViewKey) + 1;
         return state with {
             StalePages = state.StalePages.Remove((action.ViewKey, action.Skip)),
@@ -849,7 +851,12 @@ public sealed class LoadedPageReducers {
             ? previous + 1
             : state.LastResultByKey.TryGetValue(viewKey, out LoadedPageResult? last) ? last.Identity + 1 : 1;
 
-    private static bool HasRealFilter(IImmutableDictionary<string, string> filters) {
+    /// <summary>Classifies both direct and fallback reads from the criteria sent to the loader.</summary>
+    internal static bool IsFilteredRequest(IImmutableDictionary<string, string> filters, string? searchQuery) {
+        if (!string.IsNullOrWhiteSpace(searchQuery)) {
+            return true;
+        }
+
         foreach (KeyValuePair<string, string> filter in filters) {
             if ((!filter.Key.StartsWith("__", StringComparison.Ordinal)
                     || string.Equals(filter.Key, ReservedFilterKeys.StatusKey, StringComparison.Ordinal))

@@ -237,8 +237,10 @@ public sealed class LoadPageEffectIntegrationTests {
         _ = await Should.ThrowAsync<InvalidOperationException>(async () => await completion.Task);
     }
 
-    [Fact]
-    public async Task UnfilteredRequest_ClampsTakeAndReportedTotalToMaxUnfilteredItems() {
+    [Theory]
+    [InlineData(10_000, false)]
+    [InlineData(10_001, true)]
+    public async Task UnfilteredRequest_ClampsTakeAndReportedTotalToMaxUnfilteredItems(int sourceCount, bool capped) {
         IProjectionPageLoader loader = Substitute.For<IProjectionPageLoader>();
         IReadOnlyList<object> items = new object[] { "tail" };
         loader.LoadPageAsync(
@@ -250,18 +252,18 @@ public sealed class LoadPageEffectIntegrationTests {
             Arg.Any<bool>(),
             Arg.Any<string?>(),
             Arg.Any<CancellationToken>())
-        .Returns(Task.FromResult(new ProjectionPageResult(items, TotalCount: 1_000, ETag: null)));
+        .Returns(Task.FromResult(new ProjectionPageResult(items, TotalCount: sourceCount, ETag: null)));
 
-        LoadPageEffects sut = MakeSut(loader, shellOptions: new FcShellOptions { MaxUnfilteredItems = 100 });
+        LoadPageEffects sut = MakeSut(loader, shellOptions: new FcShellOptions { MaxUnfilteredItems = 10_000 });
         RecordingDispatcher dispatcher = new();
         TaskCompletionSource<object> tcs = new();
-        LoadPageAction action = new(ViewKey, 90, 50, ImmutableDictionary<string, string>.Empty, null, false, null, tcs, CancellationToken.None);
+        LoadPageAction action = new(ViewKey, 9_990, 50, ImmutableDictionary<string, string>.Empty, null, false, null, tcs, CancellationToken.None);
 
         await sut.HandleLoadPageAsync(action, dispatcher);
 
         _ = loader.Received(1).LoadPageAsync(
             Arg.Any<string>(),
-            Arg.Is<int>(x => x == 90),
+            Arg.Is<int>(x => x == 9_990),
             Arg.Is<int>(x => x == 10),
             Arg.Any<IImmutableDictionary<string, string>>(),
             Arg.Any<string?>(),
@@ -269,7 +271,15 @@ public sealed class LoadPageEffectIntegrationTests {
             Arg.Any<string?>(),
             Arg.Any<CancellationToken>());
         LoadPageSucceededAction succeeded = dispatcher.Single<LoadPageSucceededAction>();
-        succeeded.TotalCount.ShouldBe(100);
+        succeeded.TotalCount.ShouldBe(10_000);
+        IOptionsMonitor<FcShellOptions> monitor = Substitute.For<IOptionsMonitor<FcShellOptions>>();
+        monitor.CurrentValue.Returns(new FcShellOptions());
+        LoadedPageReducers reducers = new(monitor, NullLogger<LoadedPageReducers>.Instance);
+        var previous = new LoadedPageState { UnfilteredTotalCountByKey = ImmutableDictionary<string, int>.Empty.Add(ViewKey, 99) };
+        var accepted = reducers.ReduceLoadPageSucceeded(LoadedPageReducers.ReduceLoadPage(previous, action), succeeded);
+        accepted.TotalCountByKey[ViewKey].ShouldBe(10_000);
+        accepted.UnfilteredTotalCountByKey.ContainsKey(ViewKey).ShouldBe(!capped);
+        if (!capped) accepted.UnfilteredTotalCountByKey[ViewKey].ShouldBe(sourceCount);
     }
 
     [Fact]

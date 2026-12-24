@@ -412,7 +412,10 @@ test.describe('Story 13.4: projection and command announcements', () => {
 
   test('co-mounted same-key grids capture restore and dispose their own DOM instances', async ({ page }) => {
     await page.goto('/counter');
-    const result = await page.evaluate(async () => {
+    const start = Date.now();
+    await page.clock.install({ time: start });
+    await page.clock.pauseAt(start + 1_000);
+    const probe = await page.evaluateHandle(async () => {
       const modulePath: string = '/_content/Hexalith.FrontComposer.Shell/js/fc-datagrid.js';
       const grid = await import(modulePath);
       const viewKey = 'story13-co-mounted';
@@ -432,37 +435,48 @@ test.describe('Story 13.4: projection and command announcements', () => {
         calls[name].push(top);
         return Promise.resolve();
       } });
-      try {
-        first.scrollTop = 11;
-        second.scrollTop = 21;
-        grid.captureScrollThrottled(viewKey, 0, reference('first'), 1, 'first');
-        grid.captureScrollThrottled(viewKey, 0, reference('second'), 1, 'second');
-        first.scrollTop = 12;
-        second.scrollTop = 22;
-        grid.captureScrollThrottled(viewKey, 0, reference('first'), 1, 'first');
-        grid.captureScrollThrottled(viewKey, 0, reference('second'), 1, 'second');
-        grid.disposeViewKey(viewKey, 1, 'first');
-        await new Promise(resolve => setTimeout(resolve, 75));
-        grid.scrollToOffset(viewKey, 57, 'second');
-        const afterRestore = { first: first.scrollTop, second: second.scrollTop };
-        const replacement = makeGrid('replacement');
-        replacement.scrollTop = 31;
-        grid.captureScrollThrottled(viewKey, 0, reference('replacement'), 2, 'replacement');
-        grid.disposeViewKey(viewKey, 1, 'first');
-        replacement.scrollTop = 32;
-        grid.captureScrollThrottled(viewKey, 0, reference('replacement'), 2, 'replacement');
-        await new Promise(resolve => setTimeout(resolve, 75));
-        grid.disposeViewKey(viewKey, 1, 'second');
-        grid.disposeViewKey(viewKey, 2, 'replacement');
-        return { calls, afterRestore };
-      } finally {
-        document.querySelectorAll(`[data-fc-datagrid="${viewKey}"]`).forEach(node => node.remove());
-      }
+      const capture = (name: string, node: HTMLElement, top: number, generation = 1) => {
+        node.scrollTop = top;
+        grid.captureScrollThrottled(viewKey, 0, reference(name), generation, name);
+      };
+      capture('first', first, 11);
+      capture('second', second, 21);
+      capture('first', first, 12);
+      capture('second', second, 22);
+      return {
+        calls,
+        disposeFirst: () => grid.disposeViewKey(viewKey, 1, 'first'),
+        replace: () => {
+          grid.scrollToOffset(viewKey, 57, 'second');
+          const replacement = makeGrid('replacement');
+          capture('replacement', replacement, 31, 2);
+          grid.disposeViewKey(viewKey, 1, 'first');
+          capture('replacement', replacement, 32, 2);
+          return { first: first.scrollTop, second: second.scrollTop };
+        },
+        cleanup: () => {
+          grid.disposeViewKey(viewKey, 1, 'first');
+          grid.disposeViewKey(viewKey, 1, 'second');
+          grid.disposeViewKey(viewKey, 2, 'replacement');
+          document.querySelectorAll(`[data-fc-datagrid="${viewKey}"]`).forEach(node => node.remove());
+        },
+      };
     });
-    expect(result.calls.first).toEqual([11]);
-    expect(result.calls.second).toEqual([21, 22]);
-    expect(result.afterRestore).toEqual({ first: 12, second: 57 });
-    expect(result.calls.replacement).toEqual([31, 32]);
+    const calls = () => probe.evaluate(p => p.calls);
+    try {
+      await page.clock.runFor(32);
+      expect(await calls()).toEqual({ first: [11], second: [21], replacement: [] });
+      await probe.evaluate(p => p.disposeFirst());
+      await page.clock.runFor(1);
+      expect(await calls()).toEqual({ first: [11], second: [21, 22], replacement: [] });
+      expect(await probe.evaluate(p => p.replace())).toEqual({ first: 12, second: 57 });
+      await page.clock.runFor(32);
+      expect((await calls()).replacement).toEqual([31]);
+      await page.clock.runFor(1);
+      expect(await calls()).toEqual({ first: [11], second: [21, 22], replacement: [31, 32] });
+    } finally {
+      await probe.evaluate(p => p.cleanup());
+    }
   });
 
   test('rendered second grid forwards its instance through the generated scroll handler', async ({ page, tenant }) => {
@@ -964,7 +978,8 @@ for (const [name, state, message] of terminals) {
         test(`${path}, forced colors ${forcedColors}`, async ({ page, lifecycle }, info) => {
           await page.setViewportSize({ width: 320, height: 225 });
           await page.emulateMedia({ forcedColors });
-          await page.goto(host() + '/counter');
+          const blocked = path === 'blocked same form';
+          await page.goto(host() + (blocked ? '/counter?holdRejection=true' : '/counter'));
           await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
           await expectKeyboardPalette(page, forcedColors, info);
           const form = page.locator('.fc-command-form[aria-label="Batch Increment command form"]');
@@ -977,7 +992,6 @@ for (const [name, state, message] of terminals) {
           await fillFieldByLabel(form, 'Note', 'OI16');
           await submit.press('Enter');
           await expect(owner.status).toHaveText(syncing);
-          const blocked = path === 'blocked same form';
           const view = form.getByTestId('fc-view-active-command');
           const expected = [syncing];
           if (blocked) {
@@ -992,6 +1006,20 @@ for (const [name, state, message] of terminals) {
           const sample = await focusAtRemoval(start);
           if (blocked) await expectKeyboardFocus(view, 'Tab');
           if (path !== 'surviving submit') await expectKeyboardFocus(start, 'Tab');
+          if (blocked) {
+            // Keep the rejection queued through AM-17 regardless of how long
+            // the two keyboard focus checks take. Verify focus again at release.
+            const release = page.getByTestId('fc-release-rejection');
+            await expect(release).toBeAttached();
+            const degraded = 'Confirmation is taking longer than expected. Review status or continue working.';
+            await expect(owner.status).toHaveText(degraded);
+            expected.push(degraded);
+            expect(await writes()).toEqual(expected);
+            expect(await owner.messages()).toEqual(expected);
+            await expectFocusVisible(start);
+            await release.dispatchEvent('click');
+            await expect(release).toHaveCount(0);
+          }
           const lateField = path === 'late field';
           const note = fieldByLabel(form, 'Note');
           if (path === 'late move' || lateField) {

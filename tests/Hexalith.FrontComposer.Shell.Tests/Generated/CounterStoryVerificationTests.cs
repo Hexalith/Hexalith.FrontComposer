@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -1424,6 +1425,51 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
                 .QuerySelectorAll("[aria-label='Last changed for counter-1']")
                 .ShouldHaveSingleItem().TextContent.Trim().ShouldBe(s_lastUpdated.ToString("d", CultureInfo.InvariantCulture));
         });
+
+        const string viewKey = "Counter:Counter.Domain.CounterProjection";
+        string instanceKey = (string)typeof(CounterProjectionView)
+            .GetField("_ephemeralViewKey", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(cut.Instance)!;
+        ExpandedRowFeature expansion = Services.GetRequiredService<ExpandedRowFeature>();
+        await cut.InvokeAsync(() => expansion.RestoreState(new ExpandedRowState
+        {
+            ExpandedByViewKey = ImmutableDictionary<string, ExpandedRowEntry>.Empty
+                .Add(instanceKey, new ExpandedRowEntry("counter-1", s_fixedNow)),
+        }));
+        DataGridNavigationFeature navigation = Services.GetRequiredService<DataGridNavigationFeature>();
+        DataGridNavigationState initial = Services.GetRequiredService<IState<DataGridNavigationState>>().Value;
+        LoadedPageFeature pages = Services.GetRequiredService<LoadedPageFeature>();
+        LoadedPageState initialPages = Services.GetRequiredService<IState<LoadedPageState>>().Value;
+        GridViewSnapshot snapshot = new(0, ImmutableDictionary<string, string>.Empty.Add(ReservedFilterKeys.SearchKey, "none"),
+            null, false, null, null, s_fixedNow);
+        LoadedPageResult zero = new(1, "-1:04:none", 0, Failed: false, OperatorInitiated: true);
+        await cut.InvokeAsync(() =>
+        {
+            navigation.RestoreState(initial with { ViewStates = initial.ViewStates.SetItem(viewKey, snapshot) });
+            pages.RestoreState(initialPages with
+            {
+                ActiveRequestIdentityByView = initialPages.ActiveRequestIdentityByView.SetItem(viewKey, zero.RequestIdentity),
+                LastResultByKey = initialPages.LastResultByKey.SetItem(viewKey, zero),
+                LastSuccessfulPrimaryByView = initialPages.LastSuccessfulPrimaryByView.SetItem(viewKey, zero),
+            });
+        });
+        ProjectionViewContext<CounterProjection> empty = cut.FindComponent<CounterFullViewReplacement>().Instance.Context;
+        empty.Items.ShouldBeEmpty();
+        cut.FindComponents<FluentCard>().ShouldBeEmpty();
+        cut.Find("[data-testid='fc-filter-empty-state']").ShouldNotBeNull();
+        Render(empty.SectionRenderer("Detail")).Markup.ShouldBeEmpty();
+        empty.LifecycleState.ShouldBe("Empty");
+
+        await cut.InvokeAsync(() =>
+        {
+            navigation.RestoreState(initial);
+            pages.RestoreState(initialPages);
+        });
+        ProjectionViewContext<CounterProjection> restored = cut.FindComponent<CounterFullViewReplacement>().Instance.Context;
+        restored.LifecycleState.ShouldBe("Loaded");
+        restored.Items.ShouldHaveSingleItem().Id.ShouldBe("counter-1");
+        cut.FindComponents<FluentCard>().ShouldHaveSingleItem();
+        cut.Find("[aria-label='Last changed for counter-1']").ShouldNotBeNull();
+        Render(restored.SectionRenderer("Detail")).Find(".fc-expand-in-row-detail").TextContent.ShouldContain("counter-1");
     }
 
     [Fact]

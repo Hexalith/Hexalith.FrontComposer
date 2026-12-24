@@ -35,6 +35,9 @@ public sealed class FcFilterResetButtonTests : BunitContext {
     [Fact]
     public async Task Click_DispatchesFiltersResetActionForView() {
         using CultureScope _ = new("en");
+        var module = JSInterop.SetupModule("./_content/Hexalith.FrontComposer.Shell/js/fc-focus.js");
+        _dispatcher.When(dispatcher => dispatcher.Dispatch(Arg.Any<FiltersResetAction>())).Do(call =>
+            module.VerifyInvoke("captureGridRecovery", 1).Single().Arguments[1].ShouldBe(ViewKeyValue));
         IRenderedComponent<FcFilterResetButton> cut = Render<FcFilterResetButton>(parameters => parameters
             .Add(b => b.ViewKey, ViewKeyValue)
             .Add(b => b.HasActiveFilters, true)
@@ -42,6 +45,10 @@ public sealed class FcFilterResetButtonTests : BunitContext {
 
         await cut.InvokeAsync(() => cut.Find("[data-testid=\"fc-filter-reset\"]").Click());
 
+        string? id = cut.Find("[data-testid='fc-filter-reset']").Id;
+        id.ShouldNotBeNullOrWhiteSpace();
+        module.VerifyInvoke("focusGridAfterFilterReset", 1).Single().Arguments[1].ShouldBe(id);
+        module.VerifyInvoke("captureGridRecovery", 1).Single().Arguments[2].ShouldBe(id);
         _dispatcher.Received(1).Dispatch(ArgEx.Is<FiltersResetAction>(action => action.ViewKey == ViewKeyValue));
     }
 

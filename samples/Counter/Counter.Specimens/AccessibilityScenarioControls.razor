@@ -13,6 +13,9 @@
 @using Hexalith.FrontComposer.Contracts.Rendering
 @using Hexalith.FrontComposer.Shell.Infrastructure.Tenancy
 @using Microsoft.FluentUI.AspNetCore.Components
+@using System.Diagnostics
+@using Hexalith.FrontComposer.Shell.Options
+@inject Microsoft.Extensions.Options.IOptionsMonitor<FcShellOptions> ShellOptions
 @inject ILifecycleStateService Lifecycle
 @inject IUlidFactory Ids
 @inject AccessibilitySpecimenState Scenarios
@@ -31,6 +34,8 @@
          data-result-repeats="@_resultRepeats" data-background-reads="@_backgroundReads"
          data-transitions="@_transitions" data-renders="@_renders" data-refreshes="@_refreshes"
          data-polls="@_polls" data-epoch="@Connection.Current.Epoch"
+         data-first-poll-ms="@_firstPollMs" data-second-poll-ms="@_secondPollMs"
+         data-reconnect-ms="@ShellOptions.CurrentValue.ProjectionReconnectedNoticeDurationMs"
          data-read-sequence="@ReadSequence">
     <h2>Fixed accessibility scenarios</h2>
     <div class="fc-specimen__controls">
@@ -106,6 +111,9 @@
     private int _renders;
     private int _refreshes;
     private int _polls;
+    private long _disconnectedAt;
+    private long? _firstPollMs;
+    private long? _secondPollMs;
     private int _attempt;
     private CounterProjectionLoadRequestedAction? _request;
     private long ReadSequence => Pages.Value.SuccessfulReadSequenceByPage.GetValueOrDefault((CounterViewKey, 0));
@@ -146,13 +154,6 @@
                 _resultRepeats++;
             }
         });
-        Actions.SubscribeToAction<FiltersResetAction>(this, action =>
-        {
-            if (string.Equals(action.ViewKey, CounterViewKey, StringComparison.Ordinal))
-            {
-                _ = InvokeAsync(RestoreAfterFilterReset);
-            }
-        });
     }
 
     /// <inheritdoc />
@@ -177,8 +178,22 @@
 
     private void ApplyEmptyFilter()
     {
-        Dispatcher.Dispatch(new GlobalSearchChangedAction(CounterViewKey, "no-match-ae"));
-        DispatchSpecimenPage("no-match-ae", operatorInitiated: true);
+        const string query = "no-match-ae";
+        Dispatcher.Dispatch(new GlobalSearchChangedAction(CounterViewKey, query));
+        if (TenantContext.TryGetContext(operationKind: "accessibility-page").Context is not { } scope) return;
+        string requestIdentity = "-1:0" + query.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + query;
+        _pageCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.Dispatch(new LoadPageAction(CounterViewKey, 0, 100,
+            System.Collections.Immutable.ImmutableDictionary<string, string>.Empty, null, false, query,
+            _pageCompletion, _lifetime.Token)
+        {
+            OriginTenantId = scope.TenantId,
+            OriginUserId = scope.UserId,
+            OriginScopeGeneration = Pages.Value.ScopeGeneration,
+            RegisteredAt = DateTimeOffset.UtcNow,
+            OperatorInitiated = true,
+            RequestIdentity = requestIdentity,
+        });
     }
 
     private void ResetEmptyFilter()
@@ -186,46 +201,18 @@
         Dispatcher.Dispatch(new FiltersResetAction(CounterViewKey));
     }
 
-    private void RestoreAfterFilterReset()
-    {
-        Complete("two");
-        if (Pages.Value.ActiveRequestIdentityByView.ContainsKey(CounterViewKey))
-        {
-            Scenarios.BeginPage();
-            Scenarios.CompletePage();
-            DispatchSpecimenPage(null, operatorInitiated: false);
-        }
-    }
-
-    private void DispatchSpecimenPage(string? searchQuery, bool operatorInitiated)
-    {
-        if (TenantContext.TryGetContext(operationKind: "accessibility-page").Context is not { } scope) return;
-        string? normalized = string.IsNullOrWhiteSpace(searchQuery) ? null : searchQuery.Trim();
-        string requestIdentity = normalized is null
-            ? "-1:0-1:"
-            : "-1:0" + normalized.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + normalized;
-        _pageCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Dispatcher.Dispatch(new LoadPageAction(CounterViewKey, 0, 100,
-            System.Collections.Immutable.ImmutableDictionary<string, string>.Empty, null, false, normalized,
-            _pageCompletion, _lifetime.Token)
-        {
-            OriginTenantId = scope.TenantId,
-            OriginUserId = scope.UserId,
-            OriginScopeGeneration = Pages.Value.ScopeGeneration,
-            RegisteredAt = DateTimeOffset.UtcNow,
-            OperatorInitiated = operatorInitiated,
-            RequestIdentity = requestIdentity,
-        });
-    }
-
     private void RecordPoll(string viewKey, TaskCompletionSource<object>? completion)
     {
         // Explicit LoadPage requests carry a completion source. The scheduler
         // publishes its own terminal action after the reducer accepted the read.
         if (viewKey != CounterViewKey || completion is not null || !Connection.Current.IsDisconnected) return;
+        // Timestamp the terminal action before queueing any render on the circuit.
+        long elapsedMs = (long)Stopwatch.GetElapsedTime(_disconnectedAt).TotalMilliseconds;
         _ = InvokeAsync(() =>
         {
             _polls++;
+            if (_polls == 1) _firstPollMs = elapsedMs;
+            if (_polls == 2) _secondPollMs = elapsedMs;
             StateHasChanged();
         });
     }
@@ -250,6 +237,10 @@
             Scenarios.CompletePage();
         }
         _attempt = connection == ProjectionConnectionStatus.Reconnecting ? _attempt + 1 : 0;
+        if (connection == ProjectionConnectionStatus.Disconnected && !Connection.Current.IsDisconnected)
+        {
+            _disconnectedAt = Stopwatch.GetTimestamp();
+        }
         Connection.Apply(new ProjectionConnectionTransition(connection,
             connection == ProjectionConnectionStatus.Disconnected ? "Closed" : null, _attempt));
         if (connection == ProjectionConnectionStatus.Connected)

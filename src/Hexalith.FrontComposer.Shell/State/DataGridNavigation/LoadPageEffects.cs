@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 
 using Fluxor;
@@ -106,7 +105,7 @@ public sealed class LoadPageEffects {
             });
 
             string projectionTypeFqn = ExtractProjectionTypeFqn(action.ViewKey);
-            bool hasRealFilter = HasRealFilter(action.Filters) || !string.IsNullOrWhiteSpace(action.SearchQuery);
+            bool hasRealFilter = LoadedPageReducers.IsFilteredRequest(action.Filters, action.SearchQuery);
             int maxUnfilteredItems = Math.Max(0, _options.CurrentValue.MaxUnfilteredItems);
             int take = ResolveTake(action, hasRealFilter, maxUnfilteredItems);
             if (take <= 0) {
@@ -116,7 +115,7 @@ public sealed class LoadPageEffects {
                     items: Array.Empty<object>(),
                     totalCount: maxUnfilteredItems,
                     elapsedMs: 0,
-                    completion: action.Completion) { RequestIdentity = action.RequestIdentity, RequestGeneration = action.RequestGeneration, OperatorInitiated = action.OperatorInitiated, Take = action.Take, OriginScopeGeneration = action.OriginScopeGeneration, IsFiltered = hasRealFilter });
+                    completion: action.Completion) { RequestIdentity = action.RequestIdentity, RequestGeneration = action.RequestGeneration, OperatorInitiated = action.OperatorInitiated, Take = action.Take, OriginScopeGeneration = action.OriginScopeGeneration, IsFiltered = hasRealFilter, IsTotalCountCapped = true });
                 return;
             }
 
@@ -166,7 +165,7 @@ public sealed class LoadPageEffects {
                 items: result.Items,
                 totalCount: totalCount,
                 elapsedMs: elapsedMs,
-                completion: action.Completion) { RequestIdentity = action.RequestIdentity, RequestGeneration = action.RequestGeneration, OperatorInitiated = action.OperatorInitiated, Take = action.Take, OriginScopeGeneration = action.OriginScopeGeneration, IsFiltered = hasRealFilter });
+                completion: action.Completion) { RequestIdentity = action.RequestIdentity, RequestGeneration = action.RequestGeneration, OperatorInitiated = action.OperatorInitiated, Take = action.Take, OriginScopeGeneration = action.OriginScopeGeneration, IsFiltered = hasRealFilter, IsTotalCountCapped = totalCount != result.TotalCount });
         }
         catch (OperationCanceledException) {
             dispatcher.Dispatch(new LoadPageCancelledAction(action.ViewKey, action.Skip, action.Completion));
@@ -278,17 +277,5 @@ public sealed class LoadPageEffects {
 
         int remaining = maxUnfilteredItems - action.Skip;
         return remaining <= 0 ? 0 : Math.Min(action.Take, remaining);
-    }
-
-    private static bool HasRealFilter(IImmutableDictionary<string, string> filters) {
-        foreach (KeyValuePair<string, string> filter in filters) {
-            if ((!filter.Key.StartsWith("__", StringComparison.Ordinal)
-                    || string.Equals(filter.Key, ReservedFilterKeys.StatusKey, StringComparison.Ordinal))
-                && !string.IsNullOrWhiteSpace(filter.Value)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

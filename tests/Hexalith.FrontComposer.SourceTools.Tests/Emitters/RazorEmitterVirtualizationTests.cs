@@ -57,7 +57,7 @@ public sealed class RazorEmitterVirtualizationTests {
     public void EmitsItemSizeFromDensityMetricsAndSetKeyOnDensity() {
         string src = RazorEmitter.Emit(Model(Col("Id"), Col("Name")));
         src.ShouldContain("DataGridDensityMetrics.ResolveRowHeightPx(_density)");
-        src.ShouldContain("builder.SetKey((_density, GridRowHeight));");
+        src.ShouldContain("builder.SetKey((_density, GridRowHeight, __usePageProvider));");
         src.ShouldContain("_density = RenderContext?.DensityLevel");
     }
 
@@ -68,7 +68,7 @@ public sealed class RazorEmitterVirtualizationTests {
         gridIndex.ShouldBeGreaterThanOrEqualTo(0);
 
         string gridBlock = src[gridIndex..src.IndexOf("builder.CloseComponent();", gridIndex, StringComparison.Ordinal)];
-        gridBlock.ShouldContain("builder.SetKey((_density, GridRowHeight));");
+        gridBlock.ShouldContain("builder.SetKey((_density, GridRowHeight, __usePageProvider));");
         gridBlock.ShouldContain("\"Class\", \"fc-projection-grid\"");
         gridBlock.ShouldContain("\"GenerateHeader\", Microsoft.FluentUI.AspNetCore.Components.DataGridGeneratedHeaderType.Sticky");
         gridBlock.ShouldContain("\"ItemSize\", GridRowHeight");
@@ -88,7 +88,7 @@ public sealed class RazorEmitterVirtualizationTests {
         src.ShouldContain("ReservedFilterKeys.StatusKey");
         src.ShouldContain("private static System.Collections.Generic.IReadOnlyList<OrderProjection> TemplateItems(System.Collections.Generic.IReadOnlyList<OrderProjection>? items, global::Hexalith.FrontComposer.Contracts.Rendering.GridViewSnapshot? snapshot)");
         src.ShouldContain("TemplateItems(state.Items, gridSnapshot)");
-        src.ShouldContain("var __detailItems = TemplateItems(state.Items, CurrentGridSnapshot());");
+        src.ShouldContain("RenderTemplateDetailSection(__contextItems)");
     }
 
     [Theory]

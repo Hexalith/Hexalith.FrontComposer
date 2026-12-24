@@ -426,20 +426,35 @@ for (const input of ['Shift', 'repeated Enter']) {
     await page.goto('/counter/counter-projection');
     await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
     await page.getByTestId('fc-hamburger-toggle').getByRole('button').press('Enter');
-    const counter = page.getByTestId('fc-nav-context-Counter');
+    const dialog = page.getByRole('dialog', { name: 'Primary navigation', exact: true });
+    await expect(dialog).toBeVisible();
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('fluent-drawer'))).toBe(true);
+    const counter = page.locator('fluent-drawer[hamburger]').getByTestId('fc-nav-context-Counter');
     await counter.focus();
+    await expect(counter).toBeFocused();
     // Receive Fluent's close notification before the route guard handles it.
-    await counter.evaluate((tile, key) => {
-      const drawer = tile.closest('fluent-drawer')!;
-      drawer.addEventListener('beforetoggle', () => {
+    const keys = await counter.evaluateHandle((tile, key) => {
+      const events: { key: string; repeat: boolean; trusted: boolean }[] = [];
+      tile.addEventListener('keydown', event => {
+        const { key, repeat, isTrusted } = event as KeyboardEvent;
+        events.push({ key, repeat, trusted: isTrusted });
+      }, true);
+      tile.closest('fluent-drawer')!.addEventListener('beforetoggle', () => {
         tile.dispatchEvent(new KeyboardEvent('keydown', {
           key: key === 'Shift' ? 'Shift' : 'Enter', repeat: key !== 'Shift', bubbles: true,
         }));
       }, { capture: true, once: true });
+      return events;
     }, input);
     const focus = await observeShellFocus(page);
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toBeFocused();
+    await expect(page).toHaveURL(/\/counter$/u);
+    await expect(dialog).toBeHidden();
+    expect(await keys.jsonValue()).toEqual([
+      { key: 'Enter', repeat: false, trusted: true },
+      { key: input === 'Shift' ? 'Shift' : 'Enter', repeat: input !== 'Shift', trusted: false },
+    ]);
+    await expect(page.getByRole('main').getByRole('heading', { name: 'Counter', exact: true, level: 1 })).toBeFocused();
     await page.keyboard.press('Tab');
     await page.waitForTimeout(300);
     expect(await focus()).toEqual(['Counter', 'Skip to content']);

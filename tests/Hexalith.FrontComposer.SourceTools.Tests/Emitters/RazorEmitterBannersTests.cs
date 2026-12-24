@@ -48,6 +48,6 @@ public sealed class RazorEmitterBannersTests {
     public void EmitsUnfilteredRowCountDisplay() {
         string src = RazorEmitter.Emit(Model());
         src.ShouldContain("\"fc-row-count\"");
-        src.ShouldContain("state.Items.Count");
+        src.ShouldContain("{countPage.TotalCount}");
     }
 }

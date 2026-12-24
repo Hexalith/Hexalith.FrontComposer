@@ -147,7 +147,8 @@ public enum UnbadgedOrderStatus { Pending, Submitted, Approved }";
         helperIndex.ShouldBeGreaterThan(0);
         int helperEnd = actionQueueSource.IndexOf("ResolveUnfilteredTotalCount(", helperIndex, StringComparison.Ordinal);
         string helperBody = actionQueueSource[helperIndex..helperEnd];
-        helperBody.ShouldContain("if (state.Items is null || state.Items.Count == 0) { return true; }");
+        helperBody.ShouldContain("if (state.Items is null) { return false; }");
+        helperBody.ShouldContain("if (state.Items.Count == 0) { return true; }");
         helperBody.ShouldContain("return false;");
         helperBody.ShouldNotContain(".Where(");
 

@@ -534,23 +534,32 @@ public static class ProjectionRoleBodyEmitter {
             _ = sb.AppendLine("        global::Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowEntry? _expandedEntry = ExpandedRowState.Value.GetEntry(_ephemeralViewKey);");
             _ = sb.AppendLine("        object? _expandedItemKey = _expandedEntry?.ItemKey;");
             _ = sb.AppendLine("        " + model.TypeReference + "? _expandedItem = null;");
+            _ = sb.AppendLine("        bool __pagedExpansion = __usePageProvider || (__isFilteredEmpty && __settledFilteredPage is not null);");
+            _ = sb.AppendLine("        bool __completeExpansionSource = !__pagedExpansion || __isFilteredEmpty;");
             _ = sb.AppendLine("        if (_expandedItemKey is not null && !__isFilteredEmpty)");
             _ = sb.AppendLine("        {");
-            _ = sb.AppendLine("            System.Collections.Generic.IEnumerable<" + model.TypeReference + "> __visibleExpansionSource = __settledFilteredPage is not null && LoadedPageState.Value.PagesByKey.Keys.Any(entry => string.Equals(entry.ViewKey, _viewKey, StringComparison.Ordinal))");
-            _ = sb.AppendLine("                ? LoadedPageState.Value.PagesByKey.Where(entry => string.Equals(entry.Key.ViewKey, _viewKey, StringComparison.Ordinal)).SelectMany(entry => entry.Value).OfType<" + model.TypeReference + ">()");
-            _ = sb.AppendLine("                : " + expansionItemsExpression + ";");
-            _ = sb.AppendLine("            foreach (var __candidate in __visibleExpansionSource)");
+            _ = sb.AppendLine("            if (!__pagedExpansion)");
             _ = sb.AppendLine("            {");
-            _ = sb.AppendLine("                if (_itemKeyAccessor(__candidate).Equals(_expandedItemKey))");
+            _ = sb.AppendLine("                _expandedItem = " + expansionItemsExpression + ".FirstOrDefault(row => _itemKeyAccessor(row).Equals(_expandedItemKey));");
+            _ = sb.AppendLine("            }");
+            _ = sb.AppendLine("            else if (__settledFilteredPage is { Failed: false })");
+            _ = sb.AppendLine("            {");
+            _ = sb.AppendLine("                // An evicted or unvisited page cannot prove that the expanded row was excluded.");
+            _ = sb.AppendLine("                long covered = 0;");
+            _ = sb.AppendLine("                foreach (var page in LoadedPageState.Value.PagesByKey.Where(entry => string.Equals(entry.Key.ViewKey, _viewKey, StringComparison.Ordinal)).OrderBy(entry => entry.Key.Skip))");
             _ = sb.AppendLine("                {");
-            _ = sb.AppendLine("                    _expandedItem = __candidate;");
-            _ = sb.AppendLine("                    break;");
+            _ = sb.AppendLine("                    if (LoadedPageState.Value.StalePages.Contains(page.Key)) { continue; }");
+            _ = sb.AppendLine("                    if (page.Key.Skip <= covered) { covered = System.Math.Max(covered, (long)page.Key.Skip + page.Value.Count); }");
+            _ = sb.AppendLine("                    _expandedItem = page.Value.OfType<" + model.TypeReference + ">().FirstOrDefault(row => _itemKeyAccessor(row).Equals(_expandedItemKey));");
+            _ = sb.AppendLine("                    if (_expandedItem is not null) { break; }");
             _ = sb.AppendLine("                }");
+            _ = sb.AppendLine("                __completeExpansionSource = covered >= __settledFilteredPage.TotalCount;");
             _ = sb.AppendLine("            }");
             _ = sb.AppendLine("        }");
-            _ = sb.AppendLine("        bool _expandedItemMissing = _expandedItemKey is not null && _expandedItem is null;");
-            _ = sb.AppendLine("        bool _expandedResultSettled = !LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey) || PrimaryCompletedPage() is not null;");
-            _ = sb.AppendLine("        bool _pagedFilterHidExpanded = _expandedResultSettled && anyRealFilterActive && __settledFilteredPage is not null && _expandedItemMissing && (!LoadedPageState.Value.UnfilteredTotalCountByKey.TryGetValue(_viewKey, out var __unfilteredTotalForHidden) || __unfilteredTotalForHidden > 0);");
+            _ = sb.AppendLine("        bool _expandedItemMissing = _expandedItemKey is not null && _expandedItem is null && __completeExpansionSource;");
+            _ = sb.AppendLine("        bool _expandedResultSettled = !__awaitingFilterResult && __settledFilteredPage is not { Failed: true };");
+            _ = sb.AppendLine("        bool _pagedFilterHidExpanded = __pagedExpansion && _expandedResultSettled && anyRealFilterActive && _expandedItemMissing");
+            _ = sb.AppendLine("            && " + (model.Strategy == ProjectionRenderStrategy.ActionQueue ? "filteredItems" : "state.Items") + ".Any(row => _itemKeyAccessor(row).Equals(_expandedItemKey));");
             // ActionQueue's WhenStates predicate is an application rule. Only the
             // subsequent operator badge filter or a settled paged filter can justify Clear Filter feedback.
             _ = sb.AppendLine(hasBadgeMappings
@@ -578,8 +587,8 @@ public static class ProjectionRoleBodyEmitter {
         _ = sb.AppendLine("        builder.OpenComponent<FluentDataGrid<" + model.TypeReference + ">>(seq++);");
         // Story 4-4 T2.1 / D1 / D20 — Virtualize default ON. @key on density forces a Virtualize remount
         // when the user toggles density (Fluent v5 reads ItemSize at initialisation).
-        _ = sb.AppendLine("        builder.SetKey((_density, GridRowHeight));");
-        _ = sb.AppendLine("        if (state.Items.Count >= ShellOptions.Value.VirtualizationServerSideThreshold)");
+        _ = sb.AppendLine("        builder.SetKey((_density, GridRowHeight, __usePageProvider));");
+        _ = sb.AppendLine("        if (__usePageProvider)");
         _ = sb.AppendLine("        {");
         _ = sb.AppendLine("            builder.AddAttribute(seq++, \"ItemsProvider\", (global::Microsoft.FluentUI.AspNetCore.Components.GridItemsProvider<" + model.TypeReference + ">)LoadPageAsync);");
         _ = sb.AppendLine("        }");

@@ -490,35 +490,55 @@ public sealed class FcCommandPaletteTests : LayoutComponentTestBase {
         IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
         string? Completion() => cut.Find("[data-testid='fc-palette-root']").GetAttribute("data-fc-search-completed");
 
+        const string noMatches = "No commands or pages match.";
+        string Status() => cut.Find("[data-testid='fc-palette-live']").TextContent;
+        ConcurrentQueue<string> writes = new();
+        string previous = string.Empty;
+        cut.OnMarkupUpdated += (_, _) => {
+            string current = Status();
+            if (current != previous) {
+                writes.Enqueue(current);
+                previous = current;
+            }
+        };
+
+        void CompleteQuery(string query, string revision) {
+            dispatcher.Dispatch(new PaletteQueryChangedAction($"query-{revision}", query));
+            cut.WaitForAssertion(() => {
+                Completion().ShouldBeNull();
+                Status().ShouldBeEmpty();
+            });
+            dispatcher.Dispatch(new PaletteResultsComputedAction(query, []));
+            cut.WaitForAssertion(() => {
+                Completion().ShouldBe(revision);
+                Status().ShouldBeEmpty();
+            });
+        }
+
         dispatcher.Dispatch(new PaletteOpenedAction("open-1"));
         cut.WaitForAssertion(() => Completion().ShouldBe("0"));
-        dispatcher.Dispatch(new PaletteQueryChangedAction("query-1", "first"));
-        Completion().ShouldBeNull();
-        dispatcher.Dispatch(new PaletteResultsComputedAction("first", []));
-        cut.WaitForAssertion(() => Completion().ShouldBe("1"));
+        CompleteQuery("first", "1");
         time.Advance(TimeSpan.FromMilliseconds(100));
 
-        dispatcher.Dispatch(new PaletteQueryChangedAction("query-2", "second"));
-        Completion().ShouldBeNull();
-        dispatcher.Dispatch(new PaletteResultsComputedAction("second", []));
-        cut.WaitForAssertion(() => {
-            Completion().ShouldBe("2");
-            cut.Find("[data-testid='fc-palette-live']").TextContent.ShouldBe(string.Empty);
-        });
+        CompleteQuery("second", "2");
         time.Advance(TimeSpan.FromMilliseconds(249));
-        cut.Find("[data-testid='fc-palette-live']").TextContent.ShouldBe(string.Empty);
+        Status().ShouldBeEmpty();
+        writes.ShouldBeEmpty();
         time.Advance(TimeSpan.FromMilliseconds(1));
-        cut.WaitForAssertion(() => cut.Find("[data-testid='fc-palette-live']").TextContent.ShouldBe("No commands or pages match."));
-
-        dispatcher.Dispatch(new PaletteQueryChangedAction("query-3", "third"));
-        Completion().ShouldBeNull();
-        dispatcher.Dispatch(new PaletteResultsComputedAction("third", []));
         cut.WaitForAssertion(() => {
-            Completion().ShouldBe("3");
-            cut.Find("[data-testid='fc-palette-live']").TextContent.ShouldBe(string.Empty);
+            Status().ShouldBe(noMatches);
+            writes.ToArray().ShouldBe(new[] { noMatches });
         });
-        time.Advance(TimeSpan.FromMilliseconds(250));
-        cut.WaitForAssertion(() => cut.Find("[data-testid='fc-palette-live']").TextContent.ShouldBe("No commands or pages match."));
+
+        CompleteQuery("third", "3");
+        time.Advance(TimeSpan.FromMilliseconds(249));
+        Status().ShouldBeEmpty();
+        writes.ToArray().ShouldBe(new[] { noMatches, string.Empty });
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        cut.WaitForAssertion(() => {
+            Status().ShouldBe(noMatches);
+            writes.ToArray().ShouldBe(new[] { noMatches, string.Empty, noMatches });
+        });
     }
 
     [Fact]

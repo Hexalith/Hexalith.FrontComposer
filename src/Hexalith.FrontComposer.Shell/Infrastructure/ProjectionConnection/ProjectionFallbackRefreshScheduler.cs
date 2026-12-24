@@ -922,6 +922,7 @@ public sealed class ProjectionFallbackRefreshScheduler : IProjectionFallbackRefr
                         RequestIdentity = entry.OriginRequestIdentity,
                         RequestGeneration = entry.OriginRequestGeneration,
                         TotalCount = result.TotalCount,
+                        IsFiltered = LoadedPageReducers.IsFilteredRequest(lane.Filters, lane.SearchQuery),
                         MaxCachedPages = _options.CurrentValue.MaxCachedPages,
                     },
                     result.IsNotModified, reliable, hasEtag ? etag : priorSignature, hasEtag ? result.ETag : signature,
@@ -1296,6 +1297,7 @@ public sealed class ProjectionFallbackRefreshScheduler : IProjectionFallbackRefr
                 RequestIdentity = entry.OriginRequestIdentity,
                 RequestGeneration = entry.OriginRequestGeneration,
                 TotalCount = result.TotalCount,
+                IsFiltered = LoadedPageReducers.IsFilteredRequest(lane.Filters, lane.SearchQuery),
                 MaxCachedPages = _options.CurrentValue.MaxCachedPages,
             });
             if (!HasReducerPage(lane)) {
@@ -1311,7 +1313,12 @@ public sealed class ProjectionFallbackRefreshScheduler : IProjectionFallbackRefr
             entry.Lane.Skip,
             result.Items,
             result.TotalCount,
-            elapsedMs: 0) { OriginScopeGeneration = entry.OriginScopeGeneration, RequestIdentity = entry.OriginRequestIdentity, RequestGeneration = entry.OriginRequestGeneration });
+            elapsedMs: 0) {
+                OriginScopeGeneration = entry.OriginScopeGeneration,
+                RequestIdentity = entry.OriginRequestIdentity,
+                RequestGeneration = entry.OriginRequestGeneration,
+                IsFiltered = LoadedPageReducers.IsFilteredRequest(entry.Lane.Filters, entry.Lane.SearchQuery),
+            });
 
     private static ProjectionLaneRefreshResult MapCustomOutcome(ProjectionFallbackLaneRefreshOutcome outcome)
         => outcome switch {

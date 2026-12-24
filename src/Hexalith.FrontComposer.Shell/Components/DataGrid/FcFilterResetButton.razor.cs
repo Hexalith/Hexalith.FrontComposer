@@ -15,6 +15,7 @@ namespace Hexalith.FrontComposer.Shell.Components.DataGrid;
 /// Story 4-3 T1.5 / D17 / AC3 — outline button dispatching <see cref="FiltersResetAction"/>.
 /// </summary>
 public partial class FcFilterResetButton : ComponentBase {
+    private readonly string _controlId = "fc-reset-" + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture);
     private string _ariaLabel = string.Empty;
 
     /// <summary>Stable per-view key.</summary>
@@ -46,17 +47,31 @@ public partial class FcFilterResetButton : ComponentBase {
             ActiveFilterCount.ToString(CultureInfo.CurrentCulture)].Value;
 
     private async Task OnResetClickedAsync() {
-        Dispatcher.Dispatch(new FiltersResetAction(ViewKey));
+        string viewKey = ViewKey;
         IJSObjectReference? focus = null;
         try {
             focus = await JS.InvokeAsync<IJSObjectReference>(
                 "import", "./_content/Hexalith.FrontComposer.Shell/js/fc-focus.js").ConfigureAwait(true);
-            await focus.InvokeVoidAsync("focusGridAfterFilterReset", ViewKey).ConfigureAwait(true);
+            await focus.InvokeVoidAsync("captureGridRecovery", _controlId, viewKey, _controlId).ConfigureAwait(true);
         }
         catch (JSDisconnectedException) { }
         catch (JSException) { }
         catch (InvalidOperationException) { }
         catch (OperationCanceledException) { }
+
+        try {
+            if (ViewKey != viewKey || !HasActiveFilters) return;
+            Dispatcher.Dispatch(new FiltersResetAction(viewKey));
+            if (focus is not null) {
+                try {
+                    await focus.InvokeVoidAsync("focusGridAfterFilterReset", viewKey, _controlId).ConfigureAwait(true);
+                }
+                catch (JSDisconnectedException) { }
+                catch (JSException) { }
+                catch (InvalidOperationException) { }
+                catch (OperationCanceledException) { }
+            }
+        }
         finally {
             if (focus is not null) {
                 try {

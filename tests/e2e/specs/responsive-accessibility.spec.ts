@@ -1175,7 +1175,34 @@ for (const viewport of [{ width: 320, height: 225 }, { width: 1280, height: 900 
 
       const diagnostic = 'Metadata (System.Collections.Generic.Dictionary) This field requires a custom renderer.';
       const docs = 'https://hexalith.github.io/FrontComposer/diagnostics/HFC1002';
+      async function waitForMeasuredCell(cell: import('@playwright/test').Locator) {
+        // A changed measured height remounts the virtual table asynchronously.
+        // Wait for this window's ItemSize and rows before giving a cell keyboard focus.
+        await expect.poll(() => cell.evaluate(async td => {
+          const table = td.closest('table')!;
+          const root = table.closest<HTMLElement>('[data-fc-datagrid]')!;
+          const size = Number(table.getAttribute('data-fc-grid-item-size'));
+          await document.fonts.ready;
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          return td.isConnected && root.style.getPropertyValue('--fc-grid-row-height') === `${size}px`
+            && [...table.querySelectorAll('tbody tr.fluent-data-grid-row')].every(tr =>
+              Math.abs(tr.getBoundingClientRect().height - size) < .5);
+        })).toBe(true);
+      }
+
+      async function openInterceptedHelp(activeLink: import('@playwright/test').Locator) {
+        const page = activeLink.page();
+        await expect(activeLink).toHaveAttribute('href', docs);
+        await expect(activeLink).toBeFocused();
+        const [popup] = await Promise.all([page.waitForEvent('popup'), page.keyboard.press('Enter')]);
+        await expect(popup).toHaveURL(docs);
+        await expect(popup.locator('body')).toHaveText('HFC1002');
+        await popup.close();
+      }
+
       test('D2 Metadata and its diagnostic link stay fully visible in both directions', async ({ page }, info) => {
+        // Intercept the first popup navigation before keyboard traversal. Publication is checked separately.
+        await page.context().route(docs, route => route.fulfill({ contentType: 'text/html', body: 'HFC1002' }));
         const desktop = viewport.width === 1280;
         await page.getByTestId(desktop ? 'fc-ae-rows-virtual' : 'fc-ae-rows-two').press('Enter');
         const grid = page.getByTestId('fc-generated-counter-grid').locator('[data-fc-datagrid]').first();
@@ -1196,10 +1223,13 @@ for (const viewport of [{ width: 320, height: 225 }, { width: 1280, height: 900 
           const cell = row.locator('td.fc-col-unsupported');
           await expect(cell).toContainText(diagnostic);
           await settlePaint(page);
+          await waitForMeasuredCell(cell);
           if (previousTable) await expect(grid).toBeFocused();
           const next = row.locator('xpath=following-sibling::tr[1]/td[contains(@class,"fc-col-unsupported")]');
           const link = cell.getByRole('link', { name: 'Learn how to customize this field', exact: true });
-          await cell.locator('xpath=preceding-sibling::td[1]').focus();
+          const preceding = cell.locator('xpath=preceding-sibling::td[1]');
+          await preceding.focus();
+          await expect(preceding).toBeFocused();
           await expectKeyboardFocus(cell, 'ArrowRight');
           await expectKeyboardFocus(next, 'ArrowDown');
           await expectKeyboardFocus(cell, 'ArrowUp');
@@ -1235,14 +1265,41 @@ for (const viewport of [{ width: 320, height: 225 }, { width: 1280, height: 900 
           }
         }
 
-        // Deterministic new-tab contract only. The publication check runs separately.
-        await page.context().route(docs, route => route.fulfill({ contentType: 'text/html', body: 'HFC1002' }));
-        const opened = page.waitForEvent('popup');
-        await page.keyboard.press('Enter');
-        const popup = await opened;
-        await expect(popup).toHaveURL(docs);
-        await popup.close();
+        const firstId = desktop ? 'FC-V-001' : 'FC-AE-1';
+        const firstRow = table.getByRole('row').filter({ has: page.getByRole('gridcell', { name: firstId, exact: true }) });
+        const activeLink = firstRow.getByRole('link', { name: 'Learn how to customize this field', exact: true });
+        await openInterceptedHelp(activeLink);
       });
+
+      if (viewport.width === 1280 && forcedColors === 'none') {
+        test('D2 Metadata keyboard activation after a forced virtual table remount', async ({ page }) => {
+          await page.context().route(docs, route => route.fulfill({ contentType: 'text/html', body: 'HFC1002' }));
+          await page.getByTestId('fc-ae-rows-virtual').press('Enter');
+          const grid = page.getByTestId('fc-generated-counter-grid').locator('[data-fc-datagrid]').first();
+          const table = grid.locator('table.fluent-data-grid');
+          const row = table.getByRole('row').filter({ has: page.getByRole('gridcell', { name: 'FC-V-001', exact: true }) });
+          const cell = row.locator('td.fc-col-unsupported');
+          const enterMetadata = async () => {
+            await expect(cell).toContainText(diagnostic);
+            await waitForMeasuredCell(cell);
+            const preceding = cell.locator('xpath=preceding-sibling::td[1]');
+            await preceding.focus();
+            await expect(preceding).toBeFocused();
+            await expectKeyboardFocus(cell, 'ArrowRight');
+          };
+          await enterMetadata();
+          const original = await table.elementHandle();
+          // A larger user line height forces a new ItemSize even when all three
+          // virtual windows in the ordinary traversal use the same height.
+          await page.addStyleTag({ content: '[data-testid="fc-generated-counter-grid"] .fc-field-placeholder { line-height: 80px !important; }' });
+          await expect.poll(() => original!.evaluate(node => node.isConnected)).toBe(false);
+          await expect(grid).toBeFocused();
+          await enterMetadata();
+          const link = cell.getByRole('link', { name: 'Learn how to customize this field', exact: true });
+          await expectKeyboardFocus(link, 'Tab');
+          await openInterceptedHelp(link);
+        });
+      }
 
       if (process.env.FC_VERIFY_PUBLISHED_HELP === '1' && forcedColors === 'none') {
         test('published HFC1002 explains how to fix the unsupported field', async ({ page }) => {

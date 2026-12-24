@@ -59,16 +59,16 @@ export async function observeAnnouncements(root: Locator, selector = liveRegion)
         return null;
       };
       const visit = (node: Node, added: boolean, covered: boolean) => {
-        if (matches(node)) {
-          if (single) {
-            if (!added || owner || attr(node, 'aria-live') !== 'polite') churn = true;
-            if (added) owner = node;
-          }
-          if (added && !covered) batch.push(text(node));
-          covered = true;
+        const live = matches(node);
+        if (live && single) {
+          if (!added || owner || attr(node, 'aria-live') !== 'polite') churn = true;
+          if (added) owner = node;
         }
-        // Count a populated subtree once, but check nested owners independently.
-        if (single || !covered) contents(node).slice().reverse().forEach(child => visit(child, added, covered));
+        // text() omits muted branches. An explicit owner inside such a branch
+        // starts its own announcement, even when inserted under an existing owner.
+        const inherited = !muted(node) && (covered || live);
+        contents(node).slice().reverse().forEach(child => visit(child, added, inherited));
+        if (added && live && !covered) batch.push(text(node));
       };
 
       for (const record of records.reverse()) {
@@ -86,8 +86,8 @@ export async function observeAnnouncements(root: Locator, selector = liveRegion)
         } else {
           const added: Node[] = [...record.addedNodes];
           if (path) {
+            added.slice().reverse().forEach(node => visit(node, true, !!path.inside));
             if (path.inside) batch.push(added.map(text).join(''));
-            if (single || !path.inside) added.slice().reverse().forEach(node => visit(node, true, !!path.inside));
             if (single) record.removedNodes.forEach(node => visit(node, false, true));
           }
           // Reattaching the surface or an ancestor inserts its current live text once.

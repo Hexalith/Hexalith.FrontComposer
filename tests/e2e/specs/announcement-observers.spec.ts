@@ -23,6 +23,18 @@ test('live writes retain transient values, replacements and nested insertions in
   expect(await messages()).toEqual(['first', 'second', 'third', 'third', 'nested', 'nested']);
 });
 
+test('inserted alerts below a muted branch speak independently of the outer owner', async ({ page }) => {
+  await page.setContent('<main></main>');
+  const surface = page.locator('main');
+  const messages = await observeLiveWrites(surface);
+  await surface.evaluate(root => {
+    root.innerHTML = '<div role="status">Outer<span aria-live="off">Muted<b role="alert">Nested alert</b></span></div>';
+    root.firstElementChild!.insertAdjacentHTML('beforeend', '<span aria-live="off">Silent<b role="alert">Another</b></span>');
+    root.replaceChildren();
+  });
+  expect(await messages()).toEqual(['Outer', 'Nested alert', 'Another']);
+});
+
 test('the owner count includes empty implicit live regions and excludes muted ones', async ({ page }) => {
   await page.setContent(owner + '<div role="status"></div><div role="log"></div><output></output>'
     + '<output aria-live="off"></output><div role="alert" aria-live="off"></div>');

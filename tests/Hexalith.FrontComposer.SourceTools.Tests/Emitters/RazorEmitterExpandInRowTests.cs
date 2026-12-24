@@ -121,8 +121,8 @@ public sealed class RazorEmitterExpandInRowTests {
         string src = RazorEmitter.Emit(Model(ProjectionRenderStrategy.Default, Col("Id"), Col("Name")));
 
         src.ShouldContain("new global::Hexalith.FrontComposer.Contracts.Rendering.ProjectionTemplateSectionDescriptor(\"Detail\", \"Detail\", \"Detail\")");
-        src.ShouldContain("private global::Microsoft.AspNetCore.Components.RenderFragment RenderTemplateDetailSection(OrderProjectionState state)");
-        src.ShouldContain("string.Equals(sectionName, \"Detail\", System.StringComparison.Ordinal) ? RenderTemplateDetailSection(state) : static _ => { }");
+        src.ShouldContain("private global::Microsoft.AspNetCore.Components.RenderFragment RenderTemplateDetailSection(System.Collections.Generic.IReadOnlyList<OrderProjection> items)");
+        src.ShouldContain("string.Equals(sectionName, \"Detail\", System.StringComparison.Ordinal) ? RenderTemplateDetailSection(__contextItems) : static _ => { }");
     }
 
     [Fact]

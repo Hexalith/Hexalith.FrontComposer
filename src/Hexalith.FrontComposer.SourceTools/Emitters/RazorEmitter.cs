@@ -236,7 +236,7 @@ public static class RazorEmitter {
 
     private static string TemplateDetailSectionFallback(RazorModel model)
         => EmitsTemplateDetailSection(model.Strategy)
-            ? "string.Equals(sectionName, \"Detail\", System.StringComparison.Ordinal) ? RenderTemplateDetailSection(state) : static _ => { }"
+            ? "string.Equals(sectionName, \"Detail\", System.StringComparison.Ordinal) ? RenderTemplateDetailSection(__contextItems) : static _ => { }"
             : "static _ => { }";
 
     private static bool HasBadgeMappings(RazorModel model) {
@@ -717,17 +717,9 @@ public static class RazorEmitter {
             return;
         }
 
-        _ = sb.AppendLine("    private global::Microsoft.AspNetCore.Components.RenderFragment RenderTemplateDetailSection(" + model.ArtifactName + "State state)");
+        _ = sb.AppendLine("    private global::Microsoft.AspNetCore.Components.RenderFragment RenderTemplateDetailSection(System.Collections.Generic.IReadOnlyList<" + model.TypeReference + "> items)");
         _ = sb.AppendLine("    {");
-        if (HasBadgeMappings(model)) {
-            _ = sb.AppendLine("        var __detailItems = TemplateItems(state.Items, CurrentGridSnapshot());");
-        }
-
-        string detailItemsExpression = HasBadgeMappings(model) ? "__detailItems" : "state.Items";
-        string emptyDetailItemsCondition = HasBadgeMappings(model)
-            ? "__detailItems.Count == 0"
-            : "state.Items is null || state.Items.Count == 0";
-        _ = sb.AppendLine("        if (" + emptyDetailItemsCondition + ")");
+        _ = sb.AppendLine("        if (items.Count == 0)");
         _ = sb.AppendLine("        {");
         _ = sb.AppendLine("            return static _ => { };");
         _ = sb.AppendLine("        }");
@@ -744,7 +736,7 @@ public static class RazorEmitter {
         _ = sb.AppendLine("            " + model.TypeReference + "? _expandedItem = null;");
         _ = sb.AppendLine("            if (_expandedItemKey is not null)");
         _ = sb.AppendLine("            {");
-        _ = sb.AppendLine("                foreach (var __candidate in " + detailItemsExpression + ")");
+        _ = sb.AppendLine("                foreach (var __candidate in items)");
         _ = sb.AppendLine("                {");
         _ = sb.AppendLine("                    if (_itemKeyAccessor(__candidate).Equals(_expandedItemKey))");
         _ = sb.AppendLine("                    {");
@@ -1263,7 +1255,9 @@ public static class RazorEmitter {
             _ = sb.AppendLine("    private long _pageRequestGeneration;");
             _ = sb.AppendLine("    private long _settledFilterRevision;");
             _ = sb.AppendLine("    private string? _lastSettledFilterKey;");
-            _ = sb.AppendLine("    private long _activeFilterSession;");
+            _ = sb.AppendLine("    private bool _retainPageProvider;");
+            _ = sb.AppendLine("    private string? _localResultCorrelation;");
+            _ = sb.AppendLine("    private string? _localResultFilter;");
             _ = sb.AppendLine("    private string? _lastAnnouncedZeroFilterKey;");
             _ = sb.AppendLine("    private int _currentViewportSkip;");
             _ = sb.AppendLine("    private double _viewportScrollTop;");
@@ -1352,7 +1346,9 @@ public static class RazorEmitter {
             _ = sb.AppendLine("            _pageRequestGeneration = 0;");
             _ = sb.AppendLine("            _lastSettledFilterKey = null;");
             _ = sb.AppendLine("            _lastAnnouncedZeroFilterKey = null;");
-            _ = sb.AppendLine("            _activeFilterSession++;");
+            _ = sb.AppendLine("            _retainPageProvider = false;");
+            _ = sb.AppendLine("            _localResultCorrelation = null;");
+            _ = sb.AppendLine("            _localResultFilter = null;");
             _ = sb.AppendLine("        }");
         }
         _ = sb.AppendLine("        var state = " + model.ArtifactName + "State.Value;");
@@ -1364,7 +1360,7 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        { ReleaseAnnouncementGroup(prior); _pendingLoadingGroup = null; }");
         _ = sb.AppendLine("        if (state.Error is not null)");
         if (isGrid) {
-            _ = sb.AppendLine("        { _lastAnnouncedZeroFilterKey = null; _activeFilterSession++; SetFailureGroup(group, \"failure:\" + (state.LastResultCorrelationId ?? operation)); Announcements.Announce(AnnouncementSurface, group, _activeFailureIdentity!, " + "SafePageFailureCopy(state.Error)" + ", terminal: true); return; }");
+            _ = sb.AppendLine("        { _lastAnnouncedZeroFilterKey = null; SetFailureGroup(group, \"failure:\" + (state.LastResultCorrelationId ?? operation)); Announcements.Announce(AnnouncementSurface, group, _activeFailureIdentity!, " + "SafePageFailureCopy(state.Error)" + ", terminal: true); RetireEmptyResultAnnouncements(); return; }");
         }
         else {
             _ = sb.AppendLine("        { SetFailureGroup(group, \"failure:\" + (state.LastResultCorrelationId ?? operation)); Announcements.Announce(AnnouncementSurface, group, _activeFailureIdentity!, " + "SafePageFailureCopy(state.Error)" + ", terminal: true); return; }");
@@ -1379,72 +1375,68 @@ public static class RazorEmitter {
             _ = sb.AppendLine("        bool filtered = AnyRealFilterActive(currentSnapshot);");
             _ = sb.AppendLine("        string currentRequestIdentity = PageRequestIdentity(currentSnapshot);");
             _ = sb.AppendLine("        string normalizedFilterKey = filtered ? NormalizedFilterIdentity(currentSnapshot) : string.Empty;");
-            _ = sb.AppendLine("        if (!filtered && _lastAnnouncedZeroFilterKey is not null) { _lastAnnouncedZeroFilterKey = null; _activeFilterSession++; }");
+            _ = sb.AppendLine("        if (!string.Equals(_localResultCorrelation, state.LastResultCorrelationId, StringComparison.Ordinal))");
+            _ = sb.AppendLine("        {");
+            _ = sb.AppendLine("            _retainPageProvider = false;");
+            _ = sb.AppendLine("            _localResultCorrelation = state.LastResultCorrelationId;");
+            _ = sb.AppendLine("            _localResultFilter = normalizedFilterKey;");
+            _ = sb.AppendLine("        }");
             _ = sb.AppendLine("        if (_resultPageRequestIdentity is not null && !string.Equals(_resultPageRequestIdentity, currentRequestIdentity, StringComparison.Ordinal))");
             _ = sb.AppendLine("        {");
-            _ = sb.AppendLine("            bool sameNormalizedZero = filtered && _lastAnnouncedZeroFilterKey is not null && string.Equals(_lastAnnouncedZeroFilterKey, normalizedFilterKey, StringComparison.Ordinal);");
-            _ = sb.AppendLine("            if (!sameNormalizedZero) { CancelResultAnnouncements(); _initialEmptyAnnounced = false; }");
+            _ = sb.AppendLine("            if (!filtered || !string.Equals(_lastAnnouncedZeroFilterKey, normalizedFilterKey, StringComparison.Ordinal))");
+            _ = sb.AppendLine("            {");
+            _ = sb.AppendLine("                _lastAnnouncedZeroFilterKey = null;");
+            _ = sb.AppendLine("                CancelResultAnnouncements();");
+            _ = sb.AppendLine("                _initialEmptyAnnounced = false;");
+            _ = sb.AppendLine("            }");
             _ = sb.AppendLine("        }");
             _ = sb.AppendLine("        _resultPageRequestIdentity = currentRequestIdentity;");
-            _ = sb.AppendLine("        var page = CurrentFailedPage() ?? (LoadedPageState.Value.LastResultByKey.TryGetValue(_viewKey, out var lastPage) ? lastPage : null);");
-            _ = sb.AppendLine("        bool hasPendingPageForCurrent = LoadedPageState.Value.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activePageRequest) && string.Equals(activePageRequest, currentRequestIdentity, StringComparison.Ordinal) && LoadedPageState.Value.PendingCompletionsByKey.Keys.Any(entry => string.Equals(entry.ViewKey, _viewKey, StringComparison.Ordinal));");
+            _ = sb.AppendLine("        var (page, awaitingResult, filteredEmpty) = ResolveFilterResult(state, currentSnapshot);");
+            _ = sb.AppendLine("        if (awaitingResult) { SetFailureGroup(null); return; }");
+            _ = sb.AppendLine("        if (filteredEmpty)");
+            _ = sb.AppendLine("        {");
+            _ = sb.AppendLine("            SetFailureGroup(null);");
+            _ = sb.AppendLine("            // Reset must remount the provider that returned zero even with a small local seed.");
+            _ = sb.AppendLine("            _retainPageProvider = page is not null;");
+            _ = sb.AppendLine("            if (!string.Equals(_lastAnnouncedZeroFilterKey, normalizedFilterKey, StringComparison.Ordinal))");
+            _ = sb.AppendLine("            {");
+            _ = sb.AppendLine("                _lastAnnouncedZeroFilterKey = normalizedFilterKey;");
+            _ = sb.AppendLine("                string key = \"scope:\" + scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + \":filter-zero:\" + normalizedFilterKey;");
+            _ = sb.AppendLine("                var lease = global::Hexalith.FrontComposer.Shell.Services.Announcements.SurfaceAnnouncementGroupOwnership.For(Announcements)");
+            _ = sb.AppendLine("                    .ClaimEpisode(AnnouncementSurface, key, out string filterGroup);");
+            _ = sb.AppendLine("                _announcementClaims.Add(filterGroup, lease);");
+            _ = sb.AppendLine("                SetEmptyResultAnnouncementGroup(filterGroup);");
+            _ = sb.AppendLine("                _initialEmptyAnnounced = true;");
+            _ = sb.AppendLine("                Announcements.Announce(AnnouncementSurface, filterGroup, \"filtered-zero:\" + normalizedFilterKey, " + ColumnEmitter.ShellLocalizerFieldName + "[\"Am27NoMatches\", \"" + escapedPlural + "\"].Value, terminal: true);");
+            _ = sb.AppendLine("                RetireOtherResultAnnouncementGroups(filterGroup);");
+            _ = sb.AppendLine("                RecordSettledFilterState(filterGroup);");
+            _ = sb.AppendLine("            }");
+            _ = sb.AppendLine("            return;");
+            _ = sb.AppendLine("        }");
+            _ = sb.AppendLine("        _lastAnnouncedZeroFilterKey = null;");
             _ = sb.AppendLine("        if (page is not null)");
             _ = sb.AppendLine("        {");
-            _ = sb.AppendLine("            if (!string.Equals(page.RequestIdentity, currentRequestIdentity, StringComparison.Ordinal)) { SetFailureGroup(null); return; }");
             _ = sb.AppendLine("            string pageGroup = \"scope:\" + scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + \":page:\" + page.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture);");
-            _ = sb.AppendLine("            if (page.Failed) { _lastAnnouncedZeroFilterKey = null; _activeFilterSession++; SetFailureGroup(pageGroup, \"failure\"); Announcements.Announce(AnnouncementSurface, pageGroup, \"failure\", SafePageFailureCopy(page.ErrorMessage), terminal: true); return; }");
+            _ = sb.AppendLine("            if (page.Failed) { SetFailureGroup(pageGroup, \"failure\"); Announcements.Announce(AnnouncementSurface, pageGroup, \"failure\", SafePageFailureCopy(page.ErrorMessage), terminal: true); RetireEmptyResultAnnouncements(); return; }");
             _ = sb.AppendLine("            SetFailureGroup(null);");
             _ = sb.AppendLine("            if (page.TotalCount == 0)");
             _ = sb.AppendLine("            {");
-            _ = sb.AppendLine("                if (filtered)");
-            _ = sb.AppendLine("                {");
-            _ = sb.AppendLine("                    if (!string.Equals(_lastAnnouncedZeroFilterKey, normalizedFilterKey, StringComparison.Ordinal))");
-            _ = sb.AppendLine("                    {");
-            _ = sb.AppendLine("                        _lastAnnouncedZeroFilterKey = normalizedFilterKey;");
-            _ = sb.AppendLine("                        _activeFilterSession++;");
-            _ = sb.AppendLine("                        string filterGroup = \"scope:\" + scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + \":filter-zero:\" + _activeFilterSession.ToString(System.Globalization.CultureInfo.InvariantCulture);");
-            _ = sb.AppendLine("                        SetEmptyResultAnnouncementGroup(filterGroup);");
-            _ = sb.AppendLine("                        _initialEmptyAnnounced = true;");
-            _ = sb.AppendLine("                        Announcements.Announce(AnnouncementSurface, filterGroup, \"filtered-zero:\" + normalizedFilterKey, " + ColumnEmitter.ShellLocalizerFieldName + "[\"Am27NoMatches\", \"" + escapedPlural + "\"].Value, terminal: true);");
-            _ = sb.AppendLine("                        RetireOtherResultAnnouncementGroups(filterGroup);");
-            _ = sb.AppendLine("                    }");
-            _ = sb.AppendLine("                    RecordSettledFilterState(scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + \"|\" + _activeFilterSession.ToString(System.Globalization.CultureInfo.InvariantCulture) + \"|zero|\" + normalizedFilterKey);");
-            _ = sb.AppendLine("                    return;");
-            _ = sb.AppendLine("                }");
             _ = sb.AppendLine("                RecordSettledFilterState(scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + \"|empty|\" + page.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture));");
             _ = sb.AppendLine("                if (page.OperatorInitiated || !_initialEmptyAnnounced) { SetEmptyResultAnnouncementGroup(pageGroup); _initialEmptyAnnounced = true; Announcements.Announce(AnnouncementSurface, pageGroup, \"empty\", " + ColumnEmitter.ShellLocalizerFieldName + "[\"Am02Empty\", \"" + escapedPlural + "\"].Value, terminal: true); RetireOtherResultAnnouncementGroups(pageGroup); }");
             _ = sb.AppendLine("                return;");
             _ = sb.AppendLine("            }");
-            _ = sb.AppendLine("            if (_lastAnnouncedZeroFilterKey is not null) { _lastAnnouncedZeroFilterKey = null; _activeFilterSession++; }");
             _ = sb.AppendLine("            RecordSettledFilterState(scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + \"|page|\" + page.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture) + \"|\" + normalizedFilterKey + \"|\" + page.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture));");
             _ = sb.AppendLine("            if (page.OperatorInitiated) { SetLoadedResultAnnouncementGroup(pageGroup); Announcements.Announce(AnnouncementSurface, pageGroup, \"loaded\", " + ColumnEmitter.ShellLocalizerFieldName + "[\"Am03Loaded\", \"" + escapedPlural + "\"].Value); RetireOtherResultAnnouncementGroups(pageGroup); } else { RetireEmptyResultAnnouncements(); }");
             _ = sb.AppendLine("            return;");
             _ = sb.AppendLine("        }");
             _ = sb.AppendLine("        SetFailureGroup(null);");
-            _ = sb.AppendLine("        if (hasPendingPageForCurrent) { return; }");
             _ = sb.AppendLine("        if (state.Items is null) { return; }");
-            _ = sb.AppendLine("        if (filtered && HasLocalFilteredZero(state, currentSnapshot))");
-            _ = sb.AppendLine("        {");
-            _ = sb.AppendLine("            if (!string.Equals(_lastAnnouncedZeroFilterKey, normalizedFilterKey, StringComparison.Ordinal))");
-            _ = sb.AppendLine("            {");
-            _ = sb.AppendLine("                _lastAnnouncedZeroFilterKey = normalizedFilterKey;");
-            _ = sb.AppendLine("                _activeFilterSession++;");
-            _ = sb.AppendLine("                string filterGroup = \"scope:\" + scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + \":filter-zero:\" + _activeFilterSession.ToString(System.Globalization.CultureInfo.InvariantCulture);");
-            _ = sb.AppendLine("                SetEmptyResultAnnouncementGroup(filterGroup);");
-            _ = sb.AppendLine("                _initialEmptyAnnounced = true;");
-            _ = sb.AppendLine("                Announcements.Announce(AnnouncementSurface, filterGroup, \"filtered-zero:\" + normalizedFilterKey, " + ColumnEmitter.ShellLocalizerFieldName + "[\"Am27NoMatches\", \"" + escapedPlural + "\"].Value, terminal: true);");
-            _ = sb.AppendLine("                RetireOtherResultAnnouncementGroups(filterGroup);");
-            _ = sb.AppendLine("            }");
-            _ = sb.AppendLine("            RecordSettledFilterState(scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + \"|\" + _activeFilterSession.ToString(System.Globalization.CultureInfo.InvariantCulture) + \"|zero|\" + normalizedFilterKey);");
-            _ = sb.AppendLine("            return;");
-            _ = sb.AppendLine("        }");
             _ = sb.AppendLine("        if (!filtered && state.Items.Count == 0)");
             _ = sb.AppendLine("        {");
             _ = sb.AppendLine("            RecordSettledFilterState(scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + \"|empty|\" + (state.LastResultCorrelationId ?? operation));");
             _ = sb.AppendLine("            if (state.LastResultOperatorInitiated || !_initialEmptyAnnounced) { SetEmptyResultAnnouncementGroup(group); _initialEmptyAnnounced = true; Announcements.Announce(AnnouncementSurface, group, \"empty:\" + (state.LastResultCorrelationId ?? operation) + \"|False\", " + ColumnEmitter.ShellLocalizerFieldName + "[\"Am02Empty\", \"" + escapedPlural + "\"].Value, terminal: true); RetireOtherResultAnnouncementGroups(group); }");
             _ = sb.AppendLine("            return;");
             _ = sb.AppendLine("        }");
-            _ = sb.AppendLine("        if (_lastAnnouncedZeroFilterKey is not null) { _lastAnnouncedZeroFilterKey = null; _activeFilterSession++; }");
             _ = sb.AppendLine("        RecordSettledFilterState(scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + \"|local|\" + normalizedFilterKey + \"|\" + state.Items.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + \"|\" + (state.LastResultCorrelationId ?? operation));");
             _ = sb.AppendLine("        if (state.LastResultOperatorInitiated)");
             _ = sb.AppendLine("        { SetLoadedResultAnnouncementGroup(group); Announcements.Announce(AnnouncementSurface, group, \"data:\" + (state.LastResultCorrelationId ?? operation) + \"|\" + state.Items.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), " + ColumnEmitter.ShellLocalizerFieldName + "[\"Am03Loaded\", \"" + escapedPlural + "\"].Value); RetireOtherResultAnnouncementGroups(group); }");
@@ -2118,7 +2110,7 @@ public static class RazorEmitter {
         // A grouped status overview has bucket rows, not projection-entity rows.
         if (hasIndividualRows) {
             _ = sb.AppendLine("        System.Collections.Generic.IEnumerable<" + model.TypeReference + "> materialized;");
-            _ = sb.AppendLine("        if (items.Count >= ShellOptions.Value.VirtualizationServerSideThreshold)");
+            _ = sb.AppendLine("        if (items.Count >= ShellOptions.Value.VirtualizationServerSideThreshold || (_retainPageProvider && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey)))");
             _ = sb.AppendLine("        {");
             _ = sb.AppendLine("            var pageState = LoadedPageState.Value;");
             _ = sb.AppendLine("            string request = PageRequestIdentity(snapshot);");
@@ -2341,9 +2333,33 @@ public static class RazorEmitter {
             ? RoleBodyHelpers.ResolveStatusEnumColumn(model)
             : null;
         string stateType = model.ArtifactName + "State";
+        _ = sb.AppendLine("    private (global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadedPageResult? Page, bool AwaitingResult, bool FilteredEmpty)");
+        _ = sb.AppendLine("        ResolveFilterResult(" + stateType + " state, global::Hexalith.FrontComposer.Contracts.Rendering.GridViewSnapshot? snapshot)");
+        _ = sb.AppendLine("    {");
+        _ = sb.AppendLine("        var pages = LoadedPageState.Value;");
+        _ = sb.AppendLine("        string request = PageRequestIdentity(snapshot);");
+        _ = sb.AppendLine("        bool filtered = AnyRealFilterActive(snapshot);");
+        _ = sb.AppendLine("        if (CurrentFailedPage() is { } failure) { return (failure, false, false); }");
+        _ = sb.AppendLine();
+        _ = sb.AppendLine("        // Every accepted offset carries the total for this query. The primary can be older.");
+        _ = sb.AppendLine("        var page = pages.LastResultByKey.TryGetValue(_viewKey, out var latest)");
+        _ = sb.AppendLine("            && string.Equals(latest.RequestIdentity, request, StringComparison.Ordinal) ? latest : PrimaryCompletedPage();");
+        _ = sb.AppendLine("        bool waiting = pages.PendingCompletionsByKey.Keys.Any(key => string.Equals(key.ViewKey, _viewKey, StringComparison.Ordinal))");
+        _ = sb.AppendLine("            || (page is null && (pages.ActiveRequestIdentityByView.ContainsKey(_viewKey) || pages.LastResultByKey.ContainsKey(_viewKey)));");
+        _ = sb.AppendLine("        if (waiting || state.IsLoading || state.Error is not null) { return (null, true, false); }");
+        _ = sb.AppendLine("        if (page is not null) { return (page, false, filtered && page.TotalCount == 0); }");
+        _ = sb.AppendLine();
+        _ = sb.AppendLine("        // A retained empty seed belongs to its completed read, not the next filter being registered.");
+        _ = sb.AppendLine("        if (filtered && (state.Items is null || (state.Items.Count == 0");
+        _ = sb.AppendLine("            && !string.Equals(_localResultFilter, NormalizedFilterIdentity(snapshot), StringComparison.Ordinal))))");
+        _ = sb.AppendLine("        { return (null, true, false); }");
+        _ = sb.AppendLine("        return (null, false, filtered && HasLocalFilteredZero(state, snapshot));");
+        _ = sb.AppendLine("    }");
+        _ = sb.AppendLine();
         _ = sb.AppendLine("    private static bool HasLocalFilteredZero(" + stateType + " state, global::Hexalith.FrontComposer.Contracts.Rendering.GridViewSnapshot? snapshot)");
         _ = sb.AppendLine("    {");
-        _ = sb.AppendLine("        if (state.Items is null || state.Items.Count == 0) { return true; }");
+        _ = sb.AppendLine("        if (state.Items is null) { return false; }");
+        _ = sb.AppendLine("        if (state.Items.Count == 0) { return true; }");
         if (statusColumn is not null) {
             string statusProperty = statusColumn.PropertyName;
             string labelExpr = statusColumn.IsNullable
@@ -2755,6 +2771,7 @@ public static class RazorEmitter {
             _ = sb.AppendLine("        var hiddenColumns = ResolveHiddenColumns(gridSnapshot);");
             _ = sb.AppendLine("        var hiddenColumnSet = new System.Collections.Generic.HashSet<string>(hiddenColumns, StringComparer.Ordinal);");
             _ = sb.AppendLine("        var anyRealFilterActive = AnyRealFilterActive(gridSnapshot);");
+            _ = sb.AppendLine("        var (__settledFilteredPage, __awaitingFilterResult, __isFilteredEmpty) = ResolveFilterResult(state, gridSnapshot);");
         }
         if (HasRelativeTimeColumns(model)) {
             _ = sb.AppendLine("        var relativeNow = TimeProvider.GetUtcNow();");
@@ -2775,10 +2792,9 @@ public static class RazorEmitter {
         EmitEmptyShell(sb, model);
         if (isGrid) {
             _ = sb.AppendLine("        if (state.Items is null) { state = state with { Items = System.Array.Empty<" + model.TypeReference + ">() }; }");
-            _ = sb.AppendLine("        var __settledPrimaryPage = PrimaryCompletedPage();");
-            _ = sb.AppendLine("        var __settledFilteredPage = __settledPrimaryPage ?? (LoadedPageState.Value.LastResultByKey.TryGetValue(_viewKey, out var __lastFilterPage) && !__lastFilterPage.Failed && string.Equals(__lastFilterPage.RequestIdentity, PageRequestIdentity(gridSnapshot), StringComparison.Ordinal) ? __lastFilterPage : null);");
-            _ = sb.AppendLine("        bool __hasPendingPagedRequest = LoadedPageState.Value.PendingCompletionsByKey.Keys.Any(entry => string.Equals(entry.ViewKey, _viewKey, StringComparison.Ordinal)) || (LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey) && __settledFilteredPage is null);");
-            _ = sb.AppendLine("        bool __isFilteredEmpty = anyRealFilterActive && CurrentFailedPage() is null && !__hasPendingPagedRequest && (__settledFilteredPage is not null ? __settledFilteredPage.TotalCount == 0 : HasLocalFilteredZero(state, gridSnapshot));");
+            if (model.Strategy != ProjectionRenderStrategy.StatusOverview || RoleBodyHelpers.ResolveStatusEnumColumn(model) is null) {
+                _ = sb.AppendLine("        bool __usePageProvider = state.Items.Count >= ShellOptions.Value.VirtualizationServerSideThreshold || (_retainPageProvider && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey));");
+            }
             _ = sb.AppendLine("        int __unfilteredTotalCount = __isFilteredEmpty ? ResolveUnfilteredTotalCount(state, __settledFilteredPage is not null) : 0;");
         }
 
@@ -2814,14 +2830,16 @@ public static class RazorEmitter {
             : "\"" + RoleBodyHelpers.EscapeString(model.BoundedContext!) + "\"";
 
         string contextItemsExpression = isGrid
-            ? (HasBadgeMappings(model)
-                ? "(__isFilteredEmpty ? (System.Collections.Generic.IReadOnlyList<" + model.TypeReference + ">)System.Array.Empty<" + model.TypeReference + ">() : TemplateItems(state.Items, gridSnapshot))"
-                : "(__isFilteredEmpty ? (System.Collections.Generic.IReadOnlyList<" + model.TypeReference + ">)System.Array.Empty<" + model.TypeReference + ">() : (state.Items ?? (System.Collections.Generic.IReadOnlyList<" + model.TypeReference + ">)System.Array.Empty<" + model.TypeReference + ">()))")
+            ? "__contextItems"
             : "state.Items ?? (System.Collections.Generic.IReadOnlyList<" + model.TypeReference + ">)System.Array.Empty<" + model.TypeReference + ">()";
 
         _ = sb.AppendLine("        var __viewOverrideDescriptor = ProjectionViewOverrideRegistry.Resolve(typeof(" + model.TypeReference + "), " + roleExpr + ");");
         if (isGrid) {
             _ = sb.AppendLine("        var __templateDescriptor = __viewOverrideDescriptor is null ? ProjectionTemplateRegistry.Resolve(typeof(" + model.TypeReference + "), " + roleExpr + ") : null;");
+            // Capture the same items for the context, lifecycle label and optional Detail fragment.
+            string templateItems = HasBadgeMappings(model) ? "TemplateItems(state.Items, gridSnapshot)" : "state.Items";
+            _ = sb.AppendLine("        System.Collections.Generic.IReadOnlyList<" + model.TypeReference + "> __contextItems = __isFilteredEmpty || (__viewOverrideDescriptor is null && __templateDescriptor is null)");
+            _ = sb.AppendLine("            ? System.Array.Empty<" + model.TypeReference + ">() : " + templateItems + ";");
             EmitGridEnvelopeOpen(sb, model);
         }
 
@@ -2838,7 +2856,9 @@ public static class RazorEmitter {
         // DN6 — lifecycle derived from current state. Loading wins over Empty wins over Loaded.
         // Story 6-5/6-6 owns the broader lifecycle plumbing (custom states, localization);
         // this fix gives replacement aria-live announcements an accurate value.
-        _ = sb.AppendLine("                lifecycleState: state.IsLoading ? \"Loading\" : (state.Items?.Count ?? 0) == 0 ? \"Empty\" : \"Loaded\",");
+        _ = sb.AppendLine(isGrid
+            ? "                lifecycleState: state.IsLoading || __awaitingFilterResult ? \"Loading\" : __contextItems.Count == 0 ? \"Empty\" : \"Loaded\","
+            : "                lifecycleState: state.IsLoading ? \"Loading\" : (state.Items?.Count ?? 0) == 0 ? \"Empty\" : \"Loaded\",");
         _ = sb.AppendLine("                entityLabel: \"" + RoleBodyHelpers.EscapeString(ResolveEntityLabel(model)) + "\",");
         _ = sb.AppendLine("                entityPluralLabel: \"" + RoleBodyHelpers.EscapeString(ResolveEntityPluralLabel(model)) + "\",");
         _ = sb.AppendLine("                defaultBody: defaultBody,");
@@ -2943,11 +2963,15 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        builder.CloseRegion();");
         _ = sb.AppendLine();
 
-        // Story 4-4 T2.7 / D9 — unfiltered row count above the grid (filter-summary path is owned by Story 4-3).
-        _ = sb.AppendLine("        builder.OpenElement(seq++, \"span\");");
-        _ = sb.AppendLine("        builder.AddAttribute(seq++, \"class\", \"fc-row-count\");");
-        _ = sb.AppendLine("        builder.AddContent(seq++, $\"{state.Items.Count} \" + " + entityPluralLiteral + ");");
-        _ = sb.AppendLine("        builder.CloseElement();");
+        // A paged total supersedes the local subtitle. Empty and capped results have their own copy.
+        _ = sb.AppendLine("        if (__settledFilteredPage is { Failed: false, TotalCount: > 0 } countPage");
+        _ = sb.AppendLine("            && (anyRealFilterActive || countPage.TotalCount < ShellOptions.Value.MaxUnfilteredItems))");
+        _ = sb.AppendLine("        {");
+        _ = sb.AppendLine("            builder.OpenElement(seq++, \"span\");");
+        _ = sb.AppendLine("            builder.AddAttribute(seq++, \"class\", \"fc-row-count\");");
+        _ = sb.AppendLine("            builder.AddContent(seq++, $\"{countPage.TotalCount} \" + " + entityPluralLiteral + ");");
+        _ = sb.AppendLine("            builder.CloseElement();");
+        _ = sb.AppendLine("        }");
         _ = sb.AppendLine();
 
         // Story 4-4 T2.5 — outer scroll container; data-fc-datagrid attribute is consumed by
@@ -3033,7 +3057,9 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"DistinctStatusCount\", " + distinctStatusCountExpression + ");");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"EntityLabel\", " + entityLabelLiteral + ");");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"EntityPluralLabel\", " + entityPluralLabelLiteral + ");");
-        _ = sb.AppendLine("        builder.AddAttribute(seq++, \"IsLoading\", state.IsLoading);");
+        _ = sb.AppendLine(RoleBodyHelpers.IsGridRenderingStrategy(model.Strategy)
+            ? "        builder.AddAttribute(seq++, \"IsLoading\", state.IsLoading || state.Items is null || anyRealFilterActive || __awaitingFilterResult || __settledFilteredPage is not null);"
+            : "        builder.AddAttribute(seq++, \"IsLoading\", state.IsLoading);");
         _ = sb.AppendLine("        builder.CloseComponent();");
         _ = sb.AppendLine();
         _ = sb.AppendLine("        builder.OpenComponent<" + ProjectionRoleBodyEmitter.ShellRenderingNamespace + ".FcProjectionStaleNotice>(seq++);");
@@ -3190,7 +3216,7 @@ public static class RazorEmitter {
                 + ProjectionRoleBodyEmitter.ContractsAttributesNamespace + ".ProjectionRole." + model.Strategy.ToString();
 
         string emptyCondition = RoleBodyHelpers.IsGridRenderingStrategy(model.Strategy)
-            ? "!anyRealFilterActive && (state.Items is null || state.Items.Count == 0)"
+            ? "!anyRealFilterActive && !(_retainPageProvider && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey)) && (state.Items is null || state.Items.Count == 0)"
             : "state.Items is null || state.Items.Count == 0";
         _ = sb.AppendLine("        if (" + emptyCondition + ")");
         _ = sb.AppendLine("        {");

@@ -27,8 +27,11 @@ using Shouldly;
 namespace Hexalith.FrontComposer.Shell.Tests.Infrastructure.ProjectionConnection;
 
 public sealed class ProjectionFallbackRefreshSchedulerTests {
-    [Fact]
-    public async Task FluxorComparisonReports304RestorationAsChangedAndKeepsTheRestoredPage()
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("restored search", true)]
+    [InlineData("  ", false)]
+    public async Task FluxorComparisonReports304RestorationAsChangedAndKeepsTheRestoredPage(string? search, bool filtered)
     {
         ServiceCollection services = [];
         services.AddLogging();
@@ -57,12 +60,13 @@ public sealed class ProjectionFallbackRefreshSchedulerTests {
             Microsoft.Extensions.Options.Options.Create(new FcShellOptions()).ToMonitor(),
             NullLogger<ProjectionFallbackRefreshScheduler>.Instance, null, null);
 
-        using IDisposable lane = scheduler.RegisterLane(DefaultLane(viewKey));
+        using IDisposable lane = scheduler.RegisterLane(DefaultLane(viewKey) with { SearchQuery = search });
         CancellationToken token = TestContext.Current.CancellationToken;
         ProjectionReconciliationRefreshResult first = await scheduler.TriggerReconciliationOnceAsync(1, token)
             .WaitAsync(TimeSpan.FromSeconds(5), token);
         first.ChangedViewKeys.ShouldBe([viewKey]);
         pages.Value.PagesByKey[(viewKey, 0)].ShouldBe(["cached row"]);
+        pages.Value.UnfilteredTotalCountByKey.ContainsKey(viewKey).ShouldBe(!filtered);
         LoadedPageResult restored = pages.Value.LastResultByKey[viewKey];
 
         ProjectionReconciliationRefreshResult second = await scheduler.TriggerReconciliationOnceAsync(2, token)
@@ -72,6 +76,8 @@ public sealed class ProjectionFallbackRefreshSchedulerTests {
         pages.Value.LastResultByKey[viewKey].ShouldBeSameAs(restored);
         terminalActions.OfType<LoadPageSucceededAction>().ShouldHaveSingleItem().ViewKey.ShouldBe(viewKey);
         terminalActions.OfType<LoadPageNotModifiedAction>().ShouldHaveSingleItem().ViewKey.ShouldBe(viewKey);
+        terminalActions.OfType<LoadPageSucceededAction>().Single().IsFiltered.ShouldBe(filtered);
+        terminalActions.OfType<LoadPageNotModifiedAction>().Single().IsFiltered.ShouldBe(filtered);
     }
 
     [Fact]

@@ -10,6 +10,7 @@ using Fluxor;
 using Hexalith.FrontComposer.Contracts.Rendering;
 using Hexalith.FrontComposer.Shell.Components.DataGrid;
 using Hexalith.FrontComposer.Shell.Services;
+using Hexalith.FrontComposer.Shell.Services.Announcements;
 using Hexalith.FrontComposer.Shell.State.DataGridNavigation;
 using Hexalith.FrontComposer.Shell.State.ExpandedRow;
 
@@ -171,7 +172,7 @@ public sealed class StatusOverviewAnnouncementTests : GeneratedComponentTestBase
             typeof(StatusOverviewAnnouncementProjectionReducers)));
         await InitializeStoreAsync();
         IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
-        GridViewSnapshot filtered = new(0, ImmutableDictionary<string, string>.Empty.Add("Status", "Closed"),
+        GridViewSnapshot filtered = new(0, ImmutableDictionary<string, string>.Empty.Add("Status", "  Closed  "),
             null, false, null, null, DateTimeOffset.UtcNow);
         string viewKey = "Tickets:" + typeof(StatusOverviewAnnouncementProjection).FullName;
         DataGridNavigationFeature navigation = Services.GetRequiredService<DataGridNavigationFeature>();
@@ -189,6 +190,37 @@ public sealed class StatusOverviewAnnouncementTests : GeneratedComponentTestBase
             .TextContent.ShouldContain("Clear filter"));
         _ = JSInterop.VerifyInvoke("focusFirstButtonWithin", 1);
         cut.FindAll("[role='status']").Count.ShouldBe(1);
+        await cut.InvokeAsync(() => expansion.RestoreState(new ExpandedRowState()));
+        List<string> writes = [];
+        using IDisposable speech = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Subscribe("projection:" + viewKey, text =>
+        {
+            if (text.Length != 0) { writes.Add(text); }
+        });
+        Type group = typeof(StatusOverviewAnnouncementProjectionView)
+            .GetMethod("HandleStatusOverviewRowClickAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.GetParameters()[0].ParameterType;
+        MethodInfo fill = typeof(GeneratedComponentTestBase).GetMethod(nameof(FillGridViewportAsync), BindingFlags.Static | BindingFlags.NonPublic)!
+            .MakeGenericMethod(group);
+        await ((Task)fill.Invoke(null, [cut])!).ConfigureAwait(true);
+        cut.FindAll("tbody tr.fluent-data-grid-row").ShouldHaveSingleItem().TextContent.ShouldContain("Closed");
+        writes.ShouldBeEmpty();
+        await cut.InvokeAsync(() => navigation.RestoreState(current with
+        {
+            ViewStates = current.ViewStates.SetItem(viewKey, new GridViewSnapshot(0,
+                ImmutableDictionary<string, string>.Empty.Add("Status", "Closed"), null, false, null, null, DateTimeOffset.UtcNow)),
+        }));
+        await ((Task)fill.Invoke(null, [cut])!).ConfigureAwait(true);
+        cut.FindAll("tbody tr.fluent-data-grid-row").ShouldHaveSingleItem().TextContent.ShouldContain("Closed");
+        writes.ShouldBeEmpty();
+
+        foreach (string value in new[] { "  Unavailable  ", "Unavailable" })
+        {
+            await cut.InvokeAsync(() => navigation.RestoreState(current with
+            {
+                ViewStates = current.ViewStates.SetItem(viewKey, filtered with { Filters = filtered.Filters.SetItem("Status", value) }),
+            }));
+            cut.Find("[data-testid='fc-filter-empty-state']").TextContent.ShouldContain("match the current filters");
+            writes.ShouldHaveSingleItem().ShouldContain("match these filters");
+        }
     }
 
     [Fact]

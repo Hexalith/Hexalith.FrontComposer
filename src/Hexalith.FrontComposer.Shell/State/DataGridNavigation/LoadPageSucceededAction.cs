@@ -95,4 +95,7 @@ public sealed record LoadPageSucceededAction {
 
     /// <summary>Whether the originating request carried real column/status filters or search.</summary>
     public bool? IsFiltered { get; init; }
+
+    /// <summary>Whether the display limit replaced the exact unfiltered row count.</summary>
+    internal bool IsTotalCountCapped { get; init; }
 }

@@ -3,7 +3,8 @@
 
 @* Story 4-3 T1.5 / D17 / AC3 — outline button that dispatches FiltersResetAction. *@
 
-<FluentButton Appearance="ButtonAppearance.Outline"
+<FluentButton Id="@_controlId"
+              Appearance="ButtonAppearance.Outline"
               OnClick="@OnResetClickedAsync"
               Disabled="@(!HasActiveFilters)"
               aria-label="@_ariaLabel"

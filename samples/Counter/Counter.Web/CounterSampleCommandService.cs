@@ -72,6 +72,9 @@ internal sealed class CounterSampleCommandService :
             && string.Equals(configuration?["Hexalith:FrontComposer:Specimens:DispatchForbiddenEnabled"], "true", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Lets a Test circuit hold its configured batch rejection until the operator probe releases it.</summary>
+    internal Action<Action>? HoldBatchRejection { get; set; }
+
     /// <inheritdoc />
     public Task<CommandResult> DispatchAsync<TCommand>(
         TCommand command,
@@ -175,6 +178,11 @@ internal sealed class CounterSampleCommandService :
                             ? CommandMateriality.NoOp
                             : CommandMateriality.Unknown,
                     };
+                    if (terminal == CommandLifecycleState.Rejected && HoldBatchRejection is { } hold)
+                    {
+                        hold(() => onLifecycleObservation?.Invoke(observation));
+                        return;
+                    }
                 }
 
                 try

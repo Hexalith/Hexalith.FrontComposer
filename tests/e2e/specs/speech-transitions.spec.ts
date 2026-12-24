@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { expect, test } from '../fixtures/index.js';
 import { useCounterHost } from '../helpers/counter-host.js';
@@ -180,10 +180,110 @@ test('AM-08 and AM-09 publish once across held, capped and repeated renders', as
     'Showing the first 10000 items. Refine filters to narrow the result.']);
 });
 
+const restored = 'Connection restored. Data refreshed.';
+
+async function pollInterval(controls: Locator) {
+  return controls.evaluate((node: HTMLElement) => {
+    const first = Number(node.dataset.firstPollMs);
+    const second = Number(node.dataset.secondPollMs);
+    if (!(first >= 0 && second > first)) throw new Error(`Invalid fallback order ${first} → ${second}`);
+    return second - first;
+  });
+}
+
+// The controls and grid can render in either order. Match each poll to the
+// freshness actually rendered for page zero, even when the worker misses a tick.
+async function observePollReads(controls: Locator, grid: Locator) {
+  const reads = await controls.evaluateHandle((node, surface) => {
+    const rendered: number[] = [];
+    const observer = new MutationObserver(() => {
+      const count = Number(node.getAttribute('data-polls'));
+      const read = Number(node.getAttribute('data-read-sequence'));
+      const marker = surface.querySelector('[data-fc-browser-stale]')?.getAttribute('data-fc-cached-result');
+      if (count === rendered.length + 1 && read === Number(marker?.match(/\|0:(\d+)/u)?.[1])) {
+        rendered.push(read);
+        if (count === 2) observer.disconnect();
+      }
+    });
+    observer.observe(node, { attributes: true, attributeFilter: ['data-polls', 'data-read-sequence'] });
+    observer.observe(surface, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-fc-cached-result'] });
+    return rendered;
+  }, await grid.elementHandle());
+  return async (before: number) => {
+    await expect.poll(() => reads.jsonValue()).toHaveLength(2);
+    const [first, second] = await reads.jsonValue();
+    expect(first).toBeGreaterThan(before);
+    expect(second).toBeGreaterThan(first);
+  };
+}
+
+// Observe the first frame with the restored copy and the mutation that removes it.
+// The Playwright worker can resume after either event without changing the measurement.
+async function observeRecovery(page: Page) {
+  const events = await page.evaluateHandle(copy => {
+    const timing = { painted: -1, removed: -1 };
+    const host = document.querySelector('[data-fc-connectivity-binding]')!;
+    const visible = () => {
+      const node = host.querySelector<HTMLElement>('[data-testid="fc-projection-connection-status"]');
+      return node?.textContent?.trim() === copy && node.getClientRects().length > 0
+        && getComputedStyle(node).visibility === 'visible';
+    };
+    const observer = new MutationObserver(() => {
+      if (timing.painted < 0 && visible()) {
+        requestAnimationFrame(() => {
+          if (timing.painted < 0 && visible()) timing.painted = performance.now();
+        });
+      } else if (timing.painted >= 0 && !visible()) {
+        timing.removed = performance.now();
+        observer.disconnect();
+      }
+    });
+    observer.observe(host, { subtree: true, childList: true, characterData: true, attributes: true });
+    return timing;
+  }, restored);
+  return async () => {
+    await page.waitForFunction(timing => timing.removed >= 0, events, { timeout: 3_800 });
+    await expect(page.getByTestId('fc-projection-connection-status')).toBeHidden();
+    const { painted, removed } = await events.jsonValue();
+    if (!(painted >= 0 && removed > painted)) throw new Error(`Invalid recovery order ${painted} → ${removed}`);
+    return removed - painted;
+  };
+}
+
+const onTimePoll = (ms: number) => ms >= 14_999 && ms <= 20_000; // 1 ms timestamp resolution
+const onTimeRecovery = (ms: number) => ms >= 2_650 && ms <= 4_150;
+
+test.describe('short fallback and notice negative controls', () => {
+  const host = useCounterHost({
+    Hexalith__FrontComposer__Specimens__Polling: 'true',
+    Hexalith__Shell__ProjectionFallbackPollingIntervalSeconds: '1',
+    Hexalith__Shell__ProjectionReconnectedNoticeDurationMs: '1000',
+  });
+
+  test('the default timing checks reject a real early tick and early expiry', async ({ page }) => {
+    await page.goto(host() + specimen);
+    await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+    const controls = page.getByTestId('fc-ae-scenarios');
+    await controls.getByTestId('fc-ae-rows-two').press('Enter');
+    await expect(page.getByRole('gridcell', { name: 'FC-AE-1', exact: true })).toBeVisible();
+    await controls.getByTestId('fc-ae-connection-disconnected').press('Enter');
+    await expect(controls).toHaveAttribute('data-second-poll-ms', /^\d+$/u);
+    const interval = await pollInterval(controls);
+    expect(interval).toBeLessThan(14_999);
+    expect(onTimePoll(interval)).toBe(false);
+    const duration = await observeRecovery(page);
+    await controls.getByTestId('fc-ae-connection-connected').press('Enter');
+    const shown = await duration();
+    expect(shown).toBeLessThan(2_650);
+    expect(onTimeRecovery(shown)).toBe(false);
+  });
+});
+
 for (const disabled of [true, false]) {
   test.describe(`projection fallback ${disabled ? 'disabled' : 'default'}`, () => {
     const host = useCounterHost({
       Hexalith__FrontComposer__Specimens__Polling: 'true',
+      Hexalith__Shell__ProjectionReconnectedNoticeDurationMs: '3000',
       ...(disabled ? { Hexalith__Shell__ProjectionFallbackPollingIntervalSeconds: '0' } : {}),
     });
     test('AM-04 publishes once in each cached grid per connection epoch', async ({ page }) => {
@@ -192,6 +292,7 @@ for (const disabled of [true, false]) {
       await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
       const grids = [page.getByTestId('fc-badge-grid'), page.getByTestId('fc-generated-counter-grid')];
       const controls = page.getByTestId('fc-ae-scenarios');
+      await expect(controls).toHaveAttribute('data-reconnect-ms', '3000');
       const notice = page.getByTestId('fc-projection-connection-status');
       await controls.getByTestId('fc-ae-rows-two').press('Enter');
       await expect(grids[1].getByRole('gridcell', { name: 'FC-AE-1', exact: true })).toBeVisible();
@@ -200,7 +301,6 @@ for (const disabled of [true, false]) {
       const stale = 'Data may be out of date.';
       const lost = 'Connection lost. Reconnecting.';
       const terminal = disabled ? 'Live updates are unavailable.' : 'Live updates are unavailable. Checking for updates.';
-      const restored = 'Connection restored. Data refreshed.';
       const expected: string[] = [];
       let transitions = 0;
       const transition = async (state: string) => {
@@ -214,6 +314,7 @@ for (const disabled of [true, false]) {
         const pageMarker = grids[1].locator('[data-fc-browser-stale]');
         const read = async () => Number((await pageMarker.getAttribute('data-fc-cached-result'))?.match(/\|0:(\d+)/u)?.[1] ?? 0);
         const before = await read();
+        const checkPollReads = disabled ? undefined : await observePollReads(controls, grids[1]);
         if (disabled) {
           await transition('reconnecting');
           expected.push(lost, stale, stale);
@@ -228,18 +329,14 @@ for (const disabled of [true, false]) {
         await expect(notice).toBeVisible();
         for (const grid of grids) await expect(grid.getByTestId('fc-projection-stale-notice')).toBeVisible();
         expect((await writes()).sort()).toEqual([...expected].sort());
-        if (disabled) {
+        if (checkPollReads) {
+          await expect(controls).toHaveAttribute('data-polls', '2', { timeout: 20_000 });
+          const interval = await pollInterval(controls);
+          expect(onTimePoll(interval), `Fallback reads were ${interval} ms apart`).toBe(true);
+          await checkPollReads(before);
+        } else {
           await controls.getByTestId('fc-ae-refresh').press('Enter');
           await expect(controls).toHaveAttribute('data-refreshes', String(epoch));
-        } else {
-          await expect(controls).toHaveAttribute('data-polls', '1');
-          await expect.poll(read).toBeGreaterThan(before);
-          const immediate = await read();
-          // Allow one second for the first read to paint before the 15 s tick.
-          await page.waitForTimeout(14_000);
-          expect(await controls.getAttribute('data-polls')).toBe('1');
-          await expect(controls).toHaveAttribute('data-polls', '2', { timeout: 6_000 });
-          await expect.poll(read).toBeGreaterThan(immediate);
         }
         await expect.poll(read).toBeGreaterThan(before);
         await transition('disconnected');
@@ -251,14 +348,11 @@ for (const disabled of [true, false]) {
         await page.waitForTimeout(500);
         await expect(controls).toHaveAttribute('data-polls', disabled ? '0' : '2');
         expect((await writes()).sort()).toEqual([...expected].sort());
+        const duration = await observeRecovery(page);
         await transition('connected');
-        await expect(notice).toHaveText(restored);
         for (const grid of grids) await expect(grid.getByTestId('fc-projection-stale-notice')).toBeHidden();
-        // The transition helper has already waited 350 ms of the 3 s notice.
-        await page.waitForTimeout(2300);
-        await expect(notice).toHaveText(restored, { timeout: 250 });
-        await expect(notice).toBeVisible({ timeout: 250 });
-        await expect(notice).toBeHidden({ timeout: 1500 });
+        const shown = await duration();
+        expect(onTimeRecovery(shown), `Recovery painted for ${shown} ms`).toBe(true);
         await page.waitForTimeout(350);
         for (const observation of observations) expect(await observation.messages()).toEqual(Array(epoch).fill(stale));
         expected.push(restored);

@@ -3,7 +3,7 @@ title: Review the integrated accessibility corrections
 type: chore
 ticket: 32
 created: '2026-12-20'
-status: built
+status: in-progress
 baseline_revision: '355ebc88ee24190901f5caa564d031f258c1abda'
 route: oneshot
 route_source: auto
