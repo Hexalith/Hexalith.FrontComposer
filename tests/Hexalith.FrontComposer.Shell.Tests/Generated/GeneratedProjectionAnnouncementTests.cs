@@ -2476,8 +2476,13 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
                 new LoadPageNotModifiedAction(ViewKey, 0, cached.PagesByKey[(ViewKey, 0)], completion)
                     { RequestIdentity = cached.ActiveRequestIdentityByView[ViewKey] });
             await cut.InvokeAsync(() => Services.GetRequiredService<LoadedPageFeature>().RestoreState(revalidated));
-            cut.Find(".fc-row-count").TextContent.ShouldContain("501 counters");
-            peer.Find(".fc-row-count").TextContent.ShouldContain("501 counters");
+            foreach (var grid in new[] { cut, peer })
+            {
+                await FillGridViewportAsync<CounterProjection>(grid).ConfigureAwait(true);
+                grid.Find(".fc-row-count").TextContent.ShouldContain("501 counters");
+                grid.Markup.ShouldContain("row-0");
+                grid.Markup.ShouldNotContain("single-result");
+            }
         }
     }
 
@@ -2530,6 +2535,13 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         spoken.ShouldBe(["No counters match these filters."]);
     }
 
+    private void UseFallbackScheduler(IProjectionPageLoader loader)
+        => Services.Replace(ServiceDescriptor.Scoped<IProjectionFallbackRefreshScheduler>(sp => new ProjectionFallbackRefreshScheduler(
+            sp.GetRequiredService<IProjectionConnectionState>(), loader, sp.GetRequiredService<IDispatcher>(),
+            new FallbackPageState(sp.GetRequiredService<IState<LoadedPageState>>()), sp.GetRequiredService<IOptionsMonitor<FcShellOptions>>(),
+            NullLogger<ProjectionFallbackRefreshScheduler>.Instance,
+            sp.GetRequiredService<Hexalith.FrontComposer.Shell.Infrastructure.Tenancy.IFrontComposerTenantContextAccessor>(), TimeProvider.System)));
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -2541,11 +2553,7 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
             loader.LoadPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<IImmutableDictionary<string, string>>(),
                 Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult(new ProjectionPageResult([new ActionQueueAnnouncementProjection { Id = "background" }], 1, null)));
-            Services.Replace(ServiceDescriptor.Scoped<IProjectionFallbackRefreshScheduler>(sp => new ProjectionFallbackRefreshScheduler(
-                sp.GetRequiredService<IProjectionConnectionState>(), loader, sp.GetRequiredService<IDispatcher>(),
-                new FallbackPageState(sp.GetRequiredService<IState<LoadedPageState>>()), sp.GetRequiredService<IOptionsMonitor<FcShellOptions>>(),
-                NullLogger<ProjectionFallbackRefreshScheduler>.Instance,
-                sp.GetRequiredService<Hexalith.FrontComposer.Shell.Infrastructure.Tenancy.IFrontComposerTenantContextAccessor>(), TimeProvider.System)));
+            UseFallbackScheduler(loader);
         }
         Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
         Services.AddFluxor(options => options.ScanTypes(typeof(ActionQueueAnnouncementProjectionFeature),
@@ -2926,9 +2934,10 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
             Arg.Any<IImmutableDictionary<string, string>>(), Arg.Any<string?>(), Arg.Any<bool>(),
             Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(response.Task);
         Services.Replace(ServiceDescriptor.Singleton(loader));
+        UseFallbackScheduler(loader);
         Services.AddFluxor(options => options.ScanAssemblies(typeof(BadgeProjection).Assembly)
             .ScanTypes(typeof(DataGridNavigationFeature), typeof(DataGridNavigationReducers), typeof(FilterEffects),
-                typeof(LoadedPageFeature), typeof(LoadedPageReducers), typeof(LoadPageEffects)));
+                typeof(LoadedPageFeature), typeof(LoadedPageReducers), typeof(FallbackPageReducer), typeof(LoadPageEffects)));
         Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
         await InitializeStoreAsync().ConfigureAwait(true);
         string key = "Badge:" + typeof(BadgeProjection).FullName;
@@ -2967,6 +2976,36 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         await FillGridViewportAsync<BadgeProjection>(cut).ConfigureAwait(true);
         cut.Markup.ShouldContain("local-pending");
         cut.Markup.ShouldNotContain("remote-match");
+
+        // Reset changed the query. A background read must not publish unfiltered rows as Success.
+        Services.GetRequiredService<IState<DataGridNavigationState>>().Value.ViewStates.ShouldNotContainKey(key);
+        IState<LoadedPageState> pages = Services.GetRequiredService<IState<LoadedPageState>>();
+        long previousRead = pages.Value.SuccessfulReadSequenceByView[key];
+        loader.LoadPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(),
+            Arg.Is<IImmutableDictionary<string, string>>(filters => !filters.ContainsKey(ReservedFilterKeys.StatusKey)),
+            Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ProjectionPageResult(
+                [new BadgeProjection { Name = "background-pending", Status = ReviewState.Pending }], 1, null)));
+        var scheduler = Services.GetRequiredService<IProjectionFallbackRefreshScheduler>();
+        var result = await scheduler.TriggerReconciliationOnceAsync(1, Xunit.TestContext.Current.CancellationToken);
+        cut.Render();
+        result.RefreshedCount.ShouldBe(0);
+        pages.Value.SuccessfulReadSequenceByView[key].ShouldBe(previousRead);
+        cut.FindAll(".fc-row-count, .fc-projection-subtitle").ShouldHaveSingleItem().TextContent.ShouldStartWith("1 ");
+        cut.Markup.ShouldContain("local-pending");
+
+        await cut.InvokeAsync(() => Services.GetRequiredService<DataGridNavigationFeature>().RestoreState(
+            nav with { ViewStates = nav.ViewStates.SetItem(key, snapshot) }));
+        writes.Count(message => message == "No badges match these filters.").ShouldBe(2);
+        cut.Find("[data-testid='fc-filter-reset']").ShouldNotBeNull();
+
+        // Once the query matches again, a successful refresh can restore the provider.
+        result = await scheduler.TriggerReconciliationOnceAsync(2, Xunit.TestContext.Current.CancellationToken);
+        result.RefreshedCount.ShouldBe(1);
+        await FillGridViewportAsync<BadgeProjection>(cut).ConfigureAwait(true);
+        cut.Markup.ShouldContain("remote-match");
+        cut.FindAll("[data-testid='fc-filter-reset']").ShouldBeEmpty();
+        writes.Count(message => message == "No badges match these filters.").ShouldBe(2);
     }
 
     [Fact]
