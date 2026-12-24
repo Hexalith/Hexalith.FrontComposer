@@ -2951,21 +2951,24 @@ public static class RazorEmitter {
             _ = sb.AppendLine();
         }
         string entityPluralLiteral = "\"" + RoleBodyHelpers.EscapeString(ResolveEntityPluralLabel(model)) + "\"";
-        _ = sb.AppendLine("        var primaryPage = PrimaryCompletedPage();");
         _ = sb.AppendLine("        // The provider keeps the latest successful total across failed offsets of the same request.");
         _ = sb.AppendLine("        var pages = LoadedPageState.Value;");
         _ = sb.AppendLine("        string gridRequest = PageRequestIdentity(gridSnapshot);");
         _ = sb.AppendLine("        bool hasRequest = pages.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest);");
-        _ = sb.AppendLine("        int? pageTotal = hasRequest && string.Equals(activeRequest, gridRequest, StringComparison.Ordinal)");
-        _ = sb.AppendLine("            && pages.TotalCountByKey.TryGetValue(_viewKey, out int retainedTotal)");
+        _ = sb.AppendLine("        bool matchesRequest = hasRequest && string.Equals(activeRequest, gridRequest, StringComparison.Ordinal);");
+        _ = sb.AppendLine("        int? pageTotal = matchesRequest && pages.TotalCountByKey.TryGetValue(_viewKey, out int retainedTotal)");
         _ = sb.AppendLine("            ? retainedTotal : LatestCompletedPage(gridRequest)?.TotalCount;");
+        _ = sb.AppendLine("        // Virtualization can read the primary page more than once for the same query.");
+        _ = sb.AppendLine("        string capResultIdentity = matchesRequest && pages.ActiveRequestGenerationByView.TryGetValue(_viewKey, out long capGeneration)");
+        _ = sb.AppendLine("            ? \"request:\" + capGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture)");
+        _ = sb.AppendLine("            : PrimaryCompletedPage()?.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? state.LastResultCorrelationId ?? \"initial\";");
         _ = sb.AppendLine("        builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DataGrid.FcMaxItemsCapNotice>(seq++);");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ViewKey\", _viewKey);");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"SharedStatusOwner\", true);");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ScopeGeneration\", LoadedPageState.Value.ScopeGeneration);");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ItemsCount\", pageTotal ?? (hasRequest ? 0 : state.Items.Count));");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"AnyRealFilterActive\", anyRealFilterActive);");
-        _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ResultIdentity\", primaryPage?.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? state.LastResultCorrelationId ?? \"initial\");");
+        _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ResultIdentity\", capResultIdentity);");
         _ = sb.AppendLine("        builder.CloseComponent();");
         _ = sb.AppendLine();
         _ = sb.AppendLine("        var inlineFailedPage = CurrentFailedPage();");

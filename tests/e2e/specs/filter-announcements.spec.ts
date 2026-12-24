@@ -56,17 +56,23 @@ for (const viewport of [
         await waitFromMessage(am27, 3_100);
         await expectHistory();
 
+        const beforeReset = await settled();
         const reset = emptyState.getByTestId('fc-filter-reset');
         for (let i = 0; i < 20 && !await reset.evaluate(node => node === document.activeElement); i++) {
           await page.keyboard.press('Tab');
         }
         await expect(reset).toBeFocused();
         await page.keyboard.press('Enter');
+        await expect.poll(settled).toBeGreaterThan(beforeReset);
         await expect(emptyState).toHaveCount(0);
         const row = grid.getByRole('gridcell', { name: 'FC-AE-PAGE', exact: true });
         await expect(row).toBeVisible();
         await expect(row).toBeFocused();
         await expect(grid.getByTestId('fc-projection-failure')).toHaveCount(0);
+        if (capped) {
+          await expect(status).toHaveText(cap);
+          history.push(cap);
+        }
         await expectHistory();
 
         // Only a fresh uncapped read established an exact unfiltered total.
@@ -170,6 +176,9 @@ for (const clear of [false, true]) {
     test(`${clear ? 'Clear' : 'Reset'} recovery ${move ? 'preserves a later focus' : 'stays in the initiating same-key grid'}`, async ({ page }) => {
       await page.goto('/counter');
       await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+      const start = Date.now();
+      await page.clock.install({ time: start });
+      await page.clock.pauseAt(start + 1_000);
       await page.evaluate(async ({ clear, move }) => {
         const path: string = '/_content/Hexalith.FrontComposer.Shell/js/fc-focus.js';
         const focus = await import(path);
@@ -194,7 +203,12 @@ for (const clear of [false, true]) {
         });
       }, { clear, move });
       await page.keyboard.press('Enter');
-      await expect(page.locator(move ? '#action-A' : '#row-B')).toBeFocused();
+      const expected = page.locator(move ? '#action-A' : '#row-B');
+      await expect(expected).toBeFocused();
+      // A server-side row measurement can remount the table after the fallback focus delay.
+      await page.clock.runFor(750);
+      await page.locator('#row-B').evaluate(row => row.replaceWith(row.cloneNode(true)));
+      await expect(expected).toBeFocused();
     });
   }
 }

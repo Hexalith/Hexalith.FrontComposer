@@ -33,7 +33,8 @@ public sealed class RazorEmitterBannersTests {
         src.ShouldContain("pages.TotalCountByKey.TryGetValue(_viewKey, out int retainedTotal)");
         src.ShouldContain("retainedTotal : LatestCompletedPage(gridRequest)?.TotalCount");
         src.ShouldContain("\"ItemsCount\", pageTotal");
-        src.ShouldContain("\"ResultIdentity\", primaryPage?.Identity");
+        src.ShouldContain("matchesRequest && pages.ActiveRequestGenerationByView.TryGetValue(_viewKey, out long capGeneration)");
+        src.ShouldContain("\"ResultIdentity\", capResultIdentity");
         src.ShouldContain("\"AnyRealFilterActive\", anyRealFilterActive");
     }
 

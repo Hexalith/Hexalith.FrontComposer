@@ -1232,9 +1232,13 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
                 silentCaps.Add(coordinator.IsSilentRevision(surface, revision));
             }
         });
-        // SubscribeWithReplay synchronously returns the mount's old-cap status before these reads.
-        silentCaps.Clear();
-        foreach (var (skip, malformed) in new[] { (0, false), (50, false), (100, true), (100, false) })
+        // Include the mount's replay for this limit. A different old limit belongs to the previous configuration.
+        if (cap != new FcShellOptions().MaxUnfilteredItems)
+        {
+            silentCaps.Clear();
+        }
+        // Initial viewport fill and measurement can both request the primary page.
+        foreach (var (skip, malformed) in new[] { (0, false), (0, false), (50, false), (100, true), (100, false) })
         {
             fail = malformed;
             int total = skip == 0 ? firstTotal : nextTotal;
@@ -1328,7 +1332,7 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         {
             ExpandedByViewKey = state.ExpandedByViewKey.SetItem(key,
                 new Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowEntry(rowId, DateTimeOffset.UtcNow)),
-        }));
+        })).ConfigureAwait(true);
     }
 
     private async Task<IRenderedComponent<CounterProjectionView>> RenderPagedGridAsync(Func<int, int> total)
@@ -2674,11 +2678,11 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
     [InlineData(true)]
     public async Task RestoredBadgeFilter_PartialSeed_WaitsForProvider(bool matchingSeed)
     {
+        TaskCompletionSource<ProjectionPageResult> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
         IProjectionPageLoader loader = Substitute.For<IProjectionPageLoader>();
         loader.LoadPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(),
             Arg.Any<IImmutableDictionary<string, string>>(), Arg.Any<string?>(), Arg.Any<bool>(),
-            Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(
-                Task.FromResult(new ProjectionPageResult([new BadgeProjection { Name = "remote-match", Status = ReviewState.Approved }], 1, null)));
+            Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(response.Task);
         Services.Replace(ServiceDescriptor.Singleton(loader));
         Services.AddFluxor(options => options.ScanAssemblies(typeof(BadgeProjection).Assembly)
             .ScanTypes(typeof(LoadedPageFeature), typeof(LoadedPageReducers), typeof(LoadPageEffects)));
@@ -2700,6 +2704,7 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         IRenderedComponent<BadgeProjectionView> cut = Render<BadgeProjectionView>();
         cut.FindAll("[data-testid='fc-filter-empty-state']").ShouldBeEmpty();
         cut.Find("[data-fc-datagrid]").GetAttribute("data-fc-filter-settled").ShouldBe("0");
+        response.SetResult(new ProjectionPageResult([new BadgeProjection { Name = "remote-match", Status = ReviewState.Approved }], 1, null));
         await FillGridViewportAsync<BadgeProjection>(cut).ConfigureAwait(true);
         cut.WaitForAssertion(() => cut.Markup.ShouldContain("remote-match"));
         cut.Find("[data-fc-datagrid]").GetAttribute("data-fc-filter-settled").ShouldNotBe("0");

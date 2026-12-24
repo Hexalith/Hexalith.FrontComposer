@@ -1894,21 +1894,24 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
             ? System.Array.Empty<OrderProjection>() : state.Items;
         builder.AddMarkupContent(100, "<!-- Phone-viewport layout (UX-DR7 phone variant) deferred to Story 10-2 -->");
 
-        var primaryPage = PrimaryCompletedPage();
         // The provider keeps the latest successful total across failed offsets of the same request.
         var pages = LoadedPageState.Value;
         string gridRequest = PageRequestIdentity(gridSnapshot);
         bool hasRequest = pages.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest);
-        int? pageTotal = hasRequest && string.Equals(activeRequest, gridRequest, StringComparison.Ordinal)
-            && pages.TotalCountByKey.TryGetValue(_viewKey, out int retainedTotal)
+        bool matchesRequest = hasRequest && string.Equals(activeRequest, gridRequest, StringComparison.Ordinal);
+        int? pageTotal = matchesRequest && pages.TotalCountByKey.TryGetValue(_viewKey, out int retainedTotal)
             ? retainedTotal : LatestCompletedPage(gridRequest)?.TotalCount;
+        // Virtualization can read the primary page more than once for the same query.
+        string capResultIdentity = matchesRequest && pages.ActiveRequestGenerationByView.TryGetValue(_viewKey, out long capGeneration)
+            ? "request:" + capGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : PrimaryCompletedPage()?.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? state.LastResultCorrelationId ?? "initial";
         builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DataGrid.FcMaxItemsCapNotice>(101);
         builder.AddAttribute(102, "ViewKey", _viewKey);
         builder.AddAttribute(103, "SharedStatusOwner", true);
         builder.AddAttribute(104, "ScopeGeneration", LoadedPageState.Value.ScopeGeneration);
         builder.AddAttribute(105, "ItemsCount", pageTotal ?? (hasRequest ? 0 : state.Items.Count));
         builder.AddAttribute(106, "AnyRealFilterActive", anyRealFilterActive);
-        builder.AddAttribute(107, "ResultIdentity", primaryPage?.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? state.LastResultCorrelationId ?? "initial");
+        builder.AddAttribute(107, "ResultIdentity", capResultIdentity);
         builder.CloseComponent();
 
         var inlineFailedPage = CurrentFailedPage();

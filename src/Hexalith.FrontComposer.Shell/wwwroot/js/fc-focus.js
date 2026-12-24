@@ -851,13 +851,15 @@ function restoreGridFocus(viewKey, recoveryKey, preferExpanded) {
     };
     const observer = new MutationObserver(() => attempt());
     observer.observe(grid, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'aria-expanded', 'disabled', 'tabindex'] });
-    const timer = setTimeout(() => {
-        attempt(true);
-        stop();
-    }, 500);
+    // Falling back to the grid and finishing recovery are separate decisions.
+    // A server-side row measurement can still replace the focused cell after
+    // the fallback delay. User movement always releases the claim immediately.
+    const fallbackTimer = setTimeout(() => attempt(true), 500);
+    const expiryTimer = setTimeout(stop, 5000);
     guard.signal.addEventListener('abort', () => {
         observer.disconnect();
-        clearTimeout(timer);
+        clearTimeout(fallbackTimer);
+        clearTimeout(expiryTimer);
     }, { once: true });
     return attempt();
 }

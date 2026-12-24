@@ -2122,21 +2122,24 @@ public partial class WhenStateTypoProjectionView : ComponentBase, IAsyncDisposab
         builder.AddAttribute(104, "ActiveSlots", ActiveStatusSlots(gridSnapshot));
         builder.CloseComponent();
 
-        var primaryPage = PrimaryCompletedPage();
         // The provider keeps the latest successful total across failed offsets of the same request.
         var pages = LoadedPageState.Value;
         string gridRequest = PageRequestIdentity(gridSnapshot);
         bool hasRequest = pages.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest);
-        int? pageTotal = hasRequest && string.Equals(activeRequest, gridRequest, StringComparison.Ordinal)
-            && pages.TotalCountByKey.TryGetValue(_viewKey, out int retainedTotal)
+        bool matchesRequest = hasRequest && string.Equals(activeRequest, gridRequest, StringComparison.Ordinal);
+        int? pageTotal = matchesRequest && pages.TotalCountByKey.TryGetValue(_viewKey, out int retainedTotal)
             ? retainedTotal : LatestCompletedPage(gridRequest)?.TotalCount;
+        // Virtualization can read the primary page more than once for the same query.
+        string capResultIdentity = matchesRequest && pages.ActiveRequestGenerationByView.TryGetValue(_viewKey, out long capGeneration)
+            ? "request:" + capGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : PrimaryCompletedPage()?.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? state.LastResultCorrelationId ?? "initial";
         builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DataGrid.FcMaxItemsCapNotice>(105);
         builder.AddAttribute(106, "ViewKey", _viewKey);
         builder.AddAttribute(107, "SharedStatusOwner", true);
         builder.AddAttribute(108, "ScopeGeneration", LoadedPageState.Value.ScopeGeneration);
         builder.AddAttribute(109, "ItemsCount", pageTotal ?? (hasRequest ? 0 : state.Items.Count));
         builder.AddAttribute(110, "AnyRealFilterActive", anyRealFilterActive);
-        builder.AddAttribute(111, "ResultIdentity", primaryPage?.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? state.LastResultCorrelationId ?? "initial");
+        builder.AddAttribute(111, "ResultIdentity", capResultIdentity);
         builder.CloseComponent();
 
         var inlineFailedPage = CurrentFailedPage();
