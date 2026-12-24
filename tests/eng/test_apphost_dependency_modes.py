@@ -303,6 +303,14 @@ class AppHostDependencyModeTests(unittest.TestCase):
             check("7.1.0", False)
             check("7.0.1", False)
             check("6.0.0", False)
+            catalog(sibling, "7.4.0")
+            mixed = subprocess.run(
+                ["dotnet", "msbuild", str(probe), "-nologo", "-t:ValidateFrontComposerEventStoreVersion",
+                 f"-p:Hexalith1BuildPackageProps={sibling}"],
+                cwd=owner, capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(mixed.returncode, 0)
+            self.assertIn("FrontComposer requires EventStore 7.5.1. Selected version: '7.4.0'.", mixed.stdout + mixed.stderr)
+
             nested = owner / "references/Hexalith.Commons"
             nested.mkdir(parents=True)
             (nested / "Directory.Packages.props").write_bytes((owner / "Directory.Packages.props").read_bytes())
