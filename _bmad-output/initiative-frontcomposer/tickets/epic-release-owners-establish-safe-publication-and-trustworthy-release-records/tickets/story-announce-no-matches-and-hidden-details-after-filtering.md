@@ -58,3 +58,5 @@ Verify: Compare capped then filtered results on each surface with true empty, re
 ## Notes
 
 High risk because users may miss the filter outcome. Independently compare two grids with different unfiltered totals for cross-surface leakage.
+
+- 2026-12-24 — 17.32 returned a High defect after a single local row reconciled to zero. Follow the [grid regression and recovery checks](story-review-the-integrated-accessibility-corrections.md#1-empty-grid-after-reconciliation) before handing the specimen to command QA.

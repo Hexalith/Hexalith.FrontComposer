@@ -3,7 +3,7 @@ title: Review the integrated accessibility corrections
 type: chore
 ticket: 32
 created: '2026-12-20'
-status: in-progress
+status: blocked
 baseline_revision: '355ebc88ee24190901f5caa564d031f258c1abda'
 route: oneshot
 route_source: auto
@@ -13,6 +13,8 @@ review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
 context: ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-responsive-navigation.html"]
+blocked_at: "2026-12-24"
+blocked_reason: "Open 17.28 and 17.29 verification failures, published help 404, dependency governance, failed hosted .NET tool audit and missing independent approval. Hold 17.33."
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

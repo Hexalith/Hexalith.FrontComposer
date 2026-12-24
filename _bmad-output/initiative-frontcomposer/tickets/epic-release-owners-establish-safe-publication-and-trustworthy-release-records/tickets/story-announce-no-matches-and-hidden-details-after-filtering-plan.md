@@ -3,7 +3,7 @@ title: 'Announce no matches and hidden details after filtering'
 type: bugfix
 ticket: 28
 created: '2026-12-19'
-status: in-progress
+status: blocked
 baseline_revision: '60d6248f3e5e05becc0e279068920b8064d6f70f'
 route: full
 route_source: auto
@@ -13,6 +13,8 @@ review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
 context: ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md"]
+blocked_at: "2026-12-24"
+blocked_reason: "An unfiltered zero after a local row announces empty but leaves the stale row and omits the creation action."
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
@@ -131,3 +133,11 @@ Verdicts: 2 high, 4 medium, 1 low, 0 false, 0 maybe-false. All 7 routed to `patc
 The new generated checks initially failed 3/4. The focused rerun passed 128/128 Shell and 42/42 SourceTools. Five count and fallback controls failed before the change and all 144 focused cases passed afterwards. The keyboard checks cover 320 and 1280 CSS pixels, hold AM-27 for at least three seconds, wait for the real FC-AE-PAGE cell and compare both announcement histories through reapply. Both delayed remount controls failed before the change. The three-engine replay passed 12/12. Slow initial rows then exposed a distinct focus race in Firefox and WebKit. Seven targeted cases passed with the additional fallback ownership change. Native zoom and hearing the whole message remain unverified.
 
 See the [integrated verification record](story-review-the-integrated-accessibility-corrections-result.md) for revisions, commands, independent review and outstanding gates. This follow-up grants no acceptance.
+
+### 24 December follow-up from independent review
+
+**Blocking · stale row after an authoritative zero.** On sources `47cacfda04b5e8e282d5af86e62da951aac5849e` and `8d1a488f873cd0eb2268380bca89a83b20c66afb` with Builds `7077a301e6156e21f0f5fdf74d9cc3c6e8a2ac73`, start at 501 paged counters, reload one local row and reconcile once with zero unfiltered rows. The isolated `EmptyFallbackAfterSingleLocalRowShowsCreationLink` probe failed. The DOM owner published AM-02 once, but `single-result` stayed in the markup with no empty placeholder or authorized creation link. The paired empty-to-empty control passed. Return this to Framework under SS-08. Require removal of the row, the placeholder with its permitted action and recovery on the next positive read. Keep 17.33 on hold.
+
+The earlier F16/F17 work now covers replacement bodies that omit the default grid, caps in grouped views, stale and equally fresh overlapping pages, old failures and co-mounted counts. The last two fallback iterations addressed a 304 that restored only the count, mismatched query identity after Reset, filter-change indicator disposal and empty-to-empty recovery. Each iteration first reproduced three failures. The final targeted runs passed 100/100 projection tests and 35/35 generator tests. They do not cover the failing one-row-to-zero transition above. QA should keep the pre-reconciliation AM-02 assertion in the permanent regression. It passed in a separate disposable control.
+
+See the [17.32 evidence](story-review-the-integrated-accessibility-corrections-result.md#24-december-2026-recheck) for the controls, exact inputs and remaining owners.

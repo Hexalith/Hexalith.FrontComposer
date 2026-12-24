@@ -58,6 +58,162 @@ Verify: Match full source and Builds revisions to review and green hosted CI. Ch
 
 ## Notes
 
+### 24 December 2026 replan
+
+**Blocked.** Return the grid, command and Metadata checks to their existing owners in that order. Request the external evidence below in parallel. Repeat verification on the integrated corrections, then obtain independent review. **Do not start 17.33.**
+
+[Development prompts](#ready-to-run-prompts) · [Verification](#4-repeat-verification-on-one-candidate) · [Owner evidence](#5-obtain-owner-evidence) · [Review gate](#independent-review-and-native-hold)
+
+**HEAD at replan** — `9f1432abf50292ee2c3e56613ed719cd890d70c2`, Builds `7077a301e6156e21f0f5fdf74d9cc3c6e8a2ac73`. This successor changed Tenants, McpCli, six source references, graph policy and the AppHost dependency test. The grid, command and browser test sources are unchanged. Reproduce the returned failures on the replacement before changing code. This replan repeated only the step 5 graph checks and tool audit on this HEAD. No matching hosted run was available at inspection.
+
+The [December 24 recheck](story-review-the-integrated-accessibility-corrections-result.md#24-december-2026-recheck) covers source `8d1a488f873cd0eb2268380bca89a83b20c66afb` with the same Builds revision. Use the dated results for each case actually rerun. Keep the [original findings](../../../review-oi-16-story-17-32.md#finding-register), [delta findings](../../../review-oi-16-story-17-32-recheck.md#delta-finding-register), prior plans and receipts as history. The December 20 checkboxes describe earlier candidates. The [blocked plan](story-review-the-integrated-accessibility-corrections-plan.md) owns board status. The recheck is supporting evidence.
+
+- On `8d1a488f8`, preserve the 9,463/9,463 Release result, eight sets of reports, local Builds guard pass with one live skip, EventStore 7.5.1 catalog guard, navigation disposal fix and both clean npm audits. Each engine passed 14 focused checks. None covered the failing single-row probe or completed the full matrix.
+- Preserve the 17.26 deadline fix. Framework and QA still owe confirmation that both queued callback orders at 17 and 120 seconds produce only AM-24 at expiry. Keep the separate native cancellation question open. The board still lists 17.26 in progress. Resolve its development handoff and 17.28 before 17.29, then check 17.30 navigation alongside the command work before 17.31. A built plan leaves returned findings open.
+
+#### 1. Empty grid after reconciliation
+
+**[17.28 · Framework and QA](story-announce-no-matches-and-hidden-details-after-filtering.md) · High, R3.** The disposable `EmptyFallbackAfterSingleLocalRowShowsCreationLink` probe failed on `47cacfda0` and `8d1a488f8`. AM-02 fired once but `single-result` remained, without a placeholder or action. Turn that probe into a regression alongside the passing empty-to-empty control. Start with one view and repeat with two views of the same query. The [empty-state contract](../../../ux-frontcomposer/ux-frontcomposer.md#ux-ss-1---state-by-surface-acceptance-matrix) requires the rendered grid to agree with its announcement.
+
+| Step | Required observation |
+| --- | --- |
+| Load 501 paged counters, reload one local `single-result` | One row, one accurate count, zero AM-02 writes before reconciliation. |
+| Reconcile the same unfiltered query once with no rows and total zero | Both mounted views lose the stale row and old count. Show the empty placeholder in both views. The Create Counter link targets `/commands/Counter/CreateCounterCommand` when permitted and is absent on denial. One “No counters available.” (AM-02) for the shared result, no filtered AM-27 or spurious AM-03. |
+| Repeat empty, then return a positive page | No duplicate AM-02. Both views show `remote-recovery` and the new count, with no stale action. In `EmptyFallbackPreservesLocalPlaceholderUntilRowsReturn` also assert one AM-02 **before** the scheduler runs and retain both later assertions. |
+
+Keep 304 restoration, query identity, Reset/Clear focus, overlapping pages, caps, replacements, AM-22 hidden details and AM-27 no matches intact. Check pending A → B → A, a same-request refresh and malformed length separately (F34, F35, F37). Retain the scoped delayed-focus and provider proofs (F36, F39).
+
+#### 2. In-flight command focus
+
+**[17.29 · Framework and QA](story-verify-terminal-command-feedback-in-flight.md) · R5.** The [retained line reports](story-review-the-integrated-accessibility-corrections-result.md#browser-and-accessibility-evidence) show 39 in-flight failures (8 Chromium, 11 Firefox, 20 WebKit). Reproduce at 320×225 in both forced-colors modes. Record insertion of Start over around 5 s, each key and its completion, painted focus, terminal delivery around 8 s, removal, active element in that turn and next Tab. Establish whether all four reverse Tabs reached Note before removal. Compare low contention with the full run. Separate a product failure from an observation race. Load alone proves neither.
+
+- Exercise Confirmed, IdempotentConfirmed, unmapped Rejected, NeedsReview and Warning on a submitted operation. Cover focused Start over, untouched submit, late return to submit and a deliberate move to Note. Recover to Batch Increment or preserve the newer focus. Reject BODY, stolen focus, clipped rings and measured focus contrast below 3:1.
+- From submit, Tab reaches Hide for both confirmations, Edit and retry for rejection, or Inline + popover for the remaining outcomes. From Note it reaches Effective date. Retain Amount 2 and Note OI16. Require one eligible terminal write in the matching owner and whole-form histories through 3.1 s idle.
+- Keep held rejection returning to View active command, fixed mounts, mapped dismissal and both Hide expiry paths as separate controls. None substitutes for unheld delivery.
+
+#### 3. Metadata navigation and live help
+
+**[17.31 · Framework and QA](story-verify-projection-recovery-and-diagnostic-help.md) · F45, R3/R4.** Both Chromium desktop media modes exhausted retries during focus or locator measurement at 60 s. Trace each render, remount, cell measurement and focus change. Traverse virtual rows 1 → 150 → 1 at 1280×900, plus two rows at 320×225, with forced colors off and on. Check the full target and ring clear of sticky headers on Right, Down, Up, Tab, Shift+Tab and Tab. Press Enter to open help. Check changing neighbor widths, row heights, forced remount and keyboard popup within existing limits. Retain Retry, settled AM-03, both polling profiles and the real 15 s fallback tick. QA must confirm live transport loss and recovery (F27) and label any simulated transitions separately.
+
+**Documentation owner and QA · F25.** Both opt-in Firefox checks returned 404. The [source article](../../../../../docs/diagnostics/HFC1002.md) exists. Route [the public URL](https://hexalith.github.io/FrontComposer/diagnostics/HFC1002) through the owning publication process. Return deployment evidence and dated, unintercepted keyboard checks at both sizes showing the canonical final URL, HTTP 200, “Unsupported field type”, HFC1002 and “How To Fix” covering a supported projection property type and a custom renderer. Keep the intercepted popup as a separate navigation check.
+
+#### 4. Repeat verification on one candidate
+
+**QA and Framework · F26.** On `8d1a488f8` all three [full runs](story-review-the-integrated-accessibility-corrections-result.md#browser-and-accessibility-evidence) exited 137 at the local hour limit. The line reports below are diagnostic only. The earlier complete matrix on `47cacfda0` and raw state files cannot fill these gaps.
+
+| Engine | First pass | Recovered | Failed | Skipped | Interrupted | Unrun | Retries |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chromium | 486 | 12 | 10 | 1 | 2 | 345 | 37 |
+| Firefox | 351 | 4 | 11 | 24 | 2 | 464 | 28 |
+| WebKit | 354 | 6 | 20 | 25 | 1 | 450 | 47 |
+
+1. Freeze full source and Builds SHAs after the fixes. Follow [reproduction](story-review-the-integrated-accessibility-corrections-result.md#reproduction) and the [browser commands](story-review-the-integrated-accessibility-corrections-result.md#browser-runs) with fresh run IDs, isolated outputs and one engine at a time locally. Keep two workers for the full suite, existing retries and the hosted 60-minute budget including setup. Preserve failures before another run. Diagnose every retry, including WebKit reopening with `counter` but stale Keyboard Shortcuts selected (17.27). Compare immediate input with focus-ready input against the completed search revision. Recheck vetoed navigation with 17.30 (F38).
+2. Require complete, successful suites with every selected case accounted for (856 per engine on `8d1a488f8`), no interruptions or unrun cases and only explained existing skips. Report opt-in live/topology gaps explicitly. Reconcile recovered cases and retries separately. Require authoritative JSON, JUnit, HTML and final successful attempt attachments per engine. Repeat the helper, legacy Chromium, attempt, accessibility artifact and visual governance checks. Recover missing type, command focus, formatting and toolbar evidence. Chromium produced 287,640,871 bytes of results. Keep each output root within 50 MiB. Firefox and WebKit validation remains unverified.
+3. Reconcile AE-01–09 in light and dark. Compare the candidate inventory with 116 states and 36 axe reports per engine on `47cacfda0`. Verify focus paint, contrast, keyboard order, spacing, reflow, reduced motion and forced colors. Distinguish WebKit media-only coverage. Remeasure the three density radios and breadcrumb under the 24 px rule. Require wcag22aa, no serious or critical violations and explicit disposition of unclassified results.
+4. Repeat focused regressions, identifier checks, full Release default lane with eight TRX/Cobertura pairs and the clean committed-input Builds guard. Retain the local 300 s Debug AppHost timeout despite the separate successful direct build. Recheck it without changing limits. CLI, governance, telemetry and palette owners retain F47 until comparable concurrent evidence is reviewed.
+
+#### 5. Obtain owner evidence
+
+| Responsible owner | Required return before handoff |
+| --- | --- |
+| Dependency governance with Hexalith.CiCd · F13 | [GitHub main activity](https://github.com/Hexalith/Hexalith.FrontComposer/activity?ref=main) push `56469413056` at 2026-12-24 19:01 UTC confirms the actual base below. Resolve the rejected Platform transition under the previous policy. Supply the governed seal and separate documentation-only activation with that landed seal as immediate parent and actual push base, successful event replay and hosted evidence under the [activation procedure](../../../../../eng/dependency-governance.md#activating-and-replaying-this-seal). The local comparison from `8e9d57b5d` passed, but its child changed a navigation test. This replan cannot activate a seal. |
+| DocFX and Stryker maintainers, FrontComposer tool and [Stryker compatibility owners](../../../../../eng/stryker-compat/README.md) | [Build and tests](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/51648885336/job/159649595095) failed after unit tests. The [audit record](story-review-the-integrated-accessibility-corrections-result.md#hosted-ci-on-the-integrated-commit) identifies YamlDotNet 18.1.0 in both DocFX 2.82.0 and dotnet-stryker 5.1.0. Obtain fixed payloads (18.1.2 or later for this advisory), qualify both tools and the Stryker base, then show clean compatibility tests, a passing unmodified audit and green hosted jobs. The examined 5.2.0 payload still failed. Project overrides cannot repair bundled tools. Recheck `python3 -m unittest -v tests.eng.test_stryker_compat` with the qualified base. |
+| FrontComposer E2E dependency owner · F8 | Confirm the lock resolving cross-spawn 7.1.2 and zero findings from clean installs and audits in both browser workspaces on the final pair. Preserve Playwright 1.64.1. |
+
+**Checks from the module root.** Validation passed 76 edges on each source. The following commands reproduce historical findings. Both comparisons exited 1 with `consumer source projection owner pin changed` for Platform. The first replays the recorded push. The second compares the new HEAD to its parent, pending confirmation of the actual push base. The unchanged tool audit on clean `9f1432abf` also exited 1 (two tools, 117 bundled dependencies, GHSA-r5w3-c3gf-w53h). Run each check independently. For a replacement, verify the approved activation separately, substitute the final candidate and its actual event base, and require successful validation, event comparison and audit.
+
+```bash
+candidate=9f1432abf50292ee2c3e56613ed719cd890d70c2
+previous=8d1a488f873cd0eb2268380bca89a83b20c66afb
+base=29480593ebb588f8df05c3a3b82dcf7bb99d8688
+python3 eng/dependency_graph.py --root . validate --commit "$previous"
+python3 eng/dependency_graph.py --root . diff --event push --event-base "$base" --candidate "$previous"
+python3 eng/dependency_graph.py --root . validate --commit "$candidate"
+python3 eng/dependency_graph.py --root . diff --event push --event-base "$previous" --candidate "$candidate"
+python3 eng/check_dotnet_tools_security.py --manifest .config/dotnet-tools.json --audit
+```
+
+#### Independent review and native hold
+
+**Release and QA · F7.** [Hosted attempt 1 on 8d1a488f8](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/51648885336/attempts/1) failed. Browser regressions, the test-source router and Epic 9 live acceptance were skipped. No associated PR was found. Report pipeline defects with the failing job link to Hexalith.CiCd. Require successful applicable hosted jobs, run URL and attempt on the verified pair. After verification, an independent reviewer must compare the full change against the [17.24 baseline](../../../review-oi-16-story-17-24.md), cover 17.19–23 and 17.26–31, challenge each High with a negative control and record a hosted review URL, identity, date, both SHAs, findings, resolutions and residual owners with impact. Local review cannot grant handoff.
+
+Keep **17.32 blocked** on any failure, missing proof or unresolved blocker. Return failures to their owners. Changed inputs require fresh verification and independent review. Only a separate authorized [17.33 native recheck](story-recheck-the-reviewed-candidate-with-native-nvda-and-firefox.md) can then establish Windows NVDA with Firefox at 100% and actual 400%, plus 900 px cases. Reconcile AE-01–09 and AM-01–32, including cancellation, keyboard overlap, browse-mode focus and repeated context. Separate app writes, accessibility events, queued speech and human listening. OI-16 stays open for [17.25 Product decision](story-decide-oi-16-accessibility-acceptance.md). 17.16 final readiness and publication remain pending.
+
+#### Ready-to-run prompts
+
+Use one prompt per fresh chat when its prerequisites are met. Each prompt refers to the December 24 replan above. Follow the [epic handoff rules](../epic-release-owners-establish-safe-publication-and-trustworthy-release-records.md#notes). Use `run-with-temp` for disposable copies, .NET 11, Node 24, clean installs and the recorded Test host setup. Use `DiffEngine_Disabled=true` for .NET tests. Run focused Playwright checks from `tests/e2e` with `--workers=1 --retries=0` for diagnosis. Keep these reports separate from the full runs. Record exact inputs, commands, results, skips, retries, evidence locations and digests. Preserve earlier records. Keep raw logs, traces and screenshots outside Git. Leave references, gitlinks, pins, dependency policy and CiCd-owned files to their owners. No audit suppression, extra retries, timeout increases, weakened assertions or skipped projects. Keep 17.32 blocked. No publication, acceptance or 17.33 start.
+
+**Grid correction**
+
+```text
+$bmad-agent-dev Resume 17.28 only.
+Read Story 17.32, December 24 replan step 1 and its recheck.
+Preserve the existing plan and logs.
+Reproduce the 501 → single-result → same-query zero defect before fixing it.
+Add the failing variant and strengthen the passing control in GeneratedProjectionAnnouncementTests,
+including pre-refresh timing, authorization, two mounts and positive recovery.
+Trace RazorEmitter and ProjectionRoleBodyEmitter.
+Correct the proven cause in owned source.
+Run both methods, surrounding Shell and SourceTools regressions and identifier checks.
+Run filter-announcements.spec.ts --workers=1 --retries=0 on all three engines.
+Return before/after evidence and remaining risks.
+Keep 17.32 blocked.
+```
+
+**Command correction**
+
+```text
+$bmad-agent-dev Resume 17.29 only after the 17.26 and 17.28 handoffs.
+Read Story 17.32, December 24 replan step 2 and its recheck.
+Run projection-command-announcements.spec.ts on Chromium, Firefox and WebKit with
+--grep 'in-flight |confirmation expiry |fixed terminal mounts' --workers=1 --retries=0.
+Instrument input completion, removal and focus paint without delaying the real terminal.
+Demonstrate a failing control before changing product or observer.
+Prove the five outcomes, late moves, values, next Tab and write histories.
+Report unresolved timing separately.
+Preserve the held and immediate paths.
+Keep 17.32 blocked and native delivery unverified.
+```
+
+**Metadata correction**
+
+```text
+$bmad-agent-dev Address 17.31 F45 only after the 17.29 and 17.30 checks.
+Read Story 17.32, December 24 replan step 3 and its recheck.
+Start with desktop Chromium in both media modes.
+Run responsive-accessibility.spec.ts --grep 'D2 Metadata' --workers=1 --retries=0 on each engine.
+Isolate the failing keyboard or measurement step, demonstrate it before correction, and preserve
+the original deadline, geometry, remount and popup assertions.
+Recheck recovery and polling.
+Record the failing URL for Documentation under F25.
+Keep 17.32 blocked.
+```
+
+**Live help check after the documentation owner reports deployment**
+
+```bash
+FC_VERIFY_PUBLISHED_HELP=1 npx playwright test specs/responsive-accessibility.spec.ts --project=firefox --grep 'published HFC1002' --workers=1 --retries=0
+```
+
+**Integrated verification**
+
+```text
+$bmad-agent-dev Verification only for blocked Story 17.32.
+Read its December 24 replan and receipt.
+After corrections converge, identify one immutable source and Builds pair.
+Follow steps 4 and 5 with the original gates.
+Use the actual new push base and candidate for qualification.
+Keep the historical graph replays separate.
+Record each missing owner return or hosted job as open.
+Preserve old evidence and report all failures, retries, skipped and unrun cases separately.
+Collect the verified inputs for an independent reviewer only if the gates pass.
+Do not repair dependencies, reseal, alter CI, self-approve, start 17.33 or grant acceptance.
+```
+
+### Earlier review notes
+
+The December 24 recheck above updates the timer and Hide controls. Keep the original risks below for comparison.
+
 High risk because a green automated run missed all three failures. Independently challenge one negative control per High and compare the candidate identities across every receipt.
 - Check the 17.26 Q1 delayed timer regression with Framework before QA handoff. At expiry a queued degraded tick can still publish AM-17 immediately before AM-24.
 - 17.29: Review the six native body landings when focused Hide this message expires, default NVDA browse-mode focus-ring loss, and keyboard overlap with speech. See the 17.29 plan and deferred work. Keep audible completion unverified for the fresh run.

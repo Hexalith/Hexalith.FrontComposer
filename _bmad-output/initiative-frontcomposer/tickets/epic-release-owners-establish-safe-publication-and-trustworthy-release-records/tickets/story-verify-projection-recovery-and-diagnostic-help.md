@@ -59,3 +59,5 @@ Verify: Exercise late Retry, settled loads, two connection epochs, polling contr
 ## Notes
 
 Medium risk because recovery or help can be unavailable. Confirm independently that a stale render cannot satisfy a repeated-result wait.
+
+- 2026-12-24 — 17.32 returned [two independent checks](story-review-the-integrated-accessibility-corrections.md#3-metadata-navigation-and-live-help). Framework and QA own the desktop timeouts. Documentation owns the live 404 and QA verifies the deployed article at both sizes.

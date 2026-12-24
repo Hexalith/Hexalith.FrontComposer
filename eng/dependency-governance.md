@@ -1,5 +1,21 @@
 # Dependency governance source projection
 
+## 2026-12-25 standalone package and source refresh
+
+[The dependency update](https://github.com/Hexalith/Hexalith.FrontComposer/commit/9f1432abf50292ee2c3e56613ed719cd890d70c2)
+selects Tenants 8.2.5 and McpCli 6.0.3 in standalone builds. EventStore
+remains at 7.5.1 from the CiCd-managed Builds v6.23.2 catalog. Umbrella
+workspaces continue to supply their own catalog.
+
+The update advances CiCd, Commons, EventStore, Memories, Platform and
+Tenants. Platform `97d8f6ade` changes the dependency inventory while
+retaining both linked source files. The dependency policy covers all
+ten direct references and the updated package settings.
+
+This documentation-only child uses the [activation procedure](#activating-and-replaying-this-seal)
+with `9f1432abf` as its immediate parent. Hosted CI and release checks
+still determine publication eligibility.
+
 ## 2026-12-24 EventStore 7.5.1 catalog reconciliation
 
 FrontComposer main at `7484b0f7c` selects Hexalith.Builds

@@ -1,15 +1,196 @@
 ---
 title: "Local corrections from the integrated accessibility review"
-ticket: "17.32"
-status: in-progress
+evidence_for: "17.32"
+status: blocked
+blocked_reason: "17.28 stale row, 17.29 focus failures, incomplete browser matrix, published help 404, failed .NET tool audit and outstanding review and governance."
 interactive: true
 review: medium
 baseline_revision: "8d465f30b33fe77e21a8948b430c13735efa2045"
 ---
 
-## 24 December 2026 verification in progress
+## 24 December 2026 recheck
 
-The current review covers `e7d4a571d12a365a9958be99a9ce54ae97ee7386` and Builds `7077a301e6156e21f0f5fdf74d9cc3c6e8a2ac73`. Hold 17.33. Dependency checks and independent probes led to another correction pass for 17.26, 17.28 and 17.29. The earlier observations below retain their original scope.
+**Blocked. Hold 17.33.** The grid can announce an empty result while rendering a stale row. Browser focus checks and the hosted tool audit failed. Publication, dependency governance and attributed approval remain open. No native Windows test or acceptance took place.
+
+### Candidate and scope
+
+The input on `main` is source `8d1a488f873cd0eb2268380bca89a83b20c66afb` with Builds `7077a301e6156e21f0f5fdf74d9cc3c6e8a2ac73`. The branch moved during verification, starting at `7484b0f7c183841a064a98935f7dc2ed2bfe64b2`. A separate process made the commits and merged upstream dependency changes. This review did not stage, commit, push, edit a reference checkout or change a gitlink, workflow or execution pin. A changed source needs its own review and hosted evidence.
+
+All seven recorded checksums matched the 17.24 bundle at `2d2a135cfc749ae7ca920707bdab8073b2c98dcd` with Builds `3702ce2dfe9a505339def782e7c5871205cea3b4`. The comparison covers 122 files under src, samples and tests (+10,832 / −1,714), including prior behaviors, specimens, generated paths, localization, focus and observers. SHA-256 of `git diff --binary <17.24> -- src samples tests Directory.Build.targets Directory.Packages.props eng/dependency-graph-policy.json` is `12300d915c3e35d0bbf53ee213773be9ed6f1793aa4f6c03330aaf48b733d3b6`.
+
+The isolated verification copies started at `8e9d57b5dc7d7b8d59526f2c30625f3502240838`. Their navigation-test patch SHA-256 is `593982b44b508db218b4a9c881ea0e4615ab77335acb38c813d405cd6a593544`. Compared `git diff --binary <parent> <source> -- src tests samples _bmad-output/contracts` to the patch with `cmp`. There were no other changed paths. The clean source also reproduced the 17.24 comparison byte for byte.
+
+The preceding integrated product source `47cacfda04b5e8e282d5af86e62da951aac5849e` matched the executed 15-file patch on `4e8179460d76fc9ca9a33ca6ea1dd561a77cbf4e` (SHA-256 `5c83357c58bb1d45dcb06c00e59783cceb3438688541f9fc10ec7b8dd7393977`). Only the graph policy, CiCd, EventStore, Parties and Tenants gitlinks and one navigation test changed between that source and 8d1a488f8. The generator and grid were unchanged.
+
+### Dependency decisions
+
+- **EventStore Aspire.** The original [Stage 3 failure](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/51622460118/job/159561424511) and a direct run of `ProductBuildContractTests.AppHostReleaseEventStoreAspireVersionMatchesBuildsCatalog` exposed 7.4.0 against Builds 7.5.1. The early cohort alignment made the contract green. The owner correction from `29480593ebb588f8df05c3a3b82dcf7bb99d8688` supersedes those interim overrides. Standalone now inherits 7.5.1. `Directory.Build.targets:75–95` independently reads the checkout catalog and checks forwarded versions. A new probe at `tests/eng/test_apphost_dependency_modes.py:296` distinguishes evaluation from actual enforcement. A qualified 7.4.0 sibling alone passed. Forwarding it with the standalone catalog present failed with the expected 7.5.1 mismatch. Matching standalone passed. The focused guard test passed 1/1 in 43.419 s. AppHost builds used Debug only.
+- **F8.** The initial `npm audit --json` exited 1 on one critical development package. `cross-env@10.1.0` allows `cross-spawn@^7.0.6`. The E2E lock had 7.0.6 (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh and GHSA-w3gc-668g-rf8f). `npm update cross-spawn --package-lock-only` updated that entry to 7.1.2 in `1448d998732f265bd1e418361244e465bb1a6f0e`. Lock SHA-256 `a718990a1fb8345bd4db0c310ffd35b5d5f12c8a82265b349a0f5fb5ca79e35e`. Both `tests/e2e` and `tests/Hexalith.FrontComposer.Shell.Tests/EndToEnd` passed `npm ci` and `npm audit --json` with zero vulnerabilities on 8d1a488f8. Main E2E passed `npm explain cross-spawn`, `npm ls @playwright/test playwright-core cross-spawn` and `npm run typecheck`. Playwright remains 1.64.1.
+- **F13.** Graph validation on 7484b0f7c exited 1 because Platform was at 37be3517 while the policy projected e2985c46. The separate cohort change `5fec743c201983b2f19011ff47bba3697e150531` included new Platform, Tenants and CiCd pointers. The catalog merge and the later synchronization each changed the seal. On 8d1a488f8, `python3 eng/dependency_graph.py --root . validate --commit <source>` succeeded with 76 edges. The following table records the individual exit codes from `python3 eng/dependency_graph.py --root . diff --event push --event-base <base> --candidate <source>`. The recording script continues after each failure.
+
+| Event base | Exit | Interpretation |
+|---|---:|---|
+| 7484b0f7c | 1 | Platform owner pin changed from 37be3517. |
+| 29480593e | 1 | Platform owner pin changed from 2e8a69271. |
+| 4e8179460 and 47cacfda0 | 1 each | Root source selectors changed. |
+| 8e9d57b5d | 0 | No changes or affected modules under the replacement policy. |
+
+The 8e9d57b5d seal cannot authorize itself. Its immediate child changed a navigation test. This history lacks the separate documentation-only activation required by [dependency governance](../../../../../eng/dependency-governance.md#activating-and-replaying-this-seal). The owner must resolve the sequence using actual remote push bases. Do not synthesize a qualifying base from a passing local replay.
+
+### Hosted CI on the integrated commit
+
+[Push run 51648885336, attempt 1](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/51648885336/attempts/1) **failed**. [Build and tests job 159649595095](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/51648885336/job/159649595095) checked out 8d1a488f8 and Builds 7077a301e. Stage 3 passed. The hook ran 461 Python tests (459 passed, two skipped) and passed the adopter proof. Its .NET tool audit then failed. The browser, test-source router and Epic 9 live jobs were skipped. The remote-tracking ref moved from 29480593e to 8d1a488f8. No matching independent hosted PR review was found.
+
+**Tool dependency owners.** `python3 eng/check_dotnet_tools_security.py --manifest .config/dotnet-tools.json --audit` reproduced exit 1 on a clean copy. The audit covered two tools and 117 bundled dependencies. [GHSA-r5w3-c3gf-w53h](https://github.com/advisories/GHSA-r5w3-c3gf-w53h) applies to YamlDotNet 18.1.0 in both DocFX 2.82.0 and dotnet-stryker 5.1.0. The fixed version starts at 18.1.2. The NuGet indexes listed [DocFX 2.82.0](https://api.nuget.org/v3-flatcontainer/docfx/index.json) and [Stryker 5.2.0](https://api.nuget.org/v3-flatcontainer/dotnet-stryker/index.json) as the latest published versions checked. Stryker 5.2.0 also bundles 18.1.0 and fails the current [compatibility contract](../../../../../eng/stryker-compat/README.md). A project package override cannot change these tool payloads. Obtain fixed tool releases and qualify the Stryker base with its compatibility owner. Rerun the unmodified audit and hosted gates. No exception, suppression or pipeline edit was applied.
+
+### Review
+
+Independent medium two-pass reviews by OpenAI Codex covered the integrated dependency, lifecycle, grid, generated rendering and browser changes and their direct callers. Follow-up reviewers checked replacement diffs including the merged catalog. The [17.28 plan](story-announce-no-matches-and-hidden-details-after-filtering-plan.md) carries the remaining product issue. These local reviews do not establish hosted approval.
+
+**High · 17.28 Framework.** Start with 501 paged counters. Reload to the one local row `single-result`. Trigger one same-query reconciliation returning no rows and total 0. On both 47cacfda0 and 8d1a488f8 the isolated Release control passed and the added variant failed (1 pass, 1 failure, 0 skips). AM-02 was written exactly once. The count disappeared but the row remained. No empty placeholder or authorized creation link appeared. `RazorEmitter.cs:1441–1448,3306` returns on the zero total before retaining the provider and tests the stale local collection for emptiness. `ProjectionRoleBodyEmitter.cs:595–607` then binds that collection. Restore an authoritative unfiltered empty presentation and test later recovery, including both mounted views. Two fallback fix attempts reached the BMAD dev retry limit. Return this finding to 17.28.
+
+Reproduction in the disposable copy used `residual.diff`, `dotnet build tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj -c Release -m:1` and direct execution of the Release DLL with `-method` for `EmptyFallbackPreservesLocalPlaceholderUntilRowsReturn` and `EmptyFallbackAfterSingleLocalRowShowsCreationLink`. See `integrated-merge` for `residual.log`, `residual-state.log` and `residual-test.log`. This extra failing probe sits outside the repository suite.
+
+On `f8261b86e76f98b979c62907d3e0917bd4b8bef5` the 304 and filter identity checks failed 3/99 before the first fallback change. Matching successful refreshes now replace a local row source on both mounts. The generator pauses registration while the provider identity conflicts with the visible query. A matching registration can resume. Shell passed 99/99 and generator tests passed 35/35. On `0d7c9620c3f4e135302b0daad82b3e944cee1061` review identified two side effects. An indicator created during the pause could survive reapplying a filter. An unfiltered empty fallback over an empty local source hid the creation prompt. Both badge variants and the empty control failed before the second change. The visible query key now survives the pause and positive pages restore provider ownership. The second pass returned 100/100 Shell and 35/35 generator cases. Each snapshot pass reviewed all 12 changed outputs. The independent recheck still found the High issue above.
+
+**Medium · R3, QA.** The committed empty-to-empty regression first counts AM-02 after reconciliation. A late write could satisfy it. In a disposable copy, inserted `writes.Count(message => message == "No counters available.").ShouldBe(1)` immediately before obtaining the scheduler, keeping both later counts. The single-method replay passed 1/1 (`timing.sh`, `timing.log`). Carry this stronger timing assertion into the permanent test with the High fix.
+
+### Returned findings and negative controls (R2, R3, R5)
+
+These focused runs overlap each other and the wider suites. The initial independent checks used `e7d4a571d12a365a9958be99a9ce54ae97ee7386`. Disposable controls were confined to isolated copies.
+
+| Owner | Failure before correction | Discriminating check |
+|---|---|---|
+| 17.26 Framework, F9 | With both timers queued until 17 s or 120 s, warning-first produced AM-17 immediately before AM-24. The opposite order passed. | One acceptance deadline governs both callbacks. The held clock and both orders now require AM-24 alone. Lifecycle went from 201/203 to 203/203. |
+| 17.28 Framework, F4 and F18 | Evicted 304 pages could claim an exact unfiltered total for 10,001 rows. Five effect and scheduler cases failed including eviction between classification and reduction. | Preserve the raw count for comparison and pass the capped display count and its provenance through fallback and restoration. The 10,000 control stays exact. Effects, reducers and scheduler passed 144/144. |
+| 17.28 Framework, F12 and F39 | A restored badge filter on 500 pending seed items could dismount the provider and announce a false zero. A stale page lost retained detail. | Hold the response through first render with both matching and nonmatching seeds. Require a remote row after release. Preserve retained detail without inferring exclusion from an absent row on a stale page. |
+| 17.28 Framework and QA, F17 and F19 | Fresh keyboard Reset yielded a load error at both widths. Repeated primary reads on a capped Reset could repeat AM-09. | Load FC-AE-PAGE from the fresh specimen. Retain one cap notice per request generation. Assert exact status and live histories through hold, Reset and reapply, cell focus and the exact uncapped total only after a real read. |
+| 17.28 Framework and QA, F5, F6 and F36 | A 750 ms table replacement lost focus in both Chromium Reset and Clear controls. | Separate the 500 ms fallback from bounded cleanup. Both same-key remount and later-user-focus controls passed 12/12 across Chromium, Firefox and WebKit. Longer delayed reads remain outside that proof. |
+| 17.29 Framework and QA, F11 | Focused Hide expired to BODY in both confirmation variants on Chromium and Firefox, 4/4. Submit and move-away controls kept focus. | Watch the expiring confirmation owner through idle. Test the actual removal, visible focus, next Tab and history of both the owner and the form. Earlier legitimate progress may precede the required sync and confirmation pair. No extra write is allowed after expiry. |
+
+### Review iterations
+
+The first integrated controls on `470e5f97480b36b69c1e8d8edaf0afb0bcae20f2` exposed loss of cell focus after a delayed initial load in Firefox and WebKit. A held row reproduced it. The temporary grid stop now yields to that row only while it owns focus. Seven focused cases then passed. Review also exposed stale detail winning over a newer overlapping page, a replacement waiting indefinitely without a default body and premature cap speech.
+
+Source `dc3fbfcec32f9858b7dd2e11b6911e7d86394c8f` addressed the first three generator findings. With a held provider, the new tests first failed 3/6. A replacement stayed on Loading, the older overlapping row supplied 111 instead of 222, and a 500-row seed followed by a 501-row total announced the cap twice. The generator observes whether the custom body invokes the default grid and withholds the paged count until settlement. The first corrected run passed 198 Shell and 254 SourceTools checks.
+
+A fresh independent review of that revision found two gaps and a related case in the existing overlap path. The earlier test had cleared page state during Reset. The real action clears navigation and retains the old identity. Local replacement counts could compete at the cap. Two fresh overlapping rows could disagree even without a stale mark. The revised tests failed 3/8 before the second change. The correction distinguishes an obsolete request from a pending or matching one, caps the replacement rows and detail together, and uses successful read sequence to choose between equally fresh matches. Only fresh pages contribute to exclusion coverage.
+
+The second correction passed 199/199 Shell and 254/254 SourceTools checks. The expanded Shell selection passed 1,724/1,724 including the Aspire contract and both previously timed out mutation-report checks. The earlier Firefox attempt encountered a busy port left by a superseded run. All three of those scratch hosts were identified by their output paths and stopped. The Chromium and WebKit focused runs each passed 14/14 before the next change.
+
+Review of `0a53071c979244279863b1ba361fd0de0207aa9a` identified a paged grid changing to local results and a grouped StatusOverview at the limit. Three controls reproduced the problems. A new filtered zero lost AM-27, a single local row retained the prior 501-row total, and a status found only in the 501st row appeared beyond a cap of 500. The first correction limited the local source after selecting the provider and allowed filtering against the full source. SourceTools passed 254/254 and Shell passed 217/218. Reset remained red. The browser build patch `454b3791134c11de59e3aafcd77497291f23986b86021a862aad56698cfe0038` differed from `45806c2a62e21379fd8bf59b7066eaf7ac282b3d` only in the Shell regression test. Review challenged return of the actual provider row, a second same-key mount, and a failed offset predating local success.
+
+On 45806c2a6, three of four narrow cases failed. Reset never read again, the second grid announced 501 and an old offset failure survived a successful reload. The fix shares the superseded read and result numbers by dispatcher, view, scope generation and correlation. It preserves Reset and honors a newer failure or 304. With patch SHA-256 `38cb412481e78913b2297f8841a498cdde2daf3ded3a13bbae85111f02de3673` applied, Shell passed 222/222 and SourceTools passed 254/254. A further two-pass review identified gaps in local badge filtering, failure before any successful page and mounting a peer after Reset. Those findings belong to 17.28.
+
+For the next change, the four failures in `badge/red-before-fix.log` were the two badge cases, a stale failure and a missing provider row on the peer. The locally filtered nonempty source stays local through Reset. A first failure has a result number even before the first successful read. A new mount can restore the positive page over an empty seed. The projection suite then passed 99/99 and generator snapshots passed 35/35. The wider Shell run passed 1,730/1,730.
+
+**Navigation and test scheduling.** On 47cacfda0 the Release solution passed 9,463/9,463 in 16m34s. The separate `python3 references/Hexalith.Builds/check.py` run exited 2. Shell passed 5,128, failed one and skipped one. `QueuedLocationChangedDiscardedWhenDisposeAsyncDetachesBeforeRendererRuns` recorded `commerce` before disposal. The navigation signal could precede worker completion. A disposable renderer no-op holding the worker after the signal reproduced that exact failure (0/1). At `FrontComposerShellLocationTrackingTests.cs:86` the test now starts disposal on the renderer turn before awaiting the worker. All original assertions, the 5 s bound and real background navigation remain. A fresh reviewer checked synchronous detachment in the shell. The held control passed 1/1 and direct DLL selector `-class Hexalith.FrontComposer.Shell.Tests.Components.Layout.FrontComposerShellLocationTrackingTests` passed 5/5. See `reseal/navigation-*.log`.
+
+**Hosted failure on the upstream parent.** [CI build and tests on 29480593e](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/51639637221/job/159618841364) failed after unit tests with Stryker official base pin drift. Reproduced on that ref with `python3 -m unittest -v tests.eng.test_stryker_compat.ContractTests.testDefinitionAndLicenseDriftRefuseBeforeBuild` (1 error). The independent change `e34a06f3563843ace5b8d7638c7e20e15ba0e438` restored 5.1.0 from 5.2.0. The same test passed on 8d1a488f8 and `python3 -m unittest -v tests.eng.test_stryker_compat` passed 28/28.
+
+### Verification & AC Proof
+
+| ID | Implementation | Check | Result on 8d1a488f8 |
+|---|---|---|---|
+| R1 | Integrated source and Builds above | Detached 17.24 comparison and clean-input replay | Source, Builds, selector and patch identities verified locally. |
+| R2 | `FcLifecycleWrapper.razor.cs:577`, `RazorEmitter.cs:1419`, `fc-focus.js:900`, announcement and responsive specs | Focused Release and three-engine runs below | Scoped passes. Unfiltered zero, in-flight focus and published help failed. |
+| R3 | `GeneratedProjectionAnnouncementTests.cs:2383` and the independent controls | Negative controls, pre-refresh timing assertion and rendered-row check | The isolated timing check passed. The one-row variant failed. Permanent regression gap remains. |
+| R4 | `Directory.Build.targets:75–95`, `tests/e2e/package-lock.json:456`, release evidence | Version guard, graph replay, audit, hosted SHA and PR lookups | Hold. Missing approval and matching green CI. |
+| R5 | [17.26](story-deliver-the-complete-deadline-instruction-once-plan.md), [17.28](story-announce-no-matches-and-hidden-details-after-filtering-plan.md), [17.29](story-verify-terminal-command-feedback-in-flight-plan.md) | Follow-up regressions and two-pass reviews | Returned the High to 17.28, terminal focus to 17.29 and live documentation and Metadata failures to 17.31. |
+| R1 · replacement | `4e8179460..8d1a488f8` | Reran the generator, Shell, dependency and browser checks after the catalog merge. Independently reviewed the 15-file change and six-file successor. | Local evidence is specific to the source above. No inherited approval. |
+| Invariants and boundaries | Six owning stories and the 17.24 baseline | Reviewed integration and kept native questions separate | NOT VERIFIED on native Windows. No 17.33 execution. |
+
+Ubuntu WSL2 x64, SDK 11.0.101, Node 24.22.1, npm 11.19.1, Playwright 1.64.1 and PowerShell 7.6.2. Log root `~/.local/state/fc-1732-7484b0f7c-R3aEjQ1B/`. Set `d` to its `integration-release` directory for the command files and full class lists. `integration-commit` contains the exact-commit comparison, npm, graph and guard receipts. `frozen`, `badge` and `fallback` contain the earlier focused failures and controls. Incomplete runs on superseded inputs, including exits 137 and 143, receive no pass credit.
+
+- The Release selectors passed 1,731 Shell, 254 SourceTools and 160 Testing tests with zero failures, errors or skips. This includes the Aspire catalog contract, lifecycle and polling, surface status, fresh rows, filters, focus, grid and generator checks. The identifier tool returned 3,863 test identifiers and 93 contract identifiers. The test digest `992ce6894c4dffbe2a4412f88c6507b9c123fca9b55da0aba453e9320c8a8fcf` matches the ledger.
+- Earlier e7d4a571d CLI checks hit 34 PowerShell migration timeouts. Two mutation-report tests also timed out in an earlier Shell run. A single PowerShell version query took 37 s on the WSL mount table. The `linux-env.sh` runner uses the same UID and tools in a Linux mount namespace with the original resolver read-only. The first namespace lacked that resolver and failed to reach the anonymous source. No audit, timeout, test filter, credential or guard policy changed. The 0a53071c9 clean guard subsequently passed, including all 393 CLI tests.
+- The Release solution passed 9,463/9,463 in 20m07s with no skips. All eight test modules produced separate TRX and Cobertura XML files. The clean `python3 references/Hexalith.Builds/check.py` run on 8d1a488f8 exited 0. Across its six unit projects, 7,316 passed and one live two-tenant production adapter check skipped because the endpoint, identities and tokens were absent. This includes 5,129 Shell passes with no failures. These runs overlap. No hosted result follows from a local guard pass.
+- On both 47cacfda0 and 8d1a488f8 the focused browser selection passed 14/14 per engine. Separate disposable controls passed 12/12 each on Chromium and Firefox. All used zero retries. The first palette selection cleared the lower edge by 1.0 and 1.88 CSS pixels respectively. All four Reset combinations per engine recorded one AM-27 before activation. At expiry the live text included the complete AM-24 instruction. On both confirmation variants the formerly focused Hide control returned focus to submit. Intentional moves retained focus.
+- With published help enabled, Firefox failed 2/2 on each revision (no skips or retries). Both 320×225 and 1280×900 received HTTP 404. The ordinary suite cannot establish publication.
+- Repeated the 17.28 control and negative probe on clean 8d1a488f8 using `integration-commit/empty.sh` and `empty.diff`. The control with the earlier timing assertion passed. The one-row variant failed with the same stale row, one AM-02 write, no empty state and no CTA. See `empty-state.log` and `empty.log`. No failing case received credit from the ordinary suite.
+
+- The unchanged AppHost and dependency-graph suites passed 240, skipped two nonapplicable SDK views and had zero errors on 8e9d57b5d. On 8d1a488f8 the same local command passed 239, skipped two and errored once. `test_debug_apphost_restore_uses_source_recovery_and_unique_ids` hit its 300 s Debug build limit. The direct restore and build succeeded with no warnings or errors in 18m58s of build time. The hosted Python suite passed. Keep the local timeout visible.
+
+### Browser and accessibility evidence
+
+Each engine ran 856 cases on 47cacfda0. Node helper, FC-NIP, settings storage, attempt validation, accessibility artifact validation and visual governance checks passed on that source. The Chromium legacy runner and live contract passed. Keep the earlier complete matrix separate from the interrupted runs on 8d1a488f8. Recovered cases count once, outside first passes.
+
+| Source | Engine | First pass | Recovered | Failed | Skipped | Retries | Evidence |
+|---|---|---:|---:|---:|---:|---:|---|
+| 47cacfda0 | Chromium | 852 | 0 | 0 | 4 | 0 | Passed |
+| 47cacfda0 | Firefox | 827 | 0 | 0 | 29 | 0 | Passed |
+| 47cacfda0 | WebKit | 826 | 1 | 0 | 29 | 1 | Passed after Metadata retry |
+| 8d1a488f8 | Chromium | 486 | 12 | 10 | 1 | 37 | 2 interrupted, 345 unrun |
+| 8d1a488f8 | Firefox | 351 | 4 | 11 | 24 | 28 | 2 interrupted, 464 unrun |
+| 8d1a488f8 | WebKit | 354 | 6 | 20 | 25 | 47 | 1 interrupted, 450 unrun |
+
+For 8d1a488f8 the 60-minute local limit interrupted the full Playwright commands. The table uses the line reporter totals and completed retry lines. Interrupted and unrun cases are separate from explicit skips and do not count as passes. On 47cacfda0 the skips comprised four opt-in live/topology checks and, outside Chromium, 25 additional project-specific skips. On 8d1a488f8 only explicit skips observed before interruption are listed.
+
+All three latest lanes built Counter.Web in Release and Debug, built the CLI and passed clean install, npm audit, typecheck, 55 Node helper checks, four FC-NIP checks and one storage-key check. Each full command used `timeout -s INT -k 90s 60m npx playwright test "--project=$ENGINE" --workers 2` after the focused run. The matching job budget is 60 minutes including setup. Local timing is diagnostic. The timed commands exited 137 and did not deliver an authoritative JSON report. Chromium passed 32 attempt-validator tests, visual governance, six legacy runner tests and the legacy live contract. Its artifact validator exited 1 with missing type, command focus, data formatting and toolbar evidence. The test-results tree also reached 287,640,871 bytes, above 50 MiB. Firefox and WebKit lost transient Playwright paths during collection. Their subsequent validators are NOT VERIFIED. No incomplete report qualifies the matrix. See `integration-release/resume-<engine>/playwright.log` and `errors/` for the retained records.
+
+**Failure triage.** Independent review compared 67 cases per engine across the palette and announcement specs. All 201 passed on their first attempt at 47cacfda0. On 8d1a488f8 the local host reached a one-minute load average above 160 on 28 CPUs. This coincided with repeated failures. It does not establish their cause.
+
+- **17.29, Framework and QA.** In `projection-command-announcements.spec.ts:1049` Start over appears around 5 seconds and the unheld terminal can remove it around 8 seconds. Several measurements caught the control disappearing or shifting. Some runs saw focus-ring pixels below 3:1. One WebKit late-field sample missed expected focus at removal without proving whether the four reverse Tabs had finished. At line 986 a Firefox move-away case recovered on retry. The held rejection case has different timing. Record insertion, input, active element at removal, ring paint and next Tab under lower contention with the existing checks. Do not infer native focus behavior.
+- **17.27, Framework and QA.** `palette-native-accessibility.spec.ts:7` recovered on the first WebKit retry. On reopening, the input contained `counter` but the unfiltered options still selected Keyboard Shortcuts. Compare immediate input to the initial-focus-ready path and capture the search completion revision. This is separate from the F42 unit control.
+- **F45, 17.31, Framework and QA.** Desktop Chromium again failed D2 Metadata at `responsive-accessibility.spec.ts:1205`. Both forced-colors modes exhausted their retries. Captured contexts show a 60 s timeout during focus or locator measurement. Recheck both directions and media modes together with the diagnostic link. Keep this separate from the public URL check.
+
+For 47cacfda0 the authoritative successful attempts covered 116 distinct states per engine, 58 per theme, and 36 axe reports per engine with `wcag22aa`. There were no blocking, report-only or unknown results in those reports. The WebKit retry was the D2 Metadata traversal in forced colors. These figures do not qualify a replacement.
+
+**AE-01–03 and AE-05–09.** The current raw state files include 116 distinct states per engine in light and dark themes. All recorded reduced motion and focus geometry. None reported focus geometry failure. Chromium and Firefox painted the system palette. WebKit exercised media rules only. The lowest measured normal and large text ratios were 5.195 and 8.275. The lowest icon ratio was 4.421. The weakest qualifying edge per control measured 3.902, with cues at 4.214. These grouped measurements use the best qualifying edge per control. Individual decorative edges can measure lower. The checks include reflow, spacing overrides, focus and semantic keyboard paths. Real zoom and speech remain unknown. The final attempt validator controls eligibility.
+
+**AE-04.** Recomputed the spacing exceptions from all 116 raw inventories per engine, including repetitions, in both themes. Chromium and Firefox had 10,266 targets each and WebKit had 10,264. No inventory target reported failure. The table gives width × height in CSS pixels and minimum spare spacing after applying the 24 px circle test. Each theme gave the same values. Values are rounded to three decimals.
+
+| Exception | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| Compact radio | 16×16, 22.645 | 16×16, 22.645 | 16×16, 22.645 |
+| Comfortable radio | 16×16, 39 | 16×16, 39 | 16×16, 39 |
+| Roomy radio | 16×16, 24.527 | 16×16, 24.527 | 16×16, 29.761 |
+| Counter breadcrumb | 61.578×16, 161 | 67.717×17, 161.5 | 67.705×16, 161.5 |
+
+### Reproduction
+
+The command files and full selectors are in the log directory above. Run inside a fresh checkout with the recorded root pins. The focused checks use 90 Shell, 25 SourceTools and one Testing class selector. These selections overlap the default lane. The solution uses one concurrent module to isolate timing failures. The shared guard runs separately at its own settings.
+
+```bash
+export DiffEngine_Disabled=true DOTNET_PROCESSOR_COUNT=3 MSBUILDDISABLENODEREUSE=1
+dotnet run --project eng/analyzer-identifier-inventory -c Release -- .
+for name in Shell SourceTools Testing; do
+  proj=Hexalith.FrontComposer.$name.Tests
+  dotnet build tests/$proj/$proj.csproj -c Release -m:1
+  dotnet tests/$proj/bin/Release/net11.0/$proj.dll $(cat "$d/$name.args")
+done
+dotnet test Hexalith.FrontComposer.slnx --configuration Release --max-parallel-test-modules 1 \
+  --filter-not-trait "Category=GovernanceBuild" --filter-not-trait "Category=Performance" \
+  --filter-not-trait "Category=e2e-palette" --filter-not-trait "Category=NightlyProperty" \
+  --filter-not-trait "Category=Quarantined" --results-directory ./TestResults/default \
+  --report-xunit-trx --coverage --coverage-output-format cobertura --no-artifact-post-processing
+python3 references/Hexalith.Builds/check.py
+DOTNET_PROCESSOR_COUNT=8 python3 -m unittest -v tests.eng.test_apphost_dependency_modes tests.eng.test_dependency_graph
+```
+
+For the direct AppHost check, set `p=src/Hexalith.FrontComposer.AppHost/Hexalith.FrontComposer.AppHost.csproj` and `artifacts="$TMPDIR/artifacts"` inside the wrapper. Run `dotnet restore "$p" --artifacts-path "$artifacts" -p:Configuration=Debug -m:1 --nologo` then `dotnet build "$p" -c Debug -m:1 --no-restore --artifacts-path "$artifacts" --nologo`.
+
+For each engine use the commands in [Browser runs](#browser-runs) below. Build Counter.Web Release with `-m:1 -p:EmitCompilerGeneratedFiles=true`, CLI Release with `-m:1` and Counter.Web Debug with `--disable-build-servers -m:1`. Run `npm audit --json` after each clean install. Before the full run, execute the following from `tests/e2e` with the same environment. These cases overlap the full matrix.
+
+```bash
+npx playwright test specs/filter-announcements.spec.ts specs/projection-command-announcements.spec.ts \
+  --grep 'no-match filter|recovery (preserves|stays)|confirmation expiry .*focused Hide, forced colors none' \
+  "--project=$ENGINE" --workers 2 --retries=0
+```
+
+Separate controls use a disposable copy of `independent.spec.ts` from the logs. They measure palette clipping, 1.1 and 3.1 second Reset at each width, deadline semantics and the focus destinations for both confirmations. Run `PLAYWRIGHT_SKIP_WEBSERVER=1 npx playwright test specs/independent.spec.ts --project="$ENGINE" --workers=2 --retries=0` with the spec's own host, then remove the probe. Check the actual published site with `FC_VERIFY_PUBLISHED_HELP=1 npx playwright test specs/responsive-accessibility.spec.ts --project=firefox --grep 'published HFC1002' --workers=1 --retries=0`.
+
+### Open owners and handoff decision
+
+Use the [original finding register](../../../review-oi-16-story-17-32.md#finding-register) and [delta register](../../../review-oi-16-story-17-32-recheck.md#delta-finding-register) for individual impact and ownership. The dated results here supersede older dispositions only for the exact scenarios rerun. The earlier patch table maps F1–6, F12, F14–24, F28 and F40–47 to their controls. Keep the following decisions explicit.
+
+- **F7, Release and QA.** Identify the final source and Builds SHAs in one hosted, independent review with a URL, reviewer, date, findings and resolutions. Match both SHAs to a successful hosted CI run and attempt, including the applicable governed jobs. A patch digest or local agent review cannot release the candidate. Repeat review on changed inputs. [The known hosted failure](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/51622460118) predates the corrections. Its browser jobs were skipped.
+- **F8 and F13.** The FrontComposer E2E dependency owner must acknowledge the resolved lock and clean audit against the candidate. Dependency governance must establish the actual seal and activation history with Hexalith.CiCd. Do not waive the original push-base failure, reseal from this review or move the Builds pin. The guard only qualifies its own committed inputs.
+- **F9, F10, F11, F28–33.** Framework should review the queued expiry proof with QA. Keep full audible delivery, repeated native context, browse-mode focus paint, keyboard overlap and operation attribution with UX and QA. Automation records DOM changes and focus. Hearing the final word, speech cancellation and actual Firefox 400% on native Windows remain NOT VERIFIED. These are carried checks for the later authorized run.
+- **F25, Documentation 17.31.** `docs/diagnostics/HFC1002.md` exists. Publish or repair [the public diagnostic page](https://hexalith.github.io/FrontComposer/diagnostics/HFC1002) through the owning process. Verify HTTP 200 and the expected article at both widths. The published target returned 404 during this review.
+- **F26 and F27.** QA must review the state matrix and visual exceptions on the same pair. Confirm live transport loss and recovery for 17.31. A simulated transition and a Counter.Web startup do not establish that result.
+- **F34, F35, F37 and F38.** Keep the pending A–B–A transition, same-request refresh, malformed length and vetoed navigation with the respective Framework owners in 17.28 and 17.30 until independently dispositioned. **F36 and F39** have targeted delayed-focus and provider proofs. Longer delays and other provider combinations remain risks. **F47** stays with the CLI, governance, telemetry and palette owners pending comparable CI timing evidence.
+- OI-16 stays open. Do not start 17.33, grant 17.25 product acceptance or declare 17.16 release readiness from this result.
 
 ## Previous patch pass
 

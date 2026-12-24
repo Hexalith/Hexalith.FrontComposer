@@ -62,3 +62,5 @@ Verify: Induce each outcome after submission at both zooms. Verify terminal spee
 ## Notes
 
 High risk because terminal decisions can be lost. Independently match each terminal event to the original operation and owner across a rerender.
+
+- 2026-12-24 — 17.32 returned the [unheld focus failures](story-review-the-integrated-accessibility-corrections.md#2-in-flight-command-focus). Keep the passing Hide expiry and held rejection controls. Establish the keyboard sequence at removal before assigning cause.

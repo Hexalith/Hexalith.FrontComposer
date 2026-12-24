@@ -3,7 +3,7 @@ title: 'Verify terminal command feedback in flight'
 type: bugfix
 ticket: 29
 created: '2026-12-20'
-status: in-progress
+status: blocked
 baseline_revision: 'a363584de2dbb2e960baa41cdd648757c06eca47'
 route: full
 route_source: auto
@@ -13,6 +13,8 @@ review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
 context: ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html"]
+blocked_at: "2026-12-24"
+blocked_reason: "In-flight terminal focus checks exhausted retries on 8d1a488f8. Review event order, focus and paint before handoff."
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
@@ -189,3 +191,11 @@ Use `run-with-temp` copies. Check Debug `aspire run` and `aspire describe` befor
 **F11.** Both confirmation variants lost focus to BODY when focused Hide expired in Chromium and Firefox. The lifecycle watcher now recovers submit only when that confirmation disappears at idle. Tests check the actual removal, focus paint, next Tab, untouched submit and intentional moves. The first Chromium and Firefox run passed 47/48. A legitimate early Submitting message preceded the required sync and confirmation pair in one run. The regression now permits only the four ordered progress histories and rejects any extra owner or form write after expiry. Nine targeted cases passed across Chromium, Firefox and WebKit. Default NVDA browse mode, keyboard overlap and audible delivery remain open for UX and QA.
 
 See the [integrated verification record](story-review-the-integrated-accessibility-corrections-result.md) for revisions, commands, independent review and outstanding gates. This follow-up grants no acceptance.
+
+### In-flight recheck on 8d1a488f8
+
+The focused Hide runs passed on Chromium, Firefox and WebKit. The full runs exposed unresolved focus failures during in-flight terminal commands, including cases that exhausted both retries. Do not treat the focused passes as coverage of those transitions.
+
+At `projection-command-announcements.spec.ts:1049` the unheld Start over path starts around 5 seconds and the terminal can remove the control around 8 seconds. Some focus checks observed a disappearing control or changed geometry during measurement. A WebKit late-field case missed the expected focus at removal. The observer did not establish whether the four reverse Tabs had completed. The separate held rejection check does not resolve that uncertainty.
+
+Framework and QA need a same-source replay with milestones for control insertion, input, removal, active element, focus paint and next Tab. Preserve the immediate keyboard paths and all existing checks. Audible delivery, default browse mode and real keyboard overlap remain unknown. See the [17.32 evidence](story-review-the-integrated-accessibility-corrections-result.md#24-december-2026-recheck).
