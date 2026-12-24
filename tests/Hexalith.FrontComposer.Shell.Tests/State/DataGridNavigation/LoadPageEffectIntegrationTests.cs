@@ -238,9 +238,11 @@ public sealed class LoadPageEffectIntegrationTests {
     }
 
     [Theory]
-    [InlineData(10_000, false)]
-    [InlineData(10_001, true)]
-    public async Task UnfilteredRequest_ClampsTakeAndReportedTotalToMaxUnfilteredItems(int sourceCount, bool capped) {
+    [InlineData(10_000, false, false)]
+    [InlineData(10_000, false, true)]
+    [InlineData(10_001, true, false)]
+    [InlineData(10_001, true, true)]
+    public async Task UnfilteredRequest_ClampsTakeAndReportedTotalToMaxUnfilteredItems(int sourceCount, bool capped, bool notModified) {
         IProjectionPageLoader loader = Substitute.For<IProjectionPageLoader>();
         IReadOnlyList<object> items = new object[] { "tail" };
         loader.LoadPageAsync(
@@ -252,7 +254,7 @@ public sealed class LoadPageEffectIntegrationTests {
             Arg.Any<bool>(),
             Arg.Any<string?>(),
             Arg.Any<CancellationToken>())
-        .Returns(Task.FromResult(new ProjectionPageResult(items, TotalCount: sourceCount, ETag: null)));
+        .Returns(Task.FromResult(new ProjectionPageResult(items, TotalCount: sourceCount, ETag: null, IsNotModified: notModified)));
 
         LoadPageEffects sut = MakeSut(loader, shellOptions: new FcShellOptions { MaxUnfilteredItems = 10_000 });
         RecordingDispatcher dispatcher = new();
@@ -270,13 +272,16 @@ public sealed class LoadPageEffectIntegrationTests {
             Arg.Any<bool>(),
             Arg.Any<string?>(),
             Arg.Any<CancellationToken>());
-        LoadPageSucceededAction succeeded = dispatcher.Single<LoadPageSucceededAction>();
-        succeeded.TotalCount.ShouldBe(10_000);
         IOptionsMonitor<FcShellOptions> monitor = Substitute.For<IOptionsMonitor<FcShellOptions>>();
         monitor.CurrentValue.Returns(new FcShellOptions());
         LoadedPageReducers reducers = new(monitor, NullLogger<LoadedPageReducers>.Instance);
         var previous = new LoadedPageState { UnfilteredTotalCountByKey = ImmutableDictionary<string, int>.Empty.Add(ViewKey, 99) };
-        var accepted = reducers.ReduceLoadPageSucceeded(LoadedPageReducers.ReduceLoadPage(previous, action), succeeded);
+        var pending = LoadedPageReducers.ReduceLoadPage(previous, action);
+        var accepted = notModified
+            ? LoadedPageReducers.ReduceLoadPageNotModified(pending, dispatcher.Single<LoadPageNotModifiedAction>())
+            : reducers.ReduceLoadPageSucceeded(pending, dispatcher.Single<LoadPageSucceededAction>());
+        accepted.PagesByKey[(ViewKey, action.Skip)].ShouldBe(items);
+        accepted.ResultsByPage[(ViewKey, action.Skip)].TotalCount.ShouldBe(10_000);
         accepted.TotalCountByKey[ViewKey].ShouldBe(10_000);
         accepted.UnfilteredTotalCountByKey.ContainsKey(ViewKey).ShouldBe(!capped);
         if (!capped) accepted.UnfilteredTotalCountByKey[ViewKey].ShouldBe(sourceCount);

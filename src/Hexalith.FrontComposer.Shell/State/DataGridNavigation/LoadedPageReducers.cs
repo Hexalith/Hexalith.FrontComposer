@@ -310,17 +310,12 @@ public sealed class LoadedPageReducers {
             .Select(entry => entry.Value.ErrorMessage ?? "Am30QueryFailed")
             .FirstOrDefault();
         bool isFiltered = ResolveIsFiltered(state, action.ViewKey, action.IsFiltered, action.RequestIdentity);
-        ImmutableDictionary<string, int> nextUnfilteredTotal = isFiltered
-            ? state.UnfilteredTotalCountByKey
-            : action.IsTotalCountCapped
-                ? state.UnfilteredTotalCountByKey.Remove(action.ViewKey)
-                : state.UnfilteredTotalCountByKey.SetItem(action.ViewKey, action.TotalCount);
         long successfulReadSequence = state.SuccessfulReadSequenceByView.GetValueOrDefault(action.ViewKey) + 1;
         return state with {
             StalePages = state.StalePages.Remove((action.ViewKey, action.Skip)),
             PagesByKey = nextPages,
             TotalCountByKey = nextTotal,
-            UnfilteredTotalCountByKey = nextUnfilteredTotal,
+            UnfilteredTotalCountByKey = UpdateUnfilteredTotal(state, action.ViewKey, isFiltered, action.IsTotalCountCapped, action.TotalCount),
             LastElapsedMsByKey = nextElapsed,
             FailureByKey = remainingFailure is null
                 ? state.FailureByKey.Remove(action.ViewKey)
@@ -385,14 +380,7 @@ public sealed class LoadedPageReducers {
             return unchanged;
         }
 
-        var succeeded = new LoadPageSucceededAction(
-            page.ViewKey, page.Skip, page.CachedItems, page.TotalCount.GetValueOrDefault(), elapsedMs: 0)
-        {
-            OriginScopeGeneration = page.OriginScopeGeneration,
-            RequestIdentity = page.RequestIdentity,
-            RequestGeneration = page.RequestGeneration,
-            IsFiltered = page.IsFiltered,
-        };
+        LoadPageSucceededAction succeeded = page.ToFallbackSuccess();
         LoadedPageState refreshed = ReduceLoadPageSucceeded(state, succeeded);
         action.Notification = succeeded with { AlreadyApplied = true };
         action.Outcome = ProjectionLaneRefreshResult.Changed;
@@ -536,9 +524,7 @@ public sealed class LoadedPageReducers {
             PagesByKey = pages,
             PageInsertionOrder = order,
             TotalCountByKey = state.TotalCountByKey.SetItem(action.ViewKey, totalCount),
-            UnfilteredTotalCountByKey = isFiltered
-                ? state.UnfilteredTotalCountByKey
-                : state.UnfilteredTotalCountByKey.SetItem(action.ViewKey, totalCount),
+            UnfilteredTotalCountByKey = UpdateUnfilteredTotal(state, action.ViewKey, isFiltered, action.IsTotalCountCapped, totalCount),
             StalePages = state.StalePages.Remove(key),
             PendingCompletionsByKey = state.PendingCompletionsByKey.Remove(key),
             AdditionalPendingCompletionsByKey = state.AdditionalPendingCompletionsByKey.Remove(key),
@@ -866,6 +852,15 @@ public sealed class LoadedPageReducers {
         }
 
         return false;
+    }
+
+    private static ImmutableDictionary<string, int> UpdateUnfilteredTotal(
+        LoadedPageState state, string viewKey, bool isFiltered, bool isCapped, int totalCount)
+    {
+        if (isFiltered) return state.UnfilteredTotalCountByKey;
+        return isCapped
+            ? state.UnfilteredTotalCountByKey.Remove(viewKey)
+            : state.UnfilteredTotalCountByKey.SetItem(viewKey, totalCount);
     }
 
     private static bool ResolveIsFiltered(LoadedPageState state, string viewKey, bool? explicitIsFiltered, string requestIdentity) {

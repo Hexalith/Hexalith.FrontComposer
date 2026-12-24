@@ -104,7 +104,9 @@ public sealed class FcLifecycleWrapperIdempotentTests : LifecycleWrapperTestBase
         push(IdempotentConfirmed());
         cut.Markup.ShouldContain("fc-idempotent");
 
-        FakeTime.Advance(TimeSpan.FromMilliseconds(durationMs + 10));
+        FakeTime.Advance(TimeSpan.FromMilliseconds(durationMs - 1));
+        cut.Markup.ShouldContain("fc-idempotent");
+        FakeTime.Advance(TimeSpan.FromMilliseconds(1));
         await cut.InvokeAsync(() => { });
 
         cut.Markup.ShouldNotContain("fc-idempotent");

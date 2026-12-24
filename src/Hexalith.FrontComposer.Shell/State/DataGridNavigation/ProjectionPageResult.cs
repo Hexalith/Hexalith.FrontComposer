@@ -14,4 +14,9 @@ public sealed record ProjectionPageResult(
     IReadOnlyList<object> Items,
     int TotalCount,
     string? ETag,
-    bool IsNotModified = false);
+    bool IsNotModified = false)
+{
+    /// <summary>Returns the grid count while preserving the original count for change detection.</summary>
+    internal int DisplayTotalCount(bool isFiltered, int maxUnfilteredItems)
+        => isFiltered ? TotalCount : Math.Min(TotalCount, Math.Max(0, maxUnfilteredItems));
+}

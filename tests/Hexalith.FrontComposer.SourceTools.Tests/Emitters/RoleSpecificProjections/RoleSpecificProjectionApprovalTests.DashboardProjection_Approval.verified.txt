@@ -1119,7 +1119,7 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
     {
         var keys = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
         System.Collections.Generic.IEnumerable<DashboardProjection> materialized;
-        if (items.Count >= ShellOptions.Value.VirtualizationServerSideThreshold || (_retainPageProvider && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey)))
+        if (UsesPageProvider(items.Count))
         {
             var pageState = LoadedPageState.Value;
             string request = PageRequestIdentity(snapshot);
@@ -1301,6 +1301,9 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
         }
     }
 
+    private bool UsesPageProvider(int itemCount)
+        => itemCount >= ShellOptions.Value.VirtualizationServerSideThreshold || (_retainPageProvider && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey));
+
     // Every successful offset carries the total for this query. Keep it through the next pending read.
     private global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadedPageResult? LatestCompletedPage(string request)
         => LoadedPageState.Value.LastResultByKey.TryGetValue(_viewKey, out var latest) && !latest.Failed
@@ -1320,6 +1323,9 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
             || (page is null && pages.ActiveRequestIdentityByView.ContainsKey(_viewKey));
         if (waiting || state.IsLoading || state.Error is not null) { return (null, true, false); }
         if (page is not null) { return (page, false, filtered && page.TotalCount == 0); }
+
+        // A restored filter can render before the provider registers its first request.
+        if (filtered && UsesPageProvider(state.Items?.Count ?? 0)) { return (null, true, false); }
 
         // A retained empty seed belongs to its completed read, not the next filter being registered.
         if (filtered && (state.Items is null || (state.Items.Count == 0
@@ -1571,7 +1577,7 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
         }
 
         if (state.Items is null) { state = state with { Items = System.Array.Empty<DashboardProjection>() }; }
-        bool __usePageProvider = state.Items.Count >= ShellOptions.Value.VirtualizationServerSideThreshold || (_retainPageProvider && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey));
+        bool __usePageProvider = UsesPageProvider(state.Items.Count);
         int __unfilteredTotalCount = __isFilteredEmpty ? ResolveUnfilteredTotalCount(state, __settledFilteredPage is not null) : 0;
         global::Microsoft.AspNetCore.Components.RenderFragment defaultBody = (global::Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder __bb) =>
         {
@@ -1595,10 +1601,11 @@ public partial class DashboardProjectionView : ComponentBase, IAsyncDisposable
                 long covered = 0;
                 foreach (var page in LoadedPageState.Value.PagesByKey.Where(entry => string.Equals(entry.Key.ViewKey, _viewKey, StringComparison.Ordinal)).OrderBy(entry => entry.Key.Skip))
                 {
-                    if (LoadedPageState.Value.StalePages.Contains(page.Key)
-                        || (LoadedPageState.Value.ResultsByPage.TryGetValue(page.Key, out var result)
-                            && !string.Equals(result.RequestIdentity, expansionRequest, StringComparison.Ordinal))) { continue; }
-                    if (page.Key.Skip <= covered) { covered = System.Math.Max(covered, (long)page.Key.Skip + page.Value.Count); }
+                    if (LoadedPageState.Value.ResultsByPage.TryGetValue(page.Key, out var result)
+                        && !string.Equals(result.RequestIdentity, expansionRequest, StringComparison.Ordinal)) { continue; }
+                    // A stale page can still supply visible detail, but cannot prove a row is missing.
+                    if (!LoadedPageState.Value.StalePages.Contains(page.Key) && page.Key.Skip <= covered)
+                    { covered = System.Math.Max(covered, (long)page.Key.Skip + page.Value.Count); }
                     _expandedItem = page.Value.OfType<DashboardProjection>().FirstOrDefault(row => _itemKeyAccessor(row).Equals(_expandedItemKey));
                     if (_expandedItem is not null) { break; }
                 }

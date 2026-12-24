@@ -23,6 +23,13 @@ internal sealed class AccessibilitySpecimenPageLoader(AccessibilitySpecimenState
         {
             if (string.Equals(searchQuery?.Trim(), "no-match-ae", StringComparison.Ordinal))
             {
+                // A fresh filter has no held page yet. Give Reset the same provider
+                // result as a completed uncapped read without replacing a held or capped page.
+                if (scenarios.Page is null)
+                {
+                    scenarios.BeginPage();
+                    scenarios.CompletePage();
+                }
                 return Task.FromResult(new ProjectionPageResult([], 0, null));
             }
 

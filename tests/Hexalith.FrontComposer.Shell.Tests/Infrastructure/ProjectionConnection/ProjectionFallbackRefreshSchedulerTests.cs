@@ -28,10 +28,13 @@ namespace Hexalith.FrontComposer.Shell.Tests.Infrastructure.ProjectionConnection
 
 public sealed class ProjectionFallbackRefreshSchedulerTests {
     [Theory]
-    [InlineData(null, false)]
-    [InlineData("restored search", true)]
-    [InlineData("  ", false)]
-    public async Task FluxorComparisonReports304RestorationAsChangedAndKeepsTheRestoredPage(string? search, bool filtered)
+    [InlineData(null, false, 1, 1)]
+    [InlineData(null, false, 500, 500)]
+    [InlineData(null, false, 501, 500)]
+    [InlineData("restored search", true, 501, 501)]
+    [InlineData("  ", false, 501, 500)]
+    public async Task FluxorComparisonReports304RestorationAsChangedAndKeepsTheRestoredPage(
+        string? search, bool filtered, int sourceCount, int displayCount)
     {
         ServiceCollection services = [];
         services.AddLogging();
@@ -52,12 +55,12 @@ public sealed class ProjectionFallbackRefreshSchedulerTests {
         };
         var pages = scoped.GetRequiredService<IState<LoadedPageState>>();
         const string viewKey = "fallback-compare";
-        var result = new ProjectionPageResult(["cached row"], 1, "same-etag", IsNotModified: true);
+        var result = new ProjectionPageResult(["cached row"], sourceCount, "same-etag", IsNotModified: true);
         var connection = new TestConnectionState(new ProjectionConnectionSnapshot(
             ProjectionConnectionStatus.Connected, DateTimeOffset.UtcNow, 0, null));
         var scheduler = new ProjectionFallbackRefreshScheduler(connection, LoaderReturning(result),
             dispatcher, new FallbackPageState(pages),
-            Microsoft.Extensions.Options.Options.Create(new FcShellOptions()).ToMonitor(),
+            Microsoft.Extensions.Options.Options.Create(new FcShellOptions { MaxUnfilteredItems = 500 }).ToMonitor(),
             NullLogger<ProjectionFallbackRefreshScheduler>.Instance, null, null);
 
         using IDisposable lane = scheduler.RegisterLane(DefaultLane(viewKey) with { SearchQuery = search });
@@ -66,7 +69,8 @@ public sealed class ProjectionFallbackRefreshSchedulerTests {
             .WaitAsync(TimeSpan.FromSeconds(5), token);
         first.ChangedViewKeys.ShouldBe([viewKey]);
         pages.Value.PagesByKey[(viewKey, 0)].ShouldBe(["cached row"]);
-        pages.Value.UnfilteredTotalCountByKey.ContainsKey(viewKey).ShouldBe(!filtered);
+        pages.Value.TotalCountByKey[viewKey].ShouldBe(displayCount);
+        pages.Value.UnfilteredTotalCountByKey.ContainsKey(viewKey).ShouldBe(!filtered && sourceCount == displayCount);
         LoadedPageResult restored = pages.Value.LastResultByKey[viewKey];
 
         ProjectionReconciliationRefreshResult second = await scheduler.TriggerReconciliationOnceAsync(2, token)
@@ -76,6 +80,9 @@ public sealed class ProjectionFallbackRefreshSchedulerTests {
         pages.Value.LastResultByKey[viewKey].ShouldBeSameAs(restored);
         terminalActions.OfType<LoadPageSucceededAction>().ShouldHaveSingleItem().ViewKey.ShouldBe(viewKey);
         terminalActions.OfType<LoadPageNotModifiedAction>().ShouldHaveSingleItem().ViewKey.ShouldBe(viewKey);
+        restored.TotalCount.ShouldBe(displayCount);
+        terminalActions.OfType<LoadPageSucceededAction>().Single().TotalCount.ShouldBe(displayCount);
+        terminalActions.OfType<LoadPageNotModifiedAction>().Single().TotalCount.ShouldBe(displayCount);
         terminalActions.OfType<LoadPageSucceededAction>().Single().IsFiltered.ShouldBe(filtered);
         terminalActions.OfType<LoadPageNotModifiedAction>().Single().IsFiltered.ShouldBe(filtered);
     }
@@ -546,9 +553,11 @@ public sealed class ProjectionFallbackRefreshSchedulerTests {
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task PageEvictedBetweenClassificationAndReductionRestoresReadRowsWithoutEarlyRecovery(bool notModified)
+    [InlineData(false, 1)]
+    [InlineData(false, 10_001)]
+    [InlineData(true, 1)]
+    [InlineData(true, 10_001)]
+    public async Task PageEvictedBetweenClassificationAndReductionRestoresReadRowsWithoutEarlyRecovery(bool notModified, int sourceCount)
     {
         const string view = "acme:OrdersProjection";
         MutableLoadedPageState pages = new(PageState(view, ["cached"], 1));
@@ -558,8 +567,8 @@ public sealed class ProjectionFallbackRefreshSchedulerTests {
             Arg.Any<IImmutableDictionary<string, string>>(), Arg.Any<string?>(), Arg.Any<bool>(),
             Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(_ =>
             Task.FromResult(Interlocked.Increment(ref reads) == 1
-                ? new ProjectionPageResult(["cached"], 1, "same-etag")
-                : new ProjectionPageResult(["fresh-row"], 1, "same-etag", IsNotModified: notModified)));
+                ? new ProjectionPageResult(["cached"], sourceCount, "same-etag")
+                : new ProjectionPageResult(["fresh-row"], sourceCount, "same-etag", IsNotModified: notModified)));
         IDispatcher dispatcher = Substitute.For<IDispatcher>();
         LoadPageNotModifiedAction? delayed = null;
         dispatcher.When(x => x.Dispatch(Arg.Any<LoadPageNotModifiedAction>())).Do(call => {
@@ -572,10 +581,15 @@ public sealed class ProjectionFallbackRefreshSchedulerTests {
         pages.Value = pages.Value with { StalePages = pages.Value.StalePages.Add((view, 0)) };
 
         (await scheduler.TriggerNudgeRefreshAsync("OrdersProjection", "acme", TestContext.Current.CancellationToken)).ShouldBe(0);
-        delayed.ShouldNotBeNull().TotalCount.ShouldBe(1);
+        int displayCount = Math.Min(sourceCount, 10_000);
+        dispatcher.Received(1).Dispatch(Arg.Is<LoadPageSucceededAction>(action =>
+            action.TotalCount == displayCount && action.IsTotalCountCapped == (sourceCount > displayCount)));
+        delayed.ShouldNotBeNull().TotalCount.ShouldBe(displayCount);
         pages.Value.StalePages.ShouldContain((view, 0));
         pages.Value = LoadedPageReducers.ReduceLoadPageNotModified(pages.Value, delayed);
         pages.Value.PagesByKey[(view, 0)].Single().ShouldBe("fresh-row");
+        pages.Value.TotalCountByKey[view].ShouldBe(displayCount);
+        pages.Value.UnfilteredTotalCountByKey.ContainsKey(view).ShouldBe(sourceCount == displayCount);
         pages.Value.StalePages.ShouldNotContain((view, 0));
     }
 

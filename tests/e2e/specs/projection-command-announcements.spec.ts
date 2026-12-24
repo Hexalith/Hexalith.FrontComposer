@@ -970,6 +970,66 @@ test('fixed terminal mounts replace the owner separately from persistent idempot
   }
 });
 
+for (const [name, state] of terminals) {
+  if (state !== 'confirmed' && state !== 'idempotent-confirmed') continue;
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 }]) {
+    test.describe(`confirmation expiry ${name} at ${viewport.width}`, () => {
+      // Confirm before Start over appears. The confirmation's own five-second timer is unchanged.
+      const host = useCounterHost({
+        Hexalith__FrontComposer__Specimens__BatchTerminal: name,
+        Hexalith__FrontComposer__StubCommandService__AcknowledgeDelayMs: '25',
+        Hexalith__FrontComposer__StubCommandService__SyncingDelayMs: '25',
+        Hexalith__FrontComposer__StubCommandService__ConfirmDelayMs: '1000',
+      });
+      for (const forcedColors of ['none', 'active'] as const) {
+        for (const path of ['focused Hide', 'untouched submit', 'move away']) {
+          test(`${path}, forced colors ${forcedColors}`, async ({ page, lifecycle }, info) => {
+            await page.setViewportSize(viewport);
+            await page.emulateMedia({ forcedColors });
+            await page.goto(host() + '/counter');
+            await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+            await expectKeyboardPalette(page, forcedColors, info);
+            const form = page.locator('.fc-command-form[aria-label="Batch Increment command form"]');
+            const wrapper = lifecycle.locator('batch-increment');
+            const owner = await observeStatus(wrapper);
+            const writes = await observeLiveWrites(form);
+            await fillFieldByLabel(form, 'Amount', '2');
+            await fillFieldByLabel(form, 'Note', 'OI16');
+            const submit = form.getByRole('button', { name: 'Batch Increment', exact: true });
+            await submit.press('Enter');
+            await expect(wrapper).toHaveAttribute('data-lifecycle-state', state);
+            await expect(submit).toBeFocused();
+            const hide = wrapper.getByRole('button', { name: 'Hide this message', exact: true });
+            const sample = await focusAtRemoval(hide);
+            if (path !== 'untouched submit') {
+              await page.keyboard.press('Tab');
+              await expectFocusVisible(hide);
+            }
+            const away = path === 'move away';
+            const destination = away ? fieldByLabel(form, 'Note') : submit;
+            if (away) {
+              // Move past submit and the date controls to distinguish preservation from recovery.
+              for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+Tab');
+              await expectFocusVisible(destination);
+            }
+            await expect(wrapper).toHaveAttribute('data-lifecycle-state', 'idle');
+            await expect(hide).toHaveCount(0);
+            expect(await destination.evaluate((node, atRemoval) => node === atRemoval.active, sample)).toBe(true);
+            await expectFocusVisible(destination);
+            await expectFieldValue(form, 'Amount', '2');
+            await expectFieldValue(form, 'Note', 'OI16');
+            await page.keyboard.press('Tab');
+            await expectFocusVisible(away ? form.locator('fluent-text-input[name="EffectiveDate"]')
+              : page.locator('fluent-accordion-item.inline-section'));
+            expect(await owner.messages()).toEqual([syncing, confirmed]);
+            expect(await writes()).toEqual([syncing, confirmed]);
+          });
+        }
+      }
+    });
+  }
+}
+
 for (const [name, state, message] of terminals) for (const blocked of state === 'rejected' ? [false, true] : [false]) {
   test.describe(`in-flight ${name}`, () => {
     const host = useDeadlineHost(1000, 25, name, blocked);

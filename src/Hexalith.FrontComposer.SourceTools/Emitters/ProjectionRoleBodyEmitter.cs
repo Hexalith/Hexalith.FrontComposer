@@ -549,10 +549,11 @@ public static class ProjectionRoleBodyEmitter {
             _ = sb.AppendLine("                long covered = 0;");
             _ = sb.AppendLine("                foreach (var page in LoadedPageState.Value.PagesByKey.Where(entry => string.Equals(entry.Key.ViewKey, _viewKey, StringComparison.Ordinal)).OrderBy(entry => entry.Key.Skip))");
             _ = sb.AppendLine("                {");
-            _ = sb.AppendLine("                    if (LoadedPageState.Value.StalePages.Contains(page.Key)");
-            _ = sb.AppendLine("                        || (LoadedPageState.Value.ResultsByPage.TryGetValue(page.Key, out var result)");
-            _ = sb.AppendLine("                            && !string.Equals(result.RequestIdentity, expansionRequest, StringComparison.Ordinal))) { continue; }");
-            _ = sb.AppendLine("                    if (page.Key.Skip <= covered) { covered = System.Math.Max(covered, (long)page.Key.Skip + page.Value.Count); }");
+            _ = sb.AppendLine("                    if (LoadedPageState.Value.ResultsByPage.TryGetValue(page.Key, out var result)");
+            _ = sb.AppendLine("                        && !string.Equals(result.RequestIdentity, expansionRequest, StringComparison.Ordinal)) { continue; }");
+            _ = sb.AppendLine("                    // A stale page can still supply visible detail, but cannot prove a row is missing.");
+            _ = sb.AppendLine("                    if (!LoadedPageState.Value.StalePages.Contains(page.Key) && page.Key.Skip <= covered)");
+            _ = sb.AppendLine("                    { covered = System.Math.Max(covered, (long)page.Key.Skip + page.Value.Count); }");
             _ = sb.AppendLine("                    _expandedItem = page.Value.OfType<" + model.TypeReference + ">().FirstOrDefault(row => _itemKeyAccessor(row).Equals(_expandedItemKey));");
             _ = sb.AppendLine("                    if (_expandedItem is not null) { break; }");
             _ = sb.AppendLine("                }");

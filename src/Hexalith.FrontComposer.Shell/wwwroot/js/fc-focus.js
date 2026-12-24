@@ -891,8 +891,11 @@ export function focusActiveLifecycle() {
 // projection heading, even when a new render reuses the same id.
 export function watchRecoveryFocus(control, shell) {
     if (!(control instanceof HTMLElement) || document.activeElement !== control) return;
-    const wrapper = control.matches('[data-testid="fc-refresh-action"]')
-        ? control.closest('[data-fc-active-lifecycle="true"]') : null;
+    // Only the two timed confirmation bars own a dismiss control that expires at idle.
+    const confirmation = control.closest('[data-testid="fc-confirmed"], [data-testid="fc-idempotent"]');
+    const wrapper = confirmation
+        ? confirmation.closest('[data-lifecycle-state="confirmed"], [data-lifecycle-state="idempotent-confirmed"]')
+        : control.matches('[data-testid="fc-refresh-action"]') ? control.closest('[data-fc-active-lifecycle="true"]') : null;
     const headingId = control.dataset.fcRetryHeading;
     const heading = headingId ? document.getElementById(headingId) : null;
     if (!wrapper && (!heading?.matches('h2.fc-projection-recovery') || !shell.contains(heading))) return;
@@ -918,8 +921,9 @@ export function watchRecoveryFocus(control, shell) {
         if (document.activeElement !== document.body) return;
         if (wrapper) {
             const state = wrapper.dataset.lifecycleState;
+            if (confirmation && (state !== 'idle' || confirmation.isConnected)) return;
             if (state !== 'degraded-exhausted') {
-                if (!['confirmed', 'idempotent-confirmed', 'needs-review', 'warning', 'rejected'].includes(state)) return;
+                if (!confirmation && !['confirmed', 'idempotent-confirmed', 'needs-review', 'warning', 'rejected'].includes(state)) return;
                 if (state === 'rejected') {
                     // Mapped errors own summary focus. A blocked repeat can put View active
                     // command after submit. Return to that stop so Tab reaches Edit and retry.

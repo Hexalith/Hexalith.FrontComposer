@@ -254,7 +254,9 @@ public sealed class FcLifecycleWrapperTests : LifecycleWrapperTestBase {
         push(TransitionAt(CommandLifecycleState.Syncing, CommandLifecycleState.Confirmed, time.GetUtcNow()));
         cut.WaitForState(() => cut.Markup.Contains("Submission confirmed", StringComparison.OrdinalIgnoreCase));
 
-        time.Advance(TimeSpan.FromMilliseconds(5_100));
+        time.Advance(TimeSpan.FromMilliseconds(4_999));
+        cut.Find("[data-testid='fc-confirmed']").TextContent.ShouldContain("Submission confirmed", Case.Insensitive);
+        time.Advance(TimeSpan.FromMilliseconds(1));
 
         cut.WaitForAssertion(() => {
             cut.Markup.ShouldNotContain("Submission confirmed", Case.Insensitive);

@@ -731,6 +731,38 @@ public sealed class FcLifecycleWrapperThresholdTests : LifecycleWrapperTestBase 
         cut.Find(".fc-lifecycle-wrapper").GetAttribute("data-lifecycle-state").ShouldBe("idle");
     }
 
+    [Theory]
+    [InlineData(17_000, true)]
+    [InlineData(17_000, false)]
+    [InlineData(120_000, true)]
+    [InlineData(120_000, false)]
+    public async Task QueuedWarningAndDeadlinePublishOnlyImmediateExhaustionAtExpiry(int duration, bool warningFirst)
+    {
+        var time = new Hexalith.FrontComposer.Shell.Tests.Infrastructure.QueuedTimerTimeProvider { UtcNow = FakeTime.GetUtcNow() };
+        Services.Configure<FcShellOptions>(options => options.MaxPendingCommandPollingDurationMs = duration);
+        Services.AddSingleton<TimeProvider>(time);
+        using LifecycleStateService lifecycle = new(Microsoft.Extensions.Options.Options.Create(new LifecycleOptions()), time);
+        RegisterLifecycleService(lifecycle);
+        var cut = Render<FcLifecycleWrapper>(p => p.Add(c => c.CorrelationId, DefaultCorrelationId));
+        List<string> writes = [];
+        using IDisposable listener = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>()
+            .Subscribe("lifecycle:" + DefaultCorrelationId, writes.Add);
+        await cut.InvokeAsync(() => lifecycle.Transition(DefaultCorrelationId, CommandLifecycleState.Submitting, "message"));
+        await cut.InvokeAsync(() => lifecycle.Transition(DefaultCorrelationId, CommandLifecycleState.Acknowledged, "message"));
+
+        Action warning = time.LastCallbackByDelay[TimeSpan.FromSeconds(10)];
+        Action deadline = time.LastCallbackByDelay[TimeSpan.FromMilliseconds(duration)];
+        time.UtcNow = time.GetUtcNow().AddMilliseconds(duration);
+        await cut.InvokeAsync(warningFirst ? warning : deadline);
+        const string exhausted = "Confirmation was not received. Review status later or continue working.";
+        writes.ShouldBe([exhausted]);
+        lifecycle.GetState(DefaultCorrelationId).ShouldBe(CommandLifecycleState.DegradedExhausted);
+        cut.Find("[data-testid='fc-surface-status']").TextContent.ShouldBe(exhausted);
+
+        await cut.InvokeAsync(warningFirst ? deadline : warning);
+        writes.ShouldBe([exhausted]);
+    }
+
     [Fact]
     public void CapturedDeadlineAndDegradedTicksAfterDisposalCannotTransition()
     {

@@ -1255,6 +1255,36 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         }
     }
 
+    /// <summary>A failed background refresh preserves known detail without proving other rows absent.</summary>
+    [Theory]
+    [InlineData("row-0")]
+    [InlineData("seed-1")]
+    public async Task ExpandedRow_StalePage_PreservesDetailWithoutProvingAbsence(string rowId)
+    {
+        IRenderedComponent<CounterProjectionView> cut = await RenderPagedGridAsync(_ => 1);
+        await FillGridViewportAsync<CounterProjection>(cut).ConfigureAwait(true);
+        await ExpandRowAsync(cut, "row-0");
+        cut.WaitForAssertion(() => cut.Find(".fc-expand-in-row-detail").TextContent.ShouldContain("row-0"));
+        IState<LoadedPageState> pages = Services.GetRequiredService<IState<LoadedPageState>>();
+        LoadedPageState current = pages.Value;
+        await cut.InvokeAsync(() => Services.GetRequiredService<IDispatcher>().Dispatch(new MarkProjectionStaleAction(
+            ViewKey, 0, current.ScopeGeneration, current.ActiveRequestIdentityByView[ViewKey], current.ActiveRequestGenerationByView[ViewKey])));
+        pages.Value.StalePages.ShouldContain((ViewKey, 0));
+
+        if (rowId != "row-0")
+        {
+            await ExpandRowAsync(cut, rowId);
+        }
+        cut.Render();
+        cut.Find("[data-testid='fc-projection-stale-notice']").ShouldNotBeNull();
+        cut.FindAll("[data-testid='fc-expanded-row-hidden-banner']").ShouldBeEmpty();
+        if (rowId == "row-0")
+        {
+            cut.Find(".fc-expand-in-row-detail").TextContent.ShouldContain(rowId);
+            cut.Find(".fc-row-expanded [aria-expanded='true']").ShouldNotBeNull();
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -1262,15 +1292,7 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
     {
         IRenderedComponent<CounterProjectionView> cut = await RenderPagedGridAsync(_ => 500);
         await FillGridViewportAsync<CounterProjection>(cut).ConfigureAwait(true);
-        string key = (string)typeof(CounterProjectionView).GetField("_ephemeralViewKey", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .GetValue(cut.Instance)!;
-        var expanded = Services.GetRequiredService<Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowFeature>();
-        var state = Services.GetRequiredService<IState<Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowState>>().Value;
-        await cut.InvokeAsync(() => expanded.RestoreState(state with
-        {
-            ExpandedByViewKey = state.ExpandedByViewKey.SetItem(key,
-                new Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowEntry("row-0", DateTimeOffset.UtcNow)),
-        }));
+        await ExpandRowAsync(cut, "row-0");
         void AssertExpanded()
         {
             cut.Find(".fc-expand-in-row-detail").TextContent.ShouldContain("row-0");
@@ -1294,6 +1316,19 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         cut.Render();
         cut.FindAll("[data-testid='fc-projection-failure']").Count.ShouldBe(failed ? 1 : 0);
         AssertExpanded();
+    }
+
+    private async Task ExpandRowAsync(IRenderedComponent<CounterProjectionView> cut, string rowId)
+    {
+        string key = (string)typeof(CounterProjectionView).GetField("_ephemeralViewKey", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(cut.Instance)!;
+        var expanded = Services.GetRequiredService<Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowFeature>();
+        var state = Services.GetRequiredService<IState<Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowState>>().Value;
+        await cut.InvokeAsync(() => expanded.RestoreState(state with
+        {
+            ExpandedByViewKey = state.ExpandedByViewKey.SetItem(key,
+                new Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowEntry(rowId, DateTimeOffset.UtcNow)),
+        }));
     }
 
     private async Task<IRenderedComponent<CounterProjectionView>> RenderPagedGridAsync(Func<int, int> total)
@@ -2631,6 +2666,44 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
             spoken.Last().ShouldBe("No counters match these filters.");
             cut.Find(StatusSelector).TextContent.ShouldBe("No counters match these filters.");
         });
+    }
+
+    /// <summary>Restored status filters settle on the provider response even when the seed omits all matches.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RestoredBadgeFilter_PartialSeed_WaitsForProvider(bool matchingSeed)
+    {
+        IProjectionPageLoader loader = Substitute.For<IProjectionPageLoader>();
+        loader.LoadPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(),
+            Arg.Any<IImmutableDictionary<string, string>>(), Arg.Any<string?>(), Arg.Any<bool>(),
+            Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(
+                Task.FromResult(new ProjectionPageResult([new BadgeProjection { Name = "remote-match", Status = ReviewState.Approved }], 1, null)));
+        Services.Replace(ServiceDescriptor.Singleton(loader));
+        Services.AddFluxor(options => options.ScanAssemblies(typeof(BadgeProjection).Assembly)
+            .ScanTypes(typeof(LoadedPageFeature), typeof(LoadedPageReducers), typeof(LoadPageEffects)));
+        Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
+        await InitializeStoreAsync().ConfigureAwait(true);
+        string key = "Badge:" + typeof(BadgeProjection).FullName;
+        Services.GetRequiredService<IDispatcher>().Dispatch(new BadgeProjectionLoadedAction("seed",
+            Enumerable.Range(0, 500).Select(index => new BadgeProjection {
+                Name = $"seed-{index}",
+                Status = matchingSeed && index == 0 ? ReviewState.Approved : ReviewState.Pending,
+            }).ToArray()) { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+        DataGridNavigationState nav = Services.GetRequiredService<IState<DataGridNavigationState>>().Value;
+        GridViewSnapshot snapshot = new(0, ImmutableDictionary<string, string>.Empty.Add(ReservedFilterKeys.StatusKey, "Success"),
+            null, false, null, null, DateTimeOffset.UtcNow);
+        Services.GetRequiredService<DataGridNavigationFeature>().RestoreState(nav with { ViewStates = nav.ViewStates.SetItem(key, snapshot) });
+        List<string> writes = [];
+        using IDisposable speech = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Subscribe("projection:" + key, writes.Add);
+
+        IRenderedComponent<BadgeProjectionView> cut = Render<BadgeProjectionView>();
+        cut.FindAll("[data-testid='fc-filter-empty-state']").ShouldBeEmpty();
+        cut.Find("[data-fc-datagrid]").GetAttribute("data-fc-filter-settled").ShouldBe("0");
+        await FillGridViewportAsync<BadgeProjection>(cut).ConfigureAwait(true);
+        cut.WaitForAssertion(() => cut.Markup.ShouldContain("remote-match"));
+        cut.Find("[data-fc-datagrid]").GetAttribute("data-fc-filter-settled").ShouldNotBe("0");
+        writes.ShouldNotContain("No badges match these filters.");
     }
 
     [Fact]

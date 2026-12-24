@@ -59,7 +59,7 @@ public sealed record LoadPageNotModifiedAction {
     /// <summary>Gets the cached row payload reused from the ETag cache (never null).</summary>
     public IReadOnlyList<object> CachedItems { get; init; } = System.Array.Empty<object>();
 
-    /// <summary>Read total used to restore a page evicted before this action reduces.</summary>
+    /// <summary>Display total used to restore a page evicted before this action reduces.</summary>
     public int? TotalCount { get; init; }
 
     /// <summary>Configured FIFO page capacity for a missing-page restoration.</summary>
@@ -79,4 +79,18 @@ public sealed record LoadPageNotModifiedAction {
 
     /// <summary>Whether the originating request carried real column/status filters or search.</summary>
     public bool? IsFiltered { get; init; }
+
+    /// <summary>Whether the display limit replaced the exact unfiltered row count.</summary>
+    internal bool IsTotalCountCapped { get; init; }
+
+    /// <summary>Builds the success notification for a changed or evicted fallback page.</summary>
+    internal LoadPageSucceededAction ToFallbackSuccess()
+        => new(ViewKey, Skip, CachedItems, TotalCount.GetValueOrDefault(), elapsedMs: 0)
+        {
+            OriginScopeGeneration = OriginScopeGeneration,
+            RequestIdentity = RequestIdentity,
+            RequestGeneration = RequestGeneration,
+            IsFiltered = IsFiltered,
+            IsTotalCountCapped = IsTotalCountCapped,
+        };
 }

@@ -9,87 +9,71 @@ for (const viewport of [
   { name: '400%', width: 320, height: 225 },
 ]) {
   test.describe(`Story 17.28: AM-27 and AM-22 filter announcements (${viewport.name})`, () => {
-    test(`specimen capped -> no-match filter holds >= 3s with single polite AM-27, keyboard reset and reapply`, async ({ page }) => {
-      test.setTimeout(60_000);
-      await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      await page.goto(scenarioPath);
-      await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
+    for (const capped of [true, false]) {
+      const scenario = capped ? 'capped' : 'without prior unfiltered total';
+      test(`specimen ${scenario} -> no-match filter holds >= 3s with single polite AM-27, keyboard reset and reapply`, async ({ page }) => {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        await page.goto(scenarioPath);
+        await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
 
-      const grid = page.getByTestId('fc-generated-counter-grid');
-      const gridHost = grid.locator('[data-fc-datagrid]');
-      await expect(gridHost).toBeVisible();
+        const grid = page.getByTestId('fc-generated-counter-grid');
+        const gridHost = grid.locator('[data-fc-datagrid]');
+        await expect(gridHost).toBeVisible();
+        const { status, messages, waitFromMessage } = await observeStatus(grid);
+        const liveWrites = await observeLiveWrites(grid);
+        const slow = 'This is taking longer than expected.';
+        const cap = 'Showing the first 10000 items. Refine filters to narrow the result.';
+        const am27 = 'No counters match these filters.';
+        const history = capped ? [slow, cap] : [];
+        const expectHistory = async () => {
+          expect(await messages()).toEqual(history);
+          expect(await liveWrites()).toEqual(history);
+          await expect(grid.locator(liveRegion)).toHaveCount(1);
+        };
 
-      const { status, messages, waitFromMessage } = await observeStatus(grid);
-      const liveWrites = await observeLiveWrites(grid);
+        if (capped) {
+          await page.getByTestId('fc-ae-page-start').click();
+          await expect(status).toHaveText(slow, { timeout: 6_000 });
+          await page.getByTestId('fc-ae-page-cap').click();
+          await expect(status).toHaveText(cap);
+        }
 
-      // Start held page -> AM-08 slow query -> complete capped -> AM-09 cap.
-      await page.getByTestId('fc-ae-page-start').click();
-      await expect(status).toHaveText('This is taking longer than expected.', { timeout: 6_000 });
-      await page.getByTestId('fc-ae-page-cap').click();
-      await expect(status).toHaveText('Showing the first 10000 items. Refine filters to narrow the result.');
+        const emptyState = grid.getByTestId('fc-filter-empty-state');
+        const settled = async () => Number(await gridHost.getAttribute('data-fc-filter-settled') ?? '0');
+        const apply = async (copy: string) => {
+          const prior = await settled();
+          await page.getByTestId('fc-ae-filter-empty').press('Enter');
+          await expect.poll(settled).toBeGreaterThan(prior);
+          await expect(status).toHaveText(am27);
+          await expect(emptyState).toBeVisible();
+          await expect(emptyState).toHaveAttribute('role', 'group');
+          await expect(emptyState.locator('p')).toHaveText(copy);
+          history.push(am27);
+        };
 
-      const settledBefore = Number(await gridHost.getAttribute('data-fc-filter-settled') ?? '0');
+        // Neither the 10,000 display limit nor an unknown total is an exact count.
+        await apply(am27);
+        await waitFromMessage(am27, 3_100);
+        await expectHistory();
 
-      // Apply no-match filter -> AM-27 once through persistent single polite status owner.
-      await page.getByTestId('fc-ae-filter-empty').click();
-      await expect.poll(async () => Number(await gridHost.getAttribute('data-fc-filter-settled') ?? '0'))
-        .toBeGreaterThan(settledBefore);
+        const reset = emptyState.getByTestId('fc-filter-reset');
+        for (let i = 0; i < 20 && !await reset.evaluate(node => node === document.activeElement); i++) {
+          await page.keyboard.press('Tab');
+        }
+        await expect(reset).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(emptyState).toHaveCount(0);
+        const row = grid.getByRole('gridcell', { name: 'FC-AE-PAGE', exact: true });
+        await expect(row).toBeVisible();
+        await expect(row).toBeFocused();
+        await expect(grid.getByTestId('fc-projection-failure')).toHaveCount(0);
+        await expectHistory();
 
-      const am27 = 'No counters match these filters.';
-      await expect(status).toHaveText(am27);
-      const emptyState = grid.getByTestId('fc-filter-empty-state');
-      await expect(emptyState).toBeVisible();
-      await expect(emptyState).toHaveAttribute('role', 'group');
-      // The loader reports 10,001 rows. The display cap is not the unfiltered total.
-      await expect(emptyState.locator('p')).toHaveText(am27);
-      await expect(emptyState).not.toContainText('all 0');
-      await expect(grid.locator(liveRegion)).toHaveCount(1);
-
-      // Hold >= 3 s from AM-27 write before reset and prove zero competing reset/count live writes.
-      await waitFromMessage(am27, 3_100);
-      expect((await messages()).filter(text => text === am27)).toEqual([am27]);
-      expect((await liveWrites()).filter(text => /all 0|Reset filters/i.test(text))).toEqual([]);
-
-      // Keyboard reset restores rows and logical focus (never drops to body/h1).
-      const resetButton = emptyState.getByTestId('fc-filter-reset');
-      await resetButton.focus();
-      await expect(resetButton).toBeFocused();
-      await page.keyboard.press('Enter');
-      await expect(emptyState).toHaveCount(0);
-      await expect(grid.getByRole('gridcell', { name: 'FC-AE-PAGE', exact: true })).toBeVisible();
-      await expect.poll(() => page.evaluate(() => {
-        const active = document.activeElement;
-        return Boolean(active && active.tagName !== 'BODY' && active.closest('[data-testid="fc-generated-counter-grid"]'));
-      })).toBe(true);
-
-      // Reapplying no-match filter announces AM-27 once more.
-      const settledAfterReset = Number(await gridHost.getAttribute('data-fc-filter-settled') ?? '0');
-      await page.getByTestId('fc-ae-filter-empty').click();
-      await expect.poll(async () => Number(await gridHost.getAttribute('data-fc-filter-settled') ?? '0'))
-        .toBeGreaterThan(settledAfterReset);
-      await expect(status).toHaveText(am27);
-      expect((await messages()).filter(text => text === am27)).toEqual([am27, am27]);
-    });
-
-    test(`specimen no-match filter without prior unfiltered total omits unsupported zero-count claim`, async ({ page }) => {
-      await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      await page.goto(scenarioPath);
-      await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
-
-      const grid = page.getByTestId('fc-generated-counter-grid');
-      const { status, messages } = await observeStatus(grid);
-
-      await page.getByTestId('fc-ae-filter-empty').click();
-      const am27 = 'No counters match these filters.';
-      await expect(status).toHaveText(am27);
-      const emptyState = grid.getByTestId('fc-filter-empty-state');
-      await expect(emptyState).toBeVisible();
-      await expect(emptyState).toHaveAttribute('role', 'group');
-      await expect(emptyState).toContainText(am27);
-      await expect(emptyState).not.toContainText('all 0');
-      await expect(grid.locator(liveRegion)).toHaveCount(1);
-      expect((await messages()).filter(text => text === am27)).toEqual([am27]);
-    });
+        // Only a fresh uncapped read established an exact unfiltered total.
+        await apply(capped ? am27 : 'No counters match the current filters. Reset filters to see all 1 counters.');
+        await expectHistory();
+      });
+    }
 
     test(`Option A AM-22 announces politely on first and subsequent hides, preserves filter focus, and restores focus after Clear filter`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });

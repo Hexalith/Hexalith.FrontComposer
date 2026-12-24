@@ -2113,7 +2113,7 @@ public static class RazorEmitter {
         // A grouped status overview has bucket rows, not projection-entity rows.
         if (hasIndividualRows) {
             _ = sb.AppendLine("        System.Collections.Generic.IEnumerable<" + model.TypeReference + "> materialized;");
-            _ = sb.AppendLine("        if (items.Count >= ShellOptions.Value.VirtualizationServerSideThreshold || (_retainPageProvider && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey)))");
+            _ = sb.AppendLine("        if (UsesPageProvider(items.Count))");
             _ = sb.AppendLine("        {");
             _ = sb.AppendLine("            var pageState = LoadedPageState.Value;");
             _ = sb.AppendLine("            string request = PageRequestIdentity(snapshot);");
@@ -2336,6 +2336,11 @@ public static class RazorEmitter {
             ? RoleBodyHelpers.ResolveStatusEnumColumn(model)
             : null;
         string stateType = model.ArtifactName + "State";
+        if (statusColumn is null) {
+            _ = sb.AppendLine("    private bool UsesPageProvider(int itemCount)");
+            _ = sb.AppendLine("        => itemCount >= ShellOptions.Value.VirtualizationServerSideThreshold || (_retainPageProvider && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey));");
+            _ = sb.AppendLine();
+        }
         _ = sb.AppendLine("    // Every successful offset carries the total for this query. Keep it through the next pending read.");
         _ = sb.AppendLine("    private global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadedPageResult? LatestCompletedPage(string request)");
         _ = sb.AppendLine("        => LoadedPageState.Value.LastResultByKey.TryGetValue(_viewKey, out var latest) && !latest.Failed");
@@ -2356,6 +2361,11 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        if (waiting || state.IsLoading || state.Error is not null) { return (null, true, false); }");
         _ = sb.AppendLine("        if (page is not null) { return (page, false, filtered && page.TotalCount == 0); }");
         _ = sb.AppendLine();
+        if (statusColumn is null) {
+            _ = sb.AppendLine("        // A restored filter can render before the provider registers its first request.");
+            _ = sb.AppendLine("        if (filtered && UsesPageProvider(state.Items?.Count ?? 0)) { return (null, true, false); }");
+            _ = sb.AppendLine();
+        }
         _ = sb.AppendLine("        // A retained empty seed belongs to its completed read, not the next filter being registered.");
         _ = sb.AppendLine("        if (filtered && (state.Items is null || (state.Items.Count == 0");
         _ = sb.AppendLine("            && !string.Equals(_localResultFilter, NormalizedFilterIdentity(snapshot), StringComparison.Ordinal))))");
@@ -2800,7 +2810,7 @@ public static class RazorEmitter {
         if (isGrid) {
             _ = sb.AppendLine("        if (state.Items is null) { state = state with { Items = System.Array.Empty<" + model.TypeReference + ">() }; }");
             if (model.Strategy != ProjectionRenderStrategy.StatusOverview || RoleBodyHelpers.ResolveStatusEnumColumn(model) is null) {
-                _ = sb.AppendLine("        bool __usePageProvider = state.Items.Count >= ShellOptions.Value.VirtualizationServerSideThreshold || (_retainPageProvider && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey));");
+                _ = sb.AppendLine("        bool __usePageProvider = UsesPageProvider(state.Items.Count);");
             }
             _ = sb.AppendLine("        int __unfilteredTotalCount = __isFilteredEmpty ? ResolveUnfilteredTotalCount(state, __settledFilteredPage is not null) : 0;");
         }

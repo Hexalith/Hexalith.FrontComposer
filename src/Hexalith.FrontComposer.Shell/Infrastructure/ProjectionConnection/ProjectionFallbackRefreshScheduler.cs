@@ -917,14 +917,7 @@ public sealed class ProjectionFallbackRefreshScheduler : IProjectionFallbackRefr
                 hadValidator = hadEtag || hadSignature;
                 bool hasEtag = !string.IsNullOrEmpty(result.ETag);
                 action = new CompareFallbackPageAction(
-                    new LoadPageNotModifiedAction(lane.ViewKey, lane.Skip, result.Items) {
-                        OriginScopeGeneration = entry.OriginScopeGeneration,
-                        RequestIdentity = entry.OriginRequestIdentity,
-                        RequestGeneration = entry.OriginRequestGeneration,
-                        TotalCount = result.TotalCount,
-                        IsFiltered = LoadedPageReducers.IsFilteredRequest(lane.Filters, lane.SearchQuery),
-                        MaxCachedPages = _options.CurrentValue.MaxCachedPages,
-                    },
+                    CreateFallbackPage(entry, result),
                     result.IsNotModified, reliable, hasEtag ? etag : priorSignature, hasEtag ? result.ETag : signature,
                     originReadSequence, entry.LastValidatorReadSequence, entry.DispatchGate, completion.Task, applied, cancellationToken);
             }
@@ -1272,7 +1265,7 @@ public sealed class ProjectionFallbackRefreshScheduler : IProjectionFallbackRefr
                 }
             }
 
-            DispatchPageSuccess(entry, result);
+            _dispatcher.Dispatch(CreateFallbackPage(entry, result).ToFallbackSuccess());
             return TryRecordValidatorState(entry, result, noEtagSignature);
         }
     }
@@ -1292,14 +1285,7 @@ public sealed class ProjectionFallbackRefreshScheduler : IProjectionFallbackRefr
             }
 
             ProjectionFallbackLane lane = entry.Lane;
-            _dispatcher.Dispatch(new LoadPageNotModifiedAction(lane.ViewKey, lane.Skip, result.Items) {
-                OriginScopeGeneration = entry.OriginScopeGeneration,
-                RequestIdentity = entry.OriginRequestIdentity,
-                RequestGeneration = entry.OriginRequestGeneration,
-                TotalCount = result.TotalCount,
-                IsFiltered = LoadedPageReducers.IsFilteredRequest(lane.Filters, lane.SearchQuery),
-                MaxCachedPages = _options.CurrentValue.MaxCachedPages,
-            });
+            _dispatcher.Dispatch(CreateFallbackPage(entry, result));
             if (!HasReducerPage(lane)) {
                 return false;
             }
@@ -1307,18 +1293,23 @@ public sealed class ProjectionFallbackRefreshScheduler : IProjectionFallbackRefr
         }
     }
 
-    private void DispatchPageSuccess(LaneEntry entry, ProjectionPageResult result)
-        => _dispatcher.Dispatch(new LoadPageSucceededAction(
-            entry.Lane.ViewKey,
-            entry.Lane.Skip,
-            result.Items,
-            result.TotalCount,
-            elapsedMs: 0) {
-                OriginScopeGeneration = entry.OriginScopeGeneration,
-                RequestIdentity = entry.OriginRequestIdentity,
-                RequestGeneration = entry.OriginRequestGeneration,
-                IsFiltered = LoadedPageReducers.IsFilteredRequest(entry.Lane.Filters, entry.Lane.SearchQuery),
-            });
+    private LoadPageNotModifiedAction CreateFallbackPage(LaneEntry entry, ProjectionPageResult result)
+    {
+        ProjectionFallbackLane lane = entry.Lane;
+        FcShellOptions options = _options.CurrentValue;
+        bool filtered = LoadedPageReducers.IsFilteredRequest(lane.Filters, lane.SearchQuery);
+        int totalCount = result.DisplayTotalCount(filtered, options.MaxUnfilteredItems);
+        return new LoadPageNotModifiedAction(lane.ViewKey, lane.Skip, result.Items)
+        {
+            OriginScopeGeneration = entry.OriginScopeGeneration,
+            RequestIdentity = entry.OriginRequestIdentity,
+            RequestGeneration = entry.OriginRequestGeneration,
+            TotalCount = totalCount,
+            IsFiltered = filtered,
+            IsTotalCountCapped = totalCount != result.TotalCount,
+            MaxCachedPages = options.MaxCachedPages,
+        };
+    }
 
     private static ProjectionLaneRefreshResult MapCustomOutcome(ProjectionFallbackLaneRefreshOutcome outcome)
         => outcome switch {

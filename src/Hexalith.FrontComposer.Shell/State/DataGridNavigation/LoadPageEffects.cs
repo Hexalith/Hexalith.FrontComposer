@@ -143,21 +143,23 @@ public sealed class LoadPageEffects {
                 return;
             }
 
-            // Story 5-2 D4 / AC4 — 304 Not Modified takes the explicit no-change path. The
-            // reducer resolves the TCS from cached items WITHOUT state mutation so the
-            // DataGrid emits no loading flash / synthetic success / badge animation.
+            int totalCount = result.DisplayTotalCount(hasRealFilter, maxUnfilteredItems);
+            // A 304 normally reuses the existing page, but the reducer may have to
+            // restore it after eviction. Carry the same count provenance either way.
             if (result.IsNotModified) {
                 dispatcher.Dispatch(new LoadPageNotModifiedAction(
-                    viewKey: action.ViewKey,
-                    skip: action.Skip,
-                    cachedItems: result.Items,
-                    completion: action.Completion) { RequestIdentity = action.RequestIdentity, RequestGeneration = action.RequestGeneration, OriginScopeGeneration = action.OriginScopeGeneration, TotalCount = result.TotalCount, MaxCachedPages = _options.CurrentValue.MaxCachedPages, IsFiltered = hasRealFilter });
+                    action.ViewKey, action.Skip, result.Items, action.Completion)
+                {
+                    RequestIdentity = action.RequestIdentity,
+                    RequestGeneration = action.RequestGeneration,
+                    OriginScopeGeneration = action.OriginScopeGeneration,
+                    TotalCount = totalCount,
+                    MaxCachedPages = _options.CurrentValue.MaxCachedPages,
+                    IsFiltered = hasRealFilter,
+                    IsTotalCountCapped = totalCount != result.TotalCount,
+                });
                 return;
             }
-
-            int totalCount = hasRealFilter
-                ? result.TotalCount
-                : Math.Min(result.TotalCount, maxUnfilteredItems);
 
             dispatcher.Dispatch(new LoadPageSucceededAction(
                 viewKey: action.ViewKey,

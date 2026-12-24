@@ -49,7 +49,6 @@ public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisp
     private long _bindingGeneration;
     private long _dismissGeneration;
     private long _deadlineGeneration;
-    private long _degradedGeneration;
     private long? _boundLifecycleScopeGeneration;
     private bool _scopeRetired;
     private LifecycleUiState _state = LifecycleUiState.Idle;
@@ -264,9 +263,7 @@ public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisp
 
         ITimer? dismiss = Interlocked.Exchange(ref _dismissTimer, null);
         dismiss?.Dispose();
-        ITimer? deadline = Interlocked.Exchange(ref _deadlineTimer, null);
-        deadline?.Dispose();
-        CancelDegraded();
+        CancelAcceptanceTimers();
         ReleaseAnnouncementClaim();
 
         _boundCorrelationId = string.Empty;
@@ -373,8 +370,7 @@ public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisp
                 _acceptanceAt ??= transition.LastTransitionAt;
                 _timer?.Reset(_acceptanceAt.Value);
                 _timer?.Start();
-                ScheduleDeadline(_acceptanceAt.Value);
-                ScheduleDegraded(_acceptanceAt.Value);
+                ScheduleAcceptanceTimers(_acceptanceAt.Value);
                 phase = _timer?.CurrentPhase ?? LifecycleTimerPhase.NoPulse;
                 next = next with { TimerPhase = phase };
                 CancelDismissTimer();
@@ -388,8 +384,7 @@ public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisp
                     _acceptanceAt = transition.LastTransitionAt;
                     _timer?.Reset(_acceptanceAt.Value);
                     _timer?.Start();
-                    ScheduleDeadline(_acceptanceAt.Value);
-                    ScheduleDegraded(_acceptanceAt.Value);
+                    ScheduleAcceptanceTimers(_acceptanceAt.Value);
                 }
                 phase = _timer?.CurrentPhase ?? LifecycleTimerPhase.NoPulse;
                 next = next with { TimerPhase = phase };
@@ -399,8 +394,7 @@ public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisp
             case CommandLifecycleState.Confirmed:
             case CommandLifecycleState.IdempotentConfirmed:
                 _timer?.EnterTerminal();
-                CancelDeadline();
-                CancelDegraded();
+                CancelAcceptanceTimers();
                 FcLifecycleOptions lifecycle = ShellOptions.CurrentValue.Lifecycle;
                 int durationMs = next.IsIdempotent
                     ? lifecycle.IdempotentInfoToastDurationMs
@@ -432,8 +426,7 @@ public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisp
             case CommandLifecycleState.Warning:
             case CommandLifecycleState.DegradedExhausted:
                 _timer?.EnterTerminal();
-                CancelDeadline();
-                CancelDegraded();
+                CancelAcceptanceTimers();
                 CancelDismissTimer();
                 _supportReferenceCopied = null;
                 _mappedRejectionDismissed = false;
@@ -442,8 +435,7 @@ public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisp
 
             case CommandLifecycleState.Idle:
                 _timer?.EnterTerminal();
-                CancelDeadline();
-                CancelDegraded();
+                CancelAcceptanceTimers();
                 CancelDismissTimer();
                 _acceptanceAt = null;
                 next = LifecycleUiState.Idle with { LastTransitionAt = transition.LastTransitionAt };
@@ -555,13 +547,19 @@ public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisp
         Interlocked.Exchange(ref _announcementClaim, null)?.Dispose();
     }
 
-    private void ScheduleDeadline(DateTimeOffset acceptedAt) {
-        CancelDeadline();
+    private void ScheduleAcceptanceTimers(DateTimeOffset acceptedAt) {
+        CancelAcceptanceTimers();
         long bindingGeneration = _bindingGeneration;
-        long timerGeneration = ++_deadlineGeneration;
-        TimeSpan due = acceptedAt.AddMilliseconds(ShellOptions.CurrentValue.MaxPendingCommandPollingDurationMs) - Time.GetUtcNow();
+        long timerGeneration = _deadlineGeneration;
         string correlationId = _boundCorrelationId;
-        _deadlineTimer = Time.CreateTimer(_ =>
+        int durationMs = ShellOptions.CurrentValue.MaxPendingCommandPollingDurationMs;
+        DateTimeOffset deadlineAt = acceptedAt.AddMilliseconds(durationMs);
+        _deadlineTimer = Time.CreateTimer(_ => OnTick(warning: false), null,
+            ComputeDueTimeFromTransitionAnchor(acceptedAt, durationMs), Timeout.InfiniteTimeSpan);
+        _degradedTimer = Time.CreateTimer(_ => OnTick(warning: true), null,
+            ComputeDueTimeFromTransitionAnchor(acceptedAt, FcLifecycleOptions.DegradedAfterAcceptanceMs), Timeout.InfiniteTimeSpan);
+
+        void OnTick(bool warning)
         {
             if (_disposed != 0 || bindingGeneration != _bindingGeneration || timerGeneration != _deadlineGeneration
                 || !IsBoundScopeCurrent())
@@ -574,6 +572,15 @@ public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisp
                     && IsBoundScopeCurrent()
                     && string.Equals(_boundCorrelationId, correlationId, StringComparison.Ordinal)
                     && _state.Current is CommandLifecycleState.Acknowledged or CommandLifecycleState.Syncing or CommandLifecycleState.Degraded) {
+                    // A queued warning can reach the renderer first even after both timers are due.
+                    // In that case settle immediately through the same first-terminal decision.
+                    if (warning && Time.GetUtcNow() < deadlineAt) {
+                        if (_state.Current != CommandLifecycleState.Degraded) {
+                            TransitionForBoundScope(correlationId, CommandLifecycleState.Degraded);
+                        }
+                        return;
+                    }
+
                     bool resolved = false;
                     if (_state.MessageId is { Length: > 0 } messageId
                         && Services.GetService(typeof(IPendingCommandStateService)) is IPendingCommandStateService pending) {
@@ -619,44 +626,13 @@ public partial class FcLifecycleWrapper : ComponentBase, IAsyncDisposable, IDisp
                     }
                 }
             });
-        }, null, due > TimeSpan.Zero ? due : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+        }
     }
 
-    private void ScheduleDegraded(DateTimeOffset acceptedAt) {
-        CancelDegraded();
-        long bindingGeneration = _bindingGeneration;
-        long timerGeneration = ++_degradedGeneration;
-        TimeSpan due = acceptedAt.AddMilliseconds(FcLifecycleOptions.DegradedAfterAcceptanceMs) - Time.GetUtcNow();
-        string correlationId = _boundCorrelationId;
-        _degradedTimer = Time.CreateTimer(_ =>
-        {
-            if (_disposed != 0 || bindingGeneration != _bindingGeneration || timerGeneration != _degradedGeneration
-                || !IsBoundScopeCurrent())
-            {
-                return;
-            }
-            _ = InvokeAsync(() =>
-            {
-                if (_disposed == 0 && bindingGeneration == _bindingGeneration && timerGeneration == _degradedGeneration
-                    && IsBoundScopeCurrent()
-                    && string.Equals(_boundCorrelationId, correlationId, StringComparison.Ordinal)
-                    && _state.Current is CommandLifecycleState.Acknowledged or CommandLifecycleState.Syncing) {
-                    TransitionForBoundScope(correlationId, CommandLifecycleState.Degraded);
-                }
-            });
-        }, null, due > TimeSpan.Zero ? due : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
-    }
-
-    private void CancelDegraded() {
-        ++_degradedGeneration;
-        ITimer? timer = Interlocked.Exchange(ref _degradedTimer, null);
-        timer?.Dispose();
-    }
-
-    private void CancelDeadline() {
+    private void CancelAcceptanceTimers() {
         ++_deadlineGeneration;
-        ITimer? timer = Interlocked.Exchange(ref _deadlineTimer, null);
-        timer?.Dispose();
+        Interlocked.Exchange(ref _deadlineTimer, null)?.Dispose();
+        Interlocked.Exchange(ref _degradedTimer, null)?.Dispose();
     }
 
     private void OnProjectionConnectionChanged(ProjectionConnectionSnapshot snapshot) {
