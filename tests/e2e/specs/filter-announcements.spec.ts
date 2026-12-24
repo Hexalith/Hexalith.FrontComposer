@@ -171,22 +171,27 @@ for (const viewport of [
   });
 }
 
-for (const clear of [false, true]) {
+for (const action of ['Reset', 'Delayed Reset', 'Clear']) {
+  const clear = action === 'Clear';
+  const delayed = action === 'Delayed Reset';
   for (const move of [false, true]) {
-    test(`${clear ? 'Clear' : 'Reset'} recovery ${move ? 'preserves a later focus' : 'stays in the initiating same-key grid'}`, async ({ page }) => {
+    test(`${action} recovery ${move ? 'preserves a later focus' : 'stays in the initiating same-key grid'}`, async ({ page }) => {
       await page.goto('/counter');
       await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
       const start = Date.now();
       await page.clock.install({ time: start });
       await page.clock.pauseAt(start + 1_000);
-      await page.evaluate(async ({ clear, move }) => {
+      await page.evaluate(async ({ clear, move, delayed }) => {
         const path: string = '/_content/Hexalith.FrontComposer.Shell/js/fc-focus.js';
         const focus = await import(path);
         for (const id of ['A', 'B']) {
           const grid = document.createElement('div');
           grid.dataset.fcDatagrid = 'shared';
+          grid.id = 'grid-' + id;
+          grid.tabIndex = 0;
           grid.innerHTML = `<div data-testid="fc-expanded-row-hidden-banner"><button id="action-${id}" data-testid="${clear ? 'fc-expanded-row-hidden-banner-clear' : 'fc-filter-reset'}">Action</button></div>
             <table><tbody><tr class="fc-row-expanded"><td id="row-${id}" role="gridcell" tabindex="0">Row ${id}</td></tr></tbody></table>`;
+          if (delayed && id === 'B') grid.querySelector('tbody')!.replaceChildren();
           document.body.append(grid);
         }
         const initiator = document.getElementById('action-B')!;
@@ -198,11 +203,18 @@ for (const clear of [false, true]) {
           if (clear) focus.focusRestoredExpandedRow('shared', 'recovery');
           else focus.focusGridAfterFilterReset('shared', 'recovery');
           // The row-height measurement can replace the whole virtualized table.
-          const row = document.getElementById('row-B')!;
-          row.replaceWith(row.cloneNode(true));
+          const row = document.getElementById('row-B');
+          if (row) row.replaceWith(row.cloneNode(true));
         });
-      }, { clear, move });
+      }, { clear, move, delayed });
       await page.keyboard.press('Enter');
+      if (delayed) {
+        await page.clock.runFor(750);
+        await expect(page.locator(move ? '#action-A' : '#grid-B')).toBeFocused();
+        await page.locator('#grid-B tbody').evaluate(body => {
+          body.innerHTML = '<tr><td id="row-B" role="gridcell" tabindex="0">Row B</td></tr>';
+        });
+      }
       const expected = page.locator(move ? '#action-A' : '#row-B');
       await expect(expected).toBeFocused();
       // A server-side row measurement can remount the table after the fallback focus delay.

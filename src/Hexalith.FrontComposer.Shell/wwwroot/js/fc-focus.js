@@ -792,9 +792,10 @@ function tryFocusRestoredGridTarget(recovery, preferExpanded, allowFallback) {
             if (makeFocusable && !candidate.hasAttribute('tabindex')) {
                 candidate.setAttribute('tabindex', '-1');
             }
+            const previous = recovery.target;
             recovery.target = candidate;
             if (focusTarget(candidate)) return true;
-            recovery.target = null;
+            recovery.target = previous;
         }
         return false;
     };
@@ -811,7 +812,10 @@ function tryFocusRestoredGridTarget(recovery, preferExpanded, allowFallback) {
     }
     if (trySelector('tbody tr.fluent-data-grid-row td[role="gridcell"][tabindex="0"], tbody td[role="gridcell"][tabindex="0"], tbody td[tabindex="0"]')) return true;
     if (trySelector('.fc-expand-button:not([disabled]), tbody fluent-button:not([disabled]), tbody button:not([disabled]), tbody a[href]')) return true;
-    return allowFallback ? focusTarget(grid) : false;
+    if (!allowFallback) return false;
+    // Keep ownership of our temporary grid stop while the provider fills its first row.
+    recovery.target = grid;
+    return focusTarget(grid);
 }
 
 function restoreGridFocus(viewKey, recoveryKey, preferExpanded) {
@@ -822,7 +826,7 @@ function restoreGridFocus(viewKey, recoveryKey, preferExpanded) {
     // Follow only our own target through that initial layout, until the user moves.
     const reveal = () => {
         const { target } = recovery;
-        if (!target || document.activeElement !== target || !grid.isConnected) return;
+        if (!target || target === grid || document.activeElement !== target || !grid.isConnected) return;
         const row = target.getBoundingClientRect();
         const port = grid.getBoundingClientRect();
         const margin = parseFloat(getComputedStyle(target).scrollMarginBlockStart) || 0;
@@ -839,8 +843,8 @@ function restoreGridFocus(viewKey, recoveryKey, preferExpanded) {
             stop();
             return false;
         }
-        if (recovery.target?.isConnected) return active === recovery.target;
-        if (active !== document.body && active !== document.documentElement && active !== control) {
+        if (recovery.target?.isConnected && recovery.target !== grid) return active === recovery.target;
+        if (active !== document.body && active !== document.documentElement && active !== control && active !== recovery.target) {
             stop();
             return false;
         }

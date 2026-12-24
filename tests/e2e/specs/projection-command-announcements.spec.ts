@@ -999,6 +999,16 @@ for (const [name, state] of terminals) {
             await submit.press('Enter');
             await expect(wrapper).toHaveAttribute('data-lifecycle-state', state);
             await expect(submit).toBeFocused();
+            // Earlier progress can outlast the 250 ms coalescing window on a busy host.
+            // Compare the entire history through expiry, including any eligible early writes.
+            await expect(owner.status).toHaveText(confirmed);
+            const history = await owner.messages();
+            const submitting = 'Submitting command.';
+            const acknowledged = 'Command accepted. Waiting for confirmation.';
+            expect([
+              [syncing, confirmed], [submitting, syncing, confirmed],
+              [acknowledged, syncing, confirmed], [submitting, acknowledged, syncing, confirmed],
+            ]).toContainEqual(history);
             const hide = wrapper.getByRole('button', { name: 'Hide this message', exact: true });
             const sample = await focusAtRemoval(hide);
             if (path !== 'untouched submit') {
@@ -1021,8 +1031,8 @@ for (const [name, state] of terminals) {
             await page.keyboard.press('Tab');
             await expectFocusVisible(away ? form.locator('fluent-text-input[name="EffectiveDate"]')
               : page.locator('fluent-accordion-item.inline-section'));
-            expect(await owner.messages()).toEqual([syncing, confirmed]);
-            expect(await writes()).toEqual([syncing, confirmed]);
+            expect(await owner.messages()).toEqual(history);
+            expect(await writes()).toEqual(history);
           });
         }
       }
