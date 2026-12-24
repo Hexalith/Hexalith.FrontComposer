@@ -507,9 +507,9 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
     private bool _checkDefaultBody;
     private bool _localReplacement;
     private string? _localResultCorrelation;
-    private long? _supersededPageRead;
-    private bool PagePredatesLocalResult => _supersededPageRead is long read
-        && LoadedPageState.Value.SuccessfulReadSequenceByView.GetValueOrDefault(_viewKey) == read;
+    private (long Read, long Result)? _supersededPage;
+    private bool PagePredatesLocalResult => _supersededPage is { } prior
+        && LoadedPageState.Value.SuccessfulReadSequenceByView.GetValueOrDefault(_viewKey) == prior.Read;
     private string? _localResultFilter;
     private string? _lastAnnouncedZeroFilterKey;
     private int _currentViewportSkip;
@@ -577,7 +577,7 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
             _lastAnnouncedZeroFilterKey = null;
             _retainPageProvider = false;
             _localResultCorrelation = null;
-            _supersededPageRead = null;
+            _supersededPage = null;
             _localResultFilter = null;
         }
         var state = ActionQueueNoEnumProjectionState.Value;
@@ -601,10 +601,9 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
         {
             _retainPageProvider = false;
             // A completed local reload can replace a paged result. The next successful page, including a 304, wins again.
-            _supersededPageRead = _localResultCorrelation is not null && state.ActiveCorrelationId is not null
-                && state.Items?.Count < ShellOptions.Value.VirtualizationServerSideThreshold
-                && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey)
-                && LoadedPageState.Value.SuccessfulReadSequenceByView.TryGetValue(_viewKey, out long read) ? read : null;
+            _supersededPage = _gridViewOwners!.ObserveLocalReload(_viewKey, state.LastResultCorrelationId, LoadedPageState.Value,
+                _localResultCorrelation is not null && state.ActiveCorrelationId is not null
+                && state.Items?.Count < ShellOptions.Value.VirtualizationServerSideThreshold);
             _localResultCorrelation = state.LastResultCorrelationId;
             _localResultFilter = normalizedFilterKey;
         }
@@ -623,8 +622,8 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
         if (filteredEmpty)
         {
             SetFailureGroup(null);
-            // Reset must remount the provider that returned zero even with a small local seed.
-            _retainPageProvider = page is not null;
+            // Reset can restore locally filtered rows. Only an empty reload needs the previous provider.
+            _retainPageProvider = page is not null || (PagePredatesLocalResult && state.Items is { Count: 0 });
             if (!string.Equals(_lastAnnouncedZeroFilterKey, normalizedFilterKey, StringComparison.Ordinal))
             {
                 _lastAnnouncedZeroFilterKey = normalizedFilterKey;
@@ -652,6 +651,8 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
                 if (page.OperatorInitiated || !_initialEmptyAnnounced) { SetEmptyResultAnnouncementGroup(pageGroup); _initialEmptyAnnounced = true; Announcements.Announce(AnnouncementSurface, pageGroup, "empty", FcShellLocalizer["Am02Empty", "action queue no enums"].Value, terminal: true); RetireOtherResultAnnouncementGroups(pageGroup); }
                 return;
             }
+            // A view mounted after Reset shares the returned page even when the local reload was empty.
+            if (state.Items is { Count: 0 }) { _retainPageProvider = true; }
             RecordSettledFilterState(scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|page|" + page.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + normalizedFilterKey + "|" + page.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
             if (page.OperatorInitiated) { SetLoadedResultAnnouncementGroup(pageGroup); Announcements.Announce(AnnouncementSurface, pageGroup, "loaded", FcShellLocalizer["Am03Loaded", "action queue no enums"].Value); RetireOtherResultAnnouncementGroups(pageGroup); } else { RetireEmptyResultAnnouncements(); }
             return;
@@ -1019,13 +1020,14 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
     private global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadedPageResult? CurrentFailedPage()
     {
         string request = PageRequestIdentity(CurrentGridSnapshot());
+        long superseded = _supersededPage?.Result ?? long.MinValue;
         var failed = LoadedPageState.Value.ResultsByPage
             .Where(entry => string.Equals(entry.Key.ViewKey, _viewKey, StringComparison.Ordinal)
-                && entry.Value.Failed && string.Equals(entry.Value.RequestIdentity, request, StringComparison.Ordinal))
+                && entry.Value.Failed && entry.Value.Identity > superseded && string.Equals(entry.Value.RequestIdentity, request, StringComparison.Ordinal))
             .OrderBy(entry => entry.Key.Skip == _currentViewportSkip ? 0 : 1)
             .ThenByDescending(entry => entry.Value.Identity).Select(entry => entry.Value).FirstOrDefault();
         return failed ?? (LoadedPageState.Value.LastResultByKey.TryGetValue(_viewKey, out var last)
-            && last.Failed && string.Equals(last.RequestIdentity, request, StringComparison.Ordinal) ? last : null);
+            && last.Failed && last.Identity > superseded && string.Equals(last.RequestIdentity, request, StringComparison.Ordinal) ? last : null);
     }
 
     private global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadedPageResult? PrimaryCompletedPage()
@@ -1352,6 +1354,9 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
         if (waiting || state.IsLoading || state.Error is not null) { return (null, true, false); }
         if (page is not null) { return (page, false, filtered && page.TotalCount == 0); }
 
+        // A local zero remains settled until Reset remounts the previous provider.
+        if (PagePredatesLocalResult && filtered && state.Items is { Count: 0 }
+            && string.Equals(_localResultFilter, NormalizedFilterIdentity(snapshot), StringComparison.Ordinal)) { return (null, false, true); }
         // The seed does not establish a total before the provider registers its first request.
         if (!_localReplacement && UsesPageProvider(state.Items?.Count ?? 0)) { return (null, true, false); }
 

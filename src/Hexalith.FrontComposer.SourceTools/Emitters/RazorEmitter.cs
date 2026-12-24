@@ -1268,9 +1268,9 @@ public static class RazorEmitter {
                 _ = sb.AppendLine("    private bool _localReplacement;");
             }
             _ = sb.AppendLine("    private string? _localResultCorrelation;");
-            _ = sb.AppendLine("    private long? _supersededPageRead;");
-            _ = sb.AppendLine("    private bool PagePredatesLocalResult => _supersededPageRead is long read");
-            _ = sb.AppendLine("        && LoadedPageState.Value.SuccessfulReadSequenceByView.GetValueOrDefault(_viewKey) == read;");
+            _ = sb.AppendLine("    private (long Read, long Result)? _supersededPage;");
+            _ = sb.AppendLine("    private bool PagePredatesLocalResult => _supersededPage is { } prior");
+            _ = sb.AppendLine("        && LoadedPageState.Value.SuccessfulReadSequenceByView.GetValueOrDefault(_viewKey) == prior.Read;");
             _ = sb.AppendLine("    private string? _localResultFilter;");
             _ = sb.AppendLine("    private string? _lastAnnouncedZeroFilterKey;");
             _ = sb.AppendLine("    private int _currentViewportSkip;");
@@ -1362,7 +1362,7 @@ public static class RazorEmitter {
             _ = sb.AppendLine("            _lastAnnouncedZeroFilterKey = null;");
             _ = sb.AppendLine("            _retainPageProvider = false;");
             _ = sb.AppendLine("            _localResultCorrelation = null;");
-            _ = sb.AppendLine("            _supersededPageRead = null;");
+            _ = sb.AppendLine("            _supersededPage = null;");
             _ = sb.AppendLine("            _localResultFilter = null;");
             _ = sb.AppendLine("        }");
         }
@@ -1394,10 +1394,9 @@ public static class RazorEmitter {
             _ = sb.AppendLine("        {");
             _ = sb.AppendLine("            _retainPageProvider = false;");
             _ = sb.AppendLine("            // A completed local reload can replace a paged result. The next successful page, including a 304, wins again.");
-            _ = sb.AppendLine("            _supersededPageRead = _localResultCorrelation is not null && state.ActiveCorrelationId is not null");
-            _ = sb.AppendLine("                && state.Items?.Count < ShellOptions.Value.VirtualizationServerSideThreshold");
-            _ = sb.AppendLine("                && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey)");
-            _ = sb.AppendLine("                && LoadedPageState.Value.SuccessfulReadSequenceByView.TryGetValue(_viewKey, out long read) ? read : null;");
+            _ = sb.AppendLine("            _supersededPage = _gridViewOwners!.ObserveLocalReload(_viewKey, state.LastResultCorrelationId, LoadedPageState.Value,");
+            _ = sb.AppendLine("                _localResultCorrelation is not null && state.ActiveCorrelationId is not null");
+            _ = sb.AppendLine("                && state.Items?.Count < ShellOptions.Value.VirtualizationServerSideThreshold);");
             _ = sb.AppendLine("            _localResultCorrelation = state.LastResultCorrelationId;");
             _ = sb.AppendLine("            _localResultFilter = normalizedFilterKey;");
             _ = sb.AppendLine("        }");
@@ -1416,8 +1415,8 @@ public static class RazorEmitter {
             _ = sb.AppendLine("        if (filteredEmpty)");
             _ = sb.AppendLine("        {");
             _ = sb.AppendLine("            SetFailureGroup(null);");
-            _ = sb.AppendLine("            // Reset must remount the provider that returned zero even with a small local seed.");
-            _ = sb.AppendLine("            _retainPageProvider = page is not null;");
+            _ = sb.AppendLine("            // Reset can restore locally filtered rows. Only an empty reload needs the previous provider.");
+            _ = sb.AppendLine("            _retainPageProvider = page is not null || (PagePredatesLocalResult && state.Items is { Count: 0 });");
             _ = sb.AppendLine("            if (!string.Equals(_lastAnnouncedZeroFilterKey, normalizedFilterKey, StringComparison.Ordinal))");
             _ = sb.AppendLine("            {");
             _ = sb.AppendLine("                _lastAnnouncedZeroFilterKey = normalizedFilterKey;");
@@ -1445,6 +1444,8 @@ public static class RazorEmitter {
             _ = sb.AppendLine("                if (page.OperatorInitiated || !_initialEmptyAnnounced) { SetEmptyResultAnnouncementGroup(pageGroup); _initialEmptyAnnounced = true; Announcements.Announce(AnnouncementSurface, pageGroup, \"empty\", " + ColumnEmitter.ShellLocalizerFieldName + "[\"Am02Empty\", \"" + escapedPlural + "\"].Value, terminal: true); RetireOtherResultAnnouncementGroups(pageGroup); }");
             _ = sb.AppendLine("                return;");
             _ = sb.AppendLine("            }");
+            _ = sb.AppendLine("            // A view mounted after Reset shares the returned page even when the local reload was empty.");
+            _ = sb.AppendLine("            if (state.Items is { Count: 0 }) { _retainPageProvider = true; }");
             _ = sb.AppendLine("            RecordSettledFilterState(scopeGeneration.ToString(System.Globalization.CultureInfo.InvariantCulture) + \"|page|\" + page.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture) + \"|\" + normalizedFilterKey + \"|\" + page.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture));");
             _ = sb.AppendLine("            if (page.OperatorInitiated) { SetLoadedResultAnnouncementGroup(pageGroup); Announcements.Announce(AnnouncementSurface, pageGroup, \"loaded\", " + ColumnEmitter.ShellLocalizerFieldName + "[\"Am03Loaded\", \"" + escapedPlural + "\"].Value); RetireOtherResultAnnouncementGroups(pageGroup); } else { RetireEmptyResultAnnouncements(); }");
             _ = sb.AppendLine("            return;");
@@ -1912,13 +1913,14 @@ public static class RazorEmitter {
         _ = sb.AppendLine("    private global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadedPageResult? CurrentFailedPage()");
         _ = sb.AppendLine("    {");
         _ = sb.AppendLine("        string request = PageRequestIdentity(CurrentGridSnapshot());");
+        _ = sb.AppendLine("        long superseded = _supersededPage?.Result ?? long.MinValue;");
         _ = sb.AppendLine("        var failed = LoadedPageState.Value.ResultsByPage");
         _ = sb.AppendLine("            .Where(entry => string.Equals(entry.Key.ViewKey, _viewKey, StringComparison.Ordinal)");
-        _ = sb.AppendLine("                && entry.Value.Failed && string.Equals(entry.Value.RequestIdentity, request, StringComparison.Ordinal))");
+        _ = sb.AppendLine("                && entry.Value.Failed && entry.Value.Identity > superseded && string.Equals(entry.Value.RequestIdentity, request, StringComparison.Ordinal))");
         _ = sb.AppendLine("            .OrderBy(entry => entry.Key.Skip == _currentViewportSkip ? 0 : 1)");
         _ = sb.AppendLine("            .ThenByDescending(entry => entry.Value.Identity).Select(entry => entry.Value).FirstOrDefault();");
         _ = sb.AppendLine("        return failed ?? (LoadedPageState.Value.LastResultByKey.TryGetValue(_viewKey, out var last)");
-        _ = sb.AppendLine("            && last.Failed && string.Equals(last.RequestIdentity, request, StringComparison.Ordinal) ? last : null);");
+        _ = sb.AppendLine("            && last.Failed && last.Identity > superseded && string.Equals(last.RequestIdentity, request, StringComparison.Ordinal) ? last : null);");
         _ = sb.AppendLine("    }");
         _ = sb.AppendLine();
         _ = sb.AppendLine("    private global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadedPageResult? PrimaryCompletedPage()");
@@ -2396,6 +2398,9 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        if (page is not null) { return (page, false, filtered && page.TotalCount == 0); }");
         _ = sb.AppendLine();
         if (statusColumn is null) {
+            _ = sb.AppendLine("        // A local zero remains settled until Reset remounts the previous provider.");
+            _ = sb.AppendLine("        if (PagePredatesLocalResult && filtered && state.Items is { Count: 0 }");
+            _ = sb.AppendLine("            && string.Equals(_localResultFilter, NormalizedFilterIdentity(snapshot), StringComparison.Ordinal)) { return (null, false, true); }");
             _ = sb.AppendLine("        // The seed does not establish a total before the provider registers its first request.");
             _ = sb.AppendLine("        if (!_localReplacement && UsesPageProvider(state.Items?.Count ?? 0)) { return (null, true, false); }");
             _ = sb.AppendLine();

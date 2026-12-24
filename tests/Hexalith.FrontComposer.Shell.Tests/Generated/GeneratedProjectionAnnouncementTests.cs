@@ -2376,6 +2376,25 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
             .Instance.Items.ShouldNotBeNull().Count().ShouldBe(500);
     }
 
+    /// <summary>A successful local reload retires even the first failed page request.</summary>
+    [Fact]
+    public async Task FreshLocalResultSupersedesAnInitialPageFailure()
+    {
+        IRenderedComponent<CounterProjectionView> cut = await RenderPagedGridAsync(_ => -1);
+        cut.WaitForAssertion(() => cut.Find("[data-testid='fc-projection-failure']").ShouldNotBeNull());
+        IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
+        await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadRequestedAction("recover", true)
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
+        await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadedAction("recover",
+            [new CounterProjection { Id = "recovered-local" }])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
+
+        cut.FindAll("[data-testid='fc-projection-failure']").ShouldBeEmpty();
+        await FillGridViewportAsync<CounterProjection>(cut).ConfigureAwait(true);
+        cut.Markup.ShouldContain("recovered-local");
+        cut.FindAll(".fc-row-count, .fc-projection-subtitle").ShouldHaveSingleItem().TextContent.ShouldStartWith("1 ");
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
@@ -2428,6 +2447,10 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
             cut.Markup.ShouldContain("row-0");
             cut.Find(".fc-row-count").TextContent.ShouldContain("501 counters");
             writes.Count(message => message == "No counters match these filters.").ShouldBe(1);
+            IRenderedComponent<CounterProjectionView> peer = Render<CounterProjectionView>();
+            await FillGridViewportAsync<CounterProjection>(peer).ConfigureAwait(true);
+            peer.Markup.ShouldContain("row-0");
+            peer.Find(".fc-row-count").TextContent.ShouldContain("501 counters");
         }
         else
         {
@@ -2904,7 +2927,8 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
             Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(response.Task);
         Services.Replace(ServiceDescriptor.Singleton(loader));
         Services.AddFluxor(options => options.ScanAssemblies(typeof(BadgeProjection).Assembly)
-            .ScanTypes(typeof(LoadedPageFeature), typeof(LoadedPageReducers), typeof(LoadPageEffects)));
+            .ScanTypes(typeof(DataGridNavigationFeature), typeof(DataGridNavigationReducers), typeof(FilterEffects),
+                typeof(LoadedPageFeature), typeof(LoadedPageReducers), typeof(LoadPageEffects)));
         Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
         await InitializeStoreAsync().ConfigureAwait(true);
         string key = "Badge:" + typeof(BadgeProjection).FullName;
@@ -2928,6 +2952,21 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         cut.WaitForAssertion(() => cut.Markup.ShouldContain("remote-match"));
         cut.Find("[data-fc-datagrid]").GetAttribute("data-fc-filter-settled").ShouldNotBe("0");
         writes.ShouldNotContain("No badges match these filters.");
+
+        // A fresh local row can be excluded by the same status filter. Reset must reveal it locally.
+        IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
+        await cut.InvokeAsync(() => dispatcher.Dispatch(new BadgeProjectionLoadRequestedAction("local", true)
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
+        await cut.InvokeAsync(() => dispatcher.Dispatch(new BadgeProjectionLoadedAction("local",
+            [new BadgeProjection { Name = "local-pending", Status = ReviewState.Pending }])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
+        writes.Count(message => message == "No badges match these filters.").ShouldBe(1);
+        cut.Find("[data-testid='fc-filter-empty-state']").TextContent.ShouldContain("Reset filters to see all 1 ");
+        _ = JSInterop.SetupModule("./_content/Hexalith.FrontComposer.Shell/js/fc-focus.js");
+        await cut.Find("[data-testid='fc-filter-reset']").ClickAsync(new());
+        await FillGridViewportAsync<BadgeProjection>(cut).ConfigureAwait(true);
+        cut.Markup.ShouldContain("local-pending");
+        cut.Markup.ShouldNotContain("remote-match");
     }
 
     [Fact]

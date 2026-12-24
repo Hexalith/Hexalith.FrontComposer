@@ -5,6 +5,8 @@ using System.Text;
 
 using Fluxor;
 
+using Hexalith.FrontComposer.Shell.State.DataGridNavigation;
+
 namespace Hexalith.FrontComposer.Shell.Services;
 
 /// <summary>Tracks mounted grid views so shared page and scroll state is cleared by the final owner.</summary>
@@ -15,11 +17,39 @@ public sealed class DataGridViewOwnership
     private readonly Dictionary<string, int> _counts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<(string Scope, int Slot)>> _panelSlots = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _generations = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (long Scope, string Correlation, long Read, long Result)> _supersededPages = new(StringComparer.Ordinal);
     private long _nextGeneration;
 
     /// <summary>Gets the ownership registry for a scoped dispatcher.</summary>
     public static DataGridViewOwnership For(IDispatcher dispatcher)
         => Owners.GetValue(dispatcher, static _ => new DataGridViewOwnership());
+
+    /// <summary>Shares the page sequences superseded by a local reload with co-mounted views of that result.</summary>
+    public (long Read, long Result)? ObserveLocalReload(string viewKey, string? correlation, LoadedPageState pages, bool freshLocalResult)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(viewKey);
+        ArgumentNullException.ThrowIfNull(pages);
+        lock (_gate)
+        {
+            if (_supersededPages.TryGetValue(viewKey, out var prior) && prior.Scope == pages.ScopeGeneration
+                && string.Equals(prior.Correlation, correlation, StringComparison.Ordinal))
+            {
+                return (prior.Read, prior.Result);
+            }
+
+            _supersededPages.Remove(viewKey);
+            if (!freshLocalResult || correlation is null || !pages.ActiveRequestIdentityByView.ContainsKey(viewKey)
+                || !pages.ResultSequenceByView.TryGetValue(viewKey, out long result))
+            {
+                return null;
+            }
+
+            // The first completed page may have failed before any successful read.
+            long read = pages.SuccessfulReadSequenceByView.GetValueOrDefault(viewKey);
+            _supersededPages[viewKey] = (pages.ScopeGeneration, correlation, read, result);
+            return (read, result);
+        }
+    }
 
     /// <summary>Registers one mounted view for the given key.</summary>
     public long Register(string viewKey)
