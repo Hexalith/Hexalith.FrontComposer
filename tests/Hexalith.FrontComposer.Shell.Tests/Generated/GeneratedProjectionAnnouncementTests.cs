@@ -1460,7 +1460,8 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
             Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(call => read(call.ArgAt<int>(1)));
         Services.Replace(ServiceDescriptor.Singleton(loader));
         Services.AddFluxor(options => options.ScanAssemblies(typeof(CounterProjection).Assembly)
-            .ScanTypes(typeof(LoadedPageFeature), typeof(LoadedPageReducers), typeof(LoadPageEffects)));
+            .ScanTypes(typeof(DataGridNavigationFeature), typeof(DataGridNavigationReducers), typeof(FilterEffects),
+                typeof(LoadedPageFeature), typeof(LoadedPageReducers), typeof(LoadPageEffects)));
         Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
         await InitializeStoreAsync().ConfigureAwait(true);
         Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction("seed",
@@ -2349,6 +2350,112 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         IRenderedComponent<CounterProjectionView> cut = Render<CounterProjectionView>();
         cut.FindAll("[data-testid='fc-filter-empty-state']").ShouldBeEmpty();
         writes.ShouldNotContain("No counters match these filters.");
+    }
+
+    [Fact]
+    public async Task ReloadedCapTrimsAnAlreadyLocalGrid()
+    {
+        Services.Configure<FcShellOptions>(options => options.VirtualizationServerSideThreshold = 1000);
+        var monitor = Substitute.For<IOptionsMonitor<FcShellOptions>>();
+        monitor.CurrentValue.Returns(new FcShellOptions { VirtualizationServerSideThreshold = 1000 });
+        Services.AddSingleton(monitor);
+        Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
+        await InitializeStoreAsync();
+        Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction("initial",
+            Enumerable.Range(0, 501).Select(i => new CounterProjection { Id = $"row-{i}" }).ToArray())
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+        IRenderedComponent<CounterProjectionView> cut = Render<CounterProjectionView>();
+        await ExpandRowAsync(cut, "row-500");
+        cut.Find(".fc-expand-in-row-detail").TextContent.ShouldContain("row-500");
+
+        monitor.CurrentValue.Returns(new FcShellOptions { VirtualizationServerSideThreshold = 250, MaxUnfilteredItems = 500 });
+        cut.Render();
+        cut.Find("[data-testid='fc-max-items-cap-notice']").TextContent.ShouldContain("500");
+        cut.Find(".fc-expand-in-row-detail").InnerHtml.Trim().ShouldBeEmpty();
+        cut.FindComponent<Microsoft.FluentUI.AspNetCore.Components.FluentDataGrid<CounterProjection>>()
+            .Instance.Items.ShouldNotBeNull().Count().ShouldBe(500);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task FreshLocalResultSupersedesAnEarlierPagedRead(bool filtered, bool priorFailure)
+    {
+        int reads = 0;
+        IRenderedComponent<CounterProjectionView> cut = await RenderPagedGridAsync(skip => { reads++; return skip == 50 ? -1 : 501; });
+        await FillGridViewportAsync<CounterProjection>(cut).ConfigureAwait(true);
+        cut.Find(".fc-row-count").TextContent.ShouldContain("501 counters");
+        async Task FailOffsetAsync()
+        {
+            var request = new Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderRequest<CounterProjection>
+                { StartIndex = 50, Count = 50, CancellationToken = Xunit.TestContext.Current.CancellationToken };
+            ValueTask<Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<CounterProjection>> read = default;
+            await cut.InvokeAsync(() => read = (ValueTask<Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<CounterProjection>>)
+                typeof(CounterProjectionView).GetMethod("LoadPageAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
+                    .Invoke(cut.Instance, [request])!).ConfigureAwait(true);
+            _ = await read.ConfigureAwait(true);
+            cut.Render();
+            cut.Find("[data-testid='fc-projection-failure']").ShouldNotBeNull();
+        }
+        if (priorFailure) { await FailOffsetAsync().ConfigureAwait(true); }
+        IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
+        List<string> writes = [];
+        using IDisposable speech = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Subscribe("projection:" + ViewKey, writes.Add);
+        await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadRequestedAction("shrink", true)
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
+        if (filtered)
+        {
+            GridViewSnapshot snapshot = new(0, ImmutableDictionary<string, string>.Empty.Add(ReservedFilterKeys.SearchKey, "missing"),
+                null, false, null, null, DateTimeOffset.UtcNow);
+            DataGridNavigationState nav = Services.GetRequiredService<IState<DataGridNavigationState>>().Value;
+            await cut.InvokeAsync(() => Services.GetRequiredService<DataGridNavigationFeature>().RestoreState(
+                nav with { ViewStates = nav.ViewStates.SetItem(ViewKey, snapshot) }));
+        }
+        await cut.InvokeAsync(() => dispatcher.Dispatch(new CounterProjectionLoadedAction("shrink",
+            filtered ? [] : [new CounterProjection { Id = "single-result" }])
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
+        if (filtered)
+        {
+            cut.Find("[data-testid='fc-filter-empty-state']").TextContent.ShouldContain("No counters match these filters.");
+            writes.Count(message => message == "No counters match these filters.").ShouldBe(1);
+            int beforeReset = reads;
+            await cut.InvokeAsync(() => dispatcher.Dispatch(new FiltersResetAction(ViewKey)));
+            Services.GetRequiredService<IState<DataGridNavigationState>>().Value.ViewStates.ShouldNotContainKey(ViewKey);
+            await FillGridViewportAsync<CounterProjection>(cut).ConfigureAwait(true);
+            cut.FindAll("[data-testid='fc-filter-empty-state']").ShouldBeEmpty();
+            reads.ShouldBeGreaterThan(beforeReset);
+            cut.Markup.ShouldContain("row-0");
+            cut.Find(".fc-row-count").TextContent.ShouldContain("501 counters");
+            writes.Count(message => message == "No counters match these filters.").ShouldBe(1);
+        }
+        else
+        {
+            await FillGridViewportAsync<CounterProjection>(cut).ConfigureAwait(true);
+            cut.Markup.ShouldContain("single-result");
+            cut.FindAll("[data-testid='fc-projection-failure']").ShouldBeEmpty();
+            cut.FindAll(".fc-row-count, .fc-projection-subtitle").ShouldHaveSingleItem().TextContent.ShouldStartWith("1 ");
+            IRenderedComponent<CounterProjectionView> peer = Render<CounterProjectionView>();
+            peer.FindAll(".fc-row-count, .fc-projection-subtitle").ShouldHaveSingleItem().TextContent.ShouldStartWith("1 ");
+            if (priorFailure)
+            {
+                await FailOffsetAsync().ConfigureAwait(true);
+                return;
+            }
+
+            LoadedPageState cached = Services.GetRequiredService<IState<LoadedPageState>>().Value;
+            TaskCompletionSource<object> completion = new();
+            LoadedPageState pending = cached with
+            {
+                PendingCompletionsByKey = cached.PendingCompletionsByKey.SetItem((ViewKey, 0), completion),
+            };
+            LoadedPageState revalidated = LoadedPageReducers.ReduceLoadPageNotModified(pending,
+                new LoadPageNotModifiedAction(ViewKey, 0, cached.PagesByKey[(ViewKey, 0)], completion)
+                    { RequestIdentity = cached.ActiveRequestIdentityByView[ViewKey] });
+            await cut.InvokeAsync(() => Services.GetRequiredService<LoadedPageFeature>().RestoreState(revalidated));
+            cut.Find(".fc-row-count").TextContent.ShouldContain("501 counters");
+            peer.Find(".fc-row-count").TextContent.ShouldContain("501 counters");
+        }
     }
 
     [Fact]

@@ -1268,6 +1268,9 @@ public static class RazorEmitter {
                 _ = sb.AppendLine("    private bool _localReplacement;");
             }
             _ = sb.AppendLine("    private string? _localResultCorrelation;");
+            _ = sb.AppendLine("    private long? _supersededPageRead;");
+            _ = sb.AppendLine("    private bool PagePredatesLocalResult => _supersededPageRead is long read");
+            _ = sb.AppendLine("        && LoadedPageState.Value.SuccessfulReadSequenceByView.GetValueOrDefault(_viewKey) == read;");
             _ = sb.AppendLine("    private string? _localResultFilter;");
             _ = sb.AppendLine("    private string? _lastAnnouncedZeroFilterKey;");
             _ = sb.AppendLine("    private int _currentViewportSkip;");
@@ -1359,6 +1362,7 @@ public static class RazorEmitter {
             _ = sb.AppendLine("            _lastAnnouncedZeroFilterKey = null;");
             _ = sb.AppendLine("            _retainPageProvider = false;");
             _ = sb.AppendLine("            _localResultCorrelation = null;");
+            _ = sb.AppendLine("            _supersededPageRead = null;");
             _ = sb.AppendLine("            _localResultFilter = null;");
             _ = sb.AppendLine("        }");
         }
@@ -1389,6 +1393,11 @@ public static class RazorEmitter {
             _ = sb.AppendLine("        if (!string.Equals(_localResultCorrelation, state.LastResultCorrelationId, StringComparison.Ordinal))");
             _ = sb.AppendLine("        {");
             _ = sb.AppendLine("            _retainPageProvider = false;");
+            _ = sb.AppendLine("            // A completed local reload can replace a paged result. The next successful page, including a 304, wins again.");
+            _ = sb.AppendLine("            _supersededPageRead = _localResultCorrelation is not null && state.ActiveCorrelationId is not null");
+            _ = sb.AppendLine("                && state.Items?.Count < ShellOptions.Value.VirtualizationServerSideThreshold");
+            _ = sb.AppendLine("                && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey)");
+            _ = sb.AppendLine("                && LoadedPageState.Value.SuccessfulReadSequenceByView.TryGetValue(_viewKey, out long read) ? read : null;");
             _ = sb.AppendLine("            _localResultCorrelation = state.LastResultCorrelationId;");
             _ = sb.AppendLine("            _localResultFilter = normalizedFilterKey;");
             _ = sb.AppendLine("        }");
@@ -1914,6 +1923,7 @@ public static class RazorEmitter {
         _ = sb.AppendLine();
         _ = sb.AppendLine("    private global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadedPageResult? PrimaryCompletedPage()");
         _ = sb.AppendLine("    {");
+        _ = sb.AppendLine("        if (PagePredatesLocalResult) { return null; }");
         _ = sb.AppendLine("        string request = PageRequestIdentity(CurrentGridSnapshot());");
         _ = sb.AppendLine("        if (LoadedPageState.Value.LastSuccessfulPrimaryByView.TryGetValue(_viewKey, out var page)");
         _ = sb.AppendLine("            && string.Equals(page.RequestIdentity, request, StringComparison.Ordinal)) { return page; }");
@@ -2361,7 +2371,7 @@ public static class RazorEmitter {
         }
         _ = sb.AppendLine("    // Every successful offset carries the total for this query. Keep it through the next pending read.");
         _ = sb.AppendLine("    private global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadedPageResult? LatestCompletedPage(string request)");
-        _ = sb.AppendLine("        => LoadedPageState.Value.LastResultByKey.TryGetValue(_viewKey, out var latest) && !latest.Failed");
+        _ = sb.AppendLine("        => !PagePredatesLocalResult && LoadedPageState.Value.LastResultByKey.TryGetValue(_viewKey, out var latest) && !latest.Failed");
         _ = sb.AppendLine("            && string.Equals(latest.RequestIdentity, request, StringComparison.Ordinal) ? latest : PrimaryCompletedPage();");
         _ = sb.AppendLine();
         _ = sb.AppendLine("    private (global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadedPageResult? Page, bool AwaitingResult, bool FilteredEmpty)");
@@ -2376,11 +2386,11 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        // A background read can publish a result for a local grid without registering a provider request.");
         _ = sb.AppendLine("        bool waiting = pages.PendingCompletionsByKey.Keys.Any(key => string.Equals(key.ViewKey, _viewKey, StringComparison.Ordinal))");
         if (statusColumn is null) {
-            _ = sb.AppendLine("            || (page is null && pages.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest)");
+            _ = sb.AppendLine("            || (page is null && !PagePredatesLocalResult && pages.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest)");
             _ = sb.AppendLine("                && (!_localReplacement || string.Equals(activeRequest, request, StringComparison.Ordinal)));");
         }
         else {
-            _ = sb.AppendLine("            || (page is null && pages.ActiveRequestIdentityByView.ContainsKey(_viewKey));");
+            _ = sb.AppendLine("            || (page is null && !PagePredatesLocalResult && pages.ActiveRequestIdentityByView.ContainsKey(_viewKey));");
         }
         _ = sb.AppendLine("        if (waiting || state.IsLoading || state.Error is not null) { return (null, true, false); }");
         _ = sb.AppendLine("        if (page is not null) { return (page, false, filtered && page.TotalCount == 0); }");
@@ -2882,12 +2892,17 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        var __viewOverrideDescriptor = ProjectionViewOverrideRegistry.Resolve(typeof(" + model.TypeReference + "), " + roleExpr + ");");
         if (isGrid) {
             _ = sb.AppendLine("        var __templateDescriptor = __viewOverrideDescriptor is null ? ProjectionTemplateRegistry.Resolve(typeof(" + model.TypeReference + "), " + roleExpr + ") : null;");
+            // The body fragment and its template share this render's local sequence. Provider selection uses the full seed.
+            string localSource = EmitsPageProvider(model)
+                ? " && (!__usePageProvider || __viewOverrideDescriptor is not null || __templateDescriptor is not null)"
+                : string.Empty;
+            _ = sb.AppendLine("        int itemLimit = LiveShellOptions.CurrentValue.MaxUnfilteredItems;");
+            _ = sb.AppendLine("        if (!anyRealFilterActive && state.Items.Count > itemLimit" + localSource + ")");
+            _ = sb.AppendLine("        { state = state with { Items = state.Items.Take(itemLimit).ToArray() }; }");
             // Capture the same items for the context, lifecycle label and optional Detail fragment.
             string templateItems = HasBadgeMappings(model) ? "TemplateItems(state.Items, gridSnapshot)" : "state.Items";
             _ = sb.AppendLine("        System.Collections.Generic.IReadOnlyList<" + model.TypeReference + "> __contextItems = __isFilteredEmpty || (__viewOverrideDescriptor is null && __templateDescriptor is null)");
             _ = sb.AppendLine("            ? System.Array.Empty<" + model.TypeReference + ">() : " + templateItems + ";");
-            _ = sb.AppendLine("        int itemLimit = LiveShellOptions.CurrentValue.MaxUnfilteredItems;");
-            _ = sb.AppendLine("        if (!anyRealFilterActive && __contextItems.Count > itemLimit) { __contextItems = __contextItems.Take(itemLimit).ToArray(); }");
             EmitGridEnvelopeOpen(sb, model);
         }
 
@@ -2986,7 +3001,7 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        var pages = LoadedPageState.Value;");
         _ = sb.AppendLine("        string gridRequest = PageRequestIdentity(gridSnapshot);");
         _ = sb.AppendLine("        bool hasRequest = pages.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest);");
-        _ = sb.AppendLine("        bool matchesRequest = hasRequest && string.Equals(activeRequest, gridRequest, StringComparison.Ordinal);");
+        _ = sb.AppendLine("        bool matchesRequest = hasRequest && !PagePredatesLocalResult && string.Equals(activeRequest, gridRequest, StringComparison.Ordinal);");
         _ = sb.AppendLine("        int? pageTotal = matchesRequest && pages.TotalCountByKey.TryGetValue(_viewKey, out int retainedTotal)");
         _ = sb.AppendLine("            ? retainedTotal : LatestCompletedPage(gridRequest)?.TotalCount;");
         _ = sb.AppendLine("        // Virtualization can read the primary page more than once for the same query.");

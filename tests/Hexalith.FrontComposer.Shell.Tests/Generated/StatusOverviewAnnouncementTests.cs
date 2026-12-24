@@ -109,6 +109,46 @@ public sealed class StatusOverviewAnnouncementTests : GeneratedComponentTestBase
     }
 
     [Fact]
+    public async Task StatusGroupsHonorTheUnfilteredCapButUseAllRowsForFiltering()
+    {
+        Services.Configure<Hexalith.FrontComposer.Shell.Options.FcShellOptions>(options =>
+        {
+            options.VirtualizationServerSideThreshold = 250;
+            options.MaxUnfilteredItems = 500;
+        });
+        Services.AddSingleton(Substitute.For<IEmptyStateCtaResolver>());
+        Services.AddFluxor(options => options.ScanTypes(typeof(StatusOverviewAnnouncementProjectionFeature),
+            typeof(StatusOverviewAnnouncementProjectionReducers)));
+        await InitializeStoreAsync();
+        StatusOverviewAnnouncementProjection[] rows = [.. Enumerable.Range(1, 501)
+            .Select(i => new StatusOverviewAnnouncementProjection
+            {
+                Id = $"ticket-{i}",
+                Status = i == 501 ? StatusOverviewAnnouncementState.Closed : StatusOverviewAnnouncementState.Open,
+            })];
+        Services.GetRequiredService<IDispatcher>().Dispatch(new StatusOverviewAnnouncementProjectionLoadedAction("initial", rows)
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+        IRenderedComponent<StatusOverviewAnnouncementProjectionView> cut = Render<StatusOverviewAnnouncementProjectionView>();
+        Type group = typeof(StatusOverviewAnnouncementProjectionView)
+            .GetMethod("HandleStatusOverviewRowClickAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.GetParameters()[0].ParameterType;
+        MethodInfo fill = typeof(GeneratedComponentTestBase).GetMethod(nameof(FillGridViewportAsync), BindingFlags.Static | BindingFlags.NonPublic)!
+            .MakeGenericMethod(group);
+        await ((Task)fill.Invoke(null, [cut])!).ConfigureAwait(true);
+        cut.Find("[data-testid='fc-max-items-cap-notice']").TextContent.ShouldContain("500");
+        cut.FindAll("tbody tr.fluent-data-grid-row").ShouldHaveSingleItem().TextContent.ShouldContain("Open");
+
+        string viewKey = "Tickets:" + typeof(StatusOverviewAnnouncementProjection).FullName;
+        GridViewSnapshot filter = new(0, ImmutableDictionary<string, string>.Empty.Add("Status", "Closed"),
+            null, false, null, null, DateTimeOffset.UtcNow);
+        DataGridNavigationState nav = Services.GetRequiredService<IState<DataGridNavigationState>>().Value;
+        await cut.InvokeAsync(() => Services.GetRequiredService<DataGridNavigationFeature>().RestoreState(
+            nav with { ViewStates = nav.ViewStates.SetItem(viewKey, filter) }));
+        await ((Task)fill.Invoke(null, [cut])!).ConfigureAwait(true);
+        cut.FindAll("[data-testid='fc-max-items-cap-notice']").ShouldBeEmpty();
+        cut.FindAll("tbody tr.fluent-data-grid-row").ShouldHaveSingleItem().TextContent.ShouldContain("Closed");
+    }
+
+    [Fact]
     public async Task ExpandedStatusPagesThroughLoadedDetails()
     {
         Services.AddSingleton(Substitute.For<IEmptyStateCtaResolver>());

@@ -507,6 +507,9 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
     private bool _checkDefaultBody;
     private bool _localReplacement;
     private string? _localResultCorrelation;
+    private long? _supersededPageRead;
+    private bool PagePredatesLocalResult => _supersededPageRead is long read
+        && LoadedPageState.Value.SuccessfulReadSequenceByView.GetValueOrDefault(_viewKey) == read;
     private string? _localResultFilter;
     private string? _lastAnnouncedZeroFilterKey;
     private int _currentViewportSkip;
@@ -574,6 +577,7 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
             _lastAnnouncedZeroFilterKey = null;
             _retainPageProvider = false;
             _localResultCorrelation = null;
+            _supersededPageRead = null;
             _localResultFilter = null;
         }
         var state = ActionQueueNoEnumProjectionState.Value;
@@ -596,6 +600,11 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
         if (!string.Equals(_localResultCorrelation, state.LastResultCorrelationId, StringComparison.Ordinal))
         {
             _retainPageProvider = false;
+            // A completed local reload can replace a paged result. The next successful page, including a 304, wins again.
+            _supersededPageRead = _localResultCorrelation is not null && state.ActiveCorrelationId is not null
+                && state.Items?.Count < ShellOptions.Value.VirtualizationServerSideThreshold
+                && LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey)
+                && LoadedPageState.Value.SuccessfulReadSequenceByView.TryGetValue(_viewKey, out long read) ? read : null;
             _localResultCorrelation = state.LastResultCorrelationId;
             _localResultFilter = normalizedFilterKey;
         }
@@ -1021,6 +1030,7 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
 
     private global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadedPageResult? PrimaryCompletedPage()
     {
+        if (PagePredatesLocalResult) { return null; }
         string request = PageRequestIdentity(CurrentGridSnapshot());
         if (LoadedPageState.Value.LastSuccessfulPrimaryByView.TryGetValue(_viewKey, out var page)
             && string.Equals(page.RequestIdentity, request, StringComparison.Ordinal)) { return page; }
@@ -1323,7 +1333,7 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
 
     // Every successful offset carries the total for this query. Keep it through the next pending read.
     private global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadedPageResult? LatestCompletedPage(string request)
-        => LoadedPageState.Value.LastResultByKey.TryGetValue(_viewKey, out var latest) && !latest.Failed
+        => !PagePredatesLocalResult && LoadedPageState.Value.LastResultByKey.TryGetValue(_viewKey, out var latest) && !latest.Failed
             && string.Equals(latest.RequestIdentity, request, StringComparison.Ordinal) ? latest : PrimaryCompletedPage();
 
     private (global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadedPageResult? Page, bool AwaitingResult, bool FilteredEmpty)
@@ -1337,7 +1347,7 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
         var page = LatestCompletedPage(request);
         // A background read can publish a result for a local grid without registering a provider request.
         bool waiting = pages.PendingCompletionsByKey.Keys.Any(key => string.Equals(key.ViewKey, _viewKey, StringComparison.Ordinal))
-            || (page is null && pages.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest)
+            || (page is null && !PagePredatesLocalResult && pages.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest)
                 && (!_localReplacement || string.Equals(activeRequest, request, StringComparison.Ordinal)));
         if (waiting || state.IsLoading || state.Error is not null) { return (null, true, false); }
         if (page is not null) { return (page, false, filtered && page.TotalCount == 0); }
@@ -1996,17 +2006,18 @@ public partial class ActionQueueNoEnumProjectionView : ComponentBase, IAsyncDisp
 
         var __viewOverrideDescriptor = ProjectionViewOverrideRegistry.Resolve(typeof(ActionQueueNoEnumProjection), (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.ActionQueue);
         var __templateDescriptor = __viewOverrideDescriptor is null ? ProjectionTemplateRegistry.Resolve(typeof(ActionQueueNoEnumProjection), (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.ActionQueue) : null;
+        int itemLimit = LiveShellOptions.CurrentValue.MaxUnfilteredItems;
+        if (!anyRealFilterActive && state.Items.Count > itemLimit && (!__usePageProvider || __viewOverrideDescriptor is not null || __templateDescriptor is not null))
+        { state = state with { Items = state.Items.Take(itemLimit).ToArray() }; }
         System.Collections.Generic.IReadOnlyList<ActionQueueNoEnumProjection> __contextItems = __isFilteredEmpty || (__viewOverrideDescriptor is null && __templateDescriptor is null)
             ? System.Array.Empty<ActionQueueNoEnumProjection>() : state.Items;
-        int itemLimit = LiveShellOptions.CurrentValue.MaxUnfilteredItems;
-        if (!anyRealFilterActive && __contextItems.Count > itemLimit) { __contextItems = __contextItems.Take(itemLimit).ToArray(); }
         builder.AddMarkupContent(100, "<!-- Phone-viewport layout (UX-DR7 phone variant) deferred to Story 10-2 -->");
 
         // The provider keeps the latest successful total across failed offsets of the same request.
         var pages = LoadedPageState.Value;
         string gridRequest = PageRequestIdentity(gridSnapshot);
         bool hasRequest = pages.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest);
-        bool matchesRequest = hasRequest && string.Equals(activeRequest, gridRequest, StringComparison.Ordinal);
+        bool matchesRequest = hasRequest && !PagePredatesLocalResult && string.Equals(activeRequest, gridRequest, StringComparison.Ordinal);
         int? pageTotal = matchesRequest && pages.TotalCountByKey.TryGetValue(_viewKey, out int retainedTotal)
             ? retainedTotal : LatestCompletedPage(gridRequest)?.TotalCount;
         // Virtualization can read the primary page more than once for the same query.
