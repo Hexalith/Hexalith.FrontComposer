@@ -3757,10 +3757,10 @@
         "DaprSelfHostedMtls.cs": "Platform/DaprSelfHostedMtls.cs",
         "DaprSelfHostedMtlsSubscriber.cs": "Platform/DaprSelfHostedMtlsSubscriber.cs"
       },
-      "builds_commit": "13b0e048675ee8e3aa2a97eaa9e322d87bad680c",
+      "builds_commit": "7077a301e6156e21f0f5fdf74d9cc3c6e8a2ac73",
       "builds_project": "src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj",
-      "root_selectors_sha256": "38af82da4cf6613ea27300a64fc4c55347792a253818b04ffc5ed2003bae30a9",
-      "consumer_configuration_sha256": "cdb8ca8e7fe32767921c83f79c8319a540bcfb60109eda7cebf42441b6687b32"
+      "root_selectors_sha256": "75184d47c9469ff3bd15017ed5ed3b6a4b5ecdc1a366af4edf3f74016416b738",
+      "consumer_configuration_sha256": "ef66c51238c03d07cb8199445e861b45717c9250e4a361230f2b19eef531ab0c"
     }
   }
 }
