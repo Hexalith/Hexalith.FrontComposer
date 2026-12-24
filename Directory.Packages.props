@@ -16,8 +16,6 @@
     <HexalithMemoriesVersion>4.2.0</HexalithMemoriesVersion>
     <HexalithTenantsVersion>8.2.4</HexalithTenantsVersion>
     <HexalithPartiesVersion>4.0.3</HexalithPartiesVersion>
-    <HexalithEventStoreVersion>7.5.1</HexalithEventStoreVersion>
-    <HexalithCatalogEventStoreVersion>7.5.1</HexalithCatalogEventStoreVersion>
     <HexalithMcpCliVersion>6.0.2</HexalithMcpCliVersion>
   </PropertyGroup>
   <!-- Import the required Hexalith.Packages.props file. -->

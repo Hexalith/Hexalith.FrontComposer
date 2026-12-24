@@ -1,5 +1,32 @@
 # Dependency governance source projection
 
+## 2026-12-24 EventStore 7.5.1 catalog reconciliation
+
+FrontComposer main at `7484b0f7c` selects Hexalith.Builds
+`v6.23.2` (`7077a301e6156e21f0f5fdf74d9cc3c6e8a2ac73`).
+Standalone restore inherits EventStore 7.5.1 from this catalog. Both
+standalone and umbrella restores check the forwarded version against
+the selected catalog. Earlier qualified versions remain available in
+umbrella workspaces only.
+
+The Platform consumer projection binds the updated catalog, the ten
+direct dependency selectors and the MSBuild configuration. The Platform
+projection now selects `2e8a69271` and records its 18 dependency pins.
+Both linked source files and the Platform `.gitmodules` file retain their
+previously verified hashes.
+
+The [activation procedure](#activating-and-replaying-this-seal) applies
+after the policy change lands. A local validation covers the candidate
+tree only.
+
+## 2026-12-20 EventStore 7.5.1 in an umbrella workspace
+
+An umbrella workspace can select the published EventStore 7.5.1 family
+through its sibling Builds catalog. The forwarded version must match that
+catalog exactly. The guard still rejects 7.5.0 and unlisted versions.
+Standalone FrontComposer retains its 7.4.0 selection and rejects a 7.5.1
+override.
+
 ## 2026-12-19 EventStore 7.4.0 qualification
 
 FrontComposer's standalone restore selects the published EventStore `7.4.0`
