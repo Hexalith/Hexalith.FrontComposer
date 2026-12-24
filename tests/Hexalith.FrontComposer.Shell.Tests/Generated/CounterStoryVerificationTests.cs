@@ -1389,6 +1389,8 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         Services.AddViewOverride<CounterProjection, CounterFullViewReplacement>();
         Services.AddSlotOverride<CounterProjection, int, CounterCountSlot>(field: x => x.Count);
 
+        Services.AddFluxor(options => options.ScanAssemblies(typeof(CounterProjection).Assembly)
+            .ScanTypes(typeof(DataGridNavigationFeature), typeof(DataGridNavigationReducers), typeof(FilterEffects)));
         await InitializeStoreAsync();
         IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
 
@@ -1459,13 +1461,13 @@ public sealed class CounterStoryVerificationTests : GeneratedComponentTestBase {
         Render(empty.SectionRenderer("Detail")).Markup.ShouldBeEmpty();
         empty.LifecycleState.ShouldBe("Empty");
 
-        await cut.InvokeAsync(() =>
-        {
-            navigation.RestoreState(initial);
-            pages.RestoreState(initialPages);
-        });
+        await cut.InvokeAsync(() => dispatcher.Dispatch(new FiltersResetAction(viewKey)));
+        Services.GetRequiredService<IState<DataGridNavigationState>>().Value.ViewStates.ShouldNotContainKey(viewKey);
+        Services.GetRequiredService<IState<LoadedPageState>>().Value.ActiveRequestIdentityByView[viewKey].ShouldBe(zero.RequestIdentity);
+        cut.FindAll("[data-testid='fc-filter-empty-state']").ShouldBeEmpty();
         ProjectionViewContext<CounterProjection> restored = cut.FindComponent<CounterFullViewReplacement>().Instance.Context;
         restored.LifecycleState.ShouldBe("Loaded");
+        cut.FindAll(".fc-projection-subtitle, .fc-row-count").ShouldHaveSingleItem().TextContent.ShouldContain("1 counter");
         restored.Items.ShouldHaveSingleItem().Id.ShouldBe("counter-1");
         cut.FindComponents<FluentCard>().ShouldHaveSingleItem();
         cut.Find("[aria-label='Last changed for counter-1']").ShouldNotBeNull();

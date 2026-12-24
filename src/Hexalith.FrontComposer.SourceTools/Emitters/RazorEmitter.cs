@@ -2375,7 +2375,13 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        var page = LatestCompletedPage(request);");
         _ = sb.AppendLine("        // A background read can publish a result for a local grid without registering a provider request.");
         _ = sb.AppendLine("        bool waiting = pages.PendingCompletionsByKey.Keys.Any(key => string.Equals(key.ViewKey, _viewKey, StringComparison.Ordinal))");
-        _ = sb.AppendLine("            || (page is null && pages.ActiveRequestIdentityByView.ContainsKey(_viewKey));");
+        if (statusColumn is null) {
+            _ = sb.AppendLine("            || (page is null && pages.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest)");
+            _ = sb.AppendLine("                && (!_localReplacement || string.Equals(activeRequest, request, StringComparison.Ordinal)));");
+        }
+        else {
+            _ = sb.AppendLine("            || (page is null && pages.ActiveRequestIdentityByView.ContainsKey(_viewKey));");
+        }
         _ = sb.AppendLine("        if (waiting || state.IsLoading || state.Error is not null) { return (null, true, false); }");
         _ = sb.AppendLine("        if (page is not null) { return (page, false, filtered && page.TotalCount == 0); }");
         _ = sb.AppendLine();
@@ -2829,7 +2835,7 @@ public static class RazorEmitter {
             _ = sb.AppendLine("        if (state.Items is null) { state = state with { Items = System.Array.Empty<" + model.TypeReference + ">() }; }");
             if (EmitsPageProvider(model)) {
                 _ = sb.AppendLine("        bool __usePageProvider = UsesPageProvider(state.Items.Count);");
-                _ = sb.AppendLine("        _checkDefaultBody = __usePageProvider && __awaitingFilterResult && !_localReplacement;");
+                _ = sb.AppendLine("        _checkDefaultBody = __awaitingFilterResult && !_localReplacement;");
             }
             _ = sb.AppendLine("        int __unfilteredTotalCount = __isFilteredEmpty ? ResolveUnfilteredTotalCount(state, __settledFilteredPage is not null) : 0;");
         }
@@ -2880,6 +2886,8 @@ public static class RazorEmitter {
             string templateItems = HasBadgeMappings(model) ? "TemplateItems(state.Items, gridSnapshot)" : "state.Items";
             _ = sb.AppendLine("        System.Collections.Generic.IReadOnlyList<" + model.TypeReference + "> __contextItems = __isFilteredEmpty || (__viewOverrideDescriptor is null && __templateDescriptor is null)");
             _ = sb.AppendLine("            ? System.Array.Empty<" + model.TypeReference + ">() : " + templateItems + ";");
+            _ = sb.AppendLine("        int itemLimit = LiveShellOptions.CurrentValue.MaxUnfilteredItems;");
+            _ = sb.AppendLine("        if (!anyRealFilterActive && __contextItems.Count > itemLimit) { __contextItems = __contextItems.Take(itemLimit).ToArray(); }");
             EmitGridEnvelopeOpen(sb, model);
         }
 
@@ -2989,7 +2997,7 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ViewKey\", _viewKey);");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"SharedStatusOwner\", true);");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ScopeGeneration\", LoadedPageState.Value.ScopeGeneration);");
-        _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ItemsCount\", pageTotal ?? (hasRequest || __awaitingFilterResult ? 0 : state.Items.Count));");
+        _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ItemsCount\", pageTotal ?? (matchesRequest || __awaitingFilterResult ? 0 : state.Items.Count));");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"AnyRealFilterActive\", anyRealFilterActive);");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ResultIdentity\", capResultIdentity);");
         _ = sb.AppendLine("        builder.CloseComponent();");
@@ -3108,7 +3116,7 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"EntityLabel\", " + entityLabelLiteral + ");");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"EntityPluralLabel\", " + entityPluralLabelLiteral + ");");
         _ = sb.AppendLine(RoleBodyHelpers.IsGridRenderingStrategy(model.Strategy)
-            ? "        builder.AddAttribute(seq++, \"IsLoading\", state.IsLoading || state.Items is null || anyRealFilterActive || __awaitingFilterResult || __settledFilteredPage is not null);"
+            ? "        builder.AddAttribute(seq++, \"IsLoading\", state.IsLoading || state.Items is null || anyRealFilterActive || __awaitingFilterResult || __settledFilteredPage is not null || state.Items.Count >= LiveShellOptions.CurrentValue.MaxUnfilteredItems);"
             : "        builder.AddAttribute(seq++, \"IsLoading\", state.IsLoading);");
         _ = sb.AppendLine("        builder.CloseComponent();");
         _ = sb.AppendLine();

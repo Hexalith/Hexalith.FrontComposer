@@ -1492,7 +1492,7 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
         builder.AddAttribute(16, "DistinctStatusCount", state.Items is null ? (int?)null : state.Items.Select(x => x.Status).Distinct().Count());
         builder.AddAttribute(17, "EntityLabel", "Status Overview");
         builder.AddAttribute(18, "EntityPluralLabel", "status overviews");
-        builder.AddAttribute(19, "IsLoading", state.IsLoading || state.Items is null || anyRealFilterActive || __awaitingFilterResult || __settledFilteredPage is not null);
+        builder.AddAttribute(19, "IsLoading", state.IsLoading || state.Items is null || anyRealFilterActive || __awaitingFilterResult || __settledFilteredPage is not null || state.Items.Count >= LiveShellOptions.CurrentValue.MaxUnfilteredItems);
         builder.CloseComponent();
 
         builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionStaleNotice>(20);
@@ -2000,6 +2000,8 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
         var __templateDescriptor = __viewOverrideDescriptor is null ? ProjectionTemplateRegistry.Resolve(typeof(StatusOverviewProjection), (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.StatusOverview) : null;
         System.Collections.Generic.IReadOnlyList<StatusOverviewProjection> __contextItems = __isFilteredEmpty || (__viewOverrideDescriptor is null && __templateDescriptor is null)
             ? System.Array.Empty<StatusOverviewProjection>() : TemplateItems(state.Items, gridSnapshot);
+        int itemLimit = LiveShellOptions.CurrentValue.MaxUnfilteredItems;
+        if (!anyRealFilterActive && __contextItems.Count > itemLimit) { __contextItems = __contextItems.Take(itemLimit).ToArray(); }
         builder.AddMarkupContent(100, "<!-- Phone-viewport layout (UX-DR7 phone variant) deferred to Story 10-2 -->");
 
         builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DataGrid.FcStatusFilterChips>(101);
@@ -2023,7 +2025,7 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
         builder.AddAttribute(106, "ViewKey", _viewKey);
         builder.AddAttribute(107, "SharedStatusOwner", true);
         builder.AddAttribute(108, "ScopeGeneration", LoadedPageState.Value.ScopeGeneration);
-        builder.AddAttribute(109, "ItemsCount", pageTotal ?? (hasRequest || __awaitingFilterResult ? 0 : state.Items.Count));
+        builder.AddAttribute(109, "ItemsCount", pageTotal ?? (matchesRequest || __awaitingFilterResult ? 0 : state.Items.Count));
         builder.AddAttribute(110, "AnyRealFilterActive", anyRealFilterActive);
         builder.AddAttribute(111, "ResultIdentity", capResultIdentity);
         builder.CloseComponent();

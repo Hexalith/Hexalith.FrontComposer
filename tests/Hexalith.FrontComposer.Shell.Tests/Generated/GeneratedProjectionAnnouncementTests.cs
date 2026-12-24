@@ -1304,6 +1304,15 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
             string detail = cut.Find(".fc-expand-in-row-detail").TextContent;
             detail.ShouldContain("222");
             detail.ShouldNotContain("111");
+
+            // A successful read may clear the stale mark without superseding a newer overlapping row.
+            LoadedPageState overlap = pages.Value;
+            await cut.InvokeAsync(() => Services.GetRequiredService<LoadedPageFeature>().RestoreState(overlap with
+            {
+                StalePages = overlap.StalePages.Remove((ViewKey, 0)),
+                SuccessfulReadSequenceByPage = overlap.SuccessfulReadSequenceByPage.SetItem((ViewKey, 0), 2).SetItem((ViewKey, 10), 3),
+            }));
+            cut.Find(".fc-expand-in-row-detail").TextContent.ShouldContain("222");
         }
         if (rowId == "row-0")
         {
@@ -1363,6 +1372,7 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
+    [InlineData(false, true)]
     public async Task LargeSeed_SettlesAgainstRenderedBody(bool filtered, bool replaceBody)
     {
         const int cap = 500;
@@ -1399,6 +1409,21 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
             cut.Find("[aria-label='Count for seed-0']").ShouldNotBeNull();
             cut.FindComponent<CounterFullViewReplacement>().Instance.Context.LifecycleState.ShouldBe("Loaded");
             cut.Find("[data-fc-datagrid]").GetAttribute("data-fc-filter-settled").ShouldNotBe("0");
+            if (!filtered)
+            {
+                cut.FindAll("[data-testid='fc-max-items-cap-notice']").ShouldHaveSingleItem().TextContent.ShouldContain("500");
+                writes.Count(static message => message.StartsWith("Showing the first", StringComparison.Ordinal)).ShouldBe(1);
+                cut.FindAll(".fc-row-count, .fc-projection-subtitle").ShouldBeEmpty();
+                await cut.InvokeAsync(() => Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction("over-cap",
+                    Enumerable.Range(0, cap + 1).Select(index => new CounterProjection { Id = $"seed-{index}" }).ToArray())
+                    { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" }));
+                await ExpandRowAsync(cut, "seed-500");
+                ProjectionViewContext<CounterProjection> context = cut.FindComponent<CounterFullViewReplacement>().Instance.Context;
+                context.Items.Count.ShouldBe(cap);
+                cut.FindAll("[aria-label='Count for seed-500']").ShouldBeEmpty();
+                // The persistent aria-controls target retains its accessible label even when the detail is hidden.
+                Render(context.SectionRenderer("Detail")).Find(".fc-expand-in-row-detail").InnerHtml.Trim().ShouldBeEmpty();
+            }
             return;
         }
 

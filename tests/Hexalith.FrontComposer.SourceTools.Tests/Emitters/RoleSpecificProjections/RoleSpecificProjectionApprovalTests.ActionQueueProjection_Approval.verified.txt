@@ -1608,7 +1608,8 @@ public partial class ActionQueueProjectionView : ComponentBase, IAsyncDisposable
         var page = LatestCompletedPage(request);
         // A background read can publish a result for a local grid without registering a provider request.
         bool waiting = pages.PendingCompletionsByKey.Keys.Any(key => string.Equals(key.ViewKey, _viewKey, StringComparison.Ordinal))
-            || (page is null && pages.ActiveRequestIdentityByView.ContainsKey(_viewKey));
+            || (page is null && pages.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest)
+                && (!_localReplacement || string.Equals(activeRequest, request, StringComparison.Ordinal)));
         if (waiting || state.IsLoading || state.Error is not null) { return (null, true, false); }
         if (page is not null) { return (page, false, filtered && page.TotalCount == 0); }
 
@@ -1784,7 +1785,7 @@ public partial class ActionQueueProjectionView : ComponentBase, IAsyncDisposable
         builder.AddAttribute(16, "DistinctStatusCount", (int?)null);
         builder.AddAttribute(17, "EntityLabel", "Action Queue");
         builder.AddAttribute(18, "EntityPluralLabel", "action queues");
-        builder.AddAttribute(19, "IsLoading", state.IsLoading || state.Items is null || anyRealFilterActive || __awaitingFilterResult || __settledFilteredPage is not null);
+        builder.AddAttribute(19, "IsLoading", state.IsLoading || state.Items is null || anyRealFilterActive || __awaitingFilterResult || __settledFilteredPage is not null || state.Items.Count >= LiveShellOptions.CurrentValue.MaxUnfilteredItems);
         builder.CloseComponent();
 
         builder.OpenComponent<Hexalith.FrontComposer.Shell.Components.Rendering.FcProjectionStaleNotice>(20);
@@ -1866,7 +1867,7 @@ public partial class ActionQueueProjectionView : ComponentBase, IAsyncDisposable
 
         if (state.Items is null) { state = state with { Items = System.Array.Empty<ActionQueueProjection>() }; }
         bool __usePageProvider = UsesPageProvider(state.Items.Count);
-        _checkDefaultBody = __usePageProvider && __awaitingFilterResult && !_localReplacement;
+        _checkDefaultBody = __awaitingFilterResult && !_localReplacement;
         int __unfilteredTotalCount = __isFilteredEmpty ? ResolveUnfilteredTotalCount(state, __settledFilteredPage is not null) : 0;
         global::Microsoft.AspNetCore.Components.RenderFragment defaultBody = (global::Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder __bb) =>
         {
@@ -1901,15 +1902,20 @@ public partial class ActionQueueProjectionView : ComponentBase, IAsyncDisposable
             {
                 // An evicted or unvisited page cannot prove that the expanded row was excluded.
                 long covered = 0;
-                foreach (var page in LoadedPageState.Value.PagesByKey.Where(entry => string.Equals(entry.Key.ViewKey, _viewKey, StringComparison.Ordinal)).OrderBy(entry => LoadedPageState.Value.StalePages.Contains(entry.Key)).ThenBy(entry => entry.Key.Skip))
+                (bool Fresh, long Read) newestMatch = (false, -1);
+                foreach (var page in LoadedPageState.Value.PagesByKey.Where(entry => string.Equals(entry.Key.ViewKey, _viewKey, StringComparison.Ordinal)).OrderBy(entry => entry.Key.Skip))
                 {
                     if (LoadedPageState.Value.ResultsByPage.TryGetValue(page.Key, out var result)
                         && !string.Equals(result.RequestIdentity, expansionRequest, StringComparison.Ordinal)) { continue; }
                     // A stale page can still supply visible detail, but cannot prove a row is missing.
-                    if (!LoadedPageState.Value.StalePages.Contains(page.Key) && page.Key.Skip <= covered)
+                    bool fresh = !LoadedPageState.Value.StalePages.Contains(page.Key);
+                    if (fresh && page.Key.Skip <= covered)
                     { covered = System.Math.Max(covered, (long)page.Key.Skip + page.Value.Count); }
-                    _expandedItem = page.Value.OfType<ActionQueueProjection>().FirstOrDefault(row => _itemKeyAccessor(row).Equals(_expandedItemKey));
-                    if (_expandedItem is not null) { break; }
+                    // Overlapping pages can contain different versions of the same row.
+                    var freshness = (Fresh: fresh, Read: LoadedPageState.Value.SuccessfulReadSequenceByPage.GetValueOrDefault(page.Key));
+                    if (freshness.CompareTo(newestMatch) <= 0) { continue; }
+                    var match = page.Value.OfType<ActionQueueProjection>().FirstOrDefault(row => _itemKeyAccessor(row).Equals(_expandedItemKey));
+                    if (match is not null) { _expandedItem = match; newestMatch = freshness; }
                 }
                 __completeExpansionSource = __settledFilteredPage is { Failed: false } && covered >= __settledFilteredPage.TotalCount;
             }
@@ -2427,6 +2433,8 @@ public partial class ActionQueueProjectionView : ComponentBase, IAsyncDisposable
         var __templateDescriptor = __viewOverrideDescriptor is null ? ProjectionTemplateRegistry.Resolve(typeof(ActionQueueProjection), (Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole?)Hexalith.FrontComposer.Contracts.Attributes.ProjectionRole.ActionQueue) : null;
         System.Collections.Generic.IReadOnlyList<ActionQueueProjection> __contextItems = __isFilteredEmpty || (__viewOverrideDescriptor is null && __templateDescriptor is null)
             ? System.Array.Empty<ActionQueueProjection>() : TemplateItems(state.Items, gridSnapshot);
+        int itemLimit = LiveShellOptions.CurrentValue.MaxUnfilteredItems;
+        if (!anyRealFilterActive && __contextItems.Count > itemLimit) { __contextItems = __contextItems.Take(itemLimit).ToArray(); }
         builder.AddMarkupContent(100, "<!-- Phone-viewport layout (UX-DR7 phone variant) deferred to Story 10-2 -->");
 
         builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DataGrid.FcStatusFilterChips>(101);
@@ -2450,7 +2458,7 @@ public partial class ActionQueueProjectionView : ComponentBase, IAsyncDisposable
         builder.AddAttribute(106, "ViewKey", _viewKey);
         builder.AddAttribute(107, "SharedStatusOwner", true);
         builder.AddAttribute(108, "ScopeGeneration", LoadedPageState.Value.ScopeGeneration);
-        builder.AddAttribute(109, "ItemsCount", pageTotal ?? (hasRequest || __awaitingFilterResult ? 0 : state.Items.Count));
+        builder.AddAttribute(109, "ItemsCount", pageTotal ?? (matchesRequest || __awaitingFilterResult ? 0 : state.Items.Count));
         builder.AddAttribute(110, "AnyRealFilterActive", anyRealFilterActive);
         builder.AddAttribute(111, "ResultIdentity", capResultIdentity);
         builder.CloseComponent();
