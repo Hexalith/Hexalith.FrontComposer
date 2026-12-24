@@ -30,7 +30,7 @@ public sealed class RazorEmitterItemsProviderTests {
         src.ShouldContain("\"ItemsProvider\", (global::Microsoft.FluentUI.AspNetCore.Components.GridItemsProvider<OrderProjection>)LoadPageAsync");
         src.ShouldContain("itemCount >= ShellOptions.Value.VirtualizationServerSideThreshold");
         src.ShouldContain("bool __usePageProvider = UsesPageProvider(state.Items.Count);");
-        src.ShouldContain("if (filtered && UsesPageProvider(state.Items?.Count ?? 0)) { return (null, true, false); }");
+        src.ShouldContain("if (!_localReplacement && UsesPageProvider(state.Items?.Count ?? 0)) { return (null, true, false); }");
     }
 
     [Fact]

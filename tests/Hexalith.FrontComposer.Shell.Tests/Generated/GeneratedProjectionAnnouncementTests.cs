@@ -6,10 +6,12 @@ using Bunit;
 
 using Counter.Domain;
 using Counter.Web;
+using Counter.Web.Components.Replacements;
 
 using Fluxor;
 
 using Hexalith.FrontComposer.Contracts.Rendering;
+using Hexalith.FrontComposer.Shell.Extensions;
 using Hexalith.FrontComposer.Shell.Services.Announcements;
 using Hexalith.FrontComposer.Shell.Tests.Infrastructure.Tenancy;
 using Hexalith.FrontComposer.Shell.Infrastructure.ProjectionConnection;
@@ -1263,6 +1265,7 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
     [Theory]
     [InlineData("row-0")]
     [InlineData("seed-1")]
+    [InlineData("row-12")]
     public async Task ExpandedRow_StalePage_PreservesDetailWithoutProvingAbsence(string rowId)
     {
         IRenderedComponent<CounterProjectionView> cut = await RenderPagedGridAsync(_ => 1);
@@ -1275,6 +1278,20 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
             ViewKey, 0, current.ScopeGeneration, current.ActiveRequestIdentityByView[ViewKey], current.ActiveRequestGenerationByView[ViewKey])));
         pages.Value.StalePages.ShouldContain((ViewKey, 0));
 
+        if (rowId == "row-12")
+        {
+            LoadedPageState stale = pages.Value;
+            CounterProjection[] first = Enumerable.Range(0, 20).Select(i => new CounterProjection { Id = $"row-{i}", Count = 111 }).ToArray();
+            CounterProjection[] overlap = Enumerable.Range(10, 10).Select(i => new CounterProjection { Id = $"row-{i}", Count = 222 }).ToArray();
+            LoadedPageResult fresh = new(2, stale.ActiveRequestIdentityByView[ViewKey], 20, Failed: false, OperatorInitiated: false, Skip: 10, Take: 10);
+            await cut.InvokeAsync(() => Services.GetRequiredService<LoadedPageFeature>().RestoreState(stale with
+            {
+                PagesByKey = stale.PagesByKey.SetItem((ViewKey, 0), first).SetItem((ViewKey, 10), overlap),
+                ResultsByPage = stale.ResultsByPage.SetItem((ViewKey, 10), fresh),
+                LastResultByKey = stale.LastResultByKey.SetItem(ViewKey, fresh),
+                TotalCountByKey = stale.TotalCountByKey.SetItem(ViewKey, 20),
+            }));
+        }
         if (rowId != "row-0")
         {
             await ExpandRowAsync(cut, rowId);
@@ -1282,6 +1299,12 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         cut.Render();
         cut.Find("[data-testid='fc-projection-stale-notice']").ShouldNotBeNull();
         cut.FindAll("[data-testid='fc-expanded-row-hidden-banner']").ShouldBeEmpty();
+        if (rowId == "row-12")
+        {
+            string detail = cut.Find(".fc-expand-in-row-detail").TextContent;
+            detail.ShouldContain("222");
+            detail.ShouldNotContain("111");
+        }
         if (rowId == "row-0")
         {
             cut.Find(".fc-expand-in-row-detail").TextContent.ShouldContain(rowId);
@@ -1335,16 +1358,81 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         })).ConfigureAwait(true);
     }
 
+    /// <summary>Only a body that renders the generated provider needs to await its first result.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task LargeSeed_SettlesAgainstRenderedBody(bool filtered, bool replaceBody)
+    {
+        const int cap = 500;
+        Services.Configure<FcShellOptions>(options =>
+        {
+            options.VirtualizationServerSideThreshold = 250;
+            options.MaxUnfilteredItems = cap;
+        });
+        if (replaceBody)
+        {
+            Services.AddViewOverride<CounterProjection, CounterFullViewReplacement>();
+        }
+        else if (filtered)
+        {
+            Services.AddViewOverride<CounterProjection, DefaultBodyCounterReplacement>();
+        }
+
+        TaskCompletionSource<ProjectionPageResult> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await InitializePagedGridAsync(_ => response.Task).ConfigureAwait(true);
+        if (filtered)
+        {
+            DataGridNavigationState nav = Services.GetRequiredService<IState<DataGridNavigationState>>().Value;
+            GridViewSnapshot snapshot = new(0, ImmutableDictionary<string, string>.Empty.Add(ReservedFilterKeys.SearchKey, "seed"),
+                null, false, null, null, DateTimeOffset.UtcNow);
+            Services.GetRequiredService<DataGridNavigationFeature>().RestoreState(nav with { ViewStates = nav.ViewStates.SetItem(ViewKey, snapshot) });
+        }
+
+        List<string> writes = [];
+        using IDisposable speech = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().Subscribe("projection:" + ViewKey, writes.Add);
+        IRenderedComponent<CounterProjectionView> cut = Render<CounterProjectionView>();
+        if (replaceBody)
+        {
+            Services.GetRequiredService<IState<LoadedPageState>>().Value.ActiveRequestIdentityByView.ShouldNotContainKey(ViewKey);
+            cut.Find("[aria-label='Count for seed-0']").ShouldNotBeNull();
+            cut.FindComponent<CounterFullViewReplacement>().Instance.Context.LifecycleState.ShouldBe("Loaded");
+            cut.Find("[data-fc-datagrid]").GetAttribute("data-fc-filter-settled").ShouldNotBe("0");
+            return;
+        }
+
+        int earlyCaps = writes.Count(static message => message.StartsWith("Showing the first", StringComparison.Ordinal));
+        int earlyCounts = cut.FindAll(".fc-row-count, .fc-projection-subtitle, [data-testid='fc-max-items-cap-notice']").Count;
+        if (filtered)
+        {
+            cut.FindComponent<DefaultBodyCounterReplacement>().Instance.Context.LifecycleState.ShouldBe("Loading");
+            cut.Find("[data-fc-datagrid]").GetAttribute("data-fc-filter-settled").ShouldBe("0");
+        }
+        response.SetResult(new ProjectionPageResult([new CounterProjection { Id = "remote-match" }], filtered ? 1 : cap + 1, null));
+        await FillGridViewportAsync<CounterProjection>(cut).ConfigureAwait(true);
+        cut.WaitForAssertion(() => cut.Markup.ShouldContain("remote-match"));
+        if (filtered)
+        {
+            cut.FindComponent<DefaultBodyCounterReplacement>().Instance.Context.LifecycleState.ShouldBe("Loaded");
+        }
+        writes.Count(static message => message.StartsWith("Showing the first", StringComparison.Ordinal)).ShouldBe(filtered ? 0 : 1);
+        earlyCaps.ShouldBe(0);
+        earlyCounts.ShouldBe(0);
+    }
+
     private async Task<IRenderedComponent<CounterProjectionView>> RenderPagedGridAsync(Func<int, int> total)
+    {
+        await InitializePagedGridAsync(skip => Task.FromResult(new ProjectionPageResult([new CounterProjection { Id = $"row-{skip}" }], total(skip), null))).ConfigureAwait(true);
+        return Render<CounterProjectionView>();
+    }
+
+    private async Task InitializePagedGridAsync(Func<int, Task<ProjectionPageResult>> read)
     {
         IProjectionPageLoader loader = Substitute.For<IProjectionPageLoader>();
         loader.LoadPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(),
             Arg.Any<IImmutableDictionary<string, string>>(), Arg.Any<string?>(), Arg.Any<bool>(),
-            Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(call =>
-            {
-                int skip = call.ArgAt<int>(1);
-                return Task.FromResult(new ProjectionPageResult([new CounterProjection { Id = $"row-{skip}" }], total(skip), null));
-            });
+            Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(call => read(call.ArgAt<int>(1)));
         Services.Replace(ServiceDescriptor.Singleton(loader));
         Services.AddFluxor(options => options.ScanAssemblies(typeof(CounterProjection).Assembly)
             .ScanTypes(typeof(LoadedPageFeature), typeof(LoadedPageReducers), typeof(LoadPageEffects)));
@@ -1353,7 +1441,6 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction("seed",
             Enumerable.Range(0, 500).Select(index => new CounterProjection { Id = $"seed-{index}" }).ToArray())
             { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
-        return Render<CounterProjectionView>();
     }
 
     [Fact]

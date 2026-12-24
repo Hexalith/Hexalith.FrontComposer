@@ -123,3 +123,11 @@ Verdicts: 2 high, 4 medium, 1 low, 0 false, 0 maybe-false. All 7 routed to `patc
 
 **Manual checks (if no CLI):**
 - Verify that native Windows Firefox + NVDA replay at 100% and 400% zoom (with >= 3 s hold before reset) is documented as the remaining external native check for 17.33 / UX+QA sign-off if not runnable in this Linux environment.
+
+## 24 December 2026 follow-up from 17.32
+
+**F4, F12, F17–19, F36 and F39.** The generator now waits for an authoritative read when a restored filter meets a partial seed, keeps stale detail without inferring exclusion and deduplicates cap speech across repeated primary reads. The loader handles fresh Reset. Paging preserves cap provenance through 304 and fallback eviction. Focus recovery can follow its own temporary grid stop to the arriving row and survive a remount until user movement or bounded cleanup.
+
+The new generated checks initially failed 3/4. The focused rerun passed 128/128 Shell and 42/42 SourceTools. Five count and fallback controls failed before the change and all 144 focused cases passed afterwards. The keyboard checks cover 320 and 1280 CSS pixels, hold AM-27 for at least three seconds, wait for the real FC-AE-PAGE cell and compare both announcement histories through reapply. Both delayed remount controls failed before the change. The three-engine replay passed 12/12. Slow initial rows then exposed a distinct focus race in Firefox and WebKit. Seven targeted cases passed with the additional fallback ownership change. Native zoom and hearing the whole message remain unverified.
+
+See the [integrated verification record](story-review-the-integrated-accessibility-corrections-result.md) for revisions, commands, independent review and outstanding gates. This follow-up grants no acceptance.

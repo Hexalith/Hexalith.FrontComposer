@@ -232,6 +232,10 @@ public static class RazorEmitter {
             or ProjectionRenderStrategy.StatusOverview
             or ProjectionRenderStrategy.Dashboard;
 
+    private static bool EmitsPageProvider(RazorModel model)
+        => RoleBodyHelpers.IsGridRenderingStrategy(model.Strategy)
+            && (model.Strategy != ProjectionRenderStrategy.StatusOverview || RoleBodyHelpers.ResolveStatusEnumColumn(model) is null);
+
     private static bool EmitsTemplateDetailSection(ProjectionRenderStrategy strategy)
         => strategy is ProjectionRenderStrategy.Default
             or ProjectionRenderStrategy.ActionQueue
@@ -1259,6 +1263,10 @@ public static class RazorEmitter {
             _ = sb.AppendLine("    private long _settledFilterRevision;");
             _ = sb.AppendLine("    private string? _lastSettledFilterKey;");
             _ = sb.AppendLine("    private bool _retainPageProvider;");
+            if (EmitsPageProvider(model)) {
+                _ = sb.AppendLine("    private bool _checkDefaultBody;");
+                _ = sb.AppendLine("    private bool _localReplacement;");
+            }
             _ = sb.AppendLine("    private string? _localResultCorrelation;");
             _ = sb.AppendLine("    private string? _localResultFilter;");
             _ = sb.AppendLine("    private string? _lastAnnouncedZeroFilterKey;");
@@ -1600,6 +1608,16 @@ public static class RazorEmitter {
             _ = sb.AppendLine("    protected override async Task OnAfterRenderAsync(bool firstRender)");
             _ = sb.AppendLine("    {");
             _ = sb.AppendLine("        DismissAlreadyMaterializedIndicators();");
+            if (EmitsPageProvider(model)) {
+                _ = sb.AppendLine("        // A custom body can omit the grid. In that case no provider will register a request.");
+                _ = sb.AppendLine("        if (_checkDefaultBody)");
+                _ = sb.AppendLine("        {");
+                _ = sb.AppendLine("            _checkDefaultBody = false;");
+                _ = sb.AppendLine("            _localReplacement = true;");
+                _ = sb.AppendLine("            AnnounceProjectionState();");
+                _ = sb.AppendLine("            StateHasChanged();");
+                _ = sb.AppendLine("        }");
+            }
             _ = sb.AppendLine("        if (firstRender)");
             _ = sb.AppendLine("        {");
             _ = sb.AppendLine("            // Story 4-4 T2.5 / D4 — DotNetObjectReference scoped to the view; disposed in DisposeAsync.");
@@ -2362,8 +2380,8 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        if (page is not null) { return (page, false, filtered && page.TotalCount == 0); }");
         _ = sb.AppendLine();
         if (statusColumn is null) {
-            _ = sb.AppendLine("        // A restored filter can render before the provider registers its first request.");
-            _ = sb.AppendLine("        if (filtered && UsesPageProvider(state.Items?.Count ?? 0)) { return (null, true, false); }");
+            _ = sb.AppendLine("        // The seed does not establish a total before the provider registers its first request.");
+            _ = sb.AppendLine("        if (!_localReplacement && UsesPageProvider(state.Items?.Count ?? 0)) { return (null, true, false); }");
             _ = sb.AppendLine();
         }
         _ = sb.AppendLine("        // A retained empty seed belongs to its completed read, not the next filter being registered.");
@@ -2809,8 +2827,9 @@ public static class RazorEmitter {
         EmitEmptyShell(sb, model);
         if (isGrid) {
             _ = sb.AppendLine("        if (state.Items is null) { state = state with { Items = System.Array.Empty<" + model.TypeReference + ">() }; }");
-            if (model.Strategy != ProjectionRenderStrategy.StatusOverview || RoleBodyHelpers.ResolveStatusEnumColumn(model) is null) {
+            if (EmitsPageProvider(model)) {
                 _ = sb.AppendLine("        bool __usePageProvider = UsesPageProvider(state.Items.Count);");
+                _ = sb.AppendLine("        _checkDefaultBody = __usePageProvider && __awaitingFilterResult && !_localReplacement;");
             }
             _ = sb.AppendLine("        int __unfilteredTotalCount = __isFilteredEmpty ? ResolveUnfilteredTotalCount(state, __settledFilteredPage is not null) : 0;");
         }
@@ -2825,6 +2844,10 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        global::Microsoft.AspNetCore.Components.RenderFragment defaultBody = (global::Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder __bb) =>");
         _ = sb.AppendLine("        {");
         _ = sb.AppendLine("            var builder = __bb;");
+        if (EmitsPageProvider(model)) {
+            _ = sb.AppendLine("            _checkDefaultBody = false;");
+            _ = sb.AppendLine("            _localReplacement = false;");
+        }
         _ = sb.AppendLine("            int seq = 100;");
 
         DispatchBody(sb, model);
@@ -2966,7 +2989,7 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ViewKey\", _viewKey);");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"SharedStatusOwner\", true);");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ScopeGeneration\", LoadedPageState.Value.ScopeGeneration);");
-        _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ItemsCount\", pageTotal ?? (hasRequest ? 0 : state.Items.Count));");
+        _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ItemsCount\", pageTotal ?? (hasRequest || __awaitingFilterResult ? 0 : state.Items.Count));");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"AnyRealFilterActive\", anyRealFilterActive);");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ResultIdentity\", capResultIdentity);");
         _ = sb.AppendLine("        builder.CloseComponent();");

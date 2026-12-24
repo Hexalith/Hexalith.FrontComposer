@@ -2023,7 +2023,7 @@ public partial class StatusOverviewProjectionView : ComponentBase, IAsyncDisposa
         builder.AddAttribute(106, "ViewKey", _viewKey);
         builder.AddAttribute(107, "SharedStatusOwner", true);
         builder.AddAttribute(108, "ScopeGeneration", LoadedPageState.Value.ScopeGeneration);
-        builder.AddAttribute(109, "ItemsCount", pageTotal ?? (hasRequest ? 0 : state.Items.Count));
+        builder.AddAttribute(109, "ItemsCount", pageTotal ?? (hasRequest || __awaitingFilterResult ? 0 : state.Items.Count));
         builder.AddAttribute(110, "AnyRealFilterActive", anyRealFilterActive);
         builder.AddAttribute(111, "ResultIdentity", capResultIdentity);
         builder.CloseComponent();

@@ -298,3 +298,9 @@ _Reviewed diff: full plan baseline against `d0b4626d8ff4a5fbcf94341d2bad3562b6f3
 #### Rejected
 
 - `R77` (intent-alignment, `false`): observeLiveWrites uses single = false and does not track owner loss/duplication — Disproved by design at announcement-observers.ts:3, 84, 87-108: observeLiveWrites intentionally watches all matching live regions in a multi-region subtree (body/form), while observeStatus / observeAnnouncements(root, selector) enforces the single-owner stability contract.
+
+## 24 December 2026 follow-up from 17.32
+
+**F9.** The warning callback now checks the same acceptance deadline and generation as the expiry callback. At or after expiry it takes the terminal path directly. The queued-clock regression failed warning-first at 17 and 120 seconds before the change. Both callback orders now produce only AM-24 at expiry. The lifecycle suite went from 201/203 to 203/203. Framework still needs to confirm the deadline behavior. F10 remains open for UX and QA because a recorded write cannot establish audible completion.
+
+See the [integrated verification record](story-review-the-integrated-accessibility-corrections-result.md) for revisions, commands, independent review and outstanding gates. This follow-up grants no acceptance.

@@ -547,7 +547,7 @@ public static class ProjectionRoleBodyEmitter {
             _ = sb.AppendLine("            {");
             _ = sb.AppendLine("                // An evicted or unvisited page cannot prove that the expanded row was excluded.");
             _ = sb.AppendLine("                long covered = 0;");
-            _ = sb.AppendLine("                foreach (var page in LoadedPageState.Value.PagesByKey.Where(entry => string.Equals(entry.Key.ViewKey, _viewKey, StringComparison.Ordinal)).OrderBy(entry => entry.Key.Skip))");
+            _ = sb.AppendLine("                foreach (var page in LoadedPageState.Value.PagesByKey.Where(entry => string.Equals(entry.Key.ViewKey, _viewKey, StringComparison.Ordinal)).OrderBy(entry => LoadedPageState.Value.StalePages.Contains(entry.Key)).ThenBy(entry => entry.Key.Skip))");
             _ = sb.AppendLine("                {");
             _ = sb.AppendLine("                    if (LoadedPageState.Value.ResultsByPage.TryGetValue(page.Key, out var result)");
             _ = sb.AppendLine("                        && !string.Equals(result.RequestIdentity, expansionRequest, StringComparison.Ordinal)) { continue; }");

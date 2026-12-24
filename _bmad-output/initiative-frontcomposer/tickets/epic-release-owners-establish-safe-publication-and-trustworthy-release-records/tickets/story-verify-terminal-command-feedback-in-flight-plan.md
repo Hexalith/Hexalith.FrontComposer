@@ -183,3 +183,9 @@ Use `run-with-temp` copies. Check Debug `aspire run` and `aspire describe` befor
 - `dotnet build samples/Counter/Counter.Web -c Release` and the repository Release default test lane in `AGENTS.md` must pass.
 - In `tests/e2e` with Node 24 run `npm ci`, `npm run typecheck` and `npx playwright test specs/{announcement-observers,projection-command-announcements,speech-transitions,policy-gated-command-authorization,one-at-a-time-execution-policy,accessibility-state-matrix}.spec.ts --project=chromium --project=firefox`.
 - Record Windows keyboard timing, ring, target, values and next Tab per operation.
+
+## 24 December 2026 follow-up from 17.32
+
+**F11.** Both confirmation variants lost focus to BODY when focused Hide expired in Chromium and Firefox. The lifecycle watcher now recovers submit only when that confirmation disappears at idle. Tests check the actual removal, focus paint, next Tab, untouched submit and intentional moves. The first Chromium and Firefox run passed 47/48. A legitimate early Submitting message preceded the required sync and confirmation pair in one run. The regression now permits only the four ordered progress histories and rejects any extra owner or form write after expiry. Nine targeted cases passed across Chromium, Firefox and WebKit. Default NVDA browse mode, keyboard overlap and audible delivery remain open for UX and QA.
+
+See the [integrated verification record](story-review-the-integrated-accessibility-corrections-result.md) for revisions, commands, independent review and outstanding gates. This follow-up grants no acceptance.

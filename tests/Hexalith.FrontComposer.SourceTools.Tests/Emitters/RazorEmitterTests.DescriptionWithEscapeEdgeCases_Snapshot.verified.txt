@@ -388,6 +388,8 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
     private long _settledFilterRevision;
     private string? _lastSettledFilterKey;
     private bool _retainPageProvider;
+    private bool _checkDefaultBody;
+    private bool _localReplacement;
     private string? _localResultCorrelation;
     private string? _localResultFilter;
     private string? _lastAnnouncedZeroFilterKey;
@@ -673,6 +675,14 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         DismissAlreadyMaterializedIndicators();
+        // A custom body can omit the grid. In that case no provider will register a request.
+        if (_checkDefaultBody)
+        {
+            _checkDefaultBody = false;
+            _localReplacement = true;
+            AnnounceProjectionState();
+            StateHasChanged();
+        }
         if (firstRender)
         {
             // Story 4-4 T2.5 / D4 — DotNetObjectReference scoped to the view; disposed in DisposeAsync.
@@ -1207,8 +1217,8 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
         if (waiting || state.IsLoading || state.Error is not null) { return (null, true, false); }
         if (page is not null) { return (page, false, filtered && page.TotalCount == 0); }
 
-        // A restored filter can render before the provider registers its first request.
-        if (filtered && UsesPageProvider(state.Items?.Count ?? 0)) { return (null, true, false); }
+        // The seed does not establish a total before the provider registers its first request.
+        if (!_localReplacement && UsesPageProvider(state.Items?.Count ?? 0)) { return (null, true, false); }
 
         // A retained empty seed belongs to its completed read, not the next filter being registered.
         if (filtered && (state.Items is null || (state.Items.Count == 0
@@ -1461,10 +1471,13 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
 
         if (state.Items is null) { state = state with { Items = System.Array.Empty<OrderProjection>() }; }
         bool __usePageProvider = UsesPageProvider(state.Items.Count);
+        _checkDefaultBody = __usePageProvider && __awaitingFilterResult && !_localReplacement;
         int __unfilteredTotalCount = __isFilteredEmpty ? ResolveUnfilteredTotalCount(state, __settledFilteredPage is not null) : 0;
         global::Microsoft.AspNetCore.Components.RenderFragment defaultBody = (global::Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder __bb) =>
         {
             var builder = __bb;
+            _checkDefaultBody = false;
+            _localReplacement = false;
         // Story 4-5 — resolve expanded-row state for this render pass.
         global::Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowEntry? _expandedEntry = ExpandedRowState.Value.GetEntry(_ephemeralViewKey);
         object? _expandedItemKey = _expandedEntry?.ItemKey;
@@ -1482,7 +1495,7 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
             {
                 // An evicted or unvisited page cannot prove that the expanded row was excluded.
                 long covered = 0;
-                foreach (var page in LoadedPageState.Value.PagesByKey.Where(entry => string.Equals(entry.Key.ViewKey, _viewKey, StringComparison.Ordinal)).OrderBy(entry => entry.Key.Skip))
+                foreach (var page in LoadedPageState.Value.PagesByKey.Where(entry => string.Equals(entry.Key.ViewKey, _viewKey, StringComparison.Ordinal)).OrderBy(entry => LoadedPageState.Value.StalePages.Contains(entry.Key)).ThenBy(entry => entry.Key.Skip))
                 {
                     if (LoadedPageState.Value.ResultsByPage.TryGetValue(page.Key, out var result)
                         && !string.Equals(result.RequestIdentity, expansionRequest, StringComparison.Ordinal)) { continue; }
@@ -1707,7 +1720,7 @@ public partial class OrderProjectionView : ComponentBase, IAsyncDisposable
         builder.AddAttribute(102, "ViewKey", _viewKey);
         builder.AddAttribute(103, "SharedStatusOwner", true);
         builder.AddAttribute(104, "ScopeGeneration", LoadedPageState.Value.ScopeGeneration);
-        builder.AddAttribute(105, "ItemsCount", pageTotal ?? (hasRequest ? 0 : state.Items.Count));
+        builder.AddAttribute(105, "ItemsCount", pageTotal ?? (hasRequest || __awaitingFilterResult ? 0 : state.Items.Count));
         builder.AddAttribute(106, "AnyRealFilterActive", anyRealFilterActive);
         builder.AddAttribute(107, "ResultIdentity", capResultIdentity);
         builder.CloseComponent();
