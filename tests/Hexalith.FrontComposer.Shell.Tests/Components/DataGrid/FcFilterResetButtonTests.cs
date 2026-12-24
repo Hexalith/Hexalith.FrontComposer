@@ -8,6 +8,7 @@ using Hexalith.FrontComposer.Shell.Components.DataGrid;
 
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.FluentUI.AspNetCore.Components;
+using Microsoft.JSInterop;
 
 using NSubstitute;
 
@@ -50,6 +51,36 @@ public sealed class FcFilterResetButtonTests : BunitContext {
         module.VerifyInvoke("focusGridAfterFilterReset", 1).Single().Arguments[1].ShouldBe(id);
         module.VerifyInvoke("captureGridRecovery", 1).Single().Arguments[2].ShouldBe(id);
         _dispatcher.Received(1).Dispatch(ArgEx.Is<FiltersResetAction>(action => action.ViewKey == ViewKeyValue));
+    }
+
+    /// <summary>A pending click must not reset a replacement scope that reuses the same view key.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Click_DisposedDuringCapture_SkipsResetAndFocus(bool captureFails)
+    {
+        var module = JSInterop.SetupModule("./_content/Hexalith.FrontComposer.Shell/js/fc-focus.js");
+        var capture = module.SetupVoid("captureGridRecovery", _ => true);
+        IRenderedComponent<FcFilterResetButton> cut = Render<FcFilterResetButton>(parameters => parameters
+            .Add(b => b.ViewKey, ViewKeyValue)
+            .Add(b => b.HasActiveFilters, true)
+            .Add(b => b.ActiveFilterCount, 1));
+
+        Task click = cut.Find("[data-testid='fc-filter-reset']").ClickAsync(new());
+        cut.WaitForAssertion(() => module.VerifyInvoke("captureGridRecovery", 1));
+        await DisposeComponentsAsync();
+        if (captureFails)
+        {
+            capture.SetException(new JSException("Grid removed"));
+        }
+        else
+        {
+            capture.SetVoidResult();
+        }
+
+        await click.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        _dispatcher.DidNotReceive().Dispatch(Arg.Any<FiltersResetAction>());
+        module.VerifyNotInvoke("focusGridAfterFilterReset");
     }
 
     [Fact]

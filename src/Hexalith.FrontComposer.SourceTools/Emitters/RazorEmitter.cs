@@ -141,6 +141,9 @@ public static class RazorEmitter {
             _ = sb.AppendLine("    private Microsoft.Extensions.Options.IOptions<global::Hexalith.FrontComposer.Shell.Options.FcShellOptions> ShellOptions { get; set; } = default!;");
             _ = sb.AppendLine();
             _ = sb.AppendLine("    [Inject]");
+            _ = sb.AppendLine("    private Microsoft.Extensions.Options.IOptionsMonitor<global::Hexalith.FrontComposer.Shell.Options.FcShellOptions> LiveShellOptions { get; set; } = default!;");
+            _ = sb.AppendLine();
+            _ = sb.AppendLine("    [Inject]");
             _ = sb.AppendLine("    private global::Hexalith.FrontComposer.Shell.Services.DataGridScrollInterop ScrollInterop { get; set; } = default!;");
             _ = sb.AppendLine();
             _ = sb.AppendLine("    [Inject]");
@@ -2333,6 +2336,11 @@ public static class RazorEmitter {
             ? RoleBodyHelpers.ResolveStatusEnumColumn(model)
             : null;
         string stateType = model.ArtifactName + "State";
+        _ = sb.AppendLine("    // Every successful offset carries the total for this query. Keep it through the next pending read.");
+        _ = sb.AppendLine("    private global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadedPageResult? LatestCompletedPage(string request)");
+        _ = sb.AppendLine("        => LoadedPageState.Value.LastResultByKey.TryGetValue(_viewKey, out var latest) && !latest.Failed");
+        _ = sb.AppendLine("            && string.Equals(latest.RequestIdentity, request, StringComparison.Ordinal) ? latest : PrimaryCompletedPage();");
+        _ = sb.AppendLine();
         _ = sb.AppendLine("    private (global::Hexalith.FrontComposer.Shell.State.DataGridNavigation.LoadedPageResult? Page, bool AwaitingResult, bool FilteredEmpty)");
         _ = sb.AppendLine("        ResolveFilterResult(" + stateType + " state, global::Hexalith.FrontComposer.Contracts.Rendering.GridViewSnapshot? snapshot)");
         _ = sb.AppendLine("    {");
@@ -2341,11 +2349,10 @@ public static class RazorEmitter {
         _ = sb.AppendLine("        bool filtered = AnyRealFilterActive(snapshot);");
         _ = sb.AppendLine("        if (CurrentFailedPage() is { } failure) { return (failure, false, false); }");
         _ = sb.AppendLine();
-        _ = sb.AppendLine("        // Every accepted offset carries the total for this query. The primary can be older.");
-        _ = sb.AppendLine("        var page = pages.LastResultByKey.TryGetValue(_viewKey, out var latest)");
-        _ = sb.AppendLine("            && string.Equals(latest.RequestIdentity, request, StringComparison.Ordinal) ? latest : PrimaryCompletedPage();");
+        _ = sb.AppendLine("        var page = LatestCompletedPage(request);");
+        _ = sb.AppendLine("        // A background read can publish a result for a local grid without registering a provider request.");
         _ = sb.AppendLine("        bool waiting = pages.PendingCompletionsByKey.Keys.Any(key => string.Equals(key.ViewKey, _viewKey, StringComparison.Ordinal))");
-        _ = sb.AppendLine("            || (page is null && (pages.ActiveRequestIdentityByView.ContainsKey(_viewKey) || pages.LastResultByKey.ContainsKey(_viewKey)));");
+        _ = sb.AppendLine("            || (page is null && pages.ActiveRequestIdentityByView.ContainsKey(_viewKey));");
         _ = sb.AppendLine("        if (waiting || state.IsLoading || state.Error is not null) { return (null, true, false); }");
         _ = sb.AppendLine("        if (page is not null) { return (page, false, filtered && page.TotalCount == 0); }");
         _ = sb.AppendLine();
@@ -2390,8 +2397,8 @@ public static class RazorEmitter {
 
         _ = sb.AppendLine("    private int ResolveUnfilteredTotalCount(" + stateType + " state, bool pagedMode)");
         _ = sb.AppendLine("    {");
-        _ = sb.AppendLine("        if (LoadedPageState.Value.UnfilteredTotalCountByKey.TryGetValue(_viewKey, out int unfiltered)) { return unfiltered; }");
-        _ = sb.AppendLine("        if (pagedMode || state.Items is null) { return 0; }");
+        _ = sb.AppendLine("        if (pagedMode) { return LoadedPageState.Value.UnfilteredTotalCountByKey.TryGetValue(_viewKey, out int unfiltered) ? unfiltered : 0; }");
+        _ = sb.AppendLine("        if (state.Items is null) { return 0; }");
         if (statusColumn is not null) {
             _ = sb.AppendLine("        return state.Items.Count;");
         }
@@ -2935,11 +2942,18 @@ public static class RazorEmitter {
         }
         string entityPluralLiteral = "\"" + RoleBodyHelpers.EscapeString(ResolveEntityPluralLabel(model)) + "\"";
         _ = sb.AppendLine("        var primaryPage = PrimaryCompletedPage();");
+        _ = sb.AppendLine("        // The provider keeps the latest successful total across failed offsets of the same request.");
+        _ = sb.AppendLine("        var pages = LoadedPageState.Value;");
+        _ = sb.AppendLine("        string gridRequest = PageRequestIdentity(gridSnapshot);");
+        _ = sb.AppendLine("        bool hasRequest = pages.ActiveRequestIdentityByView.TryGetValue(_viewKey, out var activeRequest);");
+        _ = sb.AppendLine("        int? pageTotal = hasRequest && string.Equals(activeRequest, gridRequest, StringComparison.Ordinal)");
+        _ = sb.AppendLine("            && pages.TotalCountByKey.TryGetValue(_viewKey, out int retainedTotal)");
+        _ = sb.AppendLine("            ? retainedTotal : LatestCompletedPage(gridRequest)?.TotalCount;");
         _ = sb.AppendLine("        builder.OpenComponent<global::Hexalith.FrontComposer.Shell.Components.DataGrid.FcMaxItemsCapNotice>(seq++);");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ViewKey\", _viewKey);");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"SharedStatusOwner\", true);");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ScopeGeneration\", LoadedPageState.Value.ScopeGeneration);");
-        _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ItemsCount\", primaryPage?.TotalCount ?? (LoadedPageState.Value.ActiveRequestIdentityByView.ContainsKey(_viewKey) ? 0 : state.Items.Count));");
+        _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ItemsCount\", pageTotal ?? (hasRequest ? 0 : state.Items.Count));");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"AnyRealFilterActive\", anyRealFilterActive);");
         _ = sb.AppendLine("        builder.AddAttribute(seq++, \"ResultIdentity\", primaryPage?.Identity.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? state.LastResultCorrelationId ?? \"initial\");");
         _ = sb.AppendLine("        builder.CloseComponent();");
@@ -2964,12 +2978,12 @@ public static class RazorEmitter {
         _ = sb.AppendLine();
 
         // A paged total supersedes the local subtitle. Empty and capped results have their own copy.
-        _ = sb.AppendLine("        if (__settledFilteredPage is { Failed: false, TotalCount: > 0 } countPage");
-        _ = sb.AppendLine("            && (anyRealFilterActive || countPage.TotalCount < ShellOptions.Value.MaxUnfilteredItems))");
+        _ = sb.AppendLine("        if (pageTotal is > 0");
+        _ = sb.AppendLine("            && (anyRealFilterActive || pageTotal < LiveShellOptions.CurrentValue.MaxUnfilteredItems))");
         _ = sb.AppendLine("        {");
         _ = sb.AppendLine("            builder.OpenElement(seq++, \"span\");");
         _ = sb.AppendLine("            builder.AddAttribute(seq++, \"class\", \"fc-row-count\");");
-        _ = sb.AppendLine("            builder.AddContent(seq++, $\"{countPage.TotalCount} \" + " + entityPluralLiteral + ");");
+        _ = sb.AppendLine("            builder.AddContent(seq++, $\"{pageTotal} \" + " + entityPluralLiteral + ");");
         _ = sb.AppendLine("            builder.CloseElement();");
         _ = sb.AppendLine("        }");
         _ = sb.AppendLine();

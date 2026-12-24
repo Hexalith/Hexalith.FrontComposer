@@ -714,11 +714,13 @@ test.describe('Story 13.4: projection and command announcements', () => {
 });
 
 // Keep each profile and viewport together so six isolated browser contexts share one host.
-function useDeadlineHost(interval: number, budget: number, terminal?: string) {
+function useDeadlineHost(interval: number, budget: number, terminal?: string, holdRejection = false) {
   return useCounterHost({
     Hexalith__FrontComposer__Specimens__BatchTerminal: terminal ?? '',
     Hexalith__Shell__TimeoutActionThresholdMs: terminal ? '5000' : '10000',
-    Hexalith__Shell__MaxPendingCommandPollingDurationMs: '17000',
+    // Only the manually held stub needs the normal product deadline. The
+    // separate deadline cases keep the accelerated 17-second expiry.
+    ...(holdRejection ? {} : { Hexalith__Shell__MaxPendingCommandPollingDurationMs: '17000' }),
     Hexalith__Shell__PendingCommandPollingIntervalMs: String(interval),
     Hexalith__Shell__MaxPendingCommandPollingPerTick: String(budget),
     // Leave headroom inside the 250 ms coalescing window for each transition.
@@ -968,17 +970,15 @@ test('fixed terminal mounts replace the owner separately from persistent idempot
   }
 });
 
-for (const [name, state, message] of terminals) {
+for (const [name, state, message] of terminals) for (const blocked of state === 'rejected' ? [false, true] : [false]) {
   test.describe(`in-flight ${name}`, () => {
-    const host = useDeadlineHost(1000, 25, name);
+    const host = useDeadlineHost(1000, 25, name, blocked);
     for (const forcedColors of ['none', 'active'] as const) {
-      const paths = ['Start over', 'surviving submit', 'late move', 'late field'];
-      if (state === 'rejected') paths.push('blocked same form');
+      const paths = blocked ? ['blocked same form'] : ['Start over', 'surviving submit', 'late move', 'late field'];
       for (const path of paths) {
         test(`${path}, forced colors ${forcedColors}`, async ({ page, lifecycle }, info) => {
           await page.setViewportSize({ width: 320, height: 225 });
           await page.emulateMedia({ forcedColors });
-          const blocked = path === 'blocked same form';
           await page.goto(host() + (blocked ? '/counter?holdRejection=true' : '/counter'));
           await page.locator('.fc-shell-root[data-fc-interactive="true"]').waitFor();
           await expectKeyboardPalette(page, forcedColors, info);

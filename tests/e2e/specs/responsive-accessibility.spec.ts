@@ -1179,12 +1179,14 @@ for (const viewport of [{ width: 320, height: 225 }, { width: 1280, height: 900 
         // A changed measured height remounts the virtual table asynchronously.
         // Wait for this window's ItemSize and rows before giving a cell keyboard focus.
         await expect.poll(() => cell.evaluate(async td => {
-          const table = td.closest('table')!;
-          const root = table.closest<HTMLElement>('[data-fc-datagrid]')!;
+          const table = td.closest('table');
+          const root = table?.closest<HTMLElement>('[data-fc-datagrid]');
+          if (!td.isConnected || !table || !root) return false;
           const size = Number(table.getAttribute('data-fc-grid-item-size'));
           await document.fonts.ready;
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-          return td.isConnected && root.style.getPropertyValue('--fc-grid-row-height') === `${size}px`
+          return root.isConnected && root.contains(table) && table.contains(td)
+            && root.style.getPropertyValue('--fc-grid-row-height') === `${size}px`
             && [...table.querySelectorAll('tbody tr.fluent-data-grid-row')].every(tr =>
               Math.abs(tr.getBoundingClientRect().height - size) < .5);
         })).toBe(true);

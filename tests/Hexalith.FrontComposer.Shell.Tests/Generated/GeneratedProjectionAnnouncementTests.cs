@@ -1208,6 +1208,115 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         cut.Find("[data-fc-datagrid]").ShouldNotBeNull();
     }
 
+    [Theory]
+    [InlineData(10_001, 9_999, 10_000)]
+    [InlineData(9_999, 10_001, 10_000)]
+    [InlineData(6_000, 4_999, 5_000)]
+    [InlineData(15_000, 20_001, 20_000)]
+    public async Task OffsetRead_CapCrossing_UpdatesCountAndSpeech(int firstTotal, int nextTotal, int cap)
+    {
+        var monitor = Substitute.For<IOptionsMonitor<FcShellOptions>>();
+        monitor.CurrentValue.Returns(new FcShellOptions());
+        Services.AddSingleton(monitor);
+        bool fail = false;
+        IRenderedComponent<CounterProjectionView> cut = await RenderPagedGridAsync(skip => fail ? -1 : skip == 0 ? firstTotal : nextTotal);
+        // Reload after mounting so the original options snapshot still carries the default cap.
+        monitor.CurrentValue.Returns(new FcShellOptions { MaxUnfilteredItems = cap });
+        var coordinator = Services.GetRequiredService<ISurfaceAnnouncementCoordinator>().ShouldBeOfType<SurfaceAnnouncementCoordinator>();
+        string surface = "projection:" + ViewKey;
+        List<bool> silentCaps = [];
+        using IDisposable speech = coordinator.SubscribeWithReplay(surface, (message, revision) =>
+        {
+            if (message.StartsWith("Showing the first", StringComparison.Ordinal))
+            {
+                silentCaps.Add(coordinator.IsSilentRevision(surface, revision));
+            }
+        });
+        // SubscribeWithReplay synchronously returns the mount's old-cap status before these reads.
+        silentCaps.Clear();
+        foreach (var (skip, malformed) in new[] { (0, false), (50, false), (100, true), (100, false) })
+        {
+            fail = malformed;
+            int total = skip == 0 ? firstTotal : nextTotal;
+            var request = new Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderRequest<CounterProjection>
+                { StartIndex = skip, Count = 50, CancellationToken = Xunit.TestContext.Current.CancellationToken };
+            ValueTask<Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<CounterProjection>> read = default;
+            await cut.InvokeAsync(() => read = (ValueTask<Microsoft.FluentUI.AspNetCore.Components.GridItemsProviderResult<CounterProjection>>)
+                typeof(CounterProjectionView).GetMethod("LoadPageAsync", BindingFlags.NonPublic | BindingFlags.Instance)!
+                    .Invoke(cut.Instance, [request])!).ConfigureAwait(true);
+            (await read.ConfigureAwait(true)).TotalItemCount.ShouldBe(Math.Min(total, cap));
+            cut.Render();
+            cut.FindAll("[data-testid='fc-projection-failure']").Count.ShouldBe(malformed ? 1 : 0);
+            cut.FindAll(".fc-row-count, .fc-projection-subtitle, [data-testid='fc-max-items-cap-notice']")
+                .ShouldHaveSingleItem().TextContent.ShouldContain(total > cap ? cap.ToString(CultureInfo.CurrentCulture) : $"{total} counters");
+            // Withdrawing the failure restores an already announced limit silently.
+            silentCaps.Count(static silent => !silent).ShouldBe(firstTotal > cap || skip > 0 ? 1 : 0);
+            silentCaps.Count(static silent => silent).ShouldBe(skip == 100 && !malformed && nextTotal > cap ? 1 : 0);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExpandedRow_OtherOffsetUnsettled_KeepsCachedDetail(bool failed)
+    {
+        IRenderedComponent<CounterProjectionView> cut = await RenderPagedGridAsync(_ => 500);
+        await FillGridViewportAsync<CounterProjection>(cut).ConfigureAwait(true);
+        string key = (string)typeof(CounterProjectionView).GetField("_ephemeralViewKey", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(cut.Instance)!;
+        var expanded = Services.GetRequiredService<Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowFeature>();
+        var state = Services.GetRequiredService<IState<Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowState>>().Value;
+        await cut.InvokeAsync(() => expanded.RestoreState(state with
+        {
+            ExpandedByViewKey = state.ExpandedByViewKey.SetItem(key,
+                new Hexalith.FrontComposer.Shell.State.ExpandedRow.ExpandedRowEntry("row-0", DateTimeOffset.UtcNow)),
+        }));
+        void AssertExpanded()
+        {
+            cut.Find(".fc-expand-in-row-detail").TextContent.ShouldContain("row-0");
+            cut.Find(".fc-row-expanded [aria-expanded='true']").ShouldNotBeNull();
+            cut.FindAll("[data-testid='fc-expanded-row-hidden-banner']").ShouldBeEmpty();
+        }
+        cut.WaitForAssertion(AssertExpanded);
+        LoadedPageFeature pages = Services.GetRequiredService<LoadedPageFeature>();
+        LoadedPageState current = Services.GetRequiredService<IState<LoadedPageState>>().Value;
+        string request = ProjectionRequestIdentity(cut);
+        LoadedPageResult failure = new(2, request, 0, Failed: true, OperatorInitiated: false, Skip: 50, Take: 50)
+            { ErrorMessage = "This section is being updated" };
+        await cut.InvokeAsync(() => pages.RestoreState(failed ? current with
+        {
+            LastResultByKey = current.LastResultByKey.SetItem(ViewKey, failure),
+            ResultsByPage = current.ResultsByPage.SetItem((ViewKey, 50), failure),
+        } : current with
+        {
+            PendingCompletionsByKey = current.PendingCompletionsByKey.SetItem((ViewKey, 50), new()),
+        }));
+        cut.Render();
+        cut.FindAll("[data-testid='fc-projection-failure']").Count.ShouldBe(failed ? 1 : 0);
+        AssertExpanded();
+    }
+
+    private async Task<IRenderedComponent<CounterProjectionView>> RenderPagedGridAsync(Func<int, int> total)
+    {
+        IProjectionPageLoader loader = Substitute.For<IProjectionPageLoader>();
+        loader.LoadPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(),
+            Arg.Any<IImmutableDictionary<string, string>>(), Arg.Any<string?>(), Arg.Any<bool>(),
+            Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(call =>
+            {
+                int skip = call.ArgAt<int>(1);
+                return Task.FromResult(new ProjectionPageResult([new CounterProjection { Id = $"row-{skip}" }], total(skip), null));
+            });
+        Services.Replace(ServiceDescriptor.Singleton(loader));
+        Services.AddFluxor(options => options.ScanAssemblies(typeof(CounterProjection).Assembly)
+            .ScanTypes(typeof(LoadedPageFeature), typeof(LoadedPageReducers), typeof(LoadPageEffects)));
+        Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
+        await InitializeStoreAsync().ConfigureAwait(true);
+        Services.GetRequiredService<IDispatcher>().Dispatch(new CounterProjectionLoadedAction("seed",
+            Enumerable.Range(0, 500).Select(index => new CounterProjection { Id = $"seed-{index}" }).ToArray())
+            { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
+        return Render<CounterProjectionView>();
+    }
+
     [Fact]
     public async Task OffscreenCompletionKeepsPrimaryCapAndFailedPageRetry() {
         await InitializeStoreAsync();
@@ -2140,12 +2249,26 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         spoken.ShouldBe(["No counters match these filters."]);
     }
 
-    [Fact]
-    public async Task LocalBadgeGrid_ZeroMatches_AnnouncesAm27OnceShowsHonestTotalAndReannouncesAfterReset()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LocalBadgeGrid_ZeroMatches_AnnouncesAm27OnceShowsHonestTotalAndReannouncesAfterReset(bool backgroundRead)
     {
+        if (backgroundRead)
+        {
+            IProjectionPageLoader loader = Substitute.For<IProjectionPageLoader>();
+            loader.LoadPageAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<IImmutableDictionary<string, string>>(),
+                Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult(new ProjectionPageResult([new ActionQueueAnnouncementProjection { Id = "background" }], 1, null)));
+            Services.Replace(ServiceDescriptor.Scoped<IProjectionFallbackRefreshScheduler>(sp => new ProjectionFallbackRefreshScheduler(
+                sp.GetRequiredService<IProjectionConnectionState>(), loader, sp.GetRequiredService<IDispatcher>(),
+                new FallbackPageState(sp.GetRequiredService<IState<LoadedPageState>>()), sp.GetRequiredService<IOptionsMonitor<FcShellOptions>>(),
+                NullLogger<ProjectionFallbackRefreshScheduler>.Instance,
+                sp.GetRequiredService<Hexalith.FrontComposer.Shell.Infrastructure.Tenancy.IFrontComposerTenantContextAccessor>(), TimeProvider.System)));
+        }
         Services.AddSingleton(Substitute.For<Hexalith.FrontComposer.Shell.Services.IEmptyStateCtaResolver>());
         Services.AddFluxor(options => options.ScanTypes(typeof(ActionQueueAnnouncementProjectionFeature),
-            typeof(ActionQueueAnnouncementProjectionReducers)));
+            typeof(ActionQueueAnnouncementProjectionReducers), typeof(LoadedPageFeature), typeof(LoadedPageReducers), typeof(FallbackPageReducer)));
         await InitializeStoreAsync();
         IDispatcher dispatcher = Services.GetRequiredService<IDispatcher>();
         string aqViewKey = "Tickets:" + typeof(ActionQueueAnnouncementProjection).FullName;
@@ -2163,6 +2286,16 @@ public sealed class GeneratedProjectionAnnouncementTests : GeneratedComponentTes
         dispatcher.Dispatch(new ActionQueueAnnouncementProjectionLoadedAction("seed", rows)
             { ScopeTenantId = "test-tenant", ScopeUserId = "test-user" });
         IRenderedComponent<ActionQueueAnnouncementProjectionView> cut = Render<ActionQueueAnnouncementProjectionView>();
+
+        if (backgroundRead)
+        {
+            var scheduler = Services.GetRequiredService<IProjectionFallbackRefreshScheduler>();
+            var result = await scheduler.TriggerReconciliationOnceAsync(1, Xunit.TestContext.Current.CancellationToken);
+            result.RefreshedCount.ShouldBe(1, result.ToString());
+            LoadedPageState pages = Services.GetRequiredService<IState<LoadedPageState>>().Value;
+            pages.ActiveRequestIdentityByView.ContainsKey(aqViewKey).ShouldBeFalse();
+            pages.LastResultByKey[aqViewKey].RequestIdentity.ShouldBeEmpty();
+        }
 
         DataGridNavigationFeature navigation = Services.GetRequiredService<DataGridNavigationFeature>();
         void SetStatusFilter(string? slot)

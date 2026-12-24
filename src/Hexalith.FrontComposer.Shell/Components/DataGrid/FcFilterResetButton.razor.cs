@@ -14,9 +14,10 @@ namespace Hexalith.FrontComposer.Shell.Components.DataGrid;
 /// <summary>
 /// Story 4-3 T1.5 / D17 / AC3 — outline button dispatching <see cref="FiltersResetAction"/>.
 /// </summary>
-public partial class FcFilterResetButton : ComponentBase {
+public partial class FcFilterResetButton : ComponentBase, IDisposable {
     private readonly string _controlId = "fc-reset-" + Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture);
     private string _ariaLabel = string.Empty;
+    private bool _disposed;
 
     /// <summary>Stable per-view key.</summary>
     [Parameter]
@@ -46,13 +47,23 @@ public partial class FcFilterResetButton : ComponentBase {
             "FilterResetButtonAriaLabelTemplate",
             ActiveFilterCount.ToString(CultureInfo.CurrentCulture)].Value;
 
+    /// <inheritdoc />
+    void IDisposable.Dispose()
+    {
+        _disposed = true;
+        GC.SuppressFinalize(this);
+    }
+
     private async Task OnResetClickedAsync() {
         string viewKey = ViewKey;
         IJSObjectReference? focus = null;
         try {
             focus = await JS.InvokeAsync<IJSObjectReference>(
                 "import", "./_content/Hexalith.FrontComposer.Shell/js/fc-focus.js").ConfigureAwait(true);
-            await focus.InvokeVoidAsync("captureGridRecovery", _controlId, viewKey, _controlId).ConfigureAwait(true);
+            if (!_disposed)
+            {
+                await focus.InvokeVoidAsync("captureGridRecovery", _controlId, viewKey, _controlId).ConfigureAwait(true);
+            }
         }
         catch (JSDisconnectedException) { }
         catch (JSException) { }
@@ -60,7 +71,8 @@ public partial class FcFilterResetButton : ComponentBase {
         catch (OperationCanceledException) { }
 
         try {
-            if (ViewKey != viewKey || !HasActiveFilters) return;
+            // A scope switch can dispose this button while interop is pending and reuse the same view key.
+            if (_disposed || ViewKey != viewKey || !HasActiveFilters) return;
             Dispatcher.Dispatch(new FiltersResetAction(viewKey));
             if (focus is not null) {
                 try {

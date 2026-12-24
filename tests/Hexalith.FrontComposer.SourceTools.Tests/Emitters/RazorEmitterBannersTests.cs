@@ -29,7 +29,10 @@ public sealed class RazorEmitterBannersTests {
         src.ShouldContain("FcSlowQueryNotice");
         src.ShouldContain("FcMaxItemsCapNotice");
         src.ShouldContain("\"ViewKey\", _viewKey");
-        src.ShouldContain("\"ItemsCount\", primaryPage?.TotalCount");
+        src.ShouldContain("string.Equals(activeRequest, gridRequest, StringComparison.Ordinal)");
+        src.ShouldContain("pages.TotalCountByKey.TryGetValue(_viewKey, out int retainedTotal)");
+        src.ShouldContain("retainedTotal : LatestCompletedPage(gridRequest)?.TotalCount");
+        src.ShouldContain("\"ItemsCount\", pageTotal");
         src.ShouldContain("\"ResultIdentity\", primaryPage?.Identity");
         src.ShouldContain("\"AnyRealFilterActive\", anyRealFilterActive");
     }
@@ -48,6 +51,7 @@ public sealed class RazorEmitterBannersTests {
     public void EmitsUnfilteredRowCountDisplay() {
         string src = RazorEmitter.Emit(Model());
         src.ShouldContain("\"fc-row-count\"");
-        src.ShouldContain("{countPage.TotalCount}");
+        src.ShouldContain("pageTotal < LiveShellOptions.CurrentValue.MaxUnfilteredItems");
+        src.ShouldContain("{pageTotal}");
     }
 }
