@@ -186,10 +186,10 @@ class AppHostDependencyModeTests(unittest.TestCase):
                 ("HexalithConversationsVersion", "Hexalith.Conversations.Client", "2.5.3", "2.6.0"),
                 ("HexalithPolymorphicSerializationsVersion", "Hexalith.PolymorphicSerializations", "2.0.7", "2.1.0"),
                 ("HexalithMemoriesVersion", "Hexalith.Memories.Contracts", "4.2.0", "4.3.0"),
-                ("HexalithTenantsVersion", "Hexalith.Tenants.Contracts", "8.2.4", "8.3.0"),
+                ("HexalithTenantsVersion", "Hexalith.Tenants.Contracts", "8.2.5", "8.3.0"),
                 ("HexalithPartiesVersion", "Hexalith.Parties.Contracts", "4.0.3", "4.1.0"),
                 ("HexalithEventStoreVersion", "Hexalith.EventStore.Contracts", "7.5.1", "7.4.0"),
-                ("HexalithMcpCliVersion", "Hexalith.McpCli.Abstractions", "6.0.2", "6.1.0"),
+                ("HexalithMcpCliVersion", "Hexalith.McpCli.Abstractions", "6.0.3", "6.1.0"),
             )
 
             for catalog in (standalone, umbrella):

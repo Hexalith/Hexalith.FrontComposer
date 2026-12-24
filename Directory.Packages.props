@@ -14,9 +14,9 @@
     <HexalithConversationsVersion>2.5.3</HexalithConversationsVersion>
     <HexalithPolymorphicSerializationsVersion>2.0.7</HexalithPolymorphicSerializationsVersion>
     <HexalithMemoriesVersion>4.2.0</HexalithMemoriesVersion>
-    <HexalithTenantsVersion>8.2.4</HexalithTenantsVersion>
+    <HexalithTenantsVersion>8.2.5</HexalithTenantsVersion>
     <HexalithPartiesVersion>4.0.3</HexalithPartiesVersion>
-    <HexalithMcpCliVersion>6.0.2</HexalithMcpCliVersion>
+    <HexalithMcpCliVersion>6.0.3</HexalithMcpCliVersion>
   </PropertyGroup>
   <!-- Import the required Hexalith.Packages.props file. -->
   <Import Project="$(Hexalith1BuildPackageProps)" Condition="Exists('$(Hexalith1BuildPackageProps)') And '$(HexalithVersionsLoaded)' != 'true'" />
