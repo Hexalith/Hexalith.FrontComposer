@@ -83,8 +83,9 @@ public sealed class FrontComposerShellLocationTrackingTests : LayoutComponentTes
                 navigationQueued.Set();
             }, Xunit.TestContext.Current.CancellationToken);
             navigationQueued.Wait(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken).ShouldBeTrue();
-            await backgroundNavigation.ConfigureAwait(true);
+            // The signal can precede task completion. Awaiting the worker first could yield the renderer.
             await cut.Instance.DisposeAsync().ConfigureAwait(true);
+            await backgroundNavigation.ConfigureAwait(true);
         });
 
         await cut.InvokeAsync(() => { });
