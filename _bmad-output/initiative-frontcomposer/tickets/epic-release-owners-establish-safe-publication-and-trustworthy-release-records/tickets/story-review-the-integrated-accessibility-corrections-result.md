@@ -1,11 +1,17 @@
 ---
 title: "Local corrections from the integrated accessibility review"
 ticket: "17.32"
-status: built
+status: in-progress
 interactive: true
 review: medium
 baseline_revision: "8d465f30b33fe77e21a8948b430c13735efa2045"
 ---
+
+## 24 December 2026 verification in progress
+
+The current review covers `e7d4a571d12a365a9958be99a9ce54ae97ee7386` and Builds `7077a301e6156e21f0f5fdf74d9cc3c6e8a2ac73`. Hold 17.33. Dependency checks and independent probes led to another correction pass for 17.26, 17.28 and 17.29. The earlier observations below retain their original scope.
+
+## Previous patch pass
 
 The patch pass starts from main at the revision above. Validation uses the pinned Builds revision `7077a301e6156e21f0f5fdf74d9cc3c6e8a2ac73`. The earlier review and plan identify a separate frozen pair. The hold on 17.33 remains in effect.
 This record covers the 27 requested patch items only. An external sync created `e25ffe0941f9ae0f61b26af888024f6e58dbeca6` during verification. The local review fixes follow that commit. No staging, commits, pushes or submodule changes were performed in the shared repository by this patch pass. The original review remains a record of its own candidate.

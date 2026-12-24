@@ -3,7 +3,7 @@ title: 'Announce no matches and hidden details after filtering'
 type: bugfix
 ticket: 28
 created: '2026-12-19'
-status: built
+status: in-progress
 baseline_revision: '60d6248f3e5e05becc0e279068920b8064d6f70f'
 route: full
 route_source: auto

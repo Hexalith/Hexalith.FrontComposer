@@ -3,7 +3,7 @@ title: 'Deliver the complete deadline instruction once'
 type: bugfix
 ticket: 26
 created: '2026-12-18'
-status: in-review
+status: in-progress
 baseline_revision: 'd0b4626d8ff4a5fbcf94341d2bad3562b6f3a7ee'
 route: full
 route_source: auto

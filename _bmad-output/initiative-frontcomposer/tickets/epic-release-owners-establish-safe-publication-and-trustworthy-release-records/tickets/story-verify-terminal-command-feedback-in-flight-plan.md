@@ -3,7 +3,7 @@ title: 'Verify terminal command feedback in flight'
 type: bugfix
 ticket: 29
 created: '2026-12-20'
-status: built
+status: in-progress
 baseline_revision: 'a363584de2dbb2e960baa41cdd648757c06eca47'
 route: full
 route_source: auto
