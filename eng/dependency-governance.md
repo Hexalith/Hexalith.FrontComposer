@@ -1,5 +1,25 @@
 # Dependency governance source projection
 
+## 2026-12-25 documentation host and mutation runner
+
+[The tool update](https://github.com/Hexalith/Hexalith.FrontComposer/commit/925572f2ea1a66e88867d3286a67ca35c322b6c6)
+binds the documentation host, its solution entry and the SourceTools test
+project to the Builds v6.23.3 revision delivered by CiCd. The ten direct
+references still produce 76 dependency edges.
+
+The documentation host builds from Docfx.App and Docfx.Dotnet 2.82.0.
+Its lockfile pins YamlDotNet 18.1.2 and retains the exact JsonSchema.Net
+8.0.5 requirement of DocFX. The private Stryker build also locks
+YamlDotNet 18.1.2. Run the following on Linux with SDK 11.0.101 to
+audit both built runtimes and the local documentation preview server.
+
+```sh
+run-with-temp python3 -B eng/check_dotnet_tools_security.py --manifest .config/dotnet-tools.json --audit
+```
+
+This documentation-only commit activates the policy from its immediate
+parent `925572f2e` using the [replay procedure](#activating-and-replaying-this-seal).
+
 ## 2026-12-25 standalone package and source refresh
 
 [The dependency update](https://github.com/Hexalith/Hexalith.FrontComposer/commit/9f1432abf50292ee2c3e56613ed719cd890d70c2)
