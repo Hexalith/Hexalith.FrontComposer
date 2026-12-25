@@ -70,7 +70,7 @@ public sealed class MutationReportValidationTests {
             }
             Directory.CreateDirectory(Path.Combine(fixture, ".config"));
             JsonObject tools = new() { ["tools"] = new JsonObject { ["dotnet-stryker"] = new JsonObject { ["version"] = scenario == "version" ? "5.0.0" : "5.1.0" } } };
-            WriteJson(fixture, ".config/dotnet-tools.json", tools);
+            WriteJson(fixture, ".config/source-tools.json", tools);
             WriteJson(fixture, "config.json", new JsonObject {
                 ["stryker-config"] = new JsonObject {
                     ["project"] = "src/Hexalith.FrontComposer.SourceTools/Hexalith.FrontComposer.SourceTools.csproj",

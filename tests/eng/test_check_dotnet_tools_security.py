@@ -111,10 +111,12 @@ class ManifestIntegrityTests(unittest.TestCase):
         parsed = mod.parse_and_validate_manifest(REPO_MANIFEST)
         self.assertEqual(parsed.version, 1)
         self.assertTrue(parsed.is_root)
-        tool_ids = [tool.tool_id for tool in parsed.tools]
+        sources = mod.repository_source_tools(REPO_MANIFEST, parsed)
+        tool_ids = [tool.tool_id for tool in parsed.tools + sources]
+        self.assertIn("dotnet-serve", tool_ids)
         self.assertIn("docfx", tool_ids)
         self.assertIn("dotnet-stryker", tool_ids)
-        for tool in parsed.tools:
+        for tool in parsed.tools + sources:
             self.assertFalse(tool.roll_forward)
             self.assertTrue(tool.commands)
 
@@ -334,6 +336,45 @@ class VulnerabilityAuditTests(unittest.TestCase):
                 "AWSSDK.Core/4.0.102.19": {"type": "package"},
             },
         )
+
+    def test_source_pins_and_every_runtime_share_the_live_audit_policy(self) -> None:
+        _write_fake_tool_cache(self.packages_dir, "dotnet-serve", "1.10.194", "net10.0",
+                               {"Preview.Core/1.0.0": {"type": "package"}})
+        advisory = [{"url": "https://github.com/advisories/GHSA-test-source", "severity": 0, "versions": "(,99.0.0)"}]
+        fetcher = _make_fake_fetcher({name: advisory for name in
+                                     ("dotnet-serve", "docfx", "dotnet-stryker", "Preview.Core", "YamlDotNet")})
+        built = {
+            "docfx": ("net11.0", [("YamlDotNet", "18.1.2", "FrontComposer.Docfx.deps.json")]),
+            "dotnet-stryker": ("net10.0", [("YamlDotNet", "18.1.2", "Stryker.CLI.deps.json")]),
+        }
+        with mock.patch.object(mod, "build_source_dependencies", return_value=built) as build:
+            report = mod.audit_manifest(REPO_MANIFEST, global_packages_dir=self.packages_dir,
+                                        service_index_url="https://nuget.test/v3/index.json", fetch_json=fetcher)
+        build.assert_called_once()
+        self.assertFalse(report.ok)
+        self.assertEqual(len(report.findings), 6)
+        for tool in ("docfx", "dotnet-stryker", "dotnet-serve"):
+            self.assertEqual({f.source for f in report.findings if f.tool_id == tool},
+                             {"manifest-tool", "bundled-dependency"})
+
+    def test_source_build_requires_both_locked_yaml_metadata_and_binary(self) -> None:
+        tool = mod.ToolEntry("dotnet-stryker", "5.1.0", ("dotnet-stryker",), False)
+        (self.work / "Stryker.CLI.dll").write_bytes(b"fixture")
+        deps = self.work / "Stryker.CLI.deps.json"
+        binary = self.work / "YamlDotNet.dll"
+        for version in ("18.1.0", "18.1.2"):
+            deps.write_text(json.dumps({"libraries": {"YamlDotNet/" + version: {"type": "package"}}}))
+            binary.write_bytes(b"wrong assembly")
+            with self.assertRaisesRegex(mod.DotnetToolsSecurityError, "locked YamlDotNet"):
+                mod.source_dependencies(self.work, tool, "Stryker.CLI")
+        binary.unlink()
+        with self.assertRaisesRegex(mod.DotnetToolsSecurityError, "missing or symlinked"):
+            mod.source_dependencies(self.work, tool, "Stryker.CLI")
+
+    def test_missing_source_manifest_is_fatal_even_offline(self) -> None:
+        with mock.patch.object(mod, "ROOT", self.work):
+            with self.assertRaisesRegex(mod.DotnetToolsSecurityError, "source-tools.json"):
+                mod.audit_manifest(self.manifest, perform_audit=False)
 
     def test_clean_manifest_and_bundled_deps_pass_audit(self) -> None:
         self._populate_clean_cache()
@@ -682,7 +723,7 @@ class CliIntegrationTests(unittest.TestCase):
         payload = json.loads(json_run.stdout)
         self.assertEqual(payload["status"], "passed")
         self.assertFalse(payload["audit_performed"])
-        self.assertGreaterEqual(payload["audited_tool_count"], 2)
+        self.assertGreaterEqual(payload["audited_tool_count"], 3)
 
     def test_cli_fails_closed_on_invalid_manifest_in_json_and_text(self) -> None:
         with tempfile.TemporaryDirectory() as td:

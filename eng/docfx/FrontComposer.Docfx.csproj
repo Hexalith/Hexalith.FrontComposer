@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode>true</RestoreLockedMode>
+    <NuGetAuditMode>all</NuGetAuditMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Docfx.App" Version="2.82.0" />
+    <PackageVersion Include="Docfx.Dotnet" Version="2.82.0" />
+    <!-- Docfx.Build.SchemaDriven requires exactly 8.0.5. Scope its pin to this host. -->
+    <PackageVersion Update="JsonSchema.Net" Version="8.0.5" />
+    <PackageReference Include="Docfx.App" />
+    <PackageReference Include="Docfx.Dotnet" />
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+</Project>

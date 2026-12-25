@@ -24,6 +24,5 @@ Build locally with:
 ```powershell no-compile reason="Local developer command documented for execution outside snippet harness."
 dotnet tool restore
 pwsh ./eng/validate-docs.ps1
-dotnet docfx docs/docfx.json
-dotnet docfx serve docs/_site
+dotnet serve --directory docs/_site --address localhost
 ```

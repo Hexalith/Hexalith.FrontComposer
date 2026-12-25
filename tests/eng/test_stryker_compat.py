@@ -61,7 +61,7 @@ class ContractTests(unittest.TestCase):
         self.receipt = {'schema': compat.BUILD_SCHEMA, 'definition_sha256': 'a' * 64,
                         'authenticated_inputs': self.inputs, 'upstream_commit': compat.UPSTREAM,
                         'custom_version': compat.CUSTOM_VERSION, 'informational_version': compat.INFORMATIONAL_VERSION,
-                        'sdk': '11.0.100', 'runtimes': [], 'source_lockfiles': {},
+                        'sdk': '11.0.101', 'runtimes': [], 'source_lockfiles': {},
                         'resolved_package_assets': compat.resolved_package_assets(self.directory),
                         'html_inputs': {}, 'assembly_metadata': METADATA,
                         'runtime_files': compat.runtime_files(self.runtime)}
@@ -313,7 +313,7 @@ class ContractTests(unittest.TestCase):
         fixture = self.directory / 'definition-fixture'
         for relative in [compat.DEFINITION, compat.PATCH, compat.INSPECTOR, compat.LICENSE, 'eng/stryker_compat.py']:
             target = fixture / relative; target.parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(ROOT / relative, target)
-        target = fixture / '.config/dotnet-tools.json'; target.parent.mkdir(); shutil.copyfile(SOURCE_REPOSITORY / '.config/dotnet-tools.json', target)
+        target = fixture / '.config/source-tools.json'; target.parent.mkdir(); shutil.copyfile(SOURCE_REPOSITORY / '.config/source-tools.json', target)
         compat.load_definition(fixture)
         path = fixture / compat.DEFINITION; original = path.read_bytes()
         for field, value in [('schema', 'future'), ('custom_version', compat.CUSTOM_VERSION + '.other'), ('archive_sha256', 'a' * 64), ('unexpected', True)]:

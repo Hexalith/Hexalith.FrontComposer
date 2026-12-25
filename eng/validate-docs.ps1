@@ -494,9 +494,10 @@ function Assert-FluentContingencyParity([string]$Root, [System.Collections.Gener
 
 function Import-DocFxAssembly([string]$Name, [string]$Root = $null) {
     if ([string]::IsNullOrWhiteSpace($Root)) { $Root = $RepoRoot }
-    $toolManifest = Get-Content -LiteralPath (Join-Path $Root '.config/dotnet-tools.json') -Raw | ConvertFrom-Json
-    $version = [string]$toolManifest.tools.docfx.version
-    if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$') { throw 'Unresolved DocFX tool version.' }
+    $package = [System.IO.Path]::GetFileNameWithoutExtension($Name)
+    $lock = Get-Content -LiteralPath (Join-Path $Root 'eng/docfx/packages.lock.json') -Raw | ConvertFrom-Json
+    $version = $lock.dependencies.'net11.0'.$package.resolved
+    if ($version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Unresolved DocFX dependency version.' }
     $packageRoot = $env:NUGET_PACKAGES
     if ([string]::IsNullOrWhiteSpace($packageRoot)) {
         $location = Invoke-Process 'dotnet' @('nuget', 'locals', 'global-packages', '--list', '--force-english-output') $Root
@@ -504,11 +505,10 @@ function Import-DocFxAssembly([string]$Name, [string]$Root = $null) {
     }
     if ([string]::IsNullOrWhiteSpace($packageRoot)) { throw 'DocFX package cache is unavailable.' }
     $packageRoot = [System.IO.Path]::GetFullPath($packageRoot, $Root)
-    $toolsPath = Join-Path $packageRoot "docfx/$($version.ToLowerInvariant())/tools"
-    if (-not (Test-Path -LiteralPath $toolsPath -PathType Container)) { throw 'Pinned DocFX tools are unavailable.' }
-    $assemblies = @(Get-ChildItem -LiteralPath $toolsPath -Filter $Name -Recurse -File -ErrorAction Stop |
-        Where-Object { $_.Directory.Name -eq 'any' -and $_.Directory.Parent.Name -match '^net[0-9]+\.[0-9]+$' -and [version]$_.Directory.Parent.Name.Substring(3) -le [System.Environment]::Version } |
-        Sort-Object { [version]$_.Directory.Parent.Name.Substring(3) } -Descending)
+    $lib = Join-Path $packageRoot "$($package.ToLowerInvariant())/$version/lib"
+    $assemblies = @(Get-ChildItem -LiteralPath $lib -Filter $Name -Recurse -File -ErrorAction Stop |
+        Where-Object { $_.Directory.Name -match '^net[0-9]+\.[0-9]+$' -and [version]$_.Directory.Name.Substring(3) -le [System.Environment]::Version } |
+        Sort-Object { [version]$_.Directory.Name.Substring(3) } -Descending)
     if ($assemblies.Count -eq 0) { throw "Pinned DocFX assembly $Name is unavailable." }
     [System.Reflection.Assembly]::LoadFrom($assemblies[0].FullName) | Out-Null
 }
@@ -516,11 +516,13 @@ function Import-DocFxAssembly([string]$Name, [string]$Root = $null) {
 function Test-DocFxExclusion([string]$Page, [array]$Patterns, [string]$Root = $null) {
     # Reuse the pinned DocFX matcher: **/ includes zero directories, unlike PowerShell -like.
     try {
+        # Glob initializes its matcher through Common, now in a separate NuGet package.
+        Import-DocFxAssembly 'Docfx.Common.dll' $Root
         Import-DocFxAssembly 'Docfx.Glob.dll' $Root
     }
     catch {
         # Never expose a runner/cache path or the loader's raw exception in publication diagnostics.
-        throw [System.InvalidOperationException]::new('Pinned DocFX glob matcher is unavailable; run dotnet tool restore before documentation validation (including -SkipDocFx).')
+        throw [System.InvalidOperationException]::new('Pinned DocFX glob matcher is unavailable; run dotnet restore Hexalith.FrontComposer.slnx before documentation validation (including -SkipDocFx).')
     }
     foreach ($pattern in $Patterns) {
         $matcher = [Docfx.Glob.GlobMatcher]::new([string]$pattern, [Docfx.Glob.GlobMatcher]::DefaultOptions)
@@ -555,7 +557,7 @@ function Assert-FluentContingencyPublication([System.Collections.Generic.List[st
         if ($entries.Count -ne 1) { throw 'Missing publication mapping.' }
     }
     catch {
-        $prerequisite = 'Pinned DocFX glob matcher is unavailable; run dotnet tool restore before documentation validation (including -SkipDocFx).'
+        $prerequisite = 'Pinned DocFX glob matcher is unavailable; run dotnet restore Hexalith.FrontComposer.slnx before documentation validation (including -SkipDocFx).'
         if ($_.Exception.Message -ceq $prerequisite) { Add-Failure $Failures $prerequisite }
         else { Add-Failure $Failures 'docs/docfx.json: must publish the Fluent contingency page at its documentation path.' }
     }
@@ -580,7 +582,7 @@ function Assert-ReleaseIncidentRunbookPublication([System.Collections.Generic.Li
         if ($entries.Count -ne 1) { throw 'Missing publication mapping.' }
     }
     catch {
-        $prerequisite = 'Pinned DocFX glob matcher is unavailable; run dotnet tool restore before documentation validation (including -SkipDocFx).'
+        $prerequisite = 'Pinned DocFX glob matcher is unavailable; run dotnet restore Hexalith.FrontComposer.slnx before documentation validation (including -SkipDocFx).'
         if ($_.Exception.Message -ceq $prerequisite) {
             if (-not $Failures.Contains($prerequisite)) { Add-Failure $Failures $prerequisite }
         }
@@ -1370,7 +1372,7 @@ function Invoke-Process([string]$FileName, [string[]]$Arguments, [string]$Workin
     return ($stdout + $stderr)
 }
 
-function Build-DocsSite([string]$RepoRoot, [System.Collections.Generic.List[string]]$Failures) {
+function Build-DocsSite([string]$RepoRoot, [System.Collections.Generic.List[string]]$Failures, [string]$DocfxHost) {
     $siteRoot = Join-Path $RepoRoot 'docs/_site'
     $runbook = 'release-incident-response.html'
     $tocJson = 'toc.json'
@@ -1384,7 +1386,7 @@ function Build-DocsSite([string]$RepoRoot, [System.Collections.Generic.List[stri
         if (Test-Path -LiteralPath $path -PathType Leaf) { Remove-Item -LiteralPath $path -Force }
     }
 
-    Invoke-Process 'dotnet' @('docfx', 'build', 'docs/docfx.json') $RepoRoot | Out-Null
+    Invoke-Process 'dotnet' @($docfxHost, 'build', 'docs/docfx.json') $RepoRoot | Out-Null
     $runbookPath = Join-Path $siteRoot $runbook
     if (-not (Test-Path -LiteralPath $runbookPath -PathType Leaf) -or (Get-Item -LiteralPath $runbookPath).Length -le 0) {
         Add-Failure $Failures "docs/_site/$runbook was not generated."
@@ -1439,7 +1441,7 @@ function Build-DocsSite([string]$RepoRoot, [System.Collections.Generic.List[stri
         Import-DocFxAssembly 'HtmlAgilityPack.dll' $RepoRoot
     }
     catch {
-        Add-Failure $Failures 'Pinned DocFX HTML parser is unavailable; run dotnet tool restore.'
+        Add-Failure $Failures 'Pinned DocFX HTML parser is unavailable; run dotnet restore Hexalith.FrontComposer.slnx.'
         return
     }
     foreach ($relative in $navigation.Keys) {
@@ -1587,6 +1589,11 @@ function Test-Snippets([array]$ContentFiles, [System.Collections.Generic.List[st
 }
 
 New-Item -ItemType Directory -Force -Path $ArtifactsRoot | Out-Null
+$docfxHost = Join-Path $RepoRoot 'eng/docfx/bin/Release/net11.0/FrontComposer.Docfx.dll'
+if (-not $SkipDocFx) {
+    Invoke-Process 'dotnet' @('build', 'Hexalith.FrontComposer.slnx', '--configuration', 'Release') $RepoRoot | Out-Null
+}
+
 $failures = New-Object System.Collections.Generic.List[string]
 $contentFiles = @(Get-ContentFiles | Sort-Object -Unique)
 
@@ -1759,7 +1766,6 @@ $mcpOutputs = @(Write-McpSlices $mcpSlices)
 
 $docfxOutput = $null
 if (-not $SkipDocFx) {
-    Invoke-Process 'dotnet' @('build', 'Hexalith.FrontComposer.slnx', '--configuration', 'Release') $RepoRoot | Out-Null
     Prepare-DocFxReferences
     $apiMetadataRoot = Join-Path $DocsRoot 'reference/api'
     $apiMetadataBackup = Join-Path ([System.IO.Path]::GetTempPath()) "frontcomposer-docfx-api-$([Guid]::NewGuid().ToString('N'))"
@@ -1775,7 +1781,7 @@ if (-not $SkipDocFx) {
         Get-ChildItem -Path $apiMetadataRoot -Filter '*.yml' -File -ErrorAction SilentlyContinue |
             Remove-Item -Force
         Remove-Item -LiteralPath $apiManifestPath -Force -ErrorAction SilentlyContinue
-        Invoke-Process 'dotnet' @('docfx', 'metadata', 'docs/docfx.json') $RepoRoot | Out-Null
+        Invoke-Process 'dotnet' @($docfxHost, 'metadata', 'docs/docfx.json') $RepoRoot | Out-Null
     }
     catch {
         Get-ChildItem -Path $apiMetadataRoot -Filter '*.yml' -File -ErrorAction SilentlyContinue |
@@ -1790,7 +1796,7 @@ if (-not $SkipDocFx) {
     }
 
     Assert-ApiSummaryBaseline $failures
-    Build-DocsSite $RepoRoot $failures
+    Build-DocsSite $RepoRoot $failures $docfxHost
     $docfxOutput = 'docs/_site'
 }
 
@@ -1849,7 +1855,7 @@ foreach ($input in $producerInputs) {
 
 $toolVersions = [ordered]@{
     dotnet = (Invoke-Process 'dotnet' @('--version') $RepoRoot).Trim()
-    docfx = if ($SkipDocFx) { 'skipped' } else { (Invoke-Process 'dotnet' @('docfx', '--version') $RepoRoot).Trim() }
+    docfx = if ($SkipDocFx) { 'skipped' } else { (Invoke-Process 'dotnet' @($docfxHost, '--version') $RepoRoot).Trim() }
 }
 
 $manifest = [ordered]@{

@@ -2,17 +2,10 @@
   "version": 1,
   "isRoot": true,
   "tools": {
-    "docfx": {
-      "version": "2.82.0",
+    "dotnet-serve": {
+      "version": "1.10.194",
       "commands": [
-        "docfx"
-      ],
-      "rollForward": false
-    },
-    "dotnet-stryker": {
-      "version": "5.1.0",
-      "commands": [
-        "dotnet-stryker"
+        "dotnet-serve"
       ],
       "rollForward": false
     }

@@ -207,7 +207,7 @@ class PublicationTests(unittest.TestCase):
             files[directory + '/Fixture.cs'] = {'language': 'cs', 'source': path.read_text(),
                 'mutants': [{'id': str(index + 1), 'status': 'Killed', 'location': {}}]}
         (self.root / '.config').mkdir()
-        (self.root / '.config/dotnet-tools.json').write_text(json.dumps({'tools': {'dotnet-stryker': {'version': '5.1.0'}}}))
+        (self.root / '.config/source-tools.json').write_text(json.dumps({'tools': {'dotnet-stryker': {'version': '5.1.0'}}}))
         (self.root / 'config.json').write_text(json.dumps({'stryker-config': {
             'project': 'src/Hexalith.FrontComposer.SourceTools/Hexalith.FrontComposer.SourceTools.csproj',
             'configuration': 'Release', 'reporters': ['progress', 'html', 'json'], 'coverage-analysis': 'perTest',

@@ -24,7 +24,7 @@ public sealed partial class DocsSiteValidationTests {
 
     [Fact]
     public void ToolManifestPinsDocfxVersion() {
-        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(ProjectRoot(), ".config", "dotnet-tools.json")));
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(ProjectRoot(), ".config", "source-tools.json")));
         string version = manifest.RootElement
             .GetProperty("tools")
             .GetProperty("docfx")
@@ -32,6 +32,11 @@ public sealed partial class DocsSiteValidationTests {
             .GetString()!;
 
         version.ShouldBe("2.82.0");
+        using var packages = JsonDocument.Parse(File.ReadAllText(Path.Combine(ProjectRoot(), "eng", "docfx", "packages.lock.json")));
+        JsonElement locked = packages.RootElement.GetProperty("dependencies").GetProperty("net11.0");
+        locked.GetProperty("Docfx.App").GetProperty("resolved").GetString().ShouldBe(version);
+        locked.GetProperty("Docfx.Dotnet").GetProperty("resolved").GetString().ShouldBe(version);
+        locked.GetProperty("YamlDotNet").GetProperty("resolved").GetString().ShouldBe("18.1.2");
     }
 
     [Fact]
@@ -807,7 +812,7 @@ public sealed partial class DocsSiteValidationTests {
         string root = NewFluentFixtureRoot();
         try
         {
-            foreach (string input in new[] { ".config/dotnet-tools.json", "global.json" })
+            foreach (string input in new[] { "eng/docfx/packages.lock.json", "global.json" })
             {
                 CopyFluentPublicationInput(Path.Combine(ProjectRoot(), input), Path.Combine(root, input));
             }
@@ -875,7 +880,7 @@ public sealed partial class DocsSiteValidationTests {
                 ],
                 "stale-index" => ["docs/_site/how-to/index.html was not generated."],
                 "dangling-links" => ["docs/_site/release-incident-response.html was not generated."],
-                "missing-html-parser" => ["Pinned DocFX HTML parser is unavailable; run dotnet tool restore."],
+                "missing-html-parser" => ["Pinned DocFX HTML parser is unavailable; run dotnet restore Hexalith.FrontComposer.slnx."],
                 "page" => [
                     "docs/_site/release-incident-response.html was not generated.",
                     "docs/_site/toc.json is missing a link to release-incident-response.html.",
@@ -969,7 +974,7 @@ public sealed partial class DocsSiteValidationTests {
         {
             foreach (string relative in new[]
             {
-                "eng/validate-docs.ps1", "global.json", ".gitmodules", ".config/dotnet-tools.json", "docs",
+                "eng/validate-docs.ps1", "global.json", ".gitmodules", "eng/docfx/packages.lock.json", "docs",
                 "src/Hexalith.FrontComposer.Cli/MigrationCatalog.cs",
                 "src/Hexalith.FrontComposer.Shell/Components",
                 "src/Hexalith.FrontComposer.Shell/State/ProjectionConnection/ProjectionConnectionStatus.cs",
@@ -1157,7 +1162,7 @@ public sealed partial class DocsSiteValidationTests {
             {
                 exitCode.ShouldNotBe(0, output + error);
                 failures.ShouldBe([
-                    "Pinned DocFX glob matcher is unavailable; run dotnet tool restore before documentation validation (including -SkipDocFx)."
+                    "Pinned DocFX glob matcher is unavailable; run dotnet restore Hexalith.FrontComposer.slnx before documentation validation (including -SkipDocFx)."
                 ]);
                 (output + error).ShouldNotContain(root);
                 (output + error).ShouldNotContain("empty-private-package-cache");
@@ -1187,8 +1192,17 @@ public sealed partial class DocsSiteValidationTests {
         finally { DeleteFluentFixture(root); }
     }
 
+    private static string DocfxHostDirectory()
+    {
+        string configuration = typeof(DocsSiteValidationTests).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyConfigurationAttribute), false)
+            .Cast<System.Reflection.AssemblyConfigurationAttribute>().Single().Configuration;
+        return Path.Combine(ProjectRoot(), "eng", "docfx", "bin", configuration, "net11.0");
+    }
+
     private static void PrepareFullDocfxFixture(string root, string alternateSite)
     {
+        CopyFluentPublicationInput(DocfxHostDirectory(), Path.Combine(root, "eng", "docfx", "bin", "Release", "net11.0"));
         // The real validator still builds the solution, resolves project references, and generates API metadata.
         // A two-project fixture exercises those stages without rebuilding FrontComposer in a test.
         _ = Directory.CreateDirectory(Path.Combine(root, "FixtureApi"));
@@ -1275,7 +1289,7 @@ public sealed partial class DocsSiteValidationTests {
     {
         string runner = Path.Combine(root, "docs-check.ps1");
         await File.WriteAllTextAsync(runner, """
-            param([string]$Validator, [string]$FixtureRoot, [string]$Check)
+            param([string]$Validator, [string]$FixtureRoot, [string]$Check, [string]$DocfxHost)
             $ErrorActionPreference = 'Stop'
             Set-StrictMode -Version Latest
             $tokens = $null; $errors = $null
@@ -1287,10 +1301,11 @@ public sealed partial class DocsSiteValidationTests {
                 }
             }
             $failures = [System.Collections.Generic.List[string]]::new()
-            & $Check $FixtureRoot $failures
+            if ($Check -eq 'Build-DocsSite') { & $Check $FixtureRoot $failures $DocfxHost }
+            else { & $Check $FixtureRoot $failures }
             ConvertTo-Json -InputObject $failures.ToArray() -Compress
             """, CancellationToken.None).ConfigureAwait(false);
-        (int exitCode, string output, string error) = await RunFluentProcessWithEnvironmentAsync(root, "pwsh", environment, "-NoProfile", "-File", runner, Path.Combine(ProjectRoot(), "eng", "validate-docs.ps1"), root, check).ConfigureAwait(false);
+        (int exitCode, string output, string error) = await RunFluentProcessWithEnvironmentAsync(root, "pwsh", environment, "-NoProfile", "-File", runner, Path.Combine(ProjectRoot(), "eng", "validate-docs.ps1"), root, check, Path.Combine(DocfxHostDirectory(), "FrontComposer.Docfx.dll")).ConfigureAwait(false);
         exitCode.ShouldBe(0, error + output);
         return JsonSerializer.Deserialize<string[]>(output)!;
     }

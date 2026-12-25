@@ -7,10 +7,10 @@
   "archive_sha256": "0ec3bf04498243ba5d0816754a5a379d19596ca4f2c717387fb96a5d8ce741f2",
   "archive_size": 1360457,
   "license_sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
-  "patch_sha256": "b631f905b07a85b408ddbbe4b2f0ff062a38538c32d6c0ed5fb47e2b2d3da19c",
-  "custom_version": "5.1.0-hexalith.compat.1",
-  "informational_version": "5.1.0-hexalith.compat.1+upstream.7052fa6c.patch.b631f905b07a",
-  "sdk": "11.0.100",
+  "patch_sha256": "2610e616c52c4c42db37aa703168faea85123df5c702055614386a5e9280e5ac",
+  "custom_version": "5.1.0-hexalith.compat.2",
+  "informational_version": "5.1.0-hexalith.compat.2+upstream.7052fa6c.patch.2610e616c52c",
+  "sdk": "11.0.101",
   "target_framework": ".NETCoreApp,Version=v10.0",
   "patched_source_files": {
     "src/Stryker.TestRunner.MicrosoftTestPlatform/MicrosoftTestingPlatformRunner.cs": {
@@ -24,6 +24,18 @@
     "src/Stryker.TestRunner.MicrosoftTestPlatform.UnitTest/MicrosoftTestingPlatformRunnerIsolationCompatibilityTests.cs": {
       "before": null,
       "after": "8362021b3e5def95e2ae913558e862611c54fe6dc1f34b69b2b45bfa774b76a0"
+    },
+    "src/Directory.Packages.props": {
+      "before": "31de117c52684b79e0ffdebac7e00369eaf6b1734d5158462703eadd52d67dba",
+      "after": "4aa3a3ccd98f264bb9db9992206b14a0dd72477a5bb668367f83cf98a8835cd5"
+    },
+    "src/Stryker.CLI/Stryker.CLI/packages.lock.json": {
+      "before": "4a4d52d7d4f1fff374b1e5522d1f965e0e0c1771fb4ac0384f810dbb1011d39e",
+      "after": "95396c2aca68060833c5d6f7c0d64edd111e1266ebdd09da9e5fb36c754cb398"
+    },
+    "src/Stryker.CLI/Stryker.CLI.UnitTest/packages.lock.json": {
+      "before": "66b3d32973439b1773d0a14becf197ad4ccd0e7a6a5d810d892834059c28c2ed",
+      "after": "1b17639fcdc7fa14c6112905cdb2e4046655c767fed5f770a147ab475b4c723f"
     }
   },
   "html_library": {

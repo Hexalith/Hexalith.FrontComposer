@@ -1,0 +1,560 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "Docfx.App": {
+        "type": "Direct",
+        "requested": "[2.82.0, )",
+        "resolved": "2.82.0",
+        "contentHash": "nxJbAU2CbkzM0a1ma9W8F421EcvRXi2pQg5qsHyb63a7jZEdliGmI1ulp00VhOSUVxaVKgRZcB6z2nzc1Mul5A==",
+        "dependencies": {
+          "Docfx.Build": "2.82.0",
+          "Docfx.Build.Common": "2.82.0",
+          "Docfx.Build.ManagedReference": "2.82.0",
+          "Docfx.Build.RestApi": "2.82.0",
+          "Docfx.Build.SchemaDriven": "2.82.0",
+          "Docfx.Build.UniversalReference": "2.82.0",
+          "Docfx.Common": "2.82.0",
+          "Docfx.Glob": "2.82.0",
+          "Docfx.MarkdigEngine": "2.82.0",
+          "Docfx.Plugins": "2.82.0",
+          "Microsoft.Playwright": "1.65.1",
+          "PdfPig": "0.1.16"
+        }
+      },
+      "Docfx.Dotnet": {
+        "type": "Direct",
+        "requested": "[2.82.0, )",
+        "resolved": "2.82.0",
+        "contentHash": "9aoNg3OkR4uOuLNra3CaLK62WWN4k+WEO+9qfAp94lDT142snUzvW/Zu+LAYFVHEO9z6hvToqnlGq84AtsFk0A==",
+        "dependencies": {
+          "Docfx.Common": "2.82.0",
+          "Docfx.DataContracts.Common": "2.82.0",
+          "Docfx.Glob": "2.82.0",
+          "Docfx.Plugins": "2.82.0",
+          "Docfx.YamlSerialization": "2.82.0",
+          "HtmlAgilityPack": "1.13.1",
+          "ICSharpCode.Decompiler": "11.2.0.10050",
+          "Markdig": "1.6.0",
+          "Microsoft.Build": "18.12.2",
+          "Microsoft.CodeAnalysis": "5.12.0",
+          "Microsoft.CodeAnalysis.CSharp": "5.12.0",
+          "Microsoft.CodeAnalysis.CSharp.Workspaces": "5.12.0",
+          "Microsoft.CodeAnalysis.Common": "5.12.0",
+          "Microsoft.CodeAnalysis.VisualBasic": "5.12.0",
+          "Microsoft.CodeAnalysis.VisualBasic.Workspaces": "5.12.0",
+          "Microsoft.CodeAnalysis.Workspaces.Common": "5.12.0",
+          "Microsoft.CodeAnalysis.Workspaces.MSBuild": "5.12.0"
+        }
+      },
+      "YamlDotNet": {
+        "type": "Direct",
+        "requested": "[18.1.2, )",
+        "resolved": "18.1.2",
+        "contentHash": "tICOyA2dfHxfaz1zYUQuos988sMUk/EMjmZ+BR97Y0I6vdjwSdAsIiZM5ev8abxYc+8Sbej1mYCYT2J3sjJ98w=="
+      },
+      "Acornima": {
+        "type": "Transitive",
+        "resolved": "1.9.1",
+        "contentHash": "8dzVWz1AMyCaHq1DRU+qjNGd6jZyc4BgUBhl0qqdG0y+C02f2JASQaobF+O6A9vrW2QZL5Kx2q6V/KP3Q2LU+A=="
+      },
+      "Docfx.Build": {
+        "type": "Transitive",
+        "resolved": "2.82.0",
+        "contentHash": "yxIht5Tt1sKFZo5+e06HwoS+0DGy9jASAIkDxzz1QDkS0DveurRyZ+N4ZY0iCbp7F9f6GAWePxIXyCoMRhZ35g==",
+        "dependencies": {
+          "Docfx.Build.Common": "2.82.0",
+          "Docfx.Build.SchemaDriven": "2.82.0",
+          "Docfx.Common": "2.82.0",
+          "Docfx.DataContracts.Common": "2.82.0",
+          "Docfx.Glob": "2.82.0",
+          "Docfx.Plugins": "2.82.0",
+          "Docfx.YamlSerialization": "2.82.0",
+          "Jint": "4.18.1",
+          "Stubble.Core": "1.10.8"
+        }
+      },
+      "Docfx.Build.Common": {
+        "type": "Transitive",
+        "resolved": "2.82.0",
+        "contentHash": "PlDqBsBQPNidzo1djYR23T8yGkCkwcwb0NQ0CgQ59y8ZnX31xt7GlWZ68BwzinjQ8vplGgvmW2dybB0bYuGm+A==",
+        "dependencies": {
+          "Docfx.Common": "2.82.0",
+          "Docfx.DataContracts.Common": "2.82.0",
+          "Docfx.Plugins": "2.82.0",
+          "Docfx.YamlSerialization": "2.82.0",
+          "HtmlAgilityPack": "1.13.1",
+          "System.Composition": "11.0.0"
+        }
+      },
+      "Docfx.Build.ManagedReference": {
+        "type": "Transitive",
+        "resolved": "2.82.0",
+        "contentHash": "hO3iYNyp22Nx9oddkGcLm/bK7z5CZziRC2TessfyOuSMo4aZqxhKTanCp1xaT9hsSRVReklCsxbg6O+pS76mAg==",
+        "dependencies": {
+          "Docfx.Build.Common": "2.82.0",
+          "Docfx.Common": "2.82.0",
+          "Docfx.DataContracts.Common": "2.82.0",
+          "Docfx.Dotnet": "2.82.0",
+          "Docfx.Plugins": "2.82.0",
+          "Docfx.YamlSerialization": "2.82.0"
+        }
+      },
+      "Docfx.Build.OverwriteDocuments": {
+        "type": "Transitive",
+        "resolved": "2.82.0",
+        "contentHash": "SBS6Ddzw/VEdvij/Zxgkp2hs5Grt4FpV4rhJ/jttFz26YgHvBjq3tDtkE8p3jZcd4osGXwdCTj1JsUOe1nKU7w==",
+        "dependencies": {
+          "Docfx.Build.Common": "2.82.0",
+          "Markdig": "1.6.0"
+        }
+      },
+      "Docfx.Build.RestApi": {
+        "type": "Transitive",
+        "resolved": "2.82.0",
+        "contentHash": "02pJqehWTVWNFjZksmgPfXRF26ie+yiRCExoqpfWgt33Y+sNI43HAFickEZOIVMcxueVgY2DqRfduvJaURvjxw==",
+        "dependencies": {
+          "Docfx.Build.Common": "2.82.0",
+          "Docfx.Common": "2.82.0",
+          "Docfx.DataContracts.Common": "2.82.0",
+          "Docfx.DataContracts.RestApi": "2.82.0",
+          "Docfx.Plugins": "2.82.0"
+        }
+      },
+      "Docfx.Build.SchemaDriven": {
+        "type": "Transitive",
+        "resolved": "2.82.0",
+        "contentHash": "NvaLmscgWktm+NT5UG7BqKhm6nD1tJB/MI7XwF6APZECJW34xwOgvkLZVMwweuN78P+I7T+obXDfKS5WRM15rQ==",
+        "dependencies": {
+          "Docfx.Build.Common": "2.82.0",
+          "Docfx.Build.OverwriteDocuments": "2.82.0",
+          "Docfx.Common": "2.82.0",
+          "Docfx.DataContracts.Common": "2.82.0",
+          "Docfx.MarkdigEngine": "2.82.0",
+          "Docfx.Plugins": "2.82.0",
+          "JsonSchema.Net": "[8.0.5]",
+          "Markdig": "1.6.0"
+        }
+      },
+      "Docfx.Build.UniversalReference": {
+        "type": "Transitive",
+        "resolved": "2.82.0",
+        "contentHash": "r16PctY2uaEQ6n1vCVxuSY0d3zhsHAQDLGTBJu925m1JiHqmdXuMFj4LWUUUGjmZdQssOsmaBlHob/OA33EXCA==",
+        "dependencies": {
+          "Docfx.Build.Common": "2.82.0",
+          "Docfx.Common": "2.82.0",
+          "Docfx.DataContracts.Common": "2.82.0",
+          "Docfx.DataContracts.UniversalReference": "2.82.0",
+          "Docfx.YamlSerialization": "2.82.0"
+        }
+      },
+      "Docfx.Common": {
+        "type": "Transitive",
+        "resolved": "2.82.0",
+        "contentHash": "3w7cRwjRVZ9GywrnLB0TTU8pPgSIpZsp4kykoFBJyHA2vyzYrUIzm5vHRZKc0Mq1mhP7xQsdTzZRCvOSTvlv6Q==",
+        "dependencies": {
+          "Docfx.Plugins": "2.82.0",
+          "Docfx.YamlSerialization": "2.82.0",
+          "Spectre.Console": "0.57.2"
+        }
+      },
+      "Docfx.DataContracts.Common": {
+        "type": "Transitive",
+        "resolved": "2.82.0",
+        "contentHash": "9RJSd/BGTNpx7m3q2W4PEvKPpjJ5afnQ2mcL3T8mFfKg76o1seY2mJh5twwNOo2uc3SX/0r3kio1MmVcMgM2MA==",
+        "dependencies": {
+          "Docfx.Common": "2.82.0",
+          "Spectre.Console": "0.57.2"
+        }
+      },
+      "Docfx.DataContracts.RestApi": {
+        "type": "Transitive",
+        "resolved": "2.82.0",
+        "contentHash": "mOwmwFcMhy1NkeraWEX2sPSVGu73dtaofooH7WJvWQJ8bgyrSwGRQlKaMMiJXaAE1C0EoUKQcwfV21/165Olgg==",
+        "dependencies": {
+          "Docfx.Common": "2.82.0",
+          "Docfx.DataContracts.Common": "2.82.0",
+          "Docfx.YamlSerialization": "2.82.0",
+          "Spectre.Console": "0.57.2"
+        }
+      },
+      "Docfx.DataContracts.UniversalReference": {
+        "type": "Transitive",
+        "resolved": "2.82.0",
+        "contentHash": "A0sz5lIksSFV5da8oYQ+gWIb3sD2OvdJXTESriVDlT/xTCbWjojvEE40ejkzGs1Uh9CsEU9nrM9nJgruteclpg==",
+        "dependencies": {
+          "Docfx.Common": "2.82.0",
+          "Docfx.DataContracts.Common": "2.82.0",
+          "Docfx.YamlSerialization": "2.82.0",
+          "Spectre.Console": "0.57.2"
+        }
+      },
+      "Docfx.Glob": {
+        "type": "Transitive",
+        "resolved": "2.82.0",
+        "contentHash": "NPgnl4FmyJ2FB9p0WP7PX+D1UiHOb0TCmjCeFMORjAHw1hwdl/D8YDsZ87qLYCEeF4hSdfGdCRLBUrChY5YA9w==",
+        "dependencies": {
+          "Docfx.Common": "2.82.0",
+          "Spectre.Console": "0.57.2"
+        }
+      },
+      "Docfx.MarkdigEngine": {
+        "type": "Transitive",
+        "resolved": "2.82.0",
+        "contentHash": "nOfcyJIlKj4hensWc2N5V46XnnUIgZeUd8o+I3hze9aAG33bNseeRkkEhXFlJkOC/Q5bR8wrcDUjUTo4cnkebw==",
+        "dependencies": {
+          "Docfx.Common": "2.82.0",
+          "Docfx.MarkdigEngine.Extensions": "2.82.0",
+          "Docfx.YamlSerialization": "2.82.0",
+          "Markdig": "1.6.0",
+          "Newtonsoft.Json": "13.0.4",
+          "Spectre.Console": "0.57.2"
+        }
+      },
+      "Docfx.MarkdigEngine.Extensions": {
+        "type": "Transitive",
+        "resolved": "2.82.0",
+        "contentHash": "CxNXueU66hI9Wl845itopSAaz63BmXBehDuTiPKElHzImn6GAWJPsaR2T/1uyX15xP+9qltHEEdVXP+1lvqcoQ==",
+        "dependencies": {
+          "Markdig": "1.6.0",
+          "Newtonsoft.Json": "13.0.4",
+          "PlantUml.Net": "1.4.80"
+        }
+      },
+      "Docfx.Plugins": {
+        "type": "Transitive",
+        "resolved": "2.82.0",
+        "contentHash": "RVSaCEtO5VmZlMky6H7vbo6CZiNqKVVXBiML2y9wKOoiYMnFq2uGEK/Lh5pAkvIZB3KAJl//Ftfcz9QS6Mbi2g==",
+        "dependencies": {
+          "Newtonsoft.Json": "13.0.4"
+        }
+      },
+      "Docfx.YamlSerialization": {
+        "type": "Transitive",
+        "resolved": "2.82.0",
+        "contentHash": "AJoXqgpztmzNWa4Wa/iaTVpWP5QBNux7cjzh37fnnNYVpETm3PYhedlNofVfoi3OyGnqxgGhQfJN96c/9VHONg==",
+        "dependencies": {
+          "YamlDotNet": "18.1.0"
+        }
+      },
+      "HtmlAgilityPack": {
+        "type": "Transitive",
+        "resolved": "1.13.1",
+        "contentHash": "wkKKu0oltLJQRBf862+O0yqBAvo+RVisLXFFTlThWCuw1gjATkna1ZKQBcwHUyJUUZhkPUvyxFJcyqXSAvNkag=="
+      },
+      "Humanizer.Core": {
+        "type": "Transitive",
+        "resolved": "3.0.1",
+        "contentHash": "scB3+KcxNmEjZK5V8rKCW2gIiL8m8KH91w14FuuExyhi9xTyAJ+jr+DDxGdy12mHmioe2uvjxTfMgM7WmSUFlw=="
+      },
+      "ICSharpCode.Decompiler": {
+        "type": "Transitive",
+        "resolved": "11.2.0.10050",
+        "contentHash": "H8cD1Sast2Zkex1RxdUiZvCmc1ZZ8Fkf+Mfs9WYzlPq74zW6xqMmZgip9l0rt5z9akh1fnSUg72hIGtClEI4zw=="
+      },
+      "Jint": {
+        "type": "Transitive",
+        "resolved": "4.18.1",
+        "contentHash": "fNUiVAyVQnCZYfa6rbesGHSRViwO3dG62LwUjqE/OqDX3GnSC1z64WHttZQ9CII/vB2W/xVQkZ7yz+p95okysg==",
+        "dependencies": {
+          "Acornima": "1.9.1"
+        }
+      },
+      "Json.More.Net": {
+        "type": "Transitive",
+        "resolved": "2.2.0",
+        "contentHash": "fiyEZJNgiCzDa7/N9bZ+CnM5qnawyJ54+CkHNZ2svwxWBWNNFzydJ7RlroqMdOjokGBiLcKIxdajNvOklzlYqQ=="
+      },
+      "JsonPointer.Net": {
+        "type": "Transitive",
+        "resolved": "6.0.1",
+        "contentHash": "EbSJkd/1y9r0WBIptjUctA6BzjgKh1aNU/g6QGgdMZVZ8wc0S/ysQhfiQerP9/VFTeENFHFdCQaoOk9fZqwnFQ==",
+        "dependencies": {
+          "Humanizer.Core": "3.0.1",
+          "Json.More.Net": "2.2.0"
+        }
+      },
+      "Markdig": {
+        "type": "Transitive",
+        "resolved": "1.6.0",
+        "contentHash": "rJEpDfPM8wrfXUgkNejjg2bJN9bciy44uVyRwKUI+92CnSmbaLeJTLPYcCdvgM4RFsKrhs8d2H2hO78yZpMl3g=="
+      },
+      "Microsoft.Bcl.AsyncInterfaces": {
+        "type": "Transitive",
+        "resolved": "10.0.10",
+        "contentHash": "TFI6OKYE1XZz4SGuTSH70c6SBdPpFktXsoa1gCxTr3mKrhmXirnvaS0tKz+J3ZWICEAmMpEGn59nO4ICtUpQXA=="
+      },
+      "Microsoft.CodeAnalysis": {
+        "type": "Transitive",
+        "resolved": "5.12.0",
+        "contentHash": "fsq8Coeb0jkX2lujo0zRPoCQPLzbdVGE8kO0C4ZXioCy/Hp6TtEk0RsZDaBadKZGHO2axkDyfiq0lwIVshLT3A==",
+        "dependencies": {
+          "Humanizer.Core": "2.14.1",
+          "Microsoft.Bcl.AsyncInterfaces": "10.0.10",
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.CSharp.Workspaces": "[5.12.0]",
+          "Microsoft.CodeAnalysis.VisualBasic.Workspaces": "[5.12.0]",
+          "System.Composition": "10.0.10"
+        }
+      },
+      "Microsoft.CodeAnalysis.VisualBasic": {
+        "type": "Transitive",
+        "resolved": "5.12.0",
+        "contentHash": "iwd4NiGd/Sb4rEKdjR+Sub+aZmtw/MbrT53rhygYpH5co5AXMQ39qlIfhz93dPFBt/EqyWhYbfCOKRWVEsFekQ==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Common": "[5.12.0]"
+        }
+      },
+      "Microsoft.CodeAnalysis.VisualBasic.Workspaces": {
+        "type": "Transitive",
+        "resolved": "5.12.0",
+        "contentHash": "bPml3rdalSA+OrrP66w4GfNCcw9faJ2cYa9ErHuj8+F9yYu4vDjt305SpwYB9XB59NuhxS9LQSEeHSolmUNayg==",
+        "dependencies": {
+          "Humanizer.Core": "2.14.1",
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Common": "[5.12.0]",
+          "Microsoft.CodeAnalysis.VisualBasic": "[5.12.0]",
+          "Microsoft.CodeAnalysis.Workspaces.Common": "[5.12.0]",
+          "System.Composition": "10.0.10"
+        }
+      },
+      "Microsoft.CodeAnalysis.Workspaces.MSBuild": {
+        "type": "Transitive",
+        "resolved": "5.12.0",
+        "contentHash": "wDeCVWmNtyS9aZoReduw2frWXB8RHPt342nMFgEQmk++Gn4t+enWk4/mg4u5y94/d0tBurJX0RFD2LARd/NtRA==",
+        "dependencies": {
+          "Humanizer.Core": "2.14.1",
+          "Microsoft.Build.Framework": "18.7.1",
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Workspaces.Common": "[5.12.0]",
+          "Microsoft.Extensions.DependencyInjection": "10.0.10",
+          "Microsoft.Extensions.Logging": "10.0.10",
+          "Microsoft.VisualStudio.SolutionPersistence": "1.0.52",
+          "System.Composition": "10.0.10"
+        }
+      },
+      "Microsoft.Extensions.Logging": {
+        "type": "Transitive",
+        "resolved": "10.0.10",
+        "contentHash": "Tf6z5HsL0VDYRTfvsoNrTGHGheCwkTsZBA2FFh5ATJUbkAwug+FFNISJK2gjpUNemlAOoWllAK52HOWCjto3EQ==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection": "10.0.10"
+        }
+      },
+      "Microsoft.NET.StringTools": {
+        "type": "Transitive",
+        "resolved": "18.12.2",
+        "contentHash": "qw/bBa2GCn4jBm/zCTOxyEGN6xUkd5QeXe119DLMtv+umudhMT1ZT16r/FPz+mqPgQYodaaLVG0CmB/5X8/pqg=="
+      },
+      "Microsoft.VisualStudio.SolutionPersistence": {
+        "type": "Transitive",
+        "resolved": "1.0.52",
+        "contentHash": "oNv2JtYXhpdJrX63nibx1JT3uCESOBQ1LAk7Dtz/sr0+laW0KRM6eKp4CZ3MHDR2siIkKsY8MmUkeP5DKkQQ5w=="
+      },
+      "PdfPig": {
+        "type": "Transitive",
+        "resolved": "0.1.16",
+        "contentHash": "qQcbsNMYVY+K5ELptax2S8thNMk0+rSQq3H/KdYj3LLcko8yTCz8y5KIvsKxIyAuTN0ZYNnfsZkM+0EvxTwHVA=="
+      },
+      "PlantUml.Net": {
+        "type": "Transitive",
+        "resolved": "1.4.80",
+        "contentHash": "qBJ92YA8+0TXO8frlpVb/rz6Ya9okWYx263i6x2ilbq6tJrHJaAg9EoLZaPUnk51VJrMBL4CEmGLNATPYynjnw=="
+      },
+      "Spectre.Console": {
+        "type": "Transitive",
+        "resolved": "0.57.2",
+        "contentHash": "wzsB+P9i6F9G+cFOJxRotCiQWNSzZVAMxi8YMiHlGXXU1JLMXGp7zSSqBMmROZS2bzpK5jk+Saa7Evp8HwqhKg==",
+        "dependencies": {
+          "Spectre.Console.Ansi": "0.57.2"
+        }
+      },
+      "Spectre.Console.Ansi": {
+        "type": "Transitive",
+        "resolved": "0.57.2",
+        "contentHash": "Y1+u73shwP+JYHmrkdN6bSt2kaGBEAafhi2nrecczbXdFRey+k7J/WF9YPfcB0rqivv2S8fmif6FSBq9m/AFvw=="
+      },
+      "Stubble.Core": {
+        "type": "Transitive",
+        "resolved": "1.10.8",
+        "contentHash": "M7pXv3xz3TwhR8PJwieVncotjdC0w8AhviKPpGn2/DHlSNuTKTQdA5Ngmu3datOoeI2jXYEi3fhgncM7UueTWw=="
+      },
+      "System.Composition": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "8mXPqv9vCfuuuQej/X2TjzODbBI0cl6YIfiRtmdNECQACRgX6DX+2yl2udRQe6agRbO9aQ3bnZcs4L3RVg85Qw==",
+        "dependencies": {
+          "System.Composition.AttributedModel": "11.0.0",
+          "System.Composition.Convention": "11.0.0",
+          "System.Composition.Hosting": "11.0.0",
+          "System.Composition.Runtime": "11.0.0",
+          "System.Composition.TypedParts": "11.0.0"
+        }
+      },
+      "System.Composition.AttributedModel": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "1+6X/QEpzGG+yPlog8d2JgIAkB9pbUq6cmeTH4ai6+Q7xDWDmmncXx+0LVRLCy4Rt4YPJeTHJHK31V6NjH2NFA=="
+      },
+      "System.Composition.Convention": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "S2YF1ZBKYnO/z6qNZ2xcLqOVVHVmSUnLMXFb+ONaGxbvzwdvqCSgyINBBi8/hgLt+4rOO+sSUT2k7yS32bzV+g==",
+        "dependencies": {
+          "System.Composition.AttributedModel": "11.0.0"
+        }
+      },
+      "System.Composition.Hosting": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "3mAaVfCal4n80oKu2GU4RayUHrWuNG3J6xRXkr9tDNGyx5Of3Z0gHCQHTeVUGWV2eWZLadrKbcwXSWmI6FnHwQ==",
+        "dependencies": {
+          "System.Composition.Runtime": "11.0.0"
+        }
+      },
+      "System.Composition.Runtime": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "InRTWw3qSt13W05uA+ERzq8mEgb7qp7cW1yHJ5/249bdOFArRSoN+fiRKU5TZiC0c4EzsbDZILkE+kllVByvxw=="
+      },
+      "System.Composition.TypedParts": {
+        "type": "Transitive",
+        "resolved": "11.0.0",
+        "contentHash": "CgibOd7K+NThvpafNLMRX+lR0QL56Ebyc83zM+mlzT6QgUh5J6z1L9MSk+5aTnUjQSPhRDxNF0ynp8DokLeNqA==",
+        "dependencies": {
+          "System.Composition.AttributedModel": "11.0.0",
+          "System.Composition.Hosting": "11.0.0",
+          "System.Composition.Runtime": "11.0.0"
+        }
+      },
+      "System.Configuration.ConfigurationManager": {
+        "type": "Transitive",
+        "resolved": "10.0.10",
+        "contentHash": "64jtHt9yLYi6VHMF5AwDj6BGM/MZrygv55SXl0MOIkFsFjGwRuxV3/QgEm7NTp3TQIx+YNX4S6dNpY08fJ3+3g==",
+        "dependencies": {
+          "System.Diagnostics.EventLog": "10.0.10",
+          "System.Security.Cryptography.ProtectedData": "10.0.10"
+        }
+      },
+      "System.Diagnostics.EventLog": {
+        "type": "Transitive",
+        "resolved": "10.0.10",
+        "contentHash": "OvGz3PrzuAI/Sj7LTcXcCe3FClRI1IyRMZjNONcZtFh+Ww7nAtSh4kh08r8KVe/xxkXJPjR0Y1jF7H+N42d4xQ=="
+      },
+      "System.Reflection.MetadataLoadContext": {
+        "type": "Transitive",
+        "resolved": "10.0.10",
+        "contentHash": "7f8JfUA85nD2yOrTX9fhuHPp8P01qqnbGTtRiMK6rwNhS1jNLqoCJfdzLMOIZY8b9sBoAX3eOH04k1fWeCgOYQ=="
+      },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "Transitive",
+        "resolved": "10.0.10",
+        "contentHash": "BKt0SQgq2lq3ESE68jkeLwv95ypANrPDtkTOIFGcnhg2aRUeUUBDrQlkVDZctrg1WenVcvn5P5XZnuYI7q6rFQ=="
+      },
+      "JsonSchema.Net": {
+        "type": "CentralTransitive",
+        "requested": "[8.0.5, )",
+        "resolved": "8.0.5",
+        "contentHash": "QoEqdoAUgAkbzuFAiHySjGuh8lJs8L8DxkEDGJLEebtlZ6+EbEr0wmYlidErSS2ASNFOModueb83DLNIRLqshg==",
+        "dependencies": {
+          "JsonPointer.Net": "6.0.1"
+        }
+      },
+      "Microsoft.Build": {
+        "type": "CentralTransitive",
+        "requested": "[18.12.2, )",
+        "resolved": "18.12.2",
+        "contentHash": "aaLX4fv40eEzFjNzln31E7Zg6cTPvoZJWO+oXuLmWusXhqsDBiOSqDE+bP6b7lNwIY3j6xJ/th7n3ROkVQgMJA==",
+        "dependencies": {
+          "Microsoft.Build.Framework": "[18.12.2]",
+          "System.Configuration.ConfigurationManager": "10.0.10",
+          "System.Diagnostics.EventLog": "10.0.10",
+          "System.Reflection.MetadataLoadContext": "10.0.10",
+          "System.Security.Cryptography.ProtectedData": "10.0.10"
+        }
+      },
+      "Microsoft.Build.Framework": {
+        "type": "CentralTransitive",
+        "requested": "[18.12.2, )",
+        "resolved": "18.12.2",
+        "contentHash": "+sSdqeFtdZKl7AITUkqirWOfrJPrQJ74wHtiwHoVqaGkTrXie5vELQzGxvgF4b4+p0i09t2KrdT3ml8MOIjFzw==",
+        "dependencies": {
+          "Microsoft.NET.StringTools": "[18.12.2]"
+        }
+      },
+      "Microsoft.CodeAnalysis.Analyzers": {
+        "type": "CentralTransitive",
+        "requested": "[5.12.0, )",
+        "resolved": "5.12.0",
+        "contentHash": "9tqr42A8A0CdhIJylAW9/Ca6Bd+kZPXQbWVBxl5CaklvUIdjdN1jYKsmCNvW1GsvnJalug4kfvFPsW17wjhCGA=="
+      },
+      "Microsoft.CodeAnalysis.Common": {
+        "type": "CentralTransitive",
+        "requested": "[5.12.0, )",
+        "resolved": "5.12.0",
+        "contentHash": "0C7o9ys497xp0kZ64sL7C6nY/5WPQlxia28VlezdonBmjxbC6mIovAYs8mBoh/QooxBBZQCo/wMuZnV1kNk9GA==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0"
+        }
+      },
+      "Microsoft.CodeAnalysis.CSharp": {
+        "type": "CentralTransitive",
+        "requested": "[5.12.0, )",
+        "resolved": "5.12.0",
+        "contentHash": "6W6vBcpQFjlxog+KUGNM2fFy+XA2StC1PtnkEkechk68vFy3a28tGjEdnoA7NrxhMdr8a+zh/AmiUtBAmdkQPg==",
+        "dependencies": {
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Common": "[5.12.0]"
+        }
+      },
+      "Microsoft.CodeAnalysis.CSharp.Workspaces": {
+        "type": "CentralTransitive",
+        "requested": "[5.12.0, )",
+        "resolved": "5.12.0",
+        "contentHash": "pYIu3+fWc+pqqAryYeiKZV4AqwG/yM/3UPwV9gtpsyBI+Jo1cL/3lNiWCA6tmtFAZXmwjKZuofSU3uu1TPhcbQ==",
+        "dependencies": {
+          "Humanizer.Core": "2.14.1",
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.CSharp": "[5.12.0]",
+          "Microsoft.CodeAnalysis.Common": "[5.12.0]",
+          "Microsoft.CodeAnalysis.Workspaces.Common": "[5.12.0]",
+          "System.Composition": "10.0.10"
+        }
+      },
+      "Microsoft.CodeAnalysis.Workspaces.Common": {
+        "type": "CentralTransitive",
+        "requested": "[5.12.0, )",
+        "resolved": "5.12.0",
+        "contentHash": "s2kdxHJMthfIvYqn1yHxzS2IfH/541/b4jpwRD1JhZtldYgily5K8oGfKJEvpnCscItwuQLgLsq2OvWyvA0ugw==",
+        "dependencies": {
+          "Humanizer.Core": "2.14.1",
+          "Microsoft.CodeAnalysis.Analyzers": "5.9.0",
+          "Microsoft.CodeAnalysis.Common": "[5.12.0]",
+          "System.Composition": "10.0.10"
+        }
+      },
+      "Microsoft.Extensions.DependencyInjection": {
+        "type": "CentralTransitive",
+        "requested": "[11.0.0, )",
+        "resolved": "11.0.0",
+        "contentHash": "KygQMITBDDPXw7+AAgdwQvVAaTXuDsc1iCAuvhO73ERxKX+d92cdbgZmpoYF7DIUq2hfs/yO2KD87uIreRy3MA=="
+      },
+      "Microsoft.Playwright": {
+        "type": "CentralTransitive",
+        "requested": "[1.65.1, )",
+        "resolved": "1.65.1",
+        "contentHash": "xJ9Imv5+05KULm2wQPS2w4gVAHg5eByo0P8KixryyE7XpVL8xmuQcvzCqQTYPpJoQLLgpRwe7LibfF1mIBHL1g==",
+        "dependencies": {
+          "Microsoft.Bcl.AsyncInterfaces": "6.0.0"
+        }
+      },
+      "Newtonsoft.Json": {
+        "type": "CentralTransitive",
+        "requested": "[13.0.4, )",
+        "resolved": "13.0.4",
+        "contentHash": "pdgNNMai3zv51W5aq268sujXUyx7SNdE2bj1wZcWjAQrKMFZV260lbqYop1d2GM67JI1huLRwxo9ZqnfF/lC6A=="
+      }
+    }
+  }
+}

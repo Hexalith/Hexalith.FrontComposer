@@ -7,7 +7,7 @@ migration decision.
 The original compatibility helper refuses current main at `c80b1acd` because
 its official tool manifest moved to 5.2.0. All three native arms therefore
 use `7cec6d0ce5843082fc07f339ea140ddc47e99671`, an unchanged clean source
-with official Stryker 5.1.0 and private `5.1.0-hexalith.compat.1`.
+with official Stryker 5.1.0 and private `5.1.0-hexalith.compat.2`.
 
 ## Local replay
 

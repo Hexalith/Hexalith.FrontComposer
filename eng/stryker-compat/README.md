@@ -1,9 +1,11 @@
 # Private Stryker MTP compatibility build
 
-`definition.json` identifies `5.1.0-hexalith.compat.1`, a private build of upstream
+`definition.json` identifies `5.1.0-hexalith.compat.2`, a private build of upstream
 [7052fa6c646a6bdfb143608e695d11542e2be815](https://github.com/stryker-mutator/stryker-net/tree/7052fa6c646a6bdfb143608e695d11542e2be815).
 The separate official base pin remains 5.1.0. The build keeps the upstream
-Apache-2.0 [license](LICENSE), target framework and locked dependency versions.
+Apache-2.0 [license](LICENSE), target framework and locked dependencies with one security update.
+The patch pins YamlDotNet 18.1.2 in both upstream CLI lockfiles and the
+package catalog. The product audit checks the built runtime before release.
 It is built locally in job-private storage and is never published as a tool.
 
 `static-reset-compatibility.patch` changes one production file: the MTP runner
@@ -15,7 +17,7 @@ The reset approach is described in upstream [PR 3695](https://github.com/stryker
 Core mutator generation, eligibility, filters, score calculation and timeouts are
 unchanged by this compatibility patch.
 
-The official archive SHA, exact patch/path hashes, SDK 11.0.100, original license
+The official archive SHA, exact patch/path hashes, SDK 11.0.101, original license
 and HTML resource are authenticated before use. Checkout CRLF is normalized only
 for authenticating/applying the approved LF patch. Preparation resolves locked
 packages from NuGet.org, inspects actual CLI/Core/MTP PE metadata, and inventories

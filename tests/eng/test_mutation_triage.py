@@ -409,7 +409,7 @@ class MutationInventoryTests(unittest.TestCase):
         self.assertFalse(self.implicit_enum('namespace Fixture; public enum E { One, } class C { int M() => 1; }'))
 
     def fixture(self,root,remove_enums=False,extra_executable=False):
-        for relative in ('eng/validate-stryker-reports.ps1','eng/mutation-artifact-policy.ps1','.config/dotnet-tools.json'):
+        for relative in ('eng/validate-stryker-reports.ps1','eng/mutation-artifact-policy.ps1','.config/source-tools.json'):
             target=root/relative;target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(OWNER/relative,target)
         manifest=json.loads((OWNER/(check.REL+'mutation-target-manifest.json')).read_text())
         if remove_enums:

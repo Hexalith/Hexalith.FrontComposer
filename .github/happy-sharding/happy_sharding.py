@@ -135,7 +135,7 @@ class Candidate:
             'tree': gittext(root, 'rev-parse', 'HEAD^{tree}'),
             'inputs': {path: {'blob': gittext(root, 'rev-parse', 'HEAD:' + path),
                               'sha256': digest(regular(root / path))}
-                       for path in (CONFIG, MANIFEST, PARTITION, TRACE, '.config/dotnet-tools.json',
+                       for path in (CONFIG, MANIFEST, PARTITION, TRACE, '.config/dotnet-tools.json', '.config/source-tools.json',
                                     'eng/mutation-artifact-policy.ps1', 'eng/validate-stryker-reports.ps1',
                                     '.github/happy-sharding/happy_sharding.py',
                                     '.github/actions/mutation-segments/action.yml')},

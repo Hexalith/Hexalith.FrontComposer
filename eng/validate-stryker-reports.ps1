@@ -18,7 +18,7 @@ if ($UseShardedHappyPath -and !$RequireCompatibilityProvenance) {
   throw 'Derived Happy-path evidence requires exact private-tool provenance.'
 }
 $OutputFullPath = Join-Path $RepoRoot $OutputPath
-$DotnetToolsManifestPath = Join-Path $RepoRoot ".config/dotnet-tools.json"
+$DotnetToolsManifestPath = Join-Path $RepoRoot ".config/source-tools.json"
 $StrykerToolVersion = "unknown"
 if (Test-Path -LiteralPath $DotnetToolsManifestPath) {
   try {

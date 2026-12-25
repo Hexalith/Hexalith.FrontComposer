@@ -15,7 +15,8 @@ This script closes that gap (DW-1584) by enforcing:
   2. Fail-closed NuGet vulnerability auditing against NuGet's official v3
      `VulnerabilityInfo` advisory database (the same GHSA-backed database queried by
      `NuGetAudit` and `dotnet list package --vulnerable`):
-     - Audits every pinned tool package declared in the manifest.
+     - Audits every installed tool and source-tool base pin. The repository
+       manifest requires both source builds, including their resolved runtimes.
      - Audits bundled runtime NuGet dependencies from each tool's active TFM
        `*.deps.json` (restoring into an isolated temporary directory if not already
        cached in the NuGet global packages folder).
@@ -28,6 +29,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -832,10 +834,15 @@ def collect_bundled_dependencies(
 ) -> tuple[str, list[tuple[str, str, str]]]:
     """Extract bundled NuGet packages from the selected TFM's `*.deps.json` files."""
     tfm_name, tfm_dir = select_active_tfm_dir(tool_dir / "tools", target_tfm_major)
+    return tfm_name, collect_runtime_dependencies(tool_dir, tfm_dir, tool)
+
+
+def collect_runtime_dependencies(tool_dir: Path, tfm_dir: Path, tool: ToolEntry) -> list[tuple[str, str, str]]:
+    """Read the actual dependency manifests for installed and source-built tools alike."""
     deps_files = sorted(tfm_dir.rglob("*.deps.json"))
     if not deps_files:
         raise DotnetToolsSecurityError(
-            f"Tool '{tool.tool_id}' ({tool.version}) TFM '{tfm_name}' contains no '*.deps.json' files."
+            f"Tool '{tool.tool_id}' ({tool.version}) runtime '{tfm_dir.name}' contains no '*.deps.json' files."
         )
 
     discovered: list[tuple[str, str, str]] = []
@@ -875,7 +882,70 @@ def collect_bundled_dependencies(
                 seen.add(record)
                 discovered.append(record)
 
-    return tfm_name, discovered
+    return discovered
+
+
+ROOT = Path(__file__).resolve().parents[1]
+# SHA-256 of lib/net10.0/YamlDotNet.dll in the locked 18.1.2 NuGet package.
+YAML_SHA256 = "e8540564580cf8cf319dcfe6273a871e27a1a829067180a2495b9688d5863c18"
+
+
+def repository_source_tools(manifest_path: Path, installed: ParsedManifest) -> tuple[ToolEntry, ...]:
+    if manifest_path.resolve() != (ROOT / DEFAULT_MANIFEST_PATH).resolve():
+        return ()
+    sources = parse_and_validate_manifest(ROOT / ".config/source-tools.json").tools
+    if {t.tool_id for t in sources} != {"docfx", "dotnet-stryker"}:
+        raise DotnetToolsSecurityError("Expected both DocFX and Stryker source pins.")
+    all_tools = installed.tools + sources
+    commands = [command for tool in all_tools for command in tool.commands]
+    if len({t.tool_id.lower() for t in all_tools}) != len(all_tools) or len(set(commands)) != len(commands):
+        raise DotnetToolsSecurityError("Duplicate tool or command across the installed and source manifests.")
+    return sources
+
+
+def source_dependencies(runtime: Path, tool: ToolEntry, entrypoint: str) -> list[tuple[str, str, str]]:
+    for name in (entrypoint + ".dll", entrypoint + ".deps.json", "YamlDotNet.dll"):
+        path = runtime / name
+        if not path.is_file() or path.is_symlink():
+            raise DotnetToolsSecurityError(f"{tool.tool_id}: missing or symlinked runtime file {name}")
+    packages = collect_runtime_dependencies(runtime, runtime, tool)
+    versions = {(name.lower(), version) for name, version, _ in packages}
+    if {v for name, v in versions if name == "yamldotnet"} != {"18.1.2"} or (
+        hashlib.sha256((runtime / "YamlDotNet.dll").read_bytes()).hexdigest() != YAML_SHA256
+    ):
+        raise DotnetToolsSecurityError(f"{tool.tool_id}: expected the locked YamlDotNet 18.1.2 assembly and dependency")
+    if tool.tool_id == "docfx" and not {("docfx.app", tool.version), ("docfx.dotnet", tool.version)} <= versions:
+        raise DotnetToolsSecurityError("DocFX runtime differs from its upstream pin.")
+    return packages
+
+
+def build_source_dependencies(tools: tuple[ToolEntry, ...]) -> dict[str, tuple[str, list[tuple[str, str, str]]]]:
+    """Build the same locked projects used by the documentation and mutation gates."""
+    pins = {tool.tool_id: tool for tool in tools}
+    try:
+        with tempfile.TemporaryDirectory(prefix="fc-source-audit-") as work:
+            scratch = Path(work)
+            env = dict(os.environ, TMPDIR=work, TMP=work, TEMP=work)
+            if env.get("GITHUB_ACTIONS") == "true":
+                env["RUNNER_TEMP"] = work
+            for command in (
+                ["dotnet", "build", "eng/docfx/FrontComposer.Docfx.csproj", "-c", "Release",
+                 "--artifacts-path", str(scratch / "docs")],
+                [sys.executable, "-B", "eng/stryker_compat.py", "prepare"],
+            ):
+                result = subprocess.run(command, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
+                                        capture_output=True, text=True, timeout=900, check=False)
+                if result.returncode:
+                    raise DotnetToolsSecurityError(f"Source tool build failed: {(result.stdout + result.stderr)[-3000:]}")
+            # Preparation authenticates the upstream version, lockfiles, patched sources and build receipt.
+            stryker, = scratch.glob("hfcst-*/runtime")
+            docs = scratch / "docs/bin/FrontComposer.Docfx/release"
+            return {
+                "docfx": ("net11.0", source_dependencies(docs, pins["docfx"], "FrontComposer.Docfx")),
+                "dotnet-stryker": ("net10.0", source_dependencies(stryker, pins["dotnet-stryker"], "Stryker.CLI")),
+            }
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise DotnetToolsSecurityError(f"Cannot audit source tool runtimes: {exc}") from exc
 
 
 def _match_advisories(
@@ -916,7 +986,9 @@ def audit_manifest(
         )
     min_severity = NAME_TO_SEVERITY[min_severity_name]
 
-    manifest = parse_and_validate_manifest(manifest_path)
+    installed = parse_and_validate_manifest(manifest_path)
+    sources = repository_source_tools(manifest_path, installed)
+    manifest = ParsedManifest(installed.manifest_path, installed.version, installed.is_root, installed.tools + sources)
     if not perform_audit:
         return AuditReport(
             manifest=manifest,
@@ -963,7 +1035,7 @@ def audit_manifest(
 
         cached_dirs: dict[str, Path] = {}
         missing_tools: list[ToolEntry] = []
-        for tool in manifest.tools:
+        for tool in installed.tools:
             found = _find_cached_tool_dir(resolved_packages_dir, tool)
             if found is not None:
                 cached_dirs[tool.tool_id] = found
@@ -1000,12 +1072,14 @@ def audit_manifest(
                         )
                     cached_dirs[tool.tool_id] = restored_dir
 
+            built = build_source_dependencies(sources) if sources else {}
             for tool in manifest.tools:
-                tfm_name, bundled_packages = collect_bundled_dependencies(
-                    cached_dirs[tool.tool_id],
-                    tool,
-                    target_tfm_major=resolved_tfm_major,
-                )
+                if tool in sources:
+                    tfm_name, bundled_packages = built[tool.tool_id]
+                else:
+                    tfm_name, bundled_packages = collect_bundled_dependencies(
+                        cached_dirs[tool.tool_id], tool, target_tfm_major=resolved_tfm_major,
+                    )
                 audited_bundled_count += len(bundled_packages)
                 for pkg_id, pkg_ver, rel_deps in bundled_packages:
                     for advisory in _match_advisories(database, pkg_id, pkg_ver, min_severity):

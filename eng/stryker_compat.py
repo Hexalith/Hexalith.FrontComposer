@@ -26,12 +26,12 @@ DEFINITION = "eng/stryker-compat/definition.json"
 PATCH = "eng/stryker-compat/static-reset-compatibility.patch"
 INSPECTOR = "eng/stryker-compat/inspect-metadata.cs"
 UPSTREAM = "7052fa6c646a6bdfb143608e695d11542e2be815"
-PATCH_SHA = "b631f905b07a85b408ddbbe4b2f0ff062a38538c32d6c0ed5fb47e2b2d3da19c"
+PATCH_SHA = "2610e616c52c4c42db37aa703168faea85123df5c702055614386a5e9280e5ac"
 ARCHIVE_SHA = "0ec3bf04498243ba5d0816754a5a379d19596ca4f2c717387fb96a5d8ce741f2"
 LICENSE_SHA = "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
 LICENSE = "eng/stryker-compat/LICENSE"
-CUSTOM_VERSION = "5.1.0-hexalith.compat.1"
-INFORMATIONAL_VERSION = CUSTOM_VERSION + "+upstream.7052fa6c.patch.b631f905b07a"
+CUSTOM_VERSION = "5.1.0-hexalith.compat.2"
+INFORMATIONAL_VERSION = CUSTOM_VERSION + "+upstream.7052fa6c.patch.2610e616c52c"
 CLI_PROJECT = "src/Stryker.CLI/Stryker.CLI/Stryker.CLI.csproj"
 BUILD_SCHEMA = "hexalith.stryker-private-build.v2"
 ASSET_ROOT_MARKER = "/_/HexalithStrykerRestore"
@@ -191,7 +191,10 @@ def load_definition(root: Path) -> tuple[dict, dict]:
     require(definition["archive_sha256"] == ARCHIVE_SHA and definition["archive_size"] == 1360457
             and definition["license_sha256"] == LICENSE_SHA
             and definition["upstream_tree"] == "d86c4a3163fe0d1ef91a24624aed176eb3c3a40d", "Unapproved source archive/license/tree")
-    expected_paths = {"src/Stryker.TestRunner.MicrosoftTestPlatform/MicrosoftTestingPlatformRunner.cs",
+    expected_paths = {"src/Directory.Packages.props",
+                      "src/Stryker.CLI/Stryker.CLI/packages.lock.json",
+                      "src/Stryker.CLI/Stryker.CLI.UnitTest/packages.lock.json",
+                      "src/Stryker.TestRunner.MicrosoftTestPlatform/MicrosoftTestingPlatformRunner.cs",
                       "src/Stryker.TestRunner.MicrosoftTestPlatform.UnitTest/MicrosoftTestingPlatformRunnerTests.cs",
                       "src/Stryker.TestRunner.MicrosoftTestPlatform.UnitTest/MicrosoftTestingPlatformRunnerIsolationCompatibilityTests.cs"}
     require(isinstance(definition["patched_source_files"], dict)
@@ -214,11 +217,11 @@ def load_definition(root: Path) -> tuple[dict, dict]:
             and definition.get("informational_version") == INFORMATIONAL_VERSION, "Unsupported compatibility identity")
     require(definition.get("archive_url") == f"https://codeload.github.com/stryker-mutator/stryker-net/tar.gz/{UPSTREAM}",
             "Unexpected source archive endpoint")
-    require(definition.get("sdk") == "11.0.100" and definition.get("target_framework") == ".NETCoreApp,Version=v10.0",
+    require(definition.get("sdk") == "11.0.101" and definition.get("target_framework") == ".NETCoreApp,Version=v10.0",
             "Unsupported build SDK or target framework")
-    official = read_json(root / ".config/dotnet-tools.json")
+    official = read_json(root / ".config/source-tools.json")
     require(official["tools"]["dotnet-stryker"]["version"] == definition["upstream_version"], "Official base pin drift")
-    inputs = {path: digest(canonical((root / path).read_bytes())) for path in (DEFINITION, PATCH, INSPECTOR, LICENSE, "eng/stryker_compat.py")}
+    inputs = {path: digest(canonical((root / path).read_bytes())) for path in (DEFINITION, PATCH, INSPECTOR, LICENSE, "eng/stryker_compat.py", ".config/source-tools.json")}
     require(inputs[PATCH] == PATCH_SHA, "Compatibility patch checksum mismatch")
     require(inputs[LICENSE] == LICENSE_SHA, "Tracked upstream license checksum mismatch")
     return definition, inputs

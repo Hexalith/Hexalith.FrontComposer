@@ -65,6 +65,7 @@
     </Project>
   </Folder>
   <Folder Name="/eng/">
+    <Project Path="eng/docfx/FrontComposer.Docfx.csproj" />
     <Project Path="eng/test-naming-suppressor/TestNamingSuppressor.csproj" />
   </Folder>
   <Folder Name="/references/" />
