@@ -1,5 +1,17 @@
 # Dependency governance source projection
 
+## 2026-12-25 browser tooling and documentation build
+
+[The CI solution update](https://github.com/Hexalith/Hexalith.FrontComposer/commit/707bf8350a3635342bb5c04ef2c6e8fdbf4b46cc)
+registers FrontComposer.Docfx in the root project inventory and the CI
+solution. The host now builds in the selected solution configuration and
+keeps its complete Playwright installation in its own output. The
+SourceTools test project builds the host without copying its browser files.
+
+This documentation-only child activates the policy from its immediate
+parent `707bf8350` using the [replay procedure](#activating-and-replaying-this-seal).
+The dependency selectors and inventory of direct references are unchanged.
+
 ## 2026-12-25 EventStore 7.6.0 and DocFX build isolation
 
 An umbrella workspace can select EventStore 7.6.0 through its shared
