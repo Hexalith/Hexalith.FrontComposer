@@ -1,5 +1,23 @@
 # Dependency governance source projection
 
+## 2026-12-25 Builds v6.23.4 cohort and source references
+
+[The dependency seal](https://github.com/Hexalith/Hexalith.FrontComposer/commit/4f0ad3bd587ba759f3b4807ae6f8e132876dec41)
+aligns standalone FrontComposer with the CiCd-delivered Builds `v6.23.4`
+catalog (`82ffd84987ea2acc46319bb44edcc413bae9404c`): EventStore `7.6.0`,
+Conversations `2.6.0`, Memories `4.3.0`, Tenants `8.2.6`, and McpCli `6.0.4`.
+Source-mode edges forward `HexalithCatalogMcpCliVersion` alongside
+`HexalithMcpCliVersion` (and strip it from `Hexalith.Builds.Tooling`), and
+`eng/dependency_graph.py` accepts the closed two-target
+`Props/AspireAppHost.Build.targets` XML shape introduced by `v6.23.4`.
+The nine non-Builds direct references advance to their synced `origin/main`
+commits, retaining both canonical Platform source-file digests and the 18-edge
+Platform inventory structure.
+
+This documentation-only child activates the policy from its immediate
+parent `4f0ad3bd5` using the [replay procedure](#activating-and-replaying-this-seal).
+The dependency selectors and inventory of direct references are unchanged.
+
 ## 2026-12-25 browser tooling and documentation build
 
 [The CI solution update](https://github.com/Hexalith/Hexalith.FrontComposer/commit/707bf8350a3635342bb5c04ef2c6e8fdbf4b46cc)
