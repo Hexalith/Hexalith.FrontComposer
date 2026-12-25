@@ -4,8 +4,8 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <!-- The publication fixtures run this host as a separate process. -->
-    <ProjectReference Include="..\..\eng\docfx\FrontComposer.Docfx.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <!-- Build the separate DocFX host and keep its Playwright content in the host output. -->
+    <ProjectReference Include="..\..\eng\docfx\FrontComposer.Docfx.csproj" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all" />
     <ProjectReference Include="..\..\src\Hexalith.FrontComposer.SourceTools\Hexalith.FrontComposer.SourceTools.csproj" />
     <ProjectReference Include="..\..\src\Hexalith.FrontComposer.Contracts\Hexalith.FrontComposer.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Hexalith.FrontComposer.Contracts.UI\Hexalith.FrontComposer.Contracts.UI.csproj" />
