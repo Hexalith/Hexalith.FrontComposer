@@ -34,6 +34,7 @@
     <Project Path="../tests/Hexalith.FrontComposer.Testing.Tests/Hexalith.FrontComposer.Testing.Tests.csproj" />
   </Folder>
   <Folder Name="/eng/">
+    <Project Path="docfx/FrontComposer.Docfx.csproj" />
     <Project Path="test-naming-suppressor/TestNamingSuppressor.csproj" />
   </Folder>
 </Solution>

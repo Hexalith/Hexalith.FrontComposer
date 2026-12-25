@@ -3,7 +3,7 @@ title: 'Deliver the complete deadline instruction once'
 type: bugfix
 ticket: 26
 created: '2026-12-18'
-status: in-progress
+status: built
 baseline_revision: 'd0b4626d8ff4a5fbcf94341d2bad3562b6f3a7ee'
 route: full
 route_source: auto
@@ -304,3 +304,7 @@ _Reviewed diff: full plan baseline against `d0b4626d8ff4a5fbcf94341d2bad3562b6f3
 **F9.** The warning callback now checks the same acceptance deadline and generation as the expiry callback. At or after expiry it takes the terminal path directly. The queued-clock regression failed warning-first at 17 and 120 seconds before the change. Both callback orders now produce only AM-24 at expiry. The lifecycle suite went from 201/203 to 203/203. Framework still needs to confirm the deadline behavior. F10 remains open for UX and QA because a recorded write cannot establish audible completion.
 
 See the [integrated verification record](story-review-the-integrated-accessibility-corrections-result.md) for revisions, commands, independent review and outstanding gates. This follow-up grants no acceptance.
+
+## 25 December 2026 development handoff
+
+The [17.29 prerequisite check](story-verify-terminal-command-feedback-in-flight-result.md#development-handoffs) confirmed F9 on `173ed885a`. All four queued cases passed at 17 and 120 seconds in both callback orders. Only AM-24 published at expiry. All 24 disposable variants passed at expiry and one millisecond later. The development handoff is ready for review. F10 and audible completion remain open.

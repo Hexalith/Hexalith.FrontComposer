@@ -3,7 +3,7 @@ title: 'Announce no matches and hidden details after filtering'
 type: bugfix
 ticket: 28
 created: '2026-12-19'
-status: blocked
+status: built
 baseline_revision: '60d6248f3e5e05becc0e279068920b8064d6f70f'
 route: full
 route_source: auto
@@ -13,8 +13,6 @@ review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
 context: ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md"]
-blocked_at: "2026-12-24"
-blocked_reason: "An unfiltered zero after a local row announces empty but leaves the stale row and omits the creation action."
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
@@ -141,3 +139,7 @@ See the [integrated verification record](story-review-the-integrated-accessibili
 The earlier F16/F17 work now covers replacement bodies that omit the default grid, caps in grouped views, stale and equally fresh overlapping pages, old failures and co-mounted counts. The last two fallback iterations addressed a 304 that restored only the count, mismatched query identity after Reset, filter-change indicator disposal and empty-to-empty recovery. Each iteration first reproduced three failures. The final targeted runs passed 100/100 projection tests and 35/35 generator tests. They do not cover the failing one-row-to-zero transition above. QA should keep the pre-reconciliation AM-02 assertion in the permanent regression. It passed in a separate disposable control.
 
 See the [17.32 evidence](story-review-the-integrated-accessibility-corrections-result.md#24-december-2026-recheck) for the controls, exact inputs and remaining owners.
+
+## 25 December 2026 development handoff
+
+The [December 25 corrections](story-announce-no-matches-and-hidden-details-after-filtering-result.md) supersede the December 24 stale-row blocker. The [17.29 prerequisite check](story-verify-terminal-command-feedback-in-flight-result.md#development-handoffs) matched both recorded source patches to `788a4a3a7` and `173ed885a`. The two empty-fallback methods passed all five cases, including removal and positive recovery. All ten F37 cases passed. The development handoff is ready for review. Native delivery and integrated acceptance remain open.

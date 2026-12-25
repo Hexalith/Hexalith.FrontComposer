@@ -3,7 +3,8 @@ import type { Locator } from '@playwright/test';
 import { expect, test } from '../fixtures/index.js';
 import { liveRegion, observeLiveWrites, observeStatus } from '../helpers/announcement-observers.js';
 import { useCounterHost } from '../helpers/counter-host.js';
-import { expectFocusVisible, expectKeyboardFocus, expectKeyboardPalette, pressWithoutHorizontalScroll } from '../helpers/responsive-accessibility.js';
+import { observeCommandFocus } from '../helpers/command-focus.js';
+import { captureKeyboardFocus, expectFocusVisible, expectKeyboardFocus, expectKeyboardPalette, expectSurfaceContrast, pressWithoutHorizontalScroll } from '../helpers/responsive-accessibility.js';
 import { expectFieldValue, fieldByLabel, fillFieldByLabel } from '../helpers/fluent-fields.js';
 
 test.describe('Story 13.4: projection and command announcements', () => {
@@ -970,6 +971,15 @@ test('fixed terminal mounts replace the owner separately from persistent idempot
   }
 });
 
+// Progress can outlast the 250 ms coalescing window. Only these ordered
+// prefixes are eligible, and syncing and the terminal must both occur once.
+function expectCommandHistory(history: string[], ...afterSync: string[]) {
+  const submitting = 'Submitting command.';
+  const acknowledged = 'Command accepted. Waiting for confirmation.';
+  expect([[], [submitting], [acknowledged], [submitting, acknowledged]]
+    .map(prefix => [...prefix, syncing, ...afterSync])).toContainEqual(history);
+}
+
 for (const [name, state] of terminals) {
   if (state !== 'confirmed' && state !== 'idempotent-confirmed') continue;
   for (const viewport of [{ width: 1280, height: 900 }, { width: 320, height: 225 }]) {
@@ -1003,12 +1013,7 @@ for (const [name, state] of terminals) {
             // Compare the entire history through expiry, including any eligible early writes.
             await expect(owner.status).toHaveText(confirmed);
             const history = await owner.messages();
-            const submitting = 'Submitting command.';
-            const acknowledged = 'Command accepted. Waiting for confirmation.';
-            expect([
-              [syncing, confirmed], [submitting, syncing, confirmed],
-              [acknowledged, syncing, confirmed], [submitting, acknowledged, syncing, confirmed],
-            ]).toContainEqual(history);
+            expectCommandHistory(history, confirmed);
             const hide = wrapper.getByRole('button', { name: 'Hide this message', exact: true });
             const sample = await focusAtRemoval(hide);
             if (path !== 'untouched submit') {
@@ -1060,76 +1065,119 @@ for (const [name, state, message] of terminals) for (const blocked of state === 
           const writes = await observeLiveWrites(form);
           await fillFieldByLabel(form, 'Amount', '2');
           await fillFieldByLabel(form, 'Note', 'OI16');
-          await submit.press('Enter');
-          await expect(owner.status).toHaveText(syncing);
-          const view = form.getByTestId('fc-view-active-command');
-          const expected = [syncing];
-          if (blocked) {
-            const busy = 'This command did not run. Another command is already in progress.';
-            await page.keyboard.press('Enter');
-            await expect(owner.status).toHaveText(busy);
-            await expect(view).toHaveText('View active command');
-            expected.push(busy);
-          }
-          await expect(start).toHaveText('Start over');
-          await expect(submit).toBeFocused();
-          const sample = await focusAtRemoval(start);
-          if (blocked) await expectKeyboardFocus(view, 'Tab');
-          if (path !== 'surviving submit') await expectKeyboardFocus(start, 'Tab');
-          if (blocked) {
-            // Keep the rejection queued through AM-17 regardless of how long
-            // the two keyboard focus checks take. Verify focus again at release.
-            const release = page.getByTestId('fc-release-rejection');
-            await expect(release).toBeAttached();
-            const degraded = 'Confirmation is taking longer than expected. Review status or continue working.';
-            await expect(owner.status).toHaveText(degraded);
-            expected.push(degraded);
-            expect(await writes()).toEqual(expected);
-            expect(await owner.messages()).toEqual(expected);
-            await expectFocusVisible(start);
-            await release.dispatchEvent('click');
-            await expect(release).toHaveCount(0);
-          }
-          const lateField = path === 'late field';
-          const note = fieldByLabel(form, 'Note');
-          if (path === 'late move' || lateField) {
-            await owner.waitFromMessage(syncing, lateField ? 6000 : 6500);
-            if (lateField) {
-              // Move past submit, the date picker and date editor to a target distinct from recovery.
-              for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+Tab');
-              await expectFocusVisible(note);
-            } else {
-              await expectKeyboardFocus(submit, 'Shift+Tab');
-            }
-          }
-          await expect(owner.status).toHaveText(message);
-          await expect(wrapper).toHaveAttribute('data-lifecycle-state', state);
-          await expect(start).toHaveCount(0);
-          const destination = lateField ? note : blocked ? view : submit;
-          expect(await destination.evaluate((node, atRemoval) => node === atRemoval.active, sample)).toBe(true);
-          await expectFocusVisible(destination);
-          await expectFieldValue(form, 'Amount', '2');
-          await expectFieldValue(form, 'Note', 'OI16');
-          await page.keyboard.press('Tab');
-          if (lateField) {
-            await expectFocusVisible(form.locator('fluent-text-input[name="EffectiveDate"]'));
-          } else if (state === 'rejected') {
-            await expectFocusVisible(wrapper.getByTestId('fc-rejection-edit-retry'));
+          const sample = await observeCommandFocus(wrapper);
+          const captures: Awaited<ReturnType<typeof captureKeyboardFocus>>[] = [];
+          const expected: string[] = [];
+          let terminalPaint: object | undefined;
+          let ownerHistory: string[] | undefined;
+          let formHistory: string[] | undefined;
+          const unavailable: string[] = [];
+          try {
+            await submit.press('Enter');
+            await expect(owner.status).toHaveText(syncing);
+            const view = form.getByTestId('fc-view-active-command');
             if (blocked) {
-              await expectKeyboardFocus(view, 'Shift+Tab');
+              const busy = 'This command did not run. Another command is already in progress.';
               await page.keyboard.press('Enter');
-              await expect(view).toHaveCount(0);
-              await expectFocusVisible(submit);
+              await expect(owner.status).toHaveText(busy);
+              await expect(view).toHaveText('View active command');
+              expected.push(busy);
             }
-          } else if (state === 'confirmed' || state === 'idempotent-confirmed') {
-            await expect(wrapper.getByRole('button', { name: 'Hide this message', exact: true })).toBeFocused();
-          } else {
-            await expect(page.getByRole('button', { name: 'Inline + popover (1 field)', exact: true })).toBeFocused();
+            await page.waitForFunction(log => log.inserted, sample, { timeout: 10_000 });
+            await Promise.all([expect(start).toHaveText('Start over'), expect(submit).toBeFocused()]);
+            if (blocked) await expectKeyboardFocus(view, 'Tab');
+            if (path !== 'surviving submit') captures.push(await captureKeyboardFocus(start, 'Tab'));
+            if (blocked) {
+              // Keep the rejection queued through AM-17 regardless of how long
+              // the two keyboard focus checks take. Verify focus again at release.
+              const release = page.getByTestId('fc-release-rejection');
+              await expect(release).toBeAttached();
+              const degraded = 'Confirmation is taking longer than expected. Review status or continue working.';
+              await expect(owner.status).toHaveText(degraded);
+              expected.push(degraded);
+              const held = await owner.messages();
+              expectCommandHistory(held, ...expected);
+              expect(await writes()).toEqual(held);
+              await expectFocusVisible(start);
+              await release.dispatchEvent('click');
+              await expect(release).toHaveCount(0);
+            }
+            const lateField = path === 'late field';
+            const note = fieldByLabel(form, 'Note');
+            if (path === 'late move' || lateField) {
+              await owner.waitFromMessage(syncing, lateField ? 6000 : 6500);
+              if (lateField) {
+                // Move past submit, the date picker and date editor to a target distinct from recovery.
+                // Hold Shift across four real Tab presses. The observer still requires
+                // all four Tab releases on the live page before prompt removal.
+                await page.keyboard.down('Shift');
+                try {
+                  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
+                } finally {
+                  await page.keyboard.up('Shift');
+                }
+                await expectFocusVisible(note);
+              } else {
+                captures.push(await captureKeyboardFocus(submit, 'Shift+Tab'));
+              }
+            }
+            await expect(owner.status).toHaveText(message);
+            await expect(wrapper).toHaveAttribute('data-lifecycle-state', state);
+            await expect(start).toHaveCount(0);
+            const destination = lateField ? note : blocked ? view : submit;
+            const removal = await destination.evaluate((node, log) => ({
+              focused: node === log.active, finalTabHere: node === log.stop, keys: log.completed,
+            }), sample);
+            const reversed = lateField ? 4 : path === 'late move' ? 1 : 0;
+            const forward = blocked ? 2 : path === 'surviving submit' ? 0 : 1;
+            expect(removal.keys, 'Tab releases before Start over removal')
+              .toEqual([...Array(forward).fill('Tab'), ...Array(reversed).fill('Shift+Tab')]);
+            if (reversed) expect(removal.finalTabHere, 'late Tab reached the intended control').toBe(true);
+            expect(removal.focused, 'active control in the removal turn').toBe(true);
+            await expectFocusVisible(destination);
+            // Sample the recovered or preserved indicator without another key.
+            const at = await page.evaluate(() => performance.now());
+            const contrast = await expectSurfaceContrast(destination, 'focus');
+            terminalPaint = { at, contrast };
+            await expect(destination).toBeFocused();
+            // Tab while the confirmation's own five-second Hide control still exists.
+            await page.keyboard.press('Tab');
+            if (lateField) {
+              await expectFocusVisible(form.locator('fluent-text-input[name="EffectiveDate"]'));
+            } else if (state === 'rejected') {
+              await expectFocusVisible(wrapper.getByTestId('fc-rejection-edit-retry'));
+              if (blocked) {
+                await expectKeyboardFocus(view, 'Shift+Tab');
+                await page.keyboard.press('Enter');
+                await expect(view).toHaveCount(0);
+                await expectFocusVisible(submit);
+              }
+            } else if (state === 'confirmed' || state === 'idempotent-confirmed') {
+              await expect(wrapper.getByRole('button', { name: 'Hide this message', exact: true })).toBeFocused();
+            } else {
+              await expect(page.getByRole('button', { name: 'Inline + popover (1 field)', exact: true })).toBeFocused();
+            }
+            await expectFieldValue(form, 'Amount', '2');
+            await expectFieldValue(form, 'Note', 'OI16');
+            await page.waitForTimeout(3100);
+          } finally {
+            // Keep each observation even if a different check failed. A previous
+            // assertion still takes precedence over any missing diagnostics.
+            const missing = (error: unknown) => { unavailable.push(String(error)); return undefined; };
+            const events = await sample.evaluate(log => log.events).catch(missing);
+            ownerHistory = await owner.messages().catch(missing);
+            formHistory = await writes().catch(missing);
+            const paint = await Promise.all(captures.map(async capture => ({
+              at: capture.at, ring: capture.ring, minimum: await capture.checkContrast().catch(missing) ?? null,
+            })));
+            await info.attach('command-focus', {
+              contentType: 'application/json',
+              body: JSON.stringify({ events, paint, terminalPaint: terminalPaint ?? null, ownerHistory, formHistory, unavailable }),
+            });
           }
-          await page.waitForTimeout(3100);
-          expected.push(message);
-          expect(await writes()).toEqual(expected);
-          expect(await owner.messages()).toEqual(expected);
+          expect(unavailable, 'complete command focus and paint evidence').toEqual([]);
+          expectCommandHistory(ownerHistory!, ...expected, message);
+          expect(formHistory).toEqual(ownerHistory);
         });
       }
     }

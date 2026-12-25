@@ -587,6 +587,10 @@ async function preparePaintAudit(root: Locator) {
 /** Check the whole rectangle and outline against viewport, clipping ancestors, and occluding boxes. */
 export async function focusGeometry(target: Locator, { requireIndicator = true } = {}) {
   await preparePaintAudit(target);
+  return readFocusGeometry(target, requireIndicator);
+}
+
+function readFocusGeometry(target: Locator, requireIndicator: boolean) {
   return target.evaluate((element, requireIndicator) => {
     const audit = (window as typeof window & { __aePaintAudit: PaintAudit }).__aePaintAudit;
     const resting = audit.resting(element);
@@ -947,6 +951,12 @@ export async function focusGeometry(target: Locator, { requireIndicator = true }
       for (let owner: Element | null = candidate; owner; owner = parent(owner)) { const css = getComputedStyle(owner); if (css.display === 'none' || Number(css.opacity) === 0) hidden = true; }
       if (hidden) continue;
       for (const pseudo of [null, '::before', '::after']) {
+        // Avoid walking two stacking chains for each empty paint layer. The
+        // earlier hit test still covers ordinary content and backgrounds.
+        const layer = getComputedStyle(candidate, pseudo);
+        if (pseudo ? ['none', 'normal'].includes(layer.content)
+          : layer.boxShadow === 'none' && [layer.borderTopWidth, layer.borderRightWidth,
+            layer.borderBottomWidth, layer.borderLeftWidth].every(width => width === '0px')) continue;
         if (paintsAbove(candidate, focusTarget, pseudo) === false) continue;
         const root=candidate.getRootNode();
         const popup=root instanceof ShadowRoot ? root.host : null;
@@ -1033,10 +1043,18 @@ export async function pressWithoutHorizontalScroll(target: Locator, key: string)
  * The diagnostic cell and link use inset outlines inside the scrollable table.
  */
 export async function expectKeyboardFocus(target: Locator, key: string): Promise<void> {
+  const capture = await captureKeyboardFocus(target, key);
+  await capture.checkContrast();
+}
+
+// Keep the live checks together. Decoding the captured pixels can wait until
+// after a timed transition without querying a replacement control.
+export async function captureKeyboardFocus(target: Locator, key: string) {
   const page = target.page();
-  await pressWithoutHorizontalScroll(target, key);
-  await expectNoPageOverflow(page);
-  const observed = await target.evaluate(element => {
+  // Install the audit during navigation. Read the focused control only after
+  // its paint settles, and finish the live checks before the prompt can expire.
+  await Promise.all([pressWithoutHorizontalScroll(target, key), preparePaintAudit(target)]);
+  const observe = () => target.evaluate(element => {
     const rect = element.getBoundingClientRect();
     const css = getComputedStyle(element);
     const button = element.matches('fluent-button');
@@ -1093,12 +1111,26 @@ export async function expectKeyboardFocus(target: Locator, key: string): Promise
           clipsY ? top + node.clientHeight : Infinity, node.tagName);
       }
     }
-    return { ring, bounds, problems, inset: extent < 0, radius: parseFloat(css.borderTopLeftRadius) + Math.max(0, extent) };
+    return { at: performance.now(), viewportWidth: innerWidth, ring, bounds, problems, inset: extent < 0, radius: parseFloat(css.borderTopLeftRadius) + Math.max(0, extent) };
   });
+  const [observed] = await Promise.all([observe(), expectNoPageOverflow(page)]);
   // Preserve hard edges at fractional CSS coordinates on high-density displays.
   const image = await page.screenshot({ scale: 'device' });
   expect(observed.problems, JSON.stringify(observed)).toEqual([]);
-  const failures = await page.evaluate(async ({ png, ring, radius, inset }) => {
+  const canonical = await readFocusGeometry(target, true);
+  expect(canonical.box).toEqual(observed.bounds);
+  expect(canonical.failures, JSON.stringify(canonical)).toEqual([]);
+  await expect(target).toBeFocused();
+  return {
+    at: observed.at, ring: observed.ring,
+    checkContrast: () => checkKeyboardContrast(page, image, observed),
+  };
+}
+
+async function checkKeyboardContrast(page: Page, image: Buffer, observed: {
+  ring: PaintBox; radius: number; inset: boolean; viewportWidth: number;
+}) {
+  const result = await page.evaluate(async ({ png, ring, radius, inset, viewportWidth }) => {
     const image = new Image();
     image.src = 'data:image/png;base64,' + png;
     await image.decode();
@@ -1116,7 +1148,8 @@ export async function expectKeyboardFocus(target: Locator, key: string): Promise
     };
     const errors: string[] = [];
     // Test all device pixels across the 2px stroke against its adjacent background.
-    const scale = image.width / innerWidth;
+    const scale = image.width / viewportWidth;
+    let minimum = Infinity;
     const thickness = Math.round(2 * scale);
     // The corner arcs are anti-aliased and stay covered by the full geometry check.
     for (const side of ['left', 'top', 'right', 'bottom'] as const) {
@@ -1135,21 +1168,19 @@ export async function expectKeyboardFocus(target: Locator, key: string): Promise
         if (inset && position >= innerStart && position < innerEnd) backgrounds.push(sample(thickness + 1));
         const contrast = (value: number) => Math.min(...backgrounds.map(bg => Math.max(value, bg) / Math.min(value, bg)));
         for (let offset = 1; offset <= thickness; offset++) {
-          if (contrast(sample(offset)) < 3) {
+          const ratio = contrast(sample(offset));
+          minimum = Math.min(minimum, ratio);
+          if (ratio < 3) {
             errors.push(`${side} edge at ${position}, pixel ${offset} lacks 3:1 contrast`);
             break edge;
           }
         }
       }
     }
-    return errors;
-  }, { png: image.toString('base64'), ring: observed.ring, radius: observed.radius, inset: observed.inset });
-  expect(failures, JSON.stringify(observed)).toEqual([]);
-
-  const canonical = await focusGeometry(target);
-  expect(canonical.box).toEqual(observed.bounds);
-  expect(canonical.failures, JSON.stringify(canonical)).toEqual([]);
-  await expect(target).toBeFocused();
+    return { errors, minimum };
+  }, { png: image.toString('base64'), ring: observed.ring, radius: observed.radius, inset: observed.inset, viewportWidth: observed.viewportWidth });
+  expect(result.errors, JSON.stringify(observed)).toEqual([]);
+  return result.minimum;
 }
 
 export async function expectFocusVisible(target: Locator): Promise<void> {

@@ -3,7 +3,7 @@ title: 'Verify terminal command feedback in flight'
 type: bugfix
 ticket: 29
 created: '2026-12-20'
-status: blocked
+status: built
 baseline_revision: 'a363584de2dbb2e960baa41cdd648757c06eca47'
 route: full
 route_source: auto
@@ -13,8 +13,6 @@ review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
 context: ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html"]
-blocked_at: "2026-12-24"
-blocked_reason: "In-flight terminal focus checks exhausted retries on 8d1a488f8. Review event order, focus and paint before handoff."
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
@@ -199,3 +197,7 @@ The focused Hide runs passed on Chromium, Firefox and WebKit. The full runs expo
 At `projection-command-announcements.spec.ts:1049` the unheld Start over path starts around 5 seconds and the terminal can remove the control around 8 seconds. Some focus checks observed a disappearing control or changed geometry during measurement. A WebKit late-field case missed the expected focus at removal. The observer did not establish whether the four reverse Tabs had completed. The separate held rejection check does not resolve that uncertainty.
 
 Framework and QA need a same-source replay with milestones for control insertion, input, removal, active element, focus paint and next Tab. Preserve the immediate keyboard paths and all existing checks. Audible delivery, default browse mode and real keyboard overlap remain unknown. See the [17.32 evidence](story-review-the-integrated-accessibility-corrections-result.md#24-december-2026-recheck).
+
+## 25 December 2026 development handoff
+
+The [step 2 evidence](story-verify-terminal-command-feedback-in-flight-result.md) records the verified 17.26 and 17.28 prerequisites, failing controls and the instrumented run. Chromium, Firefox and WebKit each passed 67/67 with zero retries. All five unheld outcomes preserved or recovered the intended focus and retained values. The test now distinguishes a completed Tab from a focus event before key release. No product change. Keep 17.32 blocked and native delivery unverified.

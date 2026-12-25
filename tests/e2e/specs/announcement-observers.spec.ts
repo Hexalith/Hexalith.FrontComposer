@@ -1,5 +1,27 @@
 import { expect, test } from '@playwright/test';
 import { liveRegion, observeAnnouncements, observeLiveWrites, observeStatus, observeSummaryFocus } from '../helpers/announcement-observers.js';
+import { observeCommandFocus } from '../helpers/command-focus.js';
+
+test('prompt removal distinguishes the fourth reverse Tab landing from its completion', async ({ page }) => {
+  await page.setContent('<main><input name="Note"><input><input><button type="submit">Submit</button></main>');
+  const root = page.locator('main');
+  const log = await observeCommandFocus(root);
+  await root.evaluate(node => node.insertAdjacentHTML('beforeend', '<button data-testid="fc-refresh-action">Start over</button>'));
+  await page.getByTestId('fc-refresh-action').focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+Tab');
+  await page.keyboard.down('Shift');
+  await page.keyboard.down('Tab');
+  const note = page.locator('[name="Note"]');
+  await expect(note).toBeFocused();
+  await page.getByTestId('fc-refresh-action').evaluate(node => node.remove());
+  await page.keyboard.up('Tab');
+  await page.keyboard.up('Shift');
+  expect(await note.evaluate((node, atRemoval) => node === atRemoval.active, log)).toBe(true);
+  expect(await log.evaluate(sample => sample.completed)).toEqual(Array(3).fill('Shift+Tab'));
+  expect(await log.evaluate(sample => sample.events.map(e => e.event).filter(e => e !== 'frame').slice(-3))).toEqual([
+    'removed', 'keyup Shift+Tab', 'keyup Shift',
+  ]);
+});
 
 const owner = '<div role="status" aria-live="polite" data-testid="fc-surface-status"></div>';
 

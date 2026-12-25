@@ -2385,7 +2385,7 @@ _FRONTCOMPOSER_LEGACY_IMMUTABLE_PROJECTS = frozenset({
 })
 
 # The SDK 11 catalog does not use a per-project Immutable selector.
-_FRONTCOMPOSER_ACTIVE_ROOT_PROJECTS = _FRONTCOMPOSER_LEGACY_IMMUTABLE_PROJECTS | {"TestNamingSuppressor"}
+_FRONTCOMPOSER_ACTIVE_ROOT_PROJECTS = _FRONTCOMPOSER_LEGACY_IMMUTABLE_PROJECTS | {"FrontComposer.Docfx", "TestNamingSuppressor"}
 
 
 def _assert_unified_sdk11_immutable_version(
