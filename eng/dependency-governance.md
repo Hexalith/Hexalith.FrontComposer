@@ -1,5 +1,21 @@
 # Dependency governance source projection
 
+## 2026-12-25 EventStore 7.6.0 and DocFX build isolation
+
+An umbrella workspace can select EventStore 7.6.0 through its shared
+Builds catalog. The forwarded SDK version must match the selected
+catalog. Standalone FrontComposer uses EventStore 7.5.1 from Builds
+6.23.3 and rejects a 7.6.0 override.
+
+The SourceTools tests build DocFX as a separate executable. Playwright
+files stay with that host. The browser suite uses the npm version locked
+in `tests/e2e`.
+
+This documentation-only commit follows the [activation procedure](#activating-and-replaying-this-seal)
+for [the dependency policy](https://github.com/Hexalith/Hexalith.FrontComposer/commit/f0462f8933572a811f66fcc67e1ec6aed6379775).
+The policy binds the new MSBuild configuration to the existing Builds
+and Platform revisions.
+
 ## 2026-12-25 documentation host and mutation runner
 
 [The tool update](https://github.com/Hexalith/Hexalith.FrontComposer/commit/925572f2ea1a66e88867d3286a67ca35c322b6c6)
