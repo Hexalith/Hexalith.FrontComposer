@@ -2303,37 +2303,134 @@ public sealed class MigrationCommandTests {
         return fixture;
     }
 
+    private static readonly SemaphoreSlim ParityGate = new(1, 1);
+    private static Process? s_parityProcess;
+    private static string? s_parityScriptPath;
+    private static bool s_parityExitHookRegistered;
+
+    private static void DisposeParityProcess()
+    {
+        if (s_parityProcess is { } process)
+        {
+            s_parityProcess = null;
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.StandardInput.Close();
+                    if (!process.WaitForExit(5000))
+                    {
+                        process.Kill(entireProcessTree: true);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception or IOException)
+            {
+            }
+            finally
+            {
+                process.Dispose();
+            }
+        }
+        if (s_parityScriptPath is { } scriptPath)
+        {
+            s_parityScriptPath = null;
+            try
+            {
+                File.Delete(scriptPath);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
     private static async Task<string[]> RunMigrationParityAsync(string fixtureRoot)
     {
-        string runner = Path.Combine(fixtureRoot, "parity.ps1");
-        await File.WriteAllTextAsync(runner, """
-            param([string]$Validator, [string]$FixtureRoot)
-            $ErrorActionPreference = 'Stop'
-            Set-StrictMode -Version Latest
-            $tokens = $null; $errors = $null
-            $ast = [System.Management.Automation.Language.Parser]::ParseFile($Validator, [ref]$tokens, [ref]$errors)
-            if ($errors.Count) { throw 'Publication validator has parse errors.' }
-            $names = @('Add-Failure', 'Get-FrontMatter', 'Get-MigrationCatalogEdges', 'Assert-MigrationParity')
-            foreach ($function in $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) {
-                if ($function.Name -in $names) { . ([scriptblock]::Create($function.Extent.Text)) }
+        await ParityGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!s_parityExitHookRegistered)
+            {
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => DisposeParityProcess();
+                s_parityExitHookRegistered = true;
             }
-            $failures = [System.Collections.Generic.List[string]]::new()
-            Assert-MigrationParity (Join-Path $FixtureRoot 'migrations') (Join-Path $FixtureRoot 'MigrationCatalog.cs') $failures
-            ConvertTo-Json -InputObject $failures.ToArray() -Compress
-            """, CancellationToken.None).ConfigureAwait(false);
-        ProcessStartInfo start = new("pwsh")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        };
-        foreach (string argument in new[] { "-NoProfile", "-File", runner, Path.Combine(ProjectRoot().FullName, "eng", "validate-docs.ps1"), fixtureRoot })
-        {
-            start.ArgumentList.Add(argument);
+            if (s_parityProcess is null || s_parityProcess.HasExited)
+            {
+                DisposeParityProcess();
+                string runner = Path.Combine(Path.GetTempPath(), $"hfc-parity-{Environment.ProcessId}-{Guid.NewGuid():N}.ps1");
+                await File.WriteAllTextAsync(runner, """
+                    param([string]$Validator)
+                    $ErrorActionPreference = 'Stop'
+                    Set-StrictMode -Version Latest
+                    $tokens = $null; $errors = $null
+                    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Validator, [ref]$tokens, [ref]$errors)
+                    if ($errors.Count) { throw 'Publication validator has parse errors.' }
+                    $names = @('Add-Failure', 'Get-FrontMatter', 'Get-MigrationCatalogEdges', 'Assert-MigrationParity')
+                    foreach ($function in $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) {
+                        if ($function.Name -in $names) { . ([scriptblock]::Create($function.Extent.Text)) }
+                    }
+                    while ($null -ne ($line = [Console]::In.ReadLine())) {
+                        if ($line.Length -eq 0) { continue }
+                        $root = ConvertFrom-Json -InputObject $line
+                        $failures = [System.Collections.Generic.List[string]]::new()
+                        try {
+                            Assert-MigrationParity (Join-Path $root 'migrations') (Join-Path $root 'MigrationCatalog.cs') $failures
+                            $payload = @{ ok = $true; failures = @($failures.ToArray()) }
+                        } catch {
+                            $payload = @{ ok = $false; error = $_.Exception.ToString() }
+                        }
+                        [Console]::Out.WriteLine((ConvertTo-Json -InputObject $payload -Compress -Depth 3))
+                        [Console]::Out.Flush()
+                    }
+                    """, CancellationToken.None).ConfigureAwait(false);
+                s_parityScriptPath = runner;
+                ProcessStartInfo start = new("pwsh")
+                {
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                };
+                foreach (string argument in new[] { "-NoProfile", "-NoLogo", "-File", runner, Path.Combine(ProjectRoot().FullName, "eng", "validate-docs.ps1") })
+                {
+                    start.ArgumentList.Add(argument);
+                }
+                s_parityProcess = Process.Start(start)!;
+            }
+
+            Process process = s_parityProcess;
+            TimeSpan limit = TimeSpan.FromSeconds(120);
+            using CancellationTokenSource timeout = new(limit);
+            string? response;
+            try
+            {
+                await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(fixtureRoot).AsMemory(), timeout.Token).ConfigureAwait(false);
+                await process.StandardInput.FlushAsync(timeout.Token).ConfigureAwait(false);
+                response = await process.StandardOutput.ReadLineAsync(timeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                DisposeParityProcess();
+                throw new TimeoutException("pwsh parity session did not respond within " + limit + ".");
+            }
+
+            if (response is null)
+            {
+                string error = await process.StandardError.ReadToEndAsync().ConfigureAwait(false);
+                DisposeParityProcess();
+                throw new InvalidOperationException("pwsh parity session exited unexpectedly: " + error);
+            }
+
+            using JsonDocument doc = JsonDocument.Parse(response);
+            doc.RootElement.GetProperty("ok").GetBoolean().ShouldBeTrue(
+                doc.RootElement.TryGetProperty("error", out JsonElement err) ? err.GetString() : response);
+            return doc.RootElement.GetProperty("failures").EnumerateArray().Select(item => item.GetString()!).ToArray();
         }
-        (int exitCode, string output, string error) = await RunProcessCaptureAsync(start, TimeSpan.FromSeconds(30)).ConfigureAwait(false);
-        exitCode.ShouldBe(0, error);
-        return JsonSerializer.Deserialize<string[]>(output)!;
+        finally
+        {
+            _ = ParityGate.Release();
+        }
     }
 
     private static async Task<(int ExitCode, string Output, string Error)> RunProcessCaptureAsync(ProcessStartInfo start, TimeSpan limit)

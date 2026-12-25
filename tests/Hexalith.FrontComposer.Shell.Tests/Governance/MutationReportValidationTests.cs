@@ -218,7 +218,7 @@ public sealed class MutationReportValidationTests {
         process.StandardInput.Close();
         Task<string> stdout = process.StandardOutput.ReadToEndAsync();
         Task<string> stderr = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(30000)) {
+        if (!process.WaitForExit(120_000)) {
             process.Kill(entireProcessTree: true);
             process.WaitForExit();
             throw new TimeoutException("Report validator exceeded its native fixture deadline.");

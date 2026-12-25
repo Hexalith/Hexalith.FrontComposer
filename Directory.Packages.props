@@ -11,12 +11,12 @@
        An umbrella supplies its own catalog and owns all package versions evaluated from it. -->
   <PropertyGroup Condition="'$(Hexalith1BuildPackageProps)' == '$(_FrontComposerStandaloneCatalog)' and Exists('$(_FrontComposerStandaloneCatalog)')">
     <HexalithCommonsVersion>3.0.9</HexalithCommonsVersion>
-    <HexalithConversationsVersion>2.5.3</HexalithConversationsVersion>
+    <HexalithConversationsVersion>2.6.0</HexalithConversationsVersion>
     <HexalithPolymorphicSerializationsVersion>2.0.7</HexalithPolymorphicSerializationsVersion>
-    <HexalithMemoriesVersion>4.2.0</HexalithMemoriesVersion>
-    <HexalithTenantsVersion>8.2.5</HexalithTenantsVersion>
+    <HexalithMemoriesVersion>4.3.0</HexalithMemoriesVersion>
+    <HexalithTenantsVersion>8.2.6</HexalithTenantsVersion>
     <HexalithPartiesVersion>4.0.3</HexalithPartiesVersion>
-    <HexalithMcpCliVersion>6.0.3</HexalithMcpCliVersion>
+    <HexalithMcpCliVersion>6.0.4</HexalithMcpCliVersion>
   </PropertyGroup>
   <!-- Import the required Hexalith.Packages.props file. -->
   <Import Project="$(Hexalith1BuildPackageProps)" Condition="Exists('$(Hexalith1BuildPackageProps)') And '$(HexalithVersionsLoaded)' != 'true'" />

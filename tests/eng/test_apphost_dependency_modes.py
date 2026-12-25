@@ -183,13 +183,13 @@ class AppHostDependencyModeTests(unittest.TestCase):
             umbrella = workspace / "Hexalith.Builds/Props/Directory.Packages.props"
             versions = (
                 ("HexalithCommonsVersion", "Hexalith.Commons", "3.0.9", "3.1.0"),
-                ("HexalithConversationsVersion", "Hexalith.Conversations.Client", "2.5.3", "2.6.0"),
+                ("HexalithConversationsVersion", "Hexalith.Conversations.Client", "2.6.0", "2.6.1"),
                 ("HexalithPolymorphicSerializationsVersion", "Hexalith.PolymorphicSerializations", "2.0.7", "2.1.0"),
-                ("HexalithMemoriesVersion", "Hexalith.Memories.Contracts", "4.2.0", "4.3.0"),
-                ("HexalithTenantsVersion", "Hexalith.Tenants.Contracts", "8.2.5", "8.3.0"),
+                ("HexalithMemoriesVersion", "Hexalith.Memories.Contracts", "4.3.0", "4.3.1"),
+                ("HexalithTenantsVersion", "Hexalith.Tenants.Contracts", "8.2.6", "8.3.0"),
                 ("HexalithPartiesVersion", "Hexalith.Parties.Contracts", "4.0.3", "4.1.0"),
-                ("HexalithEventStoreVersion", "Hexalith.EventStore.Contracts", "7.5.1", "7.4.0"),
-                ("HexalithMcpCliVersion", "Hexalith.McpCli.Abstractions", "6.0.3", "6.1.0"),
+                ("HexalithEventStoreVersion", "Hexalith.EventStore.Contracts", "7.6.0", "7.4.0"),
+                ("HexalithMcpCliVersion", "Hexalith.McpCli.Abstractions", "6.0.4", "6.1.0"),
             )
 
             for catalog in (standalone, umbrella):
@@ -198,7 +198,7 @@ class AppHostDependencyModeTests(unittest.TestCase):
                 ET.SubElement(properties, "HexalithVersionsLoaded").text = "true"
                 packages = ET.SubElement(project, "ItemGroup")
                 for prop, identity, _, external in versions:
-                    version = "7.5.1" if catalog == standalone and prop == "HexalithEventStoreVersion" else external
+                    version = "7.6.0" if catalog == standalone and prop == "HexalithEventStoreVersion" else external
                     ET.SubElement(properties, prop, Condition=f"'$({prop})' == ''").text = version
                     ET.SubElement(packages, "PackageVersion", Include=identity, Version=f"$({prop})")
                 catalog.parent.mkdir(parents=True)
@@ -296,10 +296,10 @@ class AppHostDependencyModeTests(unittest.TestCase):
             catalog(standalone, "5.4.0")
             check("5.4.0", False)
             check("7.5.1", False)
-            catalog(standalone, "7.6.0")
-            check("7.6.0", False)
             catalog(standalone, "7.5.1")
-            check("7.6.0", False)
+            check("7.5.1", False)
+            catalog(standalone, "7.6.0")
+            check("7.5.1", False)
             check("5.5.1", False)
             check("5.5.2", False)
             check("5.6.0", False)
@@ -308,7 +308,7 @@ class AppHostDependencyModeTests(unittest.TestCase):
             check("5.8.0", False)
             check("7.4.0", False)
             check("7.5.0", False)
-            check("7.5.1", True)
+            check("7.6.0", True)
             check("7.1.0", False)
             check("7.0.1", False)
             check("6.0.0", False)
@@ -318,7 +318,7 @@ class AppHostDependencyModeTests(unittest.TestCase):
                  f"-p:Hexalith1BuildPackageProps={sibling}"],
                 cwd=owner, capture_output=True, text=True, timeout=30)
             self.assertNotEqual(mixed.returncode, 0)
-            self.assertIn("FrontComposer requires EventStore 7.5.1. Selected version: '7.4.0'.", mixed.stdout + mixed.stderr)
+            self.assertIn("FrontComposer requires EventStore 7.6.0. Selected version: '7.4.0'.", mixed.stdout + mixed.stderr)
 
             nested = owner / "references/Hexalith.Commons"
             nested.mkdir(parents=True)
@@ -330,7 +330,7 @@ class AppHostDependencyModeTests(unittest.TestCase):
                 '<Import Project="../../Directory.Build.targets"/></Project>')
             nested_result = subprocess.run(
                 ["dotnet", "msbuild", str(nested_probe), "-nologo",
-                 "-t:ValidateFrontComposerEventStoreVersion", "-p:HexalithEventStoreVersion=7.5.1"],
+                 "-t:ValidateFrontComposerEventStoreVersion", "-p:HexalithEventStoreVersion=7.6.0"],
                 cwd=nested, capture_output=True, text=True, timeout=30)
             self.assertEqual(nested_result.returncode, 0, nested_result.stdout + nested_result.stderr)
 

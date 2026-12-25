@@ -1713,24 +1713,75 @@ _CATALOG_OPTIONAL_IMPORTS = (
     {
         "project": "$(MSBuildThisFileDirectory)AspireAppHost.Build.targets",
         "path": "Props/AspireAppHost.Build.targets",
-        "shape": ("Project", {}, (("Target", {
-            "Name": "HexalithUseCatalogAspireAppHostPackage",
-            "AfterTargets": "AddImplicitAspireAppHostPackage",
-            "Condition": "'$(ManagePackageVersionsCentrally)' == 'true'",
-        }, (("ItemGroup", {}, (
-            ("_HexalithImplicitAspireAppHostPackage", {
-                "Include": "@(PackageReference)",
-                "Condition": "'%(PackageReference.Identity)' == 'Aspire.Hosting.AppHost' and '%(PackageReference.IsImplicitlyDefined)' == 'true'",
-            }, ()),
-            ("PackageReference", {"Remove": "@(_HexalithImplicitAspireAppHostPackage)"}, ()),
-            ("PackageReference", {
-                "Include": "Aspire.Hosting.AppHost",
-                "Condition": "'@(_HexalithImplicitAspireAppHostPackage)' != ''",
-            }, ()),
-            ("_HexalithImplicitAspireAppHostPackage", {
-                "Remove": "@(_HexalithImplicitAspireAppHostPackage)",
-            }, ()),
-        )),)),)),
+        "shapes": (
+            ("Project", {}, (("Target", {
+                "Name": "HexalithUseCatalogAspireAppHostPackage",
+                "AfterTargets": "AddImplicitAspireAppHostPackage",
+                "Condition": "'$(ManagePackageVersionsCentrally)' == 'true'",
+            }, (("ItemGroup", {}, (
+                ("_HexalithImplicitAspireAppHostPackage", {
+                    "Include": "@(PackageReference)",
+                    "Condition": "'%(PackageReference.Identity)' == 'Aspire.Hosting.AppHost' and '%(PackageReference.IsImplicitlyDefined)' == 'true'",
+                }, ()),
+                ("PackageReference", {"Remove": "@(_HexalithImplicitAspireAppHostPackage)"}, ()),
+                ("PackageReference", {
+                    "Include": "Aspire.Hosting.AppHost",
+                    "Condition": "'@(_HexalithImplicitAspireAppHostPackage)' != ''",
+                }, ()),
+                ("_HexalithImplicitAspireAppHostPackage", {
+                    "Remove": "@(_HexalithImplicitAspireAppHostPackage)",
+                }, ()),
+            )),)),)),
+            ("Project", {}, (
+                ("Target", {
+                    "Name": "HexalithUseCatalogAspireAppHostPackage",
+                    "AfterTargets": "AddImplicitAspireAppHostPackage",
+                    "Condition": "'$(ManagePackageVersionsCentrally)' == 'true'",
+                }, (("ItemGroup", {}, (
+                    ("_HexalithImplicitAspireAppHostPackage", {
+                        "Include": "@(PackageReference)",
+                        "Condition": "'%(PackageReference.Identity)' == 'Aspire.Hosting.AppHost' and '%(PackageReference.IsImplicitlyDefined)' == 'true'",
+                    }, ()),
+                    ("PackageReference", {"Remove": "@(_HexalithImplicitAspireAppHostPackage)"}, ()),
+                    ("PackageReference", {
+                        "Include": "Aspire.Hosting.AppHost",
+                        "Condition": "'@(_HexalithImplicitAspireAppHostPackage)' != ''",
+                    }, ()),
+                    ("_HexalithImplicitAspireAppHostPackage", {
+                        "Remove": "@(_HexalithImplicitAspireAppHostPackage)",
+                    }, ()),
+                )),)),
+                ("Target", {
+                    "Name": "HexalithUseCatalogAspireDependencies",
+                    "BeforeTargets": "CollectPackageReferences",
+                    "Condition": "'$(ManagePackageVersionsCentrally)' == 'true' and '$(CentralPackageTransitivePinningEnabled)' != 'true'",
+                }, (("ItemGroup", {}, (
+                    ("_HexalithPartiesAspire", {
+                        "Include": "@(PackageReference->WithMetadataValue('Identity','Hexalith.Parties.Aspire'))",
+                    }, ()),
+                    ("_HexalithYamlConsumers", {
+                        "Include": "@(_HexalithPartiesAspire);           @(PackageReference->WithMetadataValue('Identity','Hexalith.Commons.Aspire'));           @(PackageReference->WithMetadataValue('Identity','Hexalith.Memories.Aspire'))",
+                    }, ()),
+                    ("PackageReference", {
+                        "Include": "YamlDotNet",
+                        "Condition": "'@(_HexalithYamlConsumers)' != '' and '@(PackageReference->WithMetadataValue('Identity','YamlDotNet'))' == ''",
+                    }, (
+                        ("PrivateAssets", {
+                            "Condition": "'@(_HexalithYamlConsumers->WithoutMetadataValue('PrivateAssets','all'))' == ''",
+                        }, ()),
+                    )),
+                    ("PackageReference", {
+                        "Include": "Hexalith.EventStore.Aspire",
+                        "Condition": "'@(_HexalithPartiesAspire)' != '' and '@(PackageReference->WithMetadataValue('Identity','Hexalith.EventStore.Aspire'))' == ''",
+                    }, (
+                        ("PrivateAssets", {
+                            "Condition": "'@(_HexalithPartiesAspire->WithoutMetadataValue('PrivateAssets','all'))' == ''",
+                        }, ()),
+                    )),
+                )),)),
+            )),
+        ),
+        "leaf_texts": {"PrivateAssets": frozenset({"all"})},
         "shape_error": "must contain only the closed AppHost package XML shape",
     },
 )
@@ -1838,7 +1889,17 @@ def _validate_catalog_logging_import(
         if blob is None:
             raise GraphError(f"{context}: {path} at {commit} disappeared during committed import inspection")
         target = parse_project_xml(blob, f"{context}: {path}@{commit}")
-        require_shape(target, spec["shape"], path, spec["shape_error"], spec.get("leaf_texts"))
+        shapes = spec["shapes"] if "shapes" in spec else (spec["shape"],)
+        last_error: GraphError | None = None
+        for shape in shapes:
+            try:
+                require_shape(target, shape, path, spec["shape_error"], spec.get("leaf_texts"))
+                last_error = None
+                break
+            except GraphError as exc:
+                last_error = exc
+        if last_error is not None:
+            raise last_error
 
 
 # Exact inactive SDK4.2 subjects in the qualified current catalog; no prefix admission.

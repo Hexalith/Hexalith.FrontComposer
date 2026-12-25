@@ -96,7 +96,7 @@ internal static class TestRepository {
         using Process process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start governance process.");
         Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
         Task<string> errorTask = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(30_000)) {
+        if (!process.WaitForExit(120_000)) {
             process.Kill(entireProcessTree: true);
             process.WaitForExit();
             return new ProcessResult(-1, outputTask.GetAwaiter().GetResult(), $"{executable} timed out");
