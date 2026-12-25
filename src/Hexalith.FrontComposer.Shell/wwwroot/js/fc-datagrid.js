@@ -265,23 +265,60 @@ export function observeRowMetrics(viewKey, instanceId, dotnetRef, defaultHeight)
     state.schedule = () => { if (!state.focus.signal.aborted && !state.frame) state.frame = requestAnimationFrame(measure); };
     const composedParent = node => node.parentElement ?? (node.getRootNode() instanceof ShadowRoot ? node.getRootNode().host : null);
     const contains = (owner, node) => { for (let current = node; current; current = composedParent(current)) if (current === owner) return true; return false; };
+    const normalizeStyleWithoutScrollMarginStart = value => {
+        const text = value ?? '';
+        if (/["']/.test(text)) return null;
+        return text
+            .split(';')
+            .map(part => part.trim())
+            .filter(part => part && !/^scroll-margin-block-start\s*:/i.test(part))
+            .map(part => part.replace(/^([^:]+?)\s*:\s*/, (_, name) => `${name.toLowerCase()}:`).replace(/\s+/g, ' '))
+            .join(';');
+    };
     state.process = records => {
-        if (records.some(record => contains(container, record.target) || contains(record.target, container)
-            || (record.target instanceof Element ? record.target : record.target.parentElement)?.closest('style,link[rel="stylesheet"]')
-            || [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && (node.matches('style,link[rel="stylesheet"]') || node.querySelector('style,link[rel="stylesheet"]'))))) state.schedule();
+        if (!records.length) return;
+        const addedInBatch = new Set();
+        const removedInBatch = new Set();
+        for (const record of records) {
+            if (record.type !== 'childList') continue;
+            for (const node of record.addedNodes) addedInBatch.add(node);
+            for (const node of record.removedNodes) removedInBatch.add(node);
+        }
+        const isTransientStyle = node => node instanceof HTMLStyleElement && addedInBatch.has(node) && removedInBatch.has(node) && !node.isConnected;
+        const isLayoutStyleMutation = record => {
+            if (record.type !== 'attributes' || record.attributeName !== 'style' || !(record.target instanceof Element)) return true;
+            const before = normalizeStyleWithoutScrollMarginStart(record.oldValue);
+            const after = normalizeStyleWithoutScrollMarginStart(record.target.getAttribute('style'));
+            return before === null || after === null || before !== after;
+        };
+        if (records.some(record => {
+            if (!isLayoutStyleMutation(record)) return false;
+            if (contains(container, record.target) || contains(record.target, container)) return true;
+            const styleOwner = (record.target instanceof Element ? record.target : record.target.parentElement)?.closest('style,link[rel="stylesheet"]');
+            if (styleOwner && !isTransientStyle(styleOwner)) return true;
+            return [...record.addedNodes, ...record.removedNodes].some(node => !isTransientStyle(node)
+                && node instanceof Element && (node.matches('style,link[rel="stylesheet"]') || node.querySelector('style,link[rel="stylesheet"]')));
+        })) state.schedule();
     };
     state.resize = new ResizeObserver(state.schedule);
     state.mutations = new MutationObserver(state.process);
     const observed = new WeakSet();
+    const mutationOptions = { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'grid-cell-placeholder'], attributeOldValue: true };
     const observeContent = () => {
         const visit = root => {
-            if (!observed.has(root)) { observed.add(root); state.mutations.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'grid-cell-placeholder'] }); }
+            if (!observed.has(root)) { observed.add(root); state.mutations.observe(root, mutationOptions); }
             for (const node of root.querySelectorAll('*')) {
-                if (root !== document.documentElement && !observed.has(node)) { observed.add(node); state.resize.observe(node); }
-                if (node.shadowRoot && (contains(container, node) || contains(node, container))) visit(node.shadowRoot);
+                if (!observed.has(node)) { observed.add(node); state.resize.observe(node); }
+                if (node.shadowRoot && (root === container || contains(container, node) || contains(node, container))) visit(node.shadowRoot);
             }
         };
-        visit(document.documentElement);
+        if (!observed.has(document.documentElement)) {
+            observed.add(document.documentElement);
+            state.mutations.observe(document.documentElement, mutationOptions);
+        }
+        for (let node = container; node; node = composedParent(node)) {
+            if (node.shadowRoot) visit(node.shadowRoot);
+        }
         visit(container);
     };
     state.resize.observe(container);

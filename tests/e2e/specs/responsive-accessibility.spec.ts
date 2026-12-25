@@ -1192,8 +1192,17 @@ for (const viewport of [{ width: 320, height: 225 }, { width: 1280, height: 900 
         })).toBe(true);
       }
 
+      const rowById = (table: import('@playwright/test').Locator, id: string) => {
+        const exact = new RegExp(`^\\s*${id.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}\\s*$`, 'u');
+        return table.locator('tbody tr[role="row"]').filter({
+          has: table.page().locator('td[role="gridcell"][col-index="1"]', { hasText: exact }),
+        });
+      };
+
       async function openInterceptedHelp(activeLink: import('@playwright/test').Locator) {
         const page = activeLink.page();
+        await expect(activeLink).toHaveRole('link');
+        await expect(activeLink).toHaveAccessibleName('Learn how to customize this field');
         await expect(activeLink).toHaveAttribute('href', docs);
         await expect(activeLink).toBeFocused();
         const [popup] = await Promise.all([page.waitForEvent('popup'), page.keyboard.press('Enter')]);
@@ -1221,14 +1230,16 @@ for (const viewport of [{ width: 320, height: 225 }, { width: 1280, height: 900 
               node.scrollTop = (index - 1) * size;
             }, index);
           }
-          const row = table.getByRole('row').filter({ has: page.getByRole('gridcell', { name: id, exact: true }) });
-          const cell = row.locator('td.fc-col-unsupported');
+          const row = rowById(table, id);
+          const cell = row.locator('td[role="gridcell"].fc-col-unsupported');
           await expect(cell).toContainText(diagnostic);
           await settlePaint(page);
           await waitForMeasuredCell(cell);
           if (previousTable) await expect(grid).toBeFocused();
           const next = row.locator('xpath=following-sibling::tr[1]/td[contains(@class,"fc-col-unsupported")]');
-          const link = cell.getByRole('link', { name: 'Learn how to customize this field', exact: true });
+          const link = cell.locator('a[href]', { hasText: 'Learn how to customize this field' });
+          await expect(link).toHaveRole('link');
+          await expect(link).toHaveAccessibleName('Learn how to customize this field');
           const preceding = cell.locator('xpath=preceding-sibling::td[1]');
           await preceding.focus();
           await expect(preceding).toBeFocused();
@@ -1268,8 +1279,8 @@ for (const viewport of [{ width: 320, height: 225 }, { width: 1280, height: 900 
         }
 
         const firstId = desktop ? 'FC-V-001' : 'FC-AE-1';
-        const firstRow = table.getByRole('row').filter({ has: page.getByRole('gridcell', { name: firstId, exact: true }) });
-        const activeLink = firstRow.getByRole('link', { name: 'Learn how to customize this field', exact: true });
+        const firstRow = rowById(table, firstId);
+        const activeLink = firstRow.locator('td[role="gridcell"].fc-col-unsupported a[href]', { hasText: 'Learn how to customize this field' });
         await openInterceptedHelp(activeLink);
       });
 
@@ -1279,8 +1290,8 @@ for (const viewport of [{ width: 320, height: 225 }, { width: 1280, height: 900 
           await page.getByTestId('fc-ae-rows-virtual').press('Enter');
           const grid = page.getByTestId('fc-generated-counter-grid').locator('[data-fc-datagrid]').first();
           const table = grid.locator('table.fluent-data-grid');
-          const row = table.getByRole('row').filter({ has: page.getByRole('gridcell', { name: 'FC-V-001', exact: true }) });
-          const cell = row.locator('td.fc-col-unsupported');
+          const row = rowById(table, 'FC-V-001');
+          const cell = row.locator('td[role="gridcell"].fc-col-unsupported');
           const enterMetadata = async () => {
             await expect(cell).toContainText(diagnostic);
             await waitForMeasuredCell(cell);
@@ -1297,7 +1308,7 @@ for (const viewport of [{ width: 320, height: 225 }, { width: 1280, height: 900 
           await expect.poll(() => original!.evaluate(node => node.isConnected)).toBe(false);
           await expect(grid).toBeFocused();
           await enterMetadata();
-          const link = cell.getByRole('link', { name: 'Learn how to customize this field', exact: true });
+          const link = cell.locator('a[href]', { hasText: 'Learn how to customize this field' });
           await expectKeyboardFocus(link, 'Tab');
           await openInterceptedHelp(link);
         });
@@ -3420,6 +3431,58 @@ test('C2 row metrics settle multiple grids and retain external changes and bound
   const disposed=await page.evaluate(() => (window as any).aeFailures);
   await page.waitForTimeout(200);
   expect(await page.evaluate(() => (window as any).aeFailures)).toBe(disposed);
+});
+
+test('C2 row metrics ignore scroll-margin-only focus writes and transient style probes while tracking layout changes', async ({ page }) => {
+  await rowObserverFixture(page, '<div data-fc-datagrid="nav" data-fc-datagrid-instance="nav"><table><thead><tr row-type="sticky-header"><th>Col</th></tr></thead><tbody><tr class="fluent-data-grid-row"><td tabindex="0" style="height:32px;font-size:12px">Cell</td></tr></tbody></table></div>');
+  await page.evaluate(() => {
+    const owner = window as any;
+    owner.aeMeasures = 0;
+    owner.aeCalls = [];
+    const native = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function () {
+      if (this.matches('tr.fluent-data-grid-row')) owner.aeMeasures++;
+      return native.call(this);
+    };
+    owner.aeGrid.observeRowMetrics('nav', 'nav', {
+      invokeMethodAsync: (_: string, _id: string, height: number) => {
+        owner.aeCalls.push(height);
+        return Promise.resolve();
+      },
+    }, 32);
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).aeCalls)).toEqual([32]);
+  await settlePaint(page);
+  const settledMeasures = await page.evaluate(() => (window as any).aeMeasures);
+  // Focusing a body cell and alternating Fluent's scroll-margin-block-start must not re-probe row height.
+  await page.locator('td').evaluate(cell => {
+    (cell as HTMLElement).style.setProperty('scroll-margin-block-start', '37px');
+    (cell as HTMLElement).focus();
+    const probe = document.createElement('style');
+    probe.textContent = '*,*::before,*::after{transition:none!important}';
+    document.head.append(probe);
+    probe.remove();
+  });
+  await settlePaint(page);
+  expect(await page.evaluate(() => (window as any).aeMeasures)).toBe(settledMeasures);
+  // Real inline layout changes alongside scroll-margin and persistent stylesheets still re-measure.
+  await page.locator('td').evaluate(cell => {
+    (cell as HTMLElement).style.setProperty('scroll-margin-block-start', '49px');
+    (cell as HTMLElement).style.fontSize = '64px';
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).aeCalls.at(-1))).toBeGreaterThan(32);
+  const grown = await page.evaluate(() => (window as any).aeCalls.at(-1));
+  await page.locator('td').evaluate(cell => { (cell as HTMLElement).style.fontSize = '12px'; });
+  await expect.poll(() => page.evaluate(() => (window as any).aeCalls.at(-1))).toBe(32);
+  expect(grown).toBeGreaterThan(32);
+  await page.addStyleTag({ content: 'td{font-size:72px!important}' });
+  await expect.poll(() => page.evaluate(() => (window as any).aeCalls.at(-1))).toBeGreaterThan(32);
+  await page.evaluate(() => {
+    for (const style of document.head.querySelectorAll('style')) {
+      if (style.textContent?.includes('72px')) style.remove();
+    }
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).aeCalls.at(-1))).toBe(32);
 });
 
 for (const native of ['textarea','select']) test(`C2 clipping measures visible native ${native} values while allowing native scrolling`, async ({ page }) => {

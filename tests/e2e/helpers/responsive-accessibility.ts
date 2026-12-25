@@ -51,9 +51,10 @@ export async function expectNoPageOverflow(page: Page): Promise<void> {
     const visit = (scope: Document | ShadowRoot) => {
       for (const element of scope.querySelectorAll('*')) {
         if (element.shadowRoot) visit(element.shadowRoot);
+        if (element.scrollWidth <= element.clientWidth + 1) continue;
         const style = getComputedStyle(element), box = element.getBoundingClientRect();
         if (box.width === 0 || box.height === 0 || style.visibility === 'hidden' || element.closest('[hidden],[aria-hidden="true"]')) continue;
-        if (!/(auto|scroll)/u.test(style.overflowX) || element.scrollWidth <= element.clientWidth + 1) continue;
+        if (!/(auto|scroll)/u.test(style.overflowX)) continue;
         const labelOwner = element.matches('fluent-tablist') && element.parentElement?.matches('.fluent-tabs') ? element.parentElement : element;
         const labelRoot = labelOwner.getRootNode() as Document | ShadowRoot;
         const label = labelOwner.getAttribute('aria-label')?.trim() || labelOwner.getAttribute('aria-labelledby')?.split(/\s+/u).map(id => labelRoot.getElementById(id)?.textContent?.trim()).filter(Boolean).join(' ');
@@ -327,17 +328,32 @@ type ShadowContrastBound = {
   closestForeground: number[]; closestBackground: number[]; ratioMinimum: number;
 };
 
-type PaintAudit = { extraPaint: (element: Element, pseudo: string | null, omitOwnedElevation?: boolean) => PaintBox[]; shadowBound: (element: Element, pseudo: string | null, layer: string) => ShadowContrastBound | undefined; composition: (css: CSSStyleDeclaration) => void; clip: (css: CSSStyleDeclaration, box: PaintBox) => PaintClip; parse: (value: string) => number[]; resting: (scope: Element) => RestingPaint; changed: (element: Element, pseudo: string | null, style: CSSStyleDeclaration, resting: RestingPaint, properties: string[]) => boolean; shadows: (element: Element, pseudo: string | null, style: CSSStyleDeclaration, resting: RestingPaint) => string[] };
+type PaintAudit = { resetBounds: () => void; extraPaint: (element: Element, pseudo: string | null, omitOwnedElevation?: boolean) => PaintBox[]; shadowBound: (element: Element, pseudo: string | null, layer: string) => ShadowContrastBound | undefined; composition: (css: CSSStyleDeclaration) => void; clip: (css: CSSStyleDeclaration, box: PaintBox) => PaintClip; parse: (value: string) => number[]; resting: (scope: Element) => RestingPaint; changed: (element: Element, pseudo: string | null, style: CSSStyleDeclaration, resting: RestingPaint, properties: string[]) => boolean; shadows: (element: Element, pseudo: string | null, style: CSSStyleDeclaration, resting: RestingPaint) => string[] };
 
 /** Observe resting pseudo-class paint synchronously, suppressing application focus callbacks. */
-async function preparePaintAudit(root: Locator) {
-  await root.evaluate(() => {
+async function preparePaintAudit(root: Locator | Page) {
+  const page = 'page' in root ? root.page() : root;
+  await page.evaluate(() => {
+    if ((window as typeof window & { __aePaintAudit?: PaintAudit }).__aePaintAudit) return;
+    let parseContext: CanvasRenderingContext2D | null = null;
+    const parseCache = new Map<string, readonly [number, number, number, number]>();
     const parse = (value: string): number[] => {
+      const cacheable = /^(?:rgba?\(|#)/iu.test(value);
+      if (cacheable) {
+        const cached = parseCache.get(value);
+        if (cached) return [cached[0], cached[1], cached[2], cached[3]];
+      }
       if (!CSS.supports('color', value)) throw new Error(`Unsupported computed paint: ${value}`);
-      const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
-      const context = canvas.getContext('2d')!; context.fillStyle = value; context.fillRect(0, 0, 1, 1);
-      const pixel = context.getImageData(0, 0, 1, 1).data;
-      return [pixel[0], pixel[1], pixel[2], pixel[3] / 255];
+      if (!parseContext) {
+        const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
+        parseContext = canvas.getContext('2d', { willReadFrequently: true })!;
+      }
+      parseContext.clearRect(0, 0, 1, 1);
+      parseContext.fillStyle = value; parseContext.fillRect(0, 0, 1, 1);
+      const pixel = parseContext.getImageData(0, 0, 1, 1).data;
+      const rgba: [number, number, number, number] = [pixel[0], pixel[1], pixel[2], pixel[3] / 255];
+      if (cacheable) parseCache.set(value, rgba);
+      return [rgba[0], rgba[1], rgba[2], rgba[3]];
     };
     const composition = (css: CSSStyleDeclaration) => {
       if (css.filter !== 'none' || css.mixBlendMode !== 'normal' || css.getPropertyValue('backdrop-filter') && css.getPropertyValue('backdrop-filter') !== 'none') throw new Error('Filtered or blended paint needs pixel evidence');
@@ -414,7 +430,8 @@ async function preparePaintAudit(root: Locator) {
       const baseline = snapshots.get(element)?.[pseudo ?? ''];
       return Boolean(baseline && keys.concat(pseudo ? ['content','display','visibility','opacity','transform'] : []).some(key => baseline[key] !== css.getPropertyValue(key)));
     };
-    const shadowBounds = new WeakMap<Element, Map<string, ShadowContrastBound>>();
+    let shadowBounds = new WeakMap<Element, Map<string, ShadowContrastBound>>();
+    const resetBounds = () => { shadowBounds = new WeakMap<Element, Map<string, ShadowContrastBound>>(); };
     const shadowBound: PaintAudit['shadowBound'] = (element, pseudo, layer) => shadowBounds.get(element)?.get(`${pseudo ?? ''}|${layer}`);
     // Use unquantized computed rgb/rgba alpha for bounds. Other color spaces remain
     // unsupported here instead of treating canvas's rounded channels as exact paint.
@@ -580,7 +597,7 @@ async function preparePaintAudit(root: Locator) {
       if (clipping.kind === 'unsupported') throw new Error('Competing clip/mask needs pixel evidence');
       return boxes.map(box => clipping.box ? { left:Math.max(box.left,clipping.box.left),right:Math.min(box.right,clipping.box.right),top:Math.max(box.top,clipping.box.top),bottom:Math.min(box.bottom,clipping.box.bottom) } : box).filter(box=>box.right>box.left&&box.bottom>box.top);
     };
-    (window as typeof window & { __aePaintAudit: PaintAudit }).__aePaintAudit = { parse, resting, changed, clip, shadows, composition, shadowBound, extraPaint };
+    (window as typeof window & { __aePaintAudit: PaintAudit }).__aePaintAudit = { resetBounds, parse, resting, changed, clip, shadows, composition, shadowBound, extraPaint };
   });
 }
 
@@ -593,6 +610,7 @@ export async function focusGeometry(target: Locator, { requireIndicator = true }
 function readFocusGeometry(target: Locator, requireIndicator: boolean) {
   return target.evaluate((element, requireIndicator) => {
     const audit = (window as typeof window & { __aePaintAudit: PaintAudit }).__aePaintAudit;
+    audit.resetBounds();
     const resting = audit.resting(element);
     // An expanded native accordion hosts a separately focusable heading button.
     // Its panel is not part of that target; actual host/heading indicator paint
@@ -784,20 +802,42 @@ function readFocusGeometry(target: Locator, requireIndicator: boolean) {
       }
       return false;
     };
+    const focusAncestors = new Set<Element>();
+    for (let current: Element | null = focusTarget; current; current = parent(current)) focusAncestors.add(current);
+    const styleCache = new Map<Element, CSSStyleDeclaration>();
+    const styleOf = (node: Element) => {
+      let css = styleCache.get(node);
+      if (!css) { css = getComputedStyle(node); styleCache.set(node, css); }
+      return css;
+    };
+    const rectCache = new Map<Element, DOMRect>();
+    const rectOf = (node: Element) => {
+      let bounds = rectCache.get(node);
+      if (!bounds) { bounds = node.getBoundingClientRect(); rectCache.set(node, bounds); }
+      return bounds;
+    };
+    const relatedCache = new Map<Element, boolean>();
     const related = (candidate: Element) => {
-      if (contains(candidate, focusTarget) || ownsDropdownIndicator(candidate)) return true;
+      const cached = relatedCache.get(candidate);
+      if (cached !== undefined) return cached;
+      const result = computeRelated(candidate);
+      relatedCache.set(candidate, result);
+      return result;
+    };
+    const computeRelated = (candidate: Element) => {
+      if (focusAncestors.has(candidate) || ownsDropdownIndicator(candidate)) return true;
       const menuIcon = candidate.closest('svg');
       const menuRoot = menuIcon?.getRootNode();
       // The menu button's built-in passive caret is part of its own control paint.
       if (element.matches('fluent-menu-button') && menuRoot instanceof ShadowRoot && menuRoot.host === element
         && menuIcon && !menuIcon.matches('[tabindex],a[href]') && !menuIcon.querySelector('[tabindex],a[href]')) return true;
       if (!contains(element, candidate)) return false;
-      const bounds = { ...candidate.getBoundingClientRect().toJSON() } as PaintBox;
-      const css = getComputedStyle(candidate);
+      const bounds = { ...rectOf(candidate).toJSON() } as PaintBox;
+      const css = styleOf(candidate);
       // Scrollport contents may have larger layout boxes; only their clipped paint
       // can cover the target. Keep visible overflow in the obstruction inventory.
       for (let owner = parent(candidate); owner; owner = parent(owner)) {
-        const style = getComputedStyle(owner), clip = owner.getBoundingClientRect();
+        const style = styleOf(owner), clip = rectOf(owner);
         if (/(auto|scroll|hidden|clip)/u.test(style.overflowX)) {
           bounds.left = Math.max(bounds.left, clip.left + owner.clientLeft);
           bounds.right = Math.min(bounds.right, clip.left + owner.clientLeft + owner.clientWidth);
@@ -853,47 +893,54 @@ function readFocusGeometry(target: Locator, requireIndicator: boolean) {
       }
       return hit;
     };
+    type StackingLayer = { node: Element; css: CSSStyleDeclaration; pseudo: boolean };
+    const stackingHints = ['transform', 'opacity', 'filter', 'backdrop-filter'];
+    const neutralHints = ['auto', 'contents', 'scroll-position'];
+    const stackingHintList = (css: CSSStyleDeclaration) => css.willChange.toLowerCase().split(',').map(hint => hint.trim()).filter(Boolean);
+    const recognizedHint = (hint: string) => stackingHints.includes(hint) || neutralHints.includes(hint) || hint === '-webkit-backdrop-filter';
+    const isStackingContext = ({ node, css, pseudo }: StackingLayer) => node === document.documentElement || ['fixed','sticky'].includes(css.position)
+      || css.zIndex !== 'auto' && (css.position !== 'static' || /flex|grid/u.test(styleOf(pseudo ? node : parent(node) ?? document.documentElement).display))
+      || css.transform !== 'none' || Number(css.opacity) < 1 || css.isolation === 'isolate' || css.filter !== 'none' || css.perspective !== 'none'
+      || /paint|layout|strict|content/u.test(css.contain) || css.mixBlendMode !== 'normal' || stackingHintList(css).some(hint => stackingHints.includes(hint) || hint === '-webkit-backdrop-filter' && CSS.supports(hint, 'none'));
+    const buildChain = (node: Element, checkHints: boolean) => {
+      const nodes: StackingLayer[] = [];
+      let unknownHint = false;
+      for (let current: Element | null = node; current; current = parent(current)) {
+        const item: StackingLayer = { node: current, css: styleOf(current), pseudo: false };
+        if (checkHints && stackingHintList(item.css).some(hint => !recognizedHint(hint))) unknownHint = true;
+        if (isStackingContext(item)) nodes.unshift(item);
+      }
+      return { nodes, unknownHint };
+    };
+    const focusTargetLayer: StackingLayer = { node: focusTarget, css: styleOf(focusTarget), pseudo: false };
+    const focusChain = buildChain(focusTarget, false);
+    const focusPseudoChain = buildChain(focusTarget, true);
     const paintsAbove = (a: Element, b: Element, pseudo: string | null = null) => {
       // A positioned pseudo can create its own stacking context and escape a
       // non-stacking owner; descendants remain trapped by an actual owner context.
-      type Layer = { node: Element; css: CSSStyleDeclaration; pseudo: boolean };
-      const stackingHints = ['transform', 'opacity', 'filter', 'backdrop-filter'];
-      const neutralHints = ['auto', 'contents', 'scroll-position'];
-      const hints = (css: CSSStyleDeclaration) => css.willChange.toLowerCase().split(',').map(hint => hint.trim()).filter(Boolean);
-      const recognizedHint = (hint: string) => stackingHints.includes(hint) || neutralHints.includes(hint) || hint === '-webkit-backdrop-filter';
-      const context = ({ node, css, pseudo }: Layer) => node === document.documentElement || ['fixed','sticky'].includes(css.position)
-        || css.zIndex !== 'auto' && (css.position !== 'static' || /flex|grid/u.test(getComputedStyle(pseudo ? node : parent(node) ?? document.documentElement).display))
-        || css.transform !== 'none' || Number(css.opacity) < 1 || css.isolation === 'isolate' || css.filter !== 'none' || css.perspective !== 'none'
-        || /paint|layout|strict|content/u.test(css.contain) || css.mixBlendMode !== 'normal' || hints(css).some(hint => stackingHints.includes(hint) || hint === '-webkit-backdrop-filter' && CSS.supports(hint, 'none'));
-      const layer = (node: Element, pseudo: string | null = null): Layer => ({ node, css: getComputedStyle(node, pseudo), pseudo: pseudo !== null });
-      let unknownHint = false;
-      const chain = (node: Element) => {
-        const nodes: Layer[] = [];
-        for (let current: Element | null = node; current; current = parent(current)) {
-          const item = layer(current);
-          if (pseudo && hints(item.css).some(hint => !recognizedHint(hint))) unknownHint = true;
-          if (context(item)) nodes.unshift(item);
-        }
-        return nodes;
-      };
-      const painted = layer(a, pseudo), left = chain(a), right = chain(b);
+      const painted: StackingLayer = { node: a, css: pseudo ? getComputedStyle(a, pseudo) : styleOf(a), pseudo: pseudo !== null };
+      const leftResult = buildChain(a, pseudo !== null);
+      const rightResult = b === focusTarget ? (pseudo !== null ? focusPseudoChain : focusChain) : buildChain(b, pseudo !== null);
+      const left = [...leftResult.nodes];
+      const right = rightResult.nodes;
+      const unknownHint = leftResult.unknownHint || rightResult.unknownHint;
       // An unmodeled hint may create a context. Keep its pseudo paint in the
       // obstruction inventory instead of claiming it is definitely behind.
-      if (pseudo && (unknownHint || hints(painted.css).some(hint => !recognizedHint(hint)))) return null;
-      if (pseudo && context(painted)) left.push(painted);
+      if (pseudo && (unknownHint || stackingHintList(painted.css).some(hint => !recognizedHint(hint)))) return null;
+      if (pseudo && isStackingContext(painted)) left.push(painted);
       let index = 0;
       while (left[index] && right[index] && left[index].node === right[index].node && left[index].pseudo === right[index].pseudo) index++;
-      const first = left[index] ?? painted, second = right[index] ?? layer(b);
+      const first = left[index] ?? painted, second = right[index] ?? (b === focusTarget ? focusTargetLayer : { node: b, css: styleOf(b), pseudo: false });
       const az = Number.parseInt(first.css.zIndex) || 0, bz = Number.parseInt(second.css.zIndex) || 0;
       if (az !== bz) return az > bz;
       if (first.node.getRootNode() !== second.node.getRootNode()) return null;
-      const phase = (item: Layer) => context(item) || item.css.position !== 'static' ? 3 : /inline/u.test(item.css.display) ? 2 : item.css.cssFloat !== 'none' ? 1 : 0;
+      const phase = (item: StackingLayer) => isStackingContext(item) || item.css.position !== 'static' ? 3 : /inline/u.test(item.css.display) ? 2 : item.css.cssFloat !== 'none' ? 1 : 0;
       if (phase(first) !== phase(second)) return phase(first) > phase(second);
       return Boolean(second.node.compareDocumentPosition(first.node) & Node.DOCUMENT_POSITION_FOLLOWING);
     };
     for (const candidate of candidates) {
       if (related(candidate)) continue;
-      const css = getComputedStyle(candidate), other = candidate.getBoundingClientRect();
+      const css = styleOf(candidate), other = rectOf(candidate);
       if (css.visibility === 'hidden' || css.display === 'none' || Number(css.opacity) === 0 || other.width === 0 || other.height === 0) continue;
       const left = Math.max(box.left, other.left), right = Math.min(box.right, other.right);
       const top = Math.max(box.top, other.top), bottom = Math.min(box.bottom, other.bottom);
@@ -911,7 +958,7 @@ function readFocusGeometry(target: Locator, requireIndicator: boolean) {
       }
       const insideTarget = x > rect.left + .5 && x < rect.right - .5 && y > rect.top + .5 && y < rect.bottom - .5;
       const paintsAtPoint = (hit: Element) => {
-        const css = getComputedStyle(hit);
+        const css = styleOf(hit);
         const alpha = audit.parse(css.backgroundColor)[3];
         if (alpha > 0 || css.backgroundImage !== 'none' || hit instanceof SVGGraphicsElement || hit.matches('img,video,canvas')) return true;
         return [...hit.childNodes].filter(node => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()).some(node => {
@@ -933,7 +980,7 @@ function readFocusGeometry(target: Locator, requireIndicator: boolean) {
       // Only this grid's structural header owns its interior border. Nested grids,
       // transforms and unsupported composition cannot borrow that ownership.
       for (let owner: Element | null = candidate; owner && owner !== element; owner = parent(owner)) {
-        const style = getComputedStyle(owner);
+        const style = styleOf(owner);
         if (owner.matches('[data-fc-datagrid]') || style.transform !== 'none' || style.scale && !['none','1'].includes(style.scale)
           || style.rotate && style.rotate !== 'none' || style.zoom && !['normal','1'].includes(style.zoom)
           || Number(style.opacity) !== 1 || style.filter !== 'none' || style.mixBlendMode !== 'normal'
@@ -944,23 +991,37 @@ function readFocusGeometry(target: Locator, requireIndicator: boolean) {
       return paint.every(border => border.left >= outlineInterior!.left && border.right <= outlineInterior!.right
         && border.top >= outlineInterior!.top && border.bottom <= outlineInterior!.bottom);
     };
+    const hiddenCache = new Map<Element, boolean>();
+    const isHidden = (node: Element): boolean => {
+      const cached = hiddenCache.get(node);
+      if (cached !== undefined) return cached;
+      const css = styleOf(node);
+      const owner = parent(node);
+      const result = css.display === 'none' || Number(css.opacity) === 0 || (owner !== null && isHidden(owner));
+      hiddenCache.set(node, result);
+      return result;
+    };
     for (const candidate of candidates) {
       if (related(candidate) || focusPlane && !plane(candidate)) continue;
-      let hidden = false;
       // Own and pseudo visibility are checked by extraPaint; a visible descendant of a hidden ancestor still paints.
-      for (let owner: Element | null = candidate; owner; owner = parent(owner)) { const css = getComputedStyle(owner); if (css.display === 'none' || Number(css.opacity) === 0) hidden = true; }
-      if (hidden) continue;
+      if (isHidden(candidate)) continue;
       for (const pseudo of [null, '::before', '::after']) {
         // Avoid walking two stacking chains for each empty paint layer. The
         // earlier hit test still covers ordinary content and backgrounds.
-        const layer = getComputedStyle(candidate, pseudo);
+        const layer = pseudo ? getComputedStyle(candidate, pseudo) : styleOf(candidate);
         if (pseudo ? ['none', 'normal'].includes(layer.content)
-          : layer.boxShadow === 'none' && [layer.borderTopWidth, layer.borderRightWidth,
-            layer.borderBottomWidth, layer.borderLeftWidth].every(width => width === '0px')) continue;
+          : layer.boxShadow === 'none' && layer.borderTopWidth === '0px' && layer.borderRightWidth === '0px'
+            && layer.borderBottomWidth === '0px' && layer.borderLeftWidth === '0px') continue;
+        // Borders stay inside the element's border box; skip border-only candidates
+        // disjoint from the focused target and ring before walking stacking contexts.
+        if (!pseudo && layer.boxShadow === 'none') {
+          const other = rectOf(candidate);
+          if (other.right <= box.left || other.left >= box.right || other.bottom <= box.top || other.top >= box.bottom) continue;
+        }
         if (paintsAbove(candidate, focusTarget, pseudo) === false) continue;
         const root=candidate.getRootNode();
         const popup=root instanceof ShadowRoot ? root.host : null;
-        const css=getComputedStyle(candidate);
+        const css=styleOf(candidate);
         const shadowSignature=(value: string) => value.split(/,(?![^()]*\))/u).map(shadow=> {
           const color=shadow.match(/[a-z][a-z0-9-]*\([^()]*\)/iu)?.[0];
           const lengths=shadow.replace(/[a-z][a-z0-9-]*\([^()]*\)/giu,'').match(/-?[\d.]+(?:px)?/gu)?.map(Number.parseFloat) ?? [];
@@ -1053,7 +1114,7 @@ export async function captureKeyboardFocus(target: Locator, key: string) {
   const page = target.page();
   // Install the audit during navigation. Read the focused control only after
   // its paint settles, and finish the live checks before the prompt can expire.
-  await Promise.all([pressWithoutHorizontalScroll(target, key), preparePaintAudit(target)]);
+  await Promise.all([pressWithoutHorizontalScroll(target, key), preparePaintAudit(page)]);
   const observe = () => target.evaluate(element => {
     const rect = element.getBoundingClientRect();
     const css = getComputedStyle(element);
@@ -1111,26 +1172,32 @@ export async function captureKeyboardFocus(target: Locator, key: string) {
           clipsY ? top + node.clientHeight : Infinity, node.tagName);
       }
     }
-    return { at: performance.now(), viewportWidth: innerWidth, ring, bounds, problems, inset: extent < 0, radius: parseFloat(css.borderTopLeftRadius) + Math.max(0, extent) };
+    return { at: performance.now(), viewportWidth: innerWidth, viewportHeight: innerHeight, ring, bounds, problems, inset: extent < 0, radius: parseFloat(css.borderTopLeftRadius) + Math.max(0, extent) };
   });
   const [observed] = await Promise.all([observe(), expectNoPageOverflow(page)]);
-  // Preserve hard edges at fractional CSS coordinates on high-density displays.
-  const image = await page.screenshot({ scale: 'device' });
   expect(observed.problems, JSON.stringify(observed)).toEqual([]);
+  const clipX = Math.max(0, Math.floor(observed.ring.left) - 4);
+  const clipY = Math.max(0, Math.floor(observed.ring.top) - 4);
+  const clipWidth = Math.min(observed.viewportWidth, Math.ceil(observed.ring.right) + 4) - clipX;
+  const clipHeight = Math.min(observed.viewportHeight, Math.ceil(observed.ring.bottom) + 4) - clipY;
+  const clip = clipWidth >= 1 && clipHeight >= 1 ? { x: clipX, y: clipY, width: clipWidth, height: clipHeight } : undefined;
+  // Preserve hard edges at fractional CSS coordinates on high-density displays.
+  const image = await page.screenshot({ scale: 'device', ...(clip ? { clip } : {}) });
   const canonical = await readFocusGeometry(target, true);
   expect(canonical.box).toEqual(observed.bounds);
   expect(canonical.failures, JSON.stringify(canonical)).toEqual([]);
   await expect(target).toBeFocused();
   return {
     at: observed.at, ring: observed.ring,
-    checkContrast: () => checkKeyboardContrast(page, image, observed),
+    checkContrast: () => checkKeyboardContrast(page, image, { ...observed, clip }),
   };
 }
 
 async function checkKeyboardContrast(page: Page, image: Buffer, observed: {
   ring: PaintBox; radius: number; inset: boolean; viewportWidth: number;
+  clip?: { x: number; y: number; width: number; height: number };
 }) {
-  const result = await page.evaluate(async ({ png, ring, radius, inset, viewportWidth }) => {
+  const result = await page.evaluate(async ({ png, ring, radius, inset, viewportWidth, clip }) => {
     const image = new Image();
     image.src = 'data:image/png;base64,' + png;
     await image.decode();
@@ -1148,19 +1215,26 @@ async function checkKeyboardContrast(page: Page, image: Buffer, observed: {
     };
     const errors: string[] = [];
     // Test all device pixels across the 2px stroke against its adjacent background.
-    const scale = image.width / viewportWidth;
+    const widthBasis = clip ? clip.width : viewportWidth;
+    const originX = clip ? clip.x : 0;
+    const originY = clip ? clip.y : 0;
+    const localRing = {
+      left: ring.left - originX, right: ring.right - originX,
+      top: ring.top - originY, bottom: ring.bottom - originY,
+    };
+    const scale = image.width / widthBasis;
     let minimum = Infinity;
     const thickness = Math.round(2 * scale);
     // The corner arcs are anti-aliased and stay covered by the full geometry check.
     for (const side of ['left', 'top', 'right', 'bottom'] as const) {
       const vertical = side === 'left' || side === 'right';
       const step = side === 'left' || side === 'top' ? 1 : -1;
-      const outside = Math.round(ring[side] * scale) - (step === 1 ? 1 : 0);
-      const start = Math.ceil(((vertical ? ring.top : ring.left) + radius) * scale);
-      const end = Math.floor(((vertical ? ring.bottom : ring.right) - radius) * scale);
+      const outside = Math.round(localRing[side] * scale) - (step === 1 ? 1 : 0);
+      const start = Math.ceil(((vertical ? localRing.top : localRing.left) + radius) * scale);
+      const end = Math.floor(((vertical ? localRing.bottom : localRing.right) - radius) * scale);
       // At the corners the adjacent inner pixel belongs to the perpendicular stroke.
-      const innerStart = Math.round((vertical ? ring.top : ring.left) * scale) + thickness;
-      const innerEnd = Math.round((vertical ? ring.bottom : ring.right) * scale) - thickness;
+      const innerStart = Math.round((vertical ? localRing.top : localRing.left) * scale) + thickness;
+      const innerEnd = Math.round((vertical ? localRing.bottom : localRing.right) * scale) - thickness;
       if (end <= start) errors.push(`No straight ${side} edge`);
       edge: for (let position = start; position < end; position++) {
         const sample = (offset: number) => vertical ? light(outside + offset * step, position) : light(position, outside + offset * step);
@@ -1178,7 +1252,7 @@ async function checkKeyboardContrast(page: Page, image: Buffer, observed: {
       }
     }
     return { errors, minimum };
-  }, { png: image.toString('base64'), ring: observed.ring, radius: observed.radius, inset: observed.inset, viewportWidth: observed.viewportWidth });
+  }, { png: image.toString('base64'), ring: observed.ring, radius: observed.radius, inset: observed.inset, viewportWidth: observed.viewportWidth, clip: observed.clip });
   expect(result.errors, JSON.stringify(observed)).toEqual([]);
   return result.minimum;
 }
@@ -1338,6 +1412,7 @@ export async function measureSurfaceContrast(root: Locator, kind: ContrastKind =
   return root.evaluate((scope, sampleKind) => {
     const parent = (node: Element): Element | null => node.assignedSlot ?? node.parentElement ?? (node.getRootNode() instanceof ShadowRoot ? (node.getRootNode() as ShadowRoot).host : null);
     const audit = (window as typeof window & { __aePaintAudit: PaintAudit }).__aePaintAudit;
+    audit.resetBounds();
     const parse = audit.parse;
     const resting = sampleKind === 'focus' ? audit.resting(scope) : new Map();
     const composite = (fg: number[], bg: number[]) => [0, 1, 2].map(i => fg[i] * fg[3] + bg[i] * (1 - fg[3])).concat(1);
