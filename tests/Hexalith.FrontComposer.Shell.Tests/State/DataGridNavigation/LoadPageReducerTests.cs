@@ -166,6 +166,52 @@ public sealed class LoadPageReducerTests {
     private static LoadPageAction MakeLoadPage(string viewKey, int skip, TaskCompletionSource<object> tcs) =>
         new(viewKey, skip, take: 20, ImmutableDictionary<string, string>.Empty, null, false, null, tcs, CancellationToken.None);
 
+    [Theory]
+    [InlineData("2147483647:x", null, 1)]
+    [InlineData("-1:02147483647:x", null, 1)]
+    [InlineData("99:x", null, 1)]
+    [InlineData("-1:02:x", null, 1)]
+    [InlineData("-1:0-1:", null, 1)]
+    [InlineData("2:Id11:x", null, 42)]
+    [InlineData("-1:02147483647:x", true, 42)]
+    [InlineData("-1:01:x", false, 1)]
+    public void StandalonePageInfersFilterOnlyFromCompleteRequestParts(
+        string identity, bool? isFiltered, int expectedUnfilteredTotal)
+    {
+        // With no registered request, the identity is the fallback for an omitted filter flag.
+        LoadedPageState state = new() {
+            UnfilteredTotalCountByKey = ImmutableDictionary<string, int>.Empty.Add(ViewKey, 42),
+        };
+        LoadPageSucceededAction action = new(ViewKey, 0, ["row"], 1, 0) {
+            RequestIdentity = identity,
+            IsFiltered = isFiltered,
+        };
+
+        LoadedPageState result = MakeReducers().ReduceLoadPageSucceeded(state, action);
+
+        result.PagesByKey[(ViewKey, 0)].Single().ShouldBe("row");
+        result.TotalCountByKey[ViewKey].ShouldBe(1);
+        result.UnfilteredTotalCountByKey[ViewKey].ShouldBe(expectedUnfilteredTotal);
+    }
+
+    [Theory]
+    [InlineData("2147483647:x")]
+    [InlineData("-1:02147483647:x")]
+    public void UnchangedReadRestoresMissingPageDespiteOversizedIdentityPart(string identity)
+    {
+        LoadedPageState state = new() { ScopeGeneration = 3 };
+        LoadPageNotModifiedAction action = new(ViewKey, 0, ["cached"]) {
+            OriginScopeGeneration = 3,
+            RequestIdentity = identity,
+            TotalCount = 1,
+        };
+
+        LoadedPageState restored = LoadedPageReducers.ReduceLoadPageNotModified(state, action);
+
+        restored.PagesByKey[(ViewKey, 0)].Single().ShouldBe("cached");
+        restored.UnfilteredTotalCountByKey[ViewKey].ShouldBe(1);
+    }
+
     [Fact]
     public async Task ReduceLoadPageSucceeded_HappyPath_WritesPageTotalElapsedAndResolvesTcs() {
         LoadedPageReducers reducers = MakeReducers();

@@ -908,18 +908,19 @@ public sealed class LoadedPageReducers {
             return false;
         }
 
+        int valueStart = colon + 1;
         ReadOnlySpan<char> lengthSpan = input.AsSpan(pos, colon - pos);
         if (lengthSpan.SequenceEqual("-1")) {
-            pos = colon + 1;
+            pos = valueStart;
             return true;
         }
 
         if (!int.TryParse(lengthSpan, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int len)
-            || len < 0 || colon + 1 + len > input.Length) {
+            || len < 0 || len > input.Length - valueStart) {
             return false;
         }
 
-        pos = colon + 1 + len;
+        pos = valueStart + len;
         return true;
     }
 }

@@ -85,3 +85,26 @@ Independent medium two-pass review by OpenAI Codex initially requested changes. 
 **F37 · Framework.** A standalone `LoadPageSucceededAction` with no explicit or stored filter metadata can overflow the length check in [LoadedPageReducers.cs](../../../../../src/Hexalith.FrontComposer.Shell/State/DataGridNavigation/LoadedPageReducers.cs#L915). In `side2/lengths.log`, `2147483647:x` raised `IndexOutOfRangeException` and `-1:02147483647:x` raised `ArgumentOutOfRangeException`. The shorter malformed input and explicit-metadata control passed. This separate diagnostic exited 1. The generated page effect supplies filter metadata and did not produce these inputs. The reducer remains unchanged.
 
 For the next owner, use the reviewed patch and the existing Counter specimen. No interface or observer changed. The automated checks cover rendered content, status writes and browser interactions. Accessibility event delivery, NVDA speech, listening, hosted CI and integrated acceptance remain NOT VERIFIED. No later story was resumed.
+
+## 17.28 follow-up on 25 December 2026 · F37
+
+**Fixed locally.** This supersedes the earlier F37 disposition only. The checkout already contained the grid correction at `788a4a3a7d32f985709d9d58e465644589e004e0`. The uncommitted source and test patch has SHA-256 `769eee3253f773bcc1068ba9d0d8624e032f2bd1be39bdd0654f284c1bb910ca`. The Builds revision is unchanged. **17.32 remains blocked.**
+
+Without explicit or stored filter metadata, a successful page or a 304 that restores an evicted page can infer filter status from the request identity. Adding an oversized length to the value start could wrap the cursor negative. [LoadedPageReducers.cs](../../../../../src/Hexalith.FrontComposer.Shell/State/DataGridNavigation/LoadedPageReducers.cs#L905) now checks the length against the characters remaining before advancing. An invalid length uses the existing unfiltered fallback. Explicit filter metadata still takes precedence.
+
+### Verification & AC Proof
+
+| ID | Implementation | Executed test | Before and after |
+|---|---|---|---|
+| F37 · page success | [LoadPageReducerTests.cs:178](../../../../../tests/Hexalith.FrontComposer.Shell.Tests/State/DataGridNavigation/LoadPageReducerTests.cs#L178) | `StandalonePageInfersFilterOnlyFromCompleteRequestParts` | 6/8 → 8/8. Sort length `2147483647:x` caused `IndexOutOfRangeException`. Search length `-1:02147483647:x` caused `ArgumentOutOfRangeException`. Both now retain the row and publish the same total as a shorter truncated identity. Valid exact-length search and explicit filter flags preserved their expected totals. |
+| F37 · missing page on 304 | [LoadPageReducerTests.cs:200](../../../../../tests/Hexalith.FrontComposer.Shell.Tests/State/DataGridNavigation/LoadPageReducerTests.cs#L200) | `UnchangedReadRestoresMissingPageDespiteOversizedIdentityPart` | 0/2 → 2/2. Both lengths previously threw. Both now restore the cached row and total. |
+| F37 · original standalone probe | `LoadedPageReducers.cs:312` | `ReplanStandaloneLength` | 2/4 on the earlier grid patch → 4/4 on this patch. |
+| R3 · retained coverage | `GeneratedProjectionAnnouncementTests.cs:2391–2507` | Both empty fallback methods and held reads | 5/5 for the grid correction and 2/2 for F34 and F35. |
+
+Release checks used `dotnet build <project> -c Release -m:1` and the test DLLs with `DiffEngine_Disabled=true`, `-method` and `-class`. The page reducers passed 28/28, generated projection announcements 106/106, surrounding Shell 1766/1766 and SourceTools 254/254. These selections overlap. The identifier seal passed 1/1. `dotnet run --project eng/analyzer-identifier-inventory -c Release -- .` and its baseline comparison found no changes to 3,863 test and 93 contract identifiers.
+
+In `tests/e2e`, `npm ci`, `npm audit --json` and `npm run typecheck` passed. `npx playwright test specs/filter-announcements.spec.ts --project=<engine> --workers=1 --retries=0` passed 15/15 each in Chromium, Firefox and WebKit. Each case ran once. No native speech, hosted CI or integrated review took place.
+
+### Review and evidence
+
+Independent medium two-pass review by OpenAI Codex passed both reducer paths with no material findings. The wider Shell and browser runs completed after the source review. The raw commands, selectors, exit codes, test reports and browser digests are in `~/.local/state/fc-1728-f37-788a4a3a-tzCebFQJ/`. Compare `red.log` and `green.log` for the same ten cases. The earlier plan and evidence remain intact.
