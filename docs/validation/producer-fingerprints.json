@@ -19,7 +19,7 @@
     {
       "story": "9-3-ide-parity-and-developer-experience",
       "path": "docs/ide-parity-matrix.md",
-      "sha256": "63d4a499f73d49724dd540820e6c47a3593a46ebdf87380e5421317026570df2"
+      "sha256": "e2f9b587684cf11294c9c5b783138f264ad4c93ac0891172379c5f0892e633c1"
     },
     {
       "story": "9-4-diagnostic-id-system-and-deprecation-policy",

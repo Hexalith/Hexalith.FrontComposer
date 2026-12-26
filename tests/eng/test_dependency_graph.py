@@ -5333,8 +5333,8 @@ class ApprovedProjectionExpectationTests(unittest.TestCase):
     def test_compiler_immutable_profile_accepts_exact_literal_and_refuses_other_versions(self) -> None:
         policy = dg.load_policy(ROOT / "eng/dependency-graph-policy.json")
         expected = policy["profiles"][policy["semantic_profiles"]["github.com/hexalith/hexalith.frontcomposer"]]["selected_catalog_required_packages"]["System.Collections.Immutable"]
-        self.assertEqual("11.0.0", expected)
-        for version in ("10.0.15", "10.0.14", "11.0.0", "11.0.1"):
+        self.assertEqual("11.0.1", expected)
+        for version in ("10.0.15", "10.0.14", "11.0.0", "11.0.1", "11.0.2"):
             catalog = ET.fromstring('<Project><ItemGroup><PackageVersion Include="System.Collections.Immutable" Version="'
                                    + version + '" /></ItemGroup></Project>')
             with self.subTest(version=version):
@@ -5353,13 +5353,13 @@ class ApprovedProjectionExpectationTests(unittest.TestCase):
         # SDK 11 catalog policy refuses those bytes without normalizing them.
         dg.assert_frontcomposer_immutable_version(catalog, "10.0.15", "historical source profile", None)
         with self.assertRaisesRegex(dg.GraphError, "must select policy version"):
-            dg.assert_frontcomposer_immutable_version(catalog, "11.0.0", "sdk11 catalog profile", None)
+            dg.assert_frontcomposer_immutable_version(catalog, "11.0.1", "sdk11 catalog profile", None)
 
     def test_exact_two_policy_expectations_and_older_wrong_missing_catalog_negatives(self) -> None:
         policy = dg.load_policy(ROOT / "eng/dependency-graph-policy.json")
         requirements = policy["profiles"]["frontcomposer-catalog-v1"]["selected_catalog_required_packages"]
-        for name, approved, newer in (("Microsoft.Extensions.Localization", "11.0.0", "11.0.1"),
-                                      ("System.Collections.Immutable", "11.0.0", "11.0.1")):
+        for name, approved, newer in (("Microsoft.Extensions.Localization", "11.0.1", "11.0.2"),
+                                      ("System.Collections.Immutable", "11.0.1", "11.0.2")):
             self.assertEqual(requirements[name], approved)
             for version in (approved, "10.0.14", newer, None):
                 catalog = ET.fromstring('<Project><ItemGroup>' + (

@@ -182,12 +182,12 @@ class AppHostDependencyModeTests(unittest.TestCase):
             standalone = owner / "references/Hexalith.Builds/Props/Directory.Packages.props"
             umbrella = workspace / "Hexalith.Builds/Props/Directory.Packages.props"
             versions = (
-                ("HexalithCommonsVersion", "Hexalith.Commons", "3.0.9", "3.1.0"),
-                ("HexalithConversationsVersion", "Hexalith.Conversations.Client", "2.6.0", "2.6.1"),
+                ("HexalithCommonsVersion", "Hexalith.Commons", "3.0.10", "3.1.0"),
+                ("HexalithConversationsVersion", "Hexalith.Conversations.Client", "2.6.1", "2.6.2"),
                 ("HexalithPolymorphicSerializationsVersion", "Hexalith.PolymorphicSerializations", "2.0.7", "2.1.0"),
                 ("HexalithMemoriesVersion", "Hexalith.Memories.Contracts", "4.3.0", "4.3.1"),
                 ("HexalithTenantsVersion", "Hexalith.Tenants.Contracts", "8.2.6", "8.3.0"),
-                ("HexalithPartiesVersion", "Hexalith.Parties.Contracts", "4.0.3", "4.1.0"),
+                ("HexalithPartiesVersion", "Hexalith.Parties.Contracts", "4.1.0", "4.2.0"),
                 ("HexalithEventStoreVersion", "Hexalith.EventStore.Contracts", "7.6.0", "7.4.0"),
                 ("HexalithMcpCliVersion", "Hexalith.McpCli.Abstractions", "6.0.4", "6.1.0"),
             )

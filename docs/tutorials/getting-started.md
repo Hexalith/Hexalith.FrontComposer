@@ -16,7 +16,7 @@ Use the included Counter domain for your first run. It has a working Blazor host
 
 ## Build the sample
 
-Install Git and the .NET 11 SDK selected in `global.json` (11.0.100 with latest-patch roll-forward). From a shell, clone the repository and initialize its direct dependencies at their recorded revisions.
+Install Git and the .NET 11 SDK selected in `global.json` (11.0.101 with latest-patch roll-forward). From a shell, clone the repository and initialize its direct dependencies at their recorded revisions.
 
 ```sh
 git clone --no-recurse-submodules https://github.com/Hexalith/Hexalith.FrontComposer.git
