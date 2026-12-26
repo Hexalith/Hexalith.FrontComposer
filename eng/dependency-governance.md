@@ -1,5 +1,27 @@
 # Dependency governance source projection
 
+## 2026-12-26 Builds v6.24.3 cohort and SDK 11.0.101
+
+[The dependency seal](https://github.com/Hexalith/Hexalith.FrontComposer/commit/884e24f06300f8c71ffe807345c97d3636196179)
+aligns standalone FrontComposer with the CiCd-delivered Builds `v6.24.3`
+catalog (`f2b7186a7c9e95a74236320d12aa7ef2db4b38e5`): Commons `3.0.10`,
+Conversations `2.6.1`, and Parties `4.1.0` (with EventStore `7.6.0`,
+Memories `4.3.0`, Tenants `8.2.6`, PolymorphicSerializations `2.0.7`, and
+McpCli `6.0.4` unchanged). It bumps `global.json` and IDE parity pins to
+.NET SDK `11.0.101`, refreshes `eng/docfx/packages.lock.json` for the
+`v6.24.3` central transitive pins while retaining YamlDotNet `18.1.2` and
+JsonSchema.Net `8.0.5`, and updates the seven bumped
+`frontcomposer-catalog-v1` required package pins (`Localization` `11.0.1`,
+`TimeProvider.Testing` `11.1.0`, `ModelContextProtocol.AspNetCore` `2.5.0`,
+`PactNet` `5.1.0`, `System.Collections.Immutable` `11.0.1`, and `Verify` /
+`Verify.XunitV3` `33.9.4`). All nine non-Builds direct references, both
+canonical Platform source-file digests, and the 18-edge Platform inventory
+remain unchanged across the 76-edge graph.
+
+This documentation-only child activates the policy from its immediate
+parent `884e24f06` using the [replay procedure](#activating-and-replaying-this-seal).
+The dependency selectors, consumer configuration, and policy are unchanged.
+
 ## 2026-12-25 Builds v6.23.4 cohort and source references
 
 [The dependency seal](https://github.com/Hexalith/Hexalith.FrontComposer/commit/4f0ad3bd587ba759f3b4807ae6f8e132876dec41)
