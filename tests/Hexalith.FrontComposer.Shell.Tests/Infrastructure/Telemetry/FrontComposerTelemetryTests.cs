@@ -86,7 +86,9 @@ public sealed class FrontComposerTelemetryTests {
 
     [Fact]
     public void NestedActivities_ParentUnderCurrentActivity() {
-        using var capture = ActivityCapture.Start();
+        using var capture = ActivityCapture.Start("test-parent");
+        using ActivitySource unrelatedSource = new("Hexalith.FrontComposer.Tests.UnrelatedSource");
+        unrelatedSource.HasListeners().ShouldBeFalse();
         using ActivitySource parentSource = new("test-parent");
         using Activity? parent = parentSource.StartActivity("parent");
         const string correlationId = "corr-parent-test-unique";
@@ -186,9 +188,12 @@ public sealed class FrontComposerTelemetryTests {
         private readonly List<Activity> _activities = [];
         private readonly object _sync = new();
 
-        private ActivityCapture() {
+        private ActivityCapture(string? additionalSourceName) {
             _listener = new ActivityListener {
-                ShouldListenTo = static _ => true,
+                ShouldListenTo = source =>
+                    string.Equals(source.Name, FrontComposerActivitySource.Name, StringComparison.Ordinal)
+                    || (additionalSourceName is not null
+                        && string.Equals(source.Name, additionalSourceName, StringComparison.Ordinal)),
                 Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
                 ActivityStopped = activity => {
                     lock (_sync) {
@@ -199,7 +204,7 @@ public sealed class FrontComposerTelemetryTests {
             ActivitySource.AddActivityListener(_listener);
         }
 
-        public static ActivityCapture Start() => new();
+        public static ActivityCapture Start(string? additionalSourceName = null) => new(additionalSourceName);
 
         public Activity Single(string operationName)
             => Single(operationName, static _ => true);

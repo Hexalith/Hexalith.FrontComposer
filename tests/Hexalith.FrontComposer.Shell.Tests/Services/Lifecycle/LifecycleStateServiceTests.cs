@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using Hexalith.FrontComposer.Contracts.Lifecycle;
 using Hexalith.FrontComposer.Shell.Infrastructure.Telemetry;
 using Hexalith.FrontComposer.Shell.Services.Lifecycle;
@@ -408,9 +410,17 @@ public class LifecycleStateServiceTests {
         string correlationId = new string('c', 4096) + "🚀";
         string messageId = new string('m', 4096) + "🚀";
         DisabledLifecycleLogger logger = new();
+        // Use a dedicated listener-free ActivitySource so parallel tests registering global
+        // ActivityListeners on FrontComposerActivitySource.Name cannot inject Activity/tag
+        // allocations into this disabled-logging measurement.
+        using ActivitySource isolatedActivitySource = new("Hexalith.FrontComposer.Tests.LifecycleAllocation.NoListener");
+        isolatedActivitySource.HasListeners().ShouldBeFalse(
+            "the isolated allocation source must not have active telemetry listeners");
         using LifecycleStateService service = new(
             Microsoft.Extensions.Options.Options.Create(new LifecycleOptions()),
-            logger: logger);
+            time: null,
+            logger: logger,
+            activitySource: isolatedActivitySource);
 
         service.Transition(correlationId, CommandLifecycleState.Submitting);
         service.Transition(correlationId, CommandLifecycleState.Acknowledged, messageId);
@@ -428,6 +438,24 @@ public class LifecycleStateServiceTests {
             MeasuredTransitions * PerTransitionCeilingBytes,
             "the disabled Information guard must add no digest or rendered-log allocations");
         logger.EntryCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public void InformationDisabledOversizedIdentifiersStayWithinBudgetWithActiveTelemetryListener() {
+        using ActivityCapture capture = ActivityCapture.Start();
+        const string probeCorrelationId = "lifecycle-listener-probe-active";
+        using (LifecycleStateService probe = Create()) {
+            probe.Transition(probeCorrelationId, CommandLifecycleState.Submitting);
+        }
+
+        _ = capture.Single(
+            FrontComposerTelemetry.LifecycleTransitionOperation,
+            activity => string.Equals(
+                activity.GetTagItem(FrontComposerTelemetry.CorrelationIdTag) as string,
+                probeCorrelationId,
+                StringComparison.Ordinal));
+
+        InformationDisabledOversizedIdentifiersAddNoDigestAllocationsOrEntries();
     }
 
     private sealed class DisabledLifecycleLogger : ILogger<LifecycleStateService> {
