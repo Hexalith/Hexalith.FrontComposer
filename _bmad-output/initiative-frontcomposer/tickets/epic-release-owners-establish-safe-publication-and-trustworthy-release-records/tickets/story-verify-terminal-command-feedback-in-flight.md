@@ -64,3 +64,4 @@ Verify: Induce each outcome after submission at both zooms. Verify terminal spee
 High risk because terminal decisions can be lost. Independently match each terminal event to the original operation and owner across a rerender.
 
 - 2026-12-24 — 17.32 returned the [unheld focus failures](story-review-the-integrated-accessibility-corrections.md#2-in-flight-command-focus). Keep the passing Hide expiry and held rejection controls. Establish the keyboard sequence at removal before assigning cause.
+- 2026-12-26 — The [revised observer](story-verify-terminal-command-feedback-in-flight-result.md#reproduction-and-diagnosis) verified keyboard timing across all five outcomes without a Shell change. The [integrated run](story-review-the-integrated-accessibility-corrections-result.md#26-december-2026-verification) confirmed that the focus checks pass. Keep this story in review. Native speech and browse-mode focus remain for 17.33.

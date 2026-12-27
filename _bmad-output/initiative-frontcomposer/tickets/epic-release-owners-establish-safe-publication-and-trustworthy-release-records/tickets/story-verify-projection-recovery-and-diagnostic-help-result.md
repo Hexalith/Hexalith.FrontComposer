@@ -9,6 +9,26 @@ resume_revision: "45e8e6a676494349ec7d8ff816428786074c6e9e"
 builds_revision: "6c46e86d4660713d3091757a8eeaebfdf6d234c4"
 ---
 
+## 27 December 2026 published help
+
+**R3 · F25 resolved.** FrontComposer Documentation supplied the [DocFX source](https://github.com/Hexalith/Hexalith.FrontComposer/commit/4486ef32b385927f674c2fc0e76ed4459dd3ec5a). The Hexalith Pages administrator controls the destination. Hexalith.CiCd owns the [publication procedure and receipt](../../../cicd-46-result.md). The dedicated site serves the root of `main` over HTTPS. Its environment requires owner review, permits only main and disables administrator bypass. The [Pages run](https://github.com/Hexalith/FrontComposer/actions/runs/52083404717) records approval by `jpiquot`. [Deployment 8877928081](https://github.com/Hexalith/FrontComposer/actions/runs/52083404717/job/161045292222) succeeded at 08:47:22 UTC. The procedure changes remain local in CiCd.
+
+| Evidence | Verified result |
+| --- | --- |
+| Source and publication | DocFX input `4486ef32b385927f674c2fc0e76ed4459dd3ec5a`, [static site](https://github.com/Hexalith/FrontComposer/commit/fd2ebb36e87c59688890e03e12ae2cf8108475d4) `fd2ebb36e87c59688890e03e12ae2cf8108475d4`. Both Firefox sizes passed after deployment at 08:47 UTC. |
+| Direct GET at 09:14:47 UTC | [Canonical HFC1002](https://hexalith.github.io/FrontComposer/diagnostics/HFC1002) returned HTTP 200 HTML with zero redirects. The response and deployed HTML both hash to SHA-256 `c0f272e1f8f76568a942959747825c9dcf2528bad17d417f3be144ae4c65f6ff`. |
+| Replacement QA | Release Counter.Web from `2f3e33125ac13f794d391e5eaf3915aef389294e`, same Builds v6.24.3 `f2b7186a7c9e95a74236320d12aa7ef2db4b38e5`. No changes under `docs` or `tests/e2e` between sources. Node 24.22.1 and Playwright 1.64.1. |
+| [Live Firefox](https://github.com/Hexalith/Hexalith.FrontComposer/blob/2f3e33125ac13f794d391e5eaf3915aef389294e/tests/e2e/specs/responsive-accessibility.spec.ts#L1317-L1336) at 09:15 UTC | 320×225 and 1280×900 passed 2/2 without interception, skips or retries. ArrowRight, Tab and Enter opened `https://hexalith.github.io/FrontComposer/diagnostics/HFC1002` unchanged, HTTP 200 at each size. Both titles contained “Unsupported field type”. Both bodies showed HFC1002 and “How To Fix” with a supported projection property type and a custom renderer. |
+
+Run from `tests/e2e` after building the Release host and installing locked dependencies.
+
+```bash
+curl -fsSL --max-redirs 0 https://hexalith.github.io/FrontComposer/diagnostics/HFC1002
+FC_VERIFY_PUBLISHED_HELP=1 npx playwright test specs/responsive-accessibility.spec.ts --project=firefox --grep 'published HFC1002' --workers=1 --retries=0
+```
+
+Posted the proof to [CiCd #46](https://github.com/Hexalith/Hexalith.CiCd/issues/46#issuecomment-8116722411) and [FrontComposer #141](https://github.com/Hexalith/Hexalith.FrontComposer/issues/141#issuecomment-8116722846). Both closed as completed at 09:16 UTC. This supersedes the December 25–26 publication failures. Keep 17.31 in review. F27 remains open for QA to verify real SignalR loss and recovery. Windows, actual zoom and NVDA remain reserved for separately authorized 17.33.
+
 # Story 17.31 · 25 December 2026 (F45 follow-up)
 
 [December 24 replan, step 3](story-review-the-integrated-accessibility-corrections.md#3-metadata-navigation-and-live-help) · [Plan and earlier evidence](story-verify-projection-recovery-and-diagnostic-help-plan.md) · [Prior QA record](../../../review-oi-16-story-17-31.md)
@@ -71,7 +91,7 @@ Release builds of `samples/Counter/Counter.Web/Counter.Web.csproj` and `tests/He
 | R4 · Per-epoch status ownership & Disconnected focus | `tests/e2e/specs/speech-transitions.spec.ts:289`, `tests/e2e/specs/responsive-accessibility.spec.ts:1361` | `final-recovery-{chromium,firefox,webkit}` (`AM-04 publishes`, `Tab from Reconnecting`) | Passed 18/18 across all 3 engines (2 AM-04, 1 shared AM-05/AM-32/AM-07 per epoch; Disconnected ring + onward Tab at 320 & 1280 in both color modes). |
 | R4 · Fallback disabled vs default 15 s tick | `tests/Hexalith.FrontComposer.Shell.Tests/Infrastructure/ProjectionConnection/ProjectionFallbackPollingDriverTests.cs`, `tests/e2e/specs/speech-transitions.spec.ts:263,289` | `full-shell-tests` (`*ProjectionFallbackPollingDriverTests`, `*ProjectionSubscriptionServiceTests`), `final-recovery-*` (`the default timing checks reject`, `projection fallback disabled/default`) | Shell tests passed 166/166; negative early-tick/early-expiry controls and both polling profiles (zero and 15 s tick + 3 s recovery) passed 9/9 across all 3 engines. |
 | R3 · Metadata target, ring, virtual windows, remount & popup (F45) | `src/Hexalith.FrontComposer.Shell/wwwroot/js/fc-datagrid.js:268-323`, `tests/e2e/helpers/responsive-accessibility.ts:54-57,331-356,600-613,805-1025,1175-1255`, `tests/e2e/specs/responsive-accessibility.spec.ts:1195-1313,3436-3486` | `final-metadata-{chromium,firefox,webkit}` (`--workers=1`), `final-w2-metadata-*` (`--workers=2`), `final-c2-*`, `closing-throttle4-chromium`, `closing-low-contrast`, `closing-siblings-chromium` | Passed 27/27 (`1w`), 6/6 (`2w`), 42/42 (`C2`), 2/2 (`4x` throttled Chromium), 54/54 sibling callers; low-contrast control rejected as expected; intercepted HFC1002 popup opened by keyboard in all windows and after forced remount. |
-| R3 · Published HFC1002 content (F25) | `docs/diagnostics/HFC1002.md` (local source only; live GitHub Pages owned by Documentation) | `curl --location https://hexalith.github.io/FrontComposer/diagnostics/HFC1002`, `f25-published-firefox` | **BLOCKED / NOT VERIFIED (external Documentation dependency):** HTTP 404 at both `320x225` and `1280x900`; tracked at `deferred-work.md#L9715` and `#L9790`. |
+| R3 · Published HFC1002 content (F25) | `docs/diagnostics/HFC1002.md` (local source only; live GitHub Pages owned by Documentation) | `curl --location https://hexalith.github.io/FrontComposer/diagnostics/HFC1002`, `f25-published-firefox` | [Resolved December 27](#27-december-2026-published-help) after the December 25 HTTP 404 at both `320x225` and `1280x900`; tracked at `deferred-work.md#L9715` and `#L9790`. |
 | R4 · Live non-simulated transport loss & recovery (F27) | Controlled specimen transitions only | Not executed here | **NOT VERIFIED** (QA scope limit retained under F27; simulated transitions labeled separately). |
 | Native Windows Firefox/NVDA 100%/400%, full 8-module .NET Release lane & full 17.32 matrix | Downstream Story 17.32 step 4 and Story 17.33 | Not executed here | **NOT VERIFIED** (reserved for 17.32 integrated verification and separately authorized 17.33 native replay). |
 
@@ -109,6 +129,6 @@ done
 
 Independent medium two-pass review (fresh read-only subagent on the session model, default fallback — no external review target specified) inspected all three changed files, six affected callers, repo rules, and external verification logs. Verdict: **PASS** (0 code or contract defects, 0 rejected findings). Two `Cannot verify from diff` coverage items (sibling `responsive-accessibility.ts` callers and post-final-edit 4× throttled Chromium check) were closed immediately afterward (`closing-siblings-chromium` 54/54, `closing-throttle4-chromium` 2/2 in `24.9s`/`23.5s`, `closing-low-contrast` exit 1).
 
-## Handoff
+## Handoff on 25 December 2026
 
 Keep **Story 17.32 blocked** and hold Story 17.33. Next step is Story 17.32 integrated verification (December 24 replan step 4) and owner evidence collection (step 5), including Documentation publication and unintercepted recheck of F25 (`HFC1002`) and QA live transport verification (F27). OI-16 stays open for Story 17.25; Story 17.16 readiness remains pending.

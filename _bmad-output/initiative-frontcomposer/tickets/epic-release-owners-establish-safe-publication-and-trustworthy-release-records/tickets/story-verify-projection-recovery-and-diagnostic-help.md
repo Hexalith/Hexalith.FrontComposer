@@ -58,6 +58,9 @@ Verify: Exercise late Retry, settled loads, two connection epochs, polling contr
 
 ## Notes
 
+- 2026-12-27 — [F25 publication and live QA](story-verify-projection-recovery-and-diagnostic-help-result.md#27-december-2026-published-help) passed on both sources. Both issues closed. Keep F27 with QA and native replay on hold.
+
 Medium risk because recovery or help can be unavailable. Confirm independently that a stale render cannot satisfy a repeated-result wait.
 
 - 2026-12-24 — 17.32 returned [two independent checks](story-review-the-integrated-accessibility-corrections.md#3-metadata-navigation-and-live-help). Framework and QA own the desktop timeouts. Documentation owns the live 404 and QA verifies the deployed article at both sizes.
+- 2026-12-26 — The [Metadata corrections](story-verify-projection-recovery-and-diagnostic-help-result.md#three-engine-verification-results) cleared F45. [Integrated verification](story-review-the-integrated-accessibility-corrections-result.md#26-december-2026-verification) recorded one recovered local Chromium retry and none hosted. Keep this story in review. Documentation and QA own [F25 publication and live checks](story-review-the-integrated-accessibility-corrections.md#f25--documentation-owner-and-qa). QA retains [F27 live SignalR recovery](story-review-the-integrated-accessibility-corrections.md#owner-acknowledgements-and-dispositions).

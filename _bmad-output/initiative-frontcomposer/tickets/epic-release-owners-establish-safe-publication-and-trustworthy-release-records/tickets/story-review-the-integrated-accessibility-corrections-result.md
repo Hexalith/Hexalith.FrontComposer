@@ -2,11 +2,97 @@
 title: "Local corrections from the integrated accessibility review"
 evidence_for: "17.32"
 status: blocked
-blocked_reason: "Published HFC1002 help still returns HTTP 404 (F25), hosted independent PR code review is missing (F7), and open owner returns, concurrent Release triage (F47), and native Windows/NVDA checks (17.33) remain open."
+blocked_reason: "Hold 17.33 for replacement verification and independent hosted F7 review of 2f3e33125, including F34, F35, F39 and the 17.27 timing comparison. F25 resolved and F8 acknowledged on 2026-12-27."
 interactive: true
 review: medium
 baseline_revision: "8d465f30b33fe77e21a8948b430c13735efa2045"
 ---
+
+## 27 December 2026 replacement verification
+
+**Blocked. Hold 17.33.** [F25 passed at both sizes](story-verify-projection-recovery-and-diagnostic-help-result.md#27-december-2026-published-help). The deployment resolved the December 26 HTTP 404. [CiCd #46](https://github.com/Hexalith/Hexalith.CiCd/issues/46#issuecomment-8116722411) and [FrontComposer #141](https://github.com/Hexalith/Hexalith.FrontComposer/issues/141#issuecomment-8116722846) closed as completed. The [December 27 owner decisions](#27-december-2026-owner-decisions) apply to this pair. Pages approval covers the site only.
+
+| Frozen input | Evidence |
+| --- | --- |
+| FrontComposer | [`2f3e33125ac13f794d391e5eaf3915aef389294e`](https://github.com/Hexalith/Hexalith.FrontComposer/commit/2f3e33125ac13f794d391e5eaf3915aef389294e) |
+| Hexalith.Builds v6.24.3 | [`f2b7186a7c9e95a74236320d12aa7ef2db4b38e5`](https://github.com/Hexalith/Hexalith.Builds/commit/f2b7186a7c9e95a74236320d12aa7ef2db4b38e5) matches tag, gitlink, detached checkout and hosted reusable workflow. |
+| Push | [Main activity](https://github.com/Hexalith/Hexalith.FrontComposer/activity?ref=main) 56919457418 at 08:16:57 UTC, from first parent `4486ef32b385927f674c2fc0e76ed4459dd3ec5a`. The [six-file delta](https://github.com/Hexalith/Hexalith.FrontComposer/compare/4486ef32b385927f674c2fc0e76ed4459dd3ec5a...2f3e33125ac13f794d391e5eaf3915aef389294e) covers two lifecycle and telemetry sources, two tests and two backlog records. |
+| [17.24 baseline](../../../review-oi-16-story-17-24.md) | Local `~/.local/state/frontcomposer-17-24/candidate.bundle` at `2d2a135cfc749ae7ca920707bdab8073b2c98dcd` with Builds `3702ce2dfe9a505339def782e7c5871205cea3b4`. All seven `inputs.sha256` checks passed. The integrated diff under `src samples tests` covers 140 files (+11,773 / −1,851). `git diff --check` passed. |
+| Evidence outside Git | `~/.local/state/fc-1732-2f3e33125-20261227-091403/` contains the commands, selectors, reports and `integrated.diff`. SHA-256 of `git diff --binary <17.24> <replacement> -- src samples tests Directory.Build.targets Directory.Packages.props eng/dependency-graph-policy.json` is `06fcf39275bd18f86f93fbf75bff2bf91d0a68ff8e1bab8620ef1cf06ebff50e`. |
+
+### Independent hosted review handoff (F7)
+
+**Release Owner and QA** must identify a hosted PR review surface for the exact pair and make the local baseline, diff and receipts available to the reviewer. The commit lookup returned no associated PR or commit comments. No hosted review has been requested or granted here. Confirm green [CI 52080233100, attempt 1](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52080233100/attempts/1) and resolve any blocking failures before recommending handoff. A different head requires fresh verification, CI and review.
+
+**Independent reviewer** — compare the full baseline delta, including generated paths, localization, specimens, focus and speech observers. Trace 17.19–23 regressions and 17.26–31 corrections through [F1–F43](../../../review-oi-16-story-17-32.md#finding-register), [F44–F47](../../../review-oi-16-story-17-32-recheck.md#delta-finding-register) and [earlier negative controls](#returned-findings-and-negative-controls-r2-r3-r5). Challenge each High with a failing control and require passing evidence after correction. Include the three native failures from 17.24, fixed mounts versus real terminal transitions and the [listener isolation change](https://github.com/Hexalith/Hexalith.FrontComposer/blob/2f3e33125ac13f794d391e5eaf3915aef389294e/_bmad-output/backlog/bug-shell-guard-fails-lifecycle-allocation-under-parallel-listeners-result.md). Check that production telemetry still emits spans and the disabled-logging test detects eager digest work at the unchanged 768 bytes per transition.
+
+| Pending independent decision | Evidence and challenge |
+| --- | --- |
+| F34 · Framework 17.28 | In a disposable checkout, replayed `ReplanHeldProvider(true)` from the [17.28 probe](story-announce-no-matches-and-hidden-details-after-filtering-result.md#verification--ac-proof). A → held B → A advanced the generation and emitted exactly two AM-27 notices. Late B could not replace A. Determine whether stale or missing notices remain possible. |
+| F35 · Framework 17.28 | `ReplanHeldProvider(false)` retained the same identity and generation during refresh. The second grid showed no premature empty state, then both grids settled with one shared AM-27. Decide whether this excludes suppression or duplication. Both probe cases passed (2/2). See `providers.sh`, `held.diff` and `providers.log`. Only the disposable test file changed. |
+| F39 · Framework 17.28 | Before adding those probes, the unmodified [restored badge test](https://github.com/Hexalith/Hexalith.FrontComposer/blob/2f3e33125ac13f794d391e5eaf3915aef389294e/tests/Hexalith.FrontComposer.Shell.Tests/Generated/GeneratedProjectionAnnouncementTests.cs#L3122) passed 2/2. Matching and nonmatching partial seeds waited for the remote match. Decide whether any other supported restored state can dismount the provider and report a false zero. |
+| 17.27 · Framework and QA | Rechecked the [timing traces](#evidence-awaiting-independent-disposition). For the replacement, immediate fill followed focus by 7–23 ms and focus-ready fill by 35–71 ms (6/6 each). All 24 trials across both sources still selected Keyboard Shortcuts at input at revision 3 and selected CounterProjection with valid listbox and active option relationships at revision 4. No trial entered text before focus. Decide whether a pre-focus control is needed. The earlier retry remains unexplained. |
+
+Return the hosted URL, reviewer identity, UTC date, both full SHAs, successful CI attempt, findings, controls, resolutions and owner and impact for each residual. Explicitly disposition all four rows. Carry the [local F8 acknowledgement](#f8--written-dependency-acknowledgement) and the [open follow-ups](#open-follow-ups) for real SignalR loss (F27), delayed focus (F36), adopter veto (F38) and concurrent modules (F47). None individually blocks 17.33 under the owner decision. No waiver or pass is implied.
+
+Only a favorable independent review and separate authorization can start 17.33. Reserve F10, actual AE-02 zoom under F26 and F29–F33 for native Windows NVDA with Firefox at 100%, actual 400% and the 900 px cases. Keep DOM writes, queued speech and audible delivery distinct. OI-16 stays open, 17.25 Product acceptance and 17.16 final readiness remain pending.
+
+## 27 December 2026 owner decisions
+
+**Jérôme Piquot (`@jpiquot`), FrontComposer Owner**, provided the following written decisions in the local BMAD session for **both** source revisions below. This updates the [December 26 open items](#open-owner-returns-unrun-jobs-and-handoff-hold). No request or approval was posted externally.
+
+| FrontComposer | Hexalith.Builds v6.24.3 | Scope |
+| --- | --- | --- |
+| `4486ef32b385927f674c2fc0e76ed4459dd3ec5a` | `f2b7186a7c9e95a74236320d12aa7ef2db4b38e5` | [December 26 verification](#26-december-2026-verification) and [push CI 51967603068, attempt 1](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/51967603068/attempts/1) |
+| `2f3e33125ac13f794d391e5eaf3915aef389294e` | `f2b7186a7c9e95a74236320d12aa7ef2db4b38e5` | Replacement after the [lifecycle telemetry change](https://github.com/Hexalith/Hexalith.FrontComposer/compare/4486ef32b385927f674c2fc0e76ed4459dd3ec5a...2f3e33125ac13f794d391e5eaf3915aef389294e). Match [push CI 52080233100, attempt 1](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52080233100/attempts/1) to fresh integrated verification under R1. |
+
+### F8 · Written dependency acknowledgement
+
+> I acknowledge F8 for both pairs as dependency owner
+
+Both lockfiles match across the two revisions. The [December 26 audits](#step-5-qualification-vs-separate-historical-graph-replays) and fresh December 27 replacement runs of `npm ci` and `npm audit --json` succeeded in both workspaces. Each audit reported zero vulnerabilities. The saved dependency trees distinguish the two workspaces.
+
+| Workspace | Installed versions | Lockfile SHA-256 |
+| --- | --- | --- |
+| `tests/e2e` | Playwright 1.64.1 and cross-spawn 7.1.2 | `a718990a1fb8345bd4db0c310ffd35b5d5f12c8a82265b349a0f5fb5ca79e35e` |
+| `tests/Hexalith.FrontComposer.Shell.Tests/EndToEnd` | Playwright 1.65.1, no cross-spawn | `99c0c8a1e2c9e84e99e98daaa7f25b3c61577eaad693ff15c8ffbb6e8b1a92fe` |
+
+### Evidence awaiting independent disposition
+
+> Yes, submit the scoped evidence for independent disposition
+
+Framework and QA retain the evidence below for the independent reviewer. The reviewer must decide whether the [17.28 controls](story-announce-no-matches-and-hidden-details-after-filtering-result.md#verification--ac-proof) and timing comparison suffice on the replacement. The grid results come from earlier checks.
+
+| Item | Observed behavior | Decision for the reviewer |
+| --- | --- | --- |
+| F34 · Framework 17.28 | A → held B → A produced two AM-27 notices. Late B did not overwrite A. | Does the disposable provider probe exclude a missing or stale no-match announcement on return to A? |
+| F35 · Framework 17.28 | A second grid mounted during the same pending read stayed silent until both grids settled with one shared AM-27. | Does this cover premature or duplicate notices during a same-request refresh? |
+| F39 · Framework 17.28 | Restored badge filters waited for the provider with matching and nonmatching partial seeds. | Can another supported provider combination suppress remote matches and report a false zero? |
+| 17.27 · Framework and QA | Both WebKit reopen paths selected CounterProjection on completion. All input events followed focus. | Does this address the [earlier retry](#browser-and-accessibility-evidence), or is a pre-focus control needed? |
+
+**17.27 timing comparison.** A disposable variant of the [reopen test](../../../../../tests/e2e/specs/palette-native-accessibility.spec.ts#L7) filled `counter` immediately after the trigger click or waited for combobox role, accessible name and focus first. At input, all 24 trials still showed Keyboard Shortcuts at revision 3. Once `data-fc-search-completed` advanced to 4, every trial showed both expected options, selected CounterProjection and linked the focused input to the listbox and active option. The earlier stale selection did not persist in these trials. The cause of the earlier retry remains unknown.
+
+| Source | Immediate fill, time after focus | Focus-ready fill, time after focus | Failures / skips / retries |
+| --- | --- | --- | --- |
+| `4486ef32b` | 6/6, 7–39 ms | 6/6, 61–123 ms | 0 / 0 / 0 |
+| `2f3e33125` | 6/6, 7–23 ms | 6/6, 35–71 ms | 0 / 0 / 0 |
+
+Both isolated Release Counter.Web runs used Node 24.22.1 and Playwright 1.64.1. Command from `tests/e2e` in each disposable copy was `npx playwright test -c owner.config.ts specs/owner-timing.spec.ts --project=webkit --workers=1 --retries=0 --repeat-each=6`. Local replay scripts, traces of input and focus, and JSON results are under `~/.local/state/fc-1732-owners-4486ef32b-qMxLlQOX/` and `~/.local/state/fc-1732-owners-2f3e33125-pEcquKF7/`.
+
+### Open follow-ups
+
+> Yes, carry all four as open follow-ups
+
+Jérôme confirmed that these four items do not individually block 17.33. Each remains unverified within the limits below. The decision grants no waiver or test pass.
+
+| Item and owner | Impact and next evidence |
+| --- | --- |
+| F27 · QA 17.31 | [Controlled events](story-verify-projection-recovery-and-diagnostic-help-result.md#verification--ac-proof) exercise handlers only. Capture real SignalR loss and recovery to check that operators receive disconnect and recovery notices. |
+| F36 · Framework 17.28 | [Reset and Clear](#returned-findings-and-negative-controls-r2-r3-r5) recovered through 750 ms. Delay replacement longer and remove the early target to check for lost focus without overriding a later user move. |
+| F38 · Framework 17.30 | The built-in guard focuses Stay. [Veto navigation without supplying focus](../../../review-oi-16-story-17-32.md#unverified-risks) and check focus and the next Tab for a stranded keyboard user. |
+| F47 · CLI, governance, telemetry and palette owners | [Concurrent Release failures](../../../review-oi-16-story-17-32-recheck.md#delta-finding-register) left 98 CLI cases unexecuted and affected migration, mutation metadata, disabled correlation logging and palette completion. Return comparable `--max-parallel-test-modules 2` evidence or explain each failure. The serial pass and separate lifecycle listener fix leave concurrent stability unverified. |
+
+**17.32 remains blocked. Hold 17.33.** [F25 publication and live QA](story-verify-projection-recovery-and-diagnostic-help-result.md#27-december-2026-published-help) subsequently passed. F7 still requires independent hosted review. Carry the local F8 acknowledgement into the review record when authorized. No native handoff, OI-16 closure or Product acceptance follows from these decisions.
 
 ## 26 December 2026 verification
 

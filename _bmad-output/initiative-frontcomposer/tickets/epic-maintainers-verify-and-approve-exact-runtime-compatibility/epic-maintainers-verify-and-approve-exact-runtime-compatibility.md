@@ -43,3 +43,11 @@ Migration creates no implementation, approval, release authorization or reopened
 ## References
 
 - [Archived v6 breakdown](../../archive-v6/epics.md)
+
+## Notes
+
+- Decision: 2026-12-26 Keep [16.3 runtime migration](tickets/story-a-evt-app-1-approve-or-reject-the-exact-runtime-migration-plan.md#original-v6-story-requirements) in progress and G-3 open. The [17.32 accessibility review](../epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-review-the-integrated-accessibility-corrections.md#26-december-2026-replan) supplies no migration approval. This handoff starts no qualification window.
+
+1. The FrontComposer maintainer and Architect decide how to address the [incomplete native mutation run](tickets/story-a-evt-app-1-approve-or-reject-the-exact-runtime-migration-plan.md#fresh-native-mutation-outcome--2026-12-02). Stryker compatibility alone leaves the Happy-path report outstanding.
+2. The Release Owner and Architect coordinate a separately authorized preflight, writer and automation acknowledgements, decision window and durable record ref in this repository under the [G-3 storage and timing rules](../../prd-frontcomposer/prd-frontcomposer.md#approved-g-3-candidate-identity-and-record-storage--2026-11-16). Bind fresh 16.1 provider and AppHost evidence, same-attempt live checks and required CI and Quality to one exact runtime tuple.
+3. The EventStore maintainer, FrontComposer maintainer and Release Owner each record a dated approval or rejection against the same capture digest on that ref. The Release Owner verifies reachability and compares the tuple with current main, dispatch and checkout before claiming approval. Missing, rejected, stale or mismatched evidence keeps G-3 open.

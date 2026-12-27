@@ -13,8 +13,8 @@ review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
 context: ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-responsive-navigation.html"]
-blocked_at: "2026-12-24"
-blocked_reason: "Open 17.28 and 17.29 verification failures, published help 404, dependency governance, failed hosted .NET tool audit and missing independent approval. Hold 17.33."
+blocked_at: "2026-12-27"
+blocked_reason: "Hold 17.33 for replacement verification and independent hosted F7 review of 2f3e33125, including F34, F35, F39 and the 17.27 timing comparison. F25 resolved and F8 acknowledged on 2026-12-27."
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
@@ -30,6 +30,8 @@ Compare the replacement against 17.24, including preserved 17.19–23 behavior a
 </frozen-after-approval>
 
 ## Implementation Notes
+
+**27 December 2026.** [F25 publication and live QA](story-verify-projection-recovery-and-diagnostic-help-result.md#27-december-2026-published-help) resolved the publication hold. Use the [replacement receipt](story-review-the-integrated-accessibility-corrections-result.md#27-december-2026-replacement-verification) for the current gates. Keep 17.33 held. Earlier entries below preserve their original inputs and results.
 
 The new review can use a short companion to [the previous record](../../../review-oi-16-story-17-32.md). The product, fixtures and tests are unchanged since that review. Keep its original findings and evidence intact. Run verification in isolated copies and record fresh results separately.
 

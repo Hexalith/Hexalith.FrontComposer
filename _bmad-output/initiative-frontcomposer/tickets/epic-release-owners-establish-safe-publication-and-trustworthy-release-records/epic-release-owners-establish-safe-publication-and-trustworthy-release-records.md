@@ -45,6 +45,41 @@ Migration creates no implementation, approval, release authorization or reopened
 
 ## Notes
 
+### 27 December 2026 owner decisions
+
+[17.32 owner record](tickets/story-review-the-integrated-accessibility-corrections-result.md#27-december-2026-owner-decisions) · Jérôme Piquot acknowledged F8 for both revisions, referred F34, F35, F39 and the 17.27 timing comparison for independent disposition, and retained F27, F36, F38 and F47 as open follow-ups. [F25](tickets/story-verify-projection-recovery-and-diagnostic-help-result.md#27-december-2026-published-help) passed on the replacement and both issues closed. See [replacement verification and F7](tickets/story-review-the-integrated-accessibility-corrections-result.md#27-december-2026-replacement-verification) for the current gates on `2f3e33125`. Keep 17.32 blocked and 17.33 held.
+
+### 26 December 2026 board reconciliation
+
+- Decision: 2026-12-26 Keep [17.32 integrated review](tickets/story-review-the-integrated-accessibility-corrections.md#26-december-2026-replan) blocked. The [verified candidate](tickets/story-review-the-integrated-accessibility-corrections-result.md#26-december-2026-verification) cleared the December 24 local failures and passed hosted push CI. Route [F25 published help](tickets/story-review-the-integrated-accessibility-corrections.md#f25--documentation-owner-and-qa) and [owner responses](tickets/story-review-the-integrated-accessibility-corrections.md#owner-acknowledgements-and-dispositions) in parallel, then require [F7 independent hosted review](tickets/story-review-the-integrated-accessibility-corrections.md#f7--release-owner-qa-and-independent-pr-reviewer) on the same pair. This replaces the December 24 pickup order. No scope change, rollback, drop or closure.
+
+**Twelve stories remain in review.** Eleven plans record `built` and 17.27 records `in-review`. Both count as review on the board. The six corrections meet the ordering prerequisites for 17.32. None confers acceptance.
+
+| Stories | Review scope |
+| --- | --- |
+| 17.19–17.23 | Preserve palette selection, recovery focus, Metadata geometry, fresh-row and speech checks as regressions. |
+| 17.24 native baseline | [Acceptance withheld](../../review-oi-16-story-17-24.md) for deadline speech, clipped initial selection and missing no-match feedback. Keep the original result. |
+| 17.26 deadline and 17.27 palette | The [timer handoff](tickets/story-verify-terminal-command-feedback-in-flight-result.md#development-handoffs) confirms both callback orders. Palette input timing awaits Framework and QA. Native audibility and visibility remain unverified. |
+| 17.28 filtering and 17.29 commands | [Grid recovery](tickets/story-announce-no-matches-and-hidden-details-after-filtering.md#notes) and [in-flight checks](tickets/story-verify-terminal-command-feedback-in-flight.md#notes) passed. Keep the residual grid cases with the reviewer. |
+| 17.30 navigation and 17.31 recovery | Review the adopter veto and live transport gaps. [Metadata navigation passed](tickets/story-verify-projection-recovery-and-diagnostic-help.md#notes). Published help still fails. |
+
+**Hold 17.33 native verification.** Keep it in the backlog behind 17.32 until separately authorized. [17.25 Product acceptance](tickets/story-decide-oi-16-accessibility-acceptance.md) stays in the backlog behind a fresh passing 17.33 receipt. Product decides OI-16 with UX, Framework and QA. Keep OI-16 open and 17.16 final readiness pending.
+
+### Parallel approval handoffs
+
+Route these decisions separately under the [readiness gates](../../prd-frontcomposer/prd-frontcomposer.md#01-v10-readiness-milestone-gates) and [publication owner register](../../spec-gov-1/owner-decisions.md). They do not change the prerequisites for native verification or authorize publication.
+
+| Decision | Owner and required return |
+| --- | --- |
+| [16.3 runtime migration](../epic-maintainers-verify-and-approve-exact-runtime-compatibility/epic-maintainers-verify-and-approve-exact-runtime-compatibility.md#notes) | EventStore and FrontComposer maintainers and Release Owner retain the separate G-3 evidence and decision process. |
+| 17.3 and 17.7 split publication | Builds and Release owners must jointly accept the immutable Actions revision and lineage under [EXT-BUILDS-1](../../spec-gov-1/owner-decisions.md#od-3-builds-implementation-base-nomination). The Builds pin verified for push CI leaves this decision open. |
+| 17.11 publication boundary and 17.12 governance sources | Product Owner, Release Owner and Architect record the dated accept or reject decision on the boundary, halt and incident posture. Product Owner and Release Owner separately reproduce and accept or reject the [nine source digests](tickets/story-i-gov-src-1-reconcile-publication-governance-sources-plan.md#source-digests-after-the-2026-11-29-readiness-reconciliation). |
+| 17.8 incident preservation and 17.10 conformance | Release and Security independently verify preservation beyond the [closed 17.2 runbook](tickets/story-i-gov-i-publish-and-exercise-the-release-incident-runbook-plan.md#product-owner-closure-receipt--2026-12-06). Architect, Release and Security review one unchanged candidate after 17.3–5 and 17.7–9 clear. |
+| 17.14 ledger and 17.15 sample host | Release Owner returns protection and incident evidence, ledger rows based on downloaded bytes and sign-off under the [accepted model](../../spec-gov-1/owner-decisions.md#rel-ledger-1-release-ledger-state-model-acceptance). Separately accept, revise or reject the A3 container boundary. |
+| 17.16 final readiness | Product Owner verifies the exact document digests and evidence for Epics 12–16. Stories 17.17 and 17.18 are done. The board still waits on 17.25. |
+
+### Earlier decisions
+
 - Decision: 2026-12-24 Keep [17.32 integrated review](tickets/story-review-the-integrated-accessibility-corrections.md#24-december-2026-replan) blocked. The [December 24 recheck](tickets/story-review-the-integrated-accessibility-corrections-result.md#24-december-2026-recheck) found a stale row after an empty result, command focus failures, Metadata timeouts and an incomplete browser matrix. The successor `9f1432abf` needs its own verification. Retain the current requirements and dependencies. No story is dropped or rolled back.
 - Decision: 2026-12-24 Use the [development prompts](tickets/story-review-the-integrated-accessibility-corrections.md#ready-to-run-prompts) in order. Fix 17.28 grid reconciliation first because the announcement contradicts the displayed data. Use that specimen for 17.29 terminal focus, then verify 17.31 Metadata after the command and navigation checks. Request publication, dependency governance and tool fixes from their owners in parallel. Require repeat verification and independent review on one unchanged pair before any separately authorized 17.33 Windows run. Keep OI-16 open, 17.25 Product acceptance pending and 17.16 final readiness pending.
 

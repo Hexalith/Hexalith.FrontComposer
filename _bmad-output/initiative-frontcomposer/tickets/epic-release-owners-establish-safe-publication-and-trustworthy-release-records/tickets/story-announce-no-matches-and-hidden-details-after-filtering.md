@@ -60,3 +60,4 @@ Verify: Compare capped then filtered results on each surface with true empty, re
 High risk because users may miss the filter outcome. Independently compare two grids with different unfiltered totals for cross-surface leakage.
 
 - 2026-12-24 — 17.32 returned a High defect after a single local row reconciled to zero. Follow the [grid regression and recovery checks](story-review-the-integrated-accessibility-corrections.md#1-empty-grid-after-reconciliation) before handing the specimen to command QA.
+- 2026-12-26 — The [grid correction](story-announce-no-matches-and-hidden-details-after-filtering-result.md) removed the stale row after the grid reconciled to zero. The [development handoff](story-verify-terminal-command-feedback-in-flight-result.md#development-handoffs) passed 5/5 empty-state and 10/10 length checks. Keep this story in review for [F34–F36 and F39](story-review-the-integrated-accessibility-corrections.md#owner-acknowledgements-and-dispositions).

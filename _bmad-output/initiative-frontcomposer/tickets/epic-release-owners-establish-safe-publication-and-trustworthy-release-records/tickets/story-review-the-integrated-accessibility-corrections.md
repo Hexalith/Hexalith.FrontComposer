@@ -58,6 +58,51 @@ Verify: Match full source and Builds revisions to review and green hosted CI. Ch
 
 ## Notes
 
+### 27 December 2026 owner decisions
+
+[Local acknowledgement and evidence](story-review-the-integrated-accessibility-corrections-result.md#27-december-2026-owner-decisions) supersede the outstanding owner requests below for both `4486ef32b` and replacement `2f3e33125`. Jérôme Piquot acknowledged F8. F34, F35, F39 and 17.27 await independent disposition. F27, F36, F38 and F47 remain open follow-ups that do not individually block 17.33.
+
+**Keep 17.32 blocked and 17.33 held.** [F25 publication and live QA](story-verify-projection-recovery-and-diagnostic-help-result.md#27-december-2026-published-help) resolved the earlier 404. See the [replacement verification and independent review handoff](story-review-the-integrated-accessibility-corrections-result.md#27-december-2026-replacement-verification). The December 26 CI result covers the earlier source only.
+
+### 26 December 2026 replan
+
+**17.32 remains blocked. Hold 17.33.** The [December 26 verification receipt](story-review-the-integrated-accessibility-corrections-result.md#26-december-2026-verification) supersedes the December 24 correction queue and development prompts. The [board record](story-review-the-integrated-accessibility-corrections-plan.md) keeps the hold for published help, owner responses and independent review. Native verification follows this review.
+
+| Verified input | Identity |
+| --- | --- |
+| FrontComposer | `4486ef32b385927f674c2fc0e76ed4459dd3ec5a` |
+| Hexalith.Builds v6.24.3 | `f2b7186a7c9e95a74236320d12aa7ef2db4b38e5` |
+| Actual push base | `884e24f06300f8c71ffe807345c97d3636196179` |
+| Hosted push CI | [51967603068, attempt 1](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/51967603068/attempts/1) passed. The later receipt commit `dad3e6c7d` records this result only. |
+
+The grid now clears the stale row. Command focus and Metadata navigation passed on this pair. All 9,479 serial Release tests passed across eight modules. The Builds guard, dependency graph comparison against the actual push base, .NET tool audit, Stryker compatibility and both npm audits passed. Local and hosted Chromium, Firefox and WebKit accounted for all 858 selected cases per engine with explained skips and zero final failures. Local Chromium recovered one Metadata retry. Hosted browsers needed none.
+
+#### F25 · Documentation owner and QA
+
+The direct request and both live Firefox keyboard checks returned HTTP 404. Restore the [public HFC1002 page](https://hexalith.github.io/FrontComposer/diagnostics/HFC1002) through the DocFX and Pages publication process. Return the deployment link and date to [17.31 diagnostic help](story-verify-projection-recovery-and-diagnostic-help.md#notes). QA then runs the [unintercepted Firefox check](story-verify-projection-recovery-and-diagnostic-help-result.md#f25--published-hfc1002-help-tracked-separately) from `tests/e2e` at 320×225 and 1280×900. Record the canonical final URL, HTTP 200, “Unsupported field type”, HFC1002 and “How To Fix” covering both a supported projection property type and a custom renderer. The local article and intercepted popup leave publication unverified.
+
+#### Owner acknowledgements and dispositions
+
+Return dated evidence or an explicit disposition with owner and impact against the [open items in the receipt](story-review-the-integrated-accessibility-corrections-result.md#open-owner-returns-unrun-jobs-and-handoff-hold). Collect these in parallel with Documentation.
+
+| Owner | Return to the independent reviewer |
+| --- | --- |
+| FrontComposer E2E dependency owner · F8 | Acknowledge both lockfiles in writing on the verified pair. Both clean audits found zero vulnerabilities with cross-spawn 7.1.2 and Playwright 1.64.1. |
+| Framework and QA · 17.27 palette | Compare immediate input with input after focus is ready against the completed search revision. WebKit reopened successfully without that separate diagnostic. |
+| Framework and independent reviewer · 17.28 filtering and 17.30 navigation | Record a decision on F34/F35 pending reads, F36 delayed focus, F39 provider coverage and F38 adopter veto without focus handling. F37 length handling passed 10/10. |
+| QA · 17.31 recovery, F27 | Supply live SignalR loss and recovery evidence or document the remaining gap for review. Simulated events cover handlers only. |
+| CLI, governance, telemetry and palette owners · F47 | Triage the earlier concurrent failures. Return comparable evidence with `--max-parallel-test-modules 2` or a documented disposition. The serial pass leaves concurrency unverified. |
+
+**Coverage limits.** Dependency governance and Release should distinguish the green F13 push comparison from the unrun Product qualification and Release workflows. Three full-topology checks were skipped. Retain these limits in review. This replan requests no workflow dispatch.
+
+#### F7 · Release Owner, QA and independent PR reviewer
+
+Release Owner and QA, arrange a hosted independent PR code review of the exact pair above. The green push run has no associated PR review. Local checks and self-approval cannot fill that gap.
+
+**Independent reviewer.** Compare the integrated diff with the [17.24 baseline](../../../review-oi-16-story-17-24.md), including 17.19–23 regressions and 17.26–31 corrections. Challenge each High finding with a negative control. Record the review URL, reviewer, date, both revisions, matching CI attempt, findings, resolutions and the owner and impact of each remaining risk. Resolve F25 and account for the owner returns before recommending handoff.
+
+Keep the hold if provenance is missing or any blocker remains. Return failures to their owners. A replacement candidate needs fresh verification, hosted CI and independent review. Only after a favorable review and separate authorization may UX and QA start [17.33 native verification](story-recheck-the-reviewed-candidate-with-native-nvda-and-firefox.md). Reserve F10, F26 native zoom and F29–F33 for Windows NVDA with Firefox at 100%, actual 400% and the 900 px cases. OI-16 stays open.
+
 ### 24 December 2026 replan
 
 **Blocked.** Return the grid, command and Metadata checks to their existing owners in that order. Request the external evidence below in parallel. Repeat verification on the integrated corrections, then obtain independent review. **Do not start 17.33.**
@@ -140,6 +185,8 @@ python3 eng/check_dotnet_tools_security.py --manifest .config/dotnet-tools.json 
 Keep **17.32 blocked** on any failure, missing proof or unresolved blocker. Return failures to their owners. Changed inputs require fresh verification and independent review. Only a separate authorized [17.33 native recheck](story-recheck-the-reviewed-candidate-with-native-nvda-and-firefox.md) can then establish Windows NVDA with Firefox at 100% and actual 400%, plus 900 px cases. Reconcile AE-01–09 and AM-01–32, including cancellation, keyboard overlap, browse-mode focus and repeated context. Separate app writes, accessibility events, queued speech and human listening. OI-16 stays open for [17.25 Product decision](story-decide-oi-16-accessibility-acceptance.md). 17.16 final readiness and publication remain pending.
 
 #### Ready-to-run prompts
+
+> Historical prompts from December 24. Use the [December 26 handoffs](#26-december-2026-replan) for current work.
 
 Use one prompt per fresh chat when its prerequisites are met. Each prompt refers to the December 24 replan above. Follow the [epic handoff rules](../epic-release-owners-establish-safe-publication-and-trustworthy-release-records.md#notes). Use `run-with-temp` for disposable copies, .NET 11, Node 24, clean installs and the recorded Test host setup. Use `DiffEngine_Disabled=true` for .NET tests. Run focused Playwright checks from `tests/e2e` with `--workers=1 --retries=0` for diagnosis. Keep these reports separate from the full runs. Record exact inputs, commands, results, skips, retries, evidence locations and digests. Preserve earlier records. Keep raw logs, traces and screenshots outside Git. Leave references, gitlinks, pins, dependency policy and CiCd-owned files to their owners. No audit suppression, extra retries, timeout increases, weakened assertions or skipped projects. Keep 17.32 blocked. No publication, acceptance or 17.33 start.
 
