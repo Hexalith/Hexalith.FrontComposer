@@ -387,6 +387,24 @@ class AppHostDependencyModeTests(unittest.TestCase):
             libraries = json.loads(host_assets.read_text())["libraries"]
             self.assertIn(f"{EVENTSTORE_ASPIRE}/{selected}".casefold(), {library.casefold() for library in libraries})
 
+    def test_catalog_owner_is_only_referenced_by_opted_in_debug_source_verification(self) -> None:
+        sample = EVENTSTORE_SOURCE_ROOT / "samples/Hexalith.EventStore.Sample/Hexalith.EventStore.Sample.csproj"
+        enabled = {"FrontComposerVerification__Enabled": "true"}
+        for configuration, properties, expected in [
+            ("Debug", {"FrontComposerVerification__Enabled": "false"}, False),
+            ("Debug", enabled, True),
+            ("Debug", {**enabled, "UseHexalithProjectReferences": "false"}, False),
+            ("Release", enabled, False),
+        ]:
+            with self.subTest(configuration=configuration, properties=properties):
+                host = evaluate(APPHOST, configuration, properties)
+                owners = [item for item in host["Items"]["ProjectReference"] if Path(item["FullPath"]) == sample]
+                self.assertEqual(len(owners), int(expected))
+                if expected:
+                    selection = forwarded_properties(owners[0])
+                    self.assertEqual(selection["HexalithEventStoreVersion"], host["Properties"]["HexalithEventStoreVersion"])
+                    self.assertEqual(selection["HexalithEventStoreFromSource"], "true")
+
     def test_debug_apphost_preserves_one_source_selection_on_every_external_edge(self) -> None:
         host = evaluate(APPHOST, "Debug")
         self.assertEqual(host["Properties"]["RestoreUseStaticGraphEvaluation"], "true")

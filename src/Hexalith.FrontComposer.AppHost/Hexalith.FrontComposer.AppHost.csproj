@@ -34,6 +34,16 @@
     <ProjectReference Include="..\Hexalith.FrontComposer.UI\Hexalith.FrontComposer.UI.csproj" />
   </ItemGroup>
 
+  <!-- The disposable gateway needs the selected SDK's compiled Counter catalog and adapters. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug' and '$(HexalithEventStoreFromSource)' == 'true' and '$(FrontComposerVerification__Enabled)' == 'true'">
+    <DefineConstants>$(DefineConstants);FRONTCOMPOSER_VERIFICATION</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Debug' and '$(HexalithEventStoreFromSource)' == 'true' and '$(FrontComposerVerification__Enabled)' == 'true'">
+    <ProjectReference Include="$(EventStorePath)/samples/Hexalith.EventStore.Sample/Hexalith.EventStore.Sample.csproj"
+                      AdditionalProperties="$(_HexalithSourceReferenceProperties)"
+                      IsAspireProjectResource="false" />
+  </ItemGroup>
+
   <!-- Consume the approved canonical orchestration; do not copy it into this owner. -->
   <ItemGroup>
     <Compile Include="$(HexalithPlatformRoot)/DaprSelfHostedMtls.cs" Link="Platform/DaprSelfHostedMtls.cs" />

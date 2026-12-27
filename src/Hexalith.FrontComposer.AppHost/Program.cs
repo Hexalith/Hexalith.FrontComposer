@@ -88,7 +88,8 @@ if (disposableVerification && !fullVerification)
     {
         throw new InvalidOperationException("Disposable verification requires local Keycloak run mode.");
     }
-    IResourceBuilder<ProjectResource> verificationGateway = LocalReadinessTopology.Add(builder, verification!, security, workloadRealm, maintenance);
+    IResourceBuilder<ProjectResource> verificationGateway = LocalReadinessTopology.Add(builder, verification!, security, workloadRealm, maintenance, out var catalog);
+    await using var catalogLifetime = catalog.ConfigureAwait(false);
     if (!maintenance || !verification!.FullTopology)
     {
         _ = builder.AddProject<Projects.Counter_Web>("counter-web")

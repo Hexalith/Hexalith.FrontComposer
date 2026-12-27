@@ -11,7 +11,7 @@ internal sealed class LocalReadinessHealthCheck(Func<string> endpoint, bool main
     private static readonly string[] _requiredComponents =
     [
         "self", "dapr-sidecar", "dapr-actor-placement", "dapr-statestore", "dapr-pubsub", "dapr-configstore",
-        "dapr-app-channel-token", "projection-delivery-writer-protocol", "projection-delivery-unresolved-conflict",
+        "dapr-app-channel-token", "jwt-contract", "route-catalog", "projection-delivery-writer-protocol", "projection-delivery-unresolved-conflict",
     ];
 
     /// <inheritdoc />

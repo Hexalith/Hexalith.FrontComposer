@@ -33,12 +33,12 @@ class ReadinessSafetyTests(unittest.TestCase):
 
     def health(self, maintenance):
         names = ["self", "dapr-sidecar", "dapr-actor-placement", "dapr-statestore", "dapr-pubsub", "dapr-configstore",
-                 "dapr-app-channel-token", "projection-delivery-writer-protocol", "projection-delivery-unresolved-conflict"]
+                 "dapr-app-channel-token", "jwt-contract", "route-catalog", "projection-delivery-writer-protocol", "projection-delivery-unresolved-conflict"]
         return {"status": "Unhealthy" if maintenance else "Healthy", "results": {
             name: {"status": "Unhealthy" if maintenance and name == readiness.MARKER else "Healthy"} for name in names}}
 
     def configuration(self):
-        return {"owner": "a" * 32, "instance": "c" * 32, "daprVersion": "1.18.7", "ports": {"redis": 41001, "placement": 41002, "scheduler": 41003, "daprHttp": 41004},
+        return {"owner": "a" * 32, "instance": "c" * 32, "daprVersion": "1.18.7", "ports": {"redis": 41001, "placement": 41002, "scheduler": 41003, "daprHttp": 41004, "catalog": 41005},
                 "images": {"redis": "sha256:expected"}}
 
     def container(self):
@@ -80,11 +80,12 @@ class ReadinessSafetyTests(unittest.TestCase):
             with patch.object(readiness, "processes", side_effect=lambda env: [host] if running else []), \
                     patch.object(readiness, "invoke", side_effect=invoke), patch.object(readiness, "prepare_instance"), \
                     patch.object(readiness, "cleanup_runtime_phase"), self.assertRaises(readiness.VerificationCancelled):
-                with readiness.owned_apphost(Path(root), os.environ.copy(), applications=readiness.FULL_APPLICATIONS, isolated=False):
+                with readiness.owned_apphost(Path(root), {"FrontComposerVerification__Topology": "full", "FrontComposerVerification__Maintenance": "false"}, applications=readiness.FULL_APPLICATIONS, isolated=False):
                     raise readiness.VerificationCancelled("navigation cancelled")
             self.assertNotIn("--isolated", calls[0])
             waited = [call[2] for call in calls if call[1] == "wait"]
             self.assertTrue(set(readiness.FULL_APPLICATIONS) <= set(waited))
+            self.assertNotIn("verification-catalog", waited)
             self.assertFalse(running)
             self.assertEqual(calls[-1][1], "stop")
 
@@ -337,7 +338,7 @@ class ReadinessSafetyTests(unittest.TestCase):
         directory.mkdir()
         config = {**self.configuration(), "topology": "full"}
         (Path(root) / "maintenance-result.json").write_text(json.dumps({"owner": config["owner"],
-            "backupVerifiedNoDomainOrControlData": True, "verifiedBackupKeyCount": 1}))
+            "backupVerifiedNoDomainOrControlData": True, "verifiedBackupKeyCount": 1, "neverPublishedInfrastructureStreams": 1}))
         subject = "private-test-subject"
         token = "header." + readiness.base64.urlsafe_b64encode(json.dumps({"sub": subject}).encode()).decode().rstrip("=") + ".signature"
         message = "01M00000000000000000000001"
@@ -354,6 +355,20 @@ class ReadinessSafetyTests(unittest.TestCase):
             requests = stack.enter_context(patch.object(readiness, "request", side_effect=responses))
             membership = stack.enter_context(patch.object(readiness, "administrator_membership", side_effect=[(False, None), (True, "s:1")]))
             yield directory, {"eventstore": "http://localhost:12345", "tenants-api": "https://localhost:12346"}, requests, membership, subject
+
+    def test_bootstrap_requires_matching_pristine_backup_counts(self):
+        for keys, streams in [(0, 0), (0, 1), (2, 2), (False, 0), (0, False)]:
+            with self.subTest(keys=keys, streams=streams), tempfile.TemporaryDirectory() as root, self.bootstrap_fixture(root) as fixture:
+                directory, endpoints, requests, _, _ = fixture
+                path = Path(root) / "maintenance-result.json"
+                path.write_text(json.dumps({**json.loads(path.read_text()), "verifiedBackupKeyCount": keys,
+                    "neverPublishedInfrastructureStreams": streams}))
+                if type(keys) is int and type(streams) is int and keys == streams == 0:
+                    readiness.ensure_administrator_membership(directory, {}, endpoints)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "unverified or historical"):
+                        readiness.ensure_administrator_membership(directory, {}, endpoints)
+                    self.assertFalse(any(call.args[0].endswith("/api/v1/commands") for call in requests.call_args_list))
 
     def test_bootstrap_refuses_history_existing_projection_and_retained_attempts(self):
         for fault in ("history", "projection", "retained"):
@@ -989,6 +1004,22 @@ class ReadinessSafetyTests(unittest.TestCase):
                 server.shutdown()
                 thread.join()
 
+    def test_private_catalog_is_separate_from_the_pristine_writer_store(self):
+        def invoke(arguments):
+            return b"1.18.7" if arguments[0].endswith("daprd") else b'[{"Id":"sha256:test-image"}]'
+        with tempfile.TemporaryDirectory() as root, patch.object(readiness, "invoke", side_effect=invoke), \
+                patch.object(readiness, "container_present", return_value=False):
+            directory = Path(root)
+            config = readiness.create_configuration(directory)
+            self.assertNotEqual(config["ports"]["catalog"], config["ports"]["redis"])
+            self.assertNotEqual(config["catalogPassword"], config["redisPassword"])
+            self.assertEqual(len(readiness.TARGETS) + 1, len(set(config["ports"].values())))
+            self.assertEqual(readiness.load_configuration(directory), config)
+            config["ports"]["catalog"] = config["ports"]["redis"]
+            (directory / "configuration.json").write_text(json.dumps(config))
+            with self.assertRaises(RuntimeError):
+                readiness.load_configuration(directory)
+
     def test_watched_directory_contains_only_components(self):
         def invoke(arguments, **kwargs):
             return b"1.18.7" if arguments[0].endswith("daprd") else b'[{"Id":"sha256:test-image"}]'
@@ -1101,6 +1132,14 @@ class ReadinessSafetyTests(unittest.TestCase):
                 with readiness.owned_apphost(Path(root), os.environ.copy()):
                     self.fail("Changed PID yielded ownership")
             self.assertFalse(any(call.args[0][1] == "stop" for call in invoke.call_args_list))
+
+    def test_empty_store_requires_consistent_inventory(self):
+        with patch.object(readiness, "redis", side_effect=["0", "[]"]):
+            self.assertEqual(readiness.verify_pristine_store(self.configuration()), 0)
+        for count, keys in [("1", []), ("0", [readiness.MARKER]), ("0", None)]:
+            with self.subTest(count=count, keys=keys), patch.object(readiness, "redis",
+                    side_effect=[count, json.dumps(keys)]), self.assertRaises(RuntimeError):
+                readiness.verify_pristine_store(self.configuration())
 
     def test_pristine_store_allows_only_never_published_subscription_infrastructure(self):
         stream = ["length", 0, "entries-added", 0, "last-generated-id", "0-0", "max-deleted-entry-id", "0-0"]

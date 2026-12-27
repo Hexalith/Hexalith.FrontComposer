@@ -3,7 +3,7 @@ title: "FrontComposer and EventStore 8.1.0 compatibility"
 ticket: ""
 source: "spec-eventstore-8-1-compatibility.md"
 status: blocked
-blocked_reason: "CiCd delivery, source selection and isolated route-catalog readiness remain open."
+blocked_reason: "CiCd delivery, source selection, full topology and authorized live queries remain open."
 interactive: true
 review: medium
 baseline_revision: "c5452b1d325d2df32677649a430eb75595533c2b"
@@ -11,7 +11,61 @@ baseline_revision: "c5452b1d325d2df32677649a430eb75595533c2b"
 
 # EventStore 8.1.0 compatibility on 2026-12-27
 
-**Local candidate only. Epic 7 remains NOT_READY.** The current FrontComposer checkout still selects 8.0.0. The guard addition covers dependency compatibility only. The proposed Builds catalog and the exact 8.1.0 source ran in disposable workspaces. No hosted CI, release, enrollment or deployment took place.
+## Isolated gateway fix and replay, 2026-12-27
+
+**Passed with ordinary workers enabled.** Both `GET /health` and `GET /ready` returned HTTP 200 and Healthy. All 12 health components passed. This supersedes the isolated gateway failure in the historical runs below. Full topology, authorized domain dispatch and provisioned two-tenant qualification remain open.
+
+I used FrontComposer `97f09a0f2969d4a59719fcf261ea8ee3bf4c1243` plus the local readiness changes, Builds `03c4106ee81a09161a16dc63940cc9a95d08ae7a` and EventStore `9a7bdde3d0a35aca1f08101754628cdf54eaeacf` (8.1.0). Other direct dependencies came from the FrontComposer gitlinks. The disposable workspace used `run-with-temp`, private HOME, daprd 1.18.7, Redis 7.4.12, Keycloak, placement and scheduler. No dependency pins changed.
+
+| Check | Observation |
+| --- | --- |
+| Reproduction | HTTP 503 with both `route-catalog` and `projection-delivery-writer-protocol` unhealthy. The JWT contract was healthy. |
+| Maintenance | The [verification host](../../src/Hexalith.FrontComposer.AppHost/LocalReadinessTopology.cs) registered EventStore's compiled Counter sample and both receivers through the SDK. It used separate credentialed Redis for the catalog. Only the inactive writer marker remained unhealthy, as required. |
+| Activation | The [runner](../../eng/verify-isolated-readiness.py) checked the owned store before and after the native backup and before activation. Zero keys matched the RDB inventory. Checksum, copy digest, worker quiescence, authenticated activation HTTP 200 and persisted v2 marker for the exact EventStore commit all passed. |
+| Restart | Aspire waits passed for EventStore and Counter Web. Both direct endpoints passed. Both phases verified the workload exchange, audience, operation, owned containers and Dapr component inventory. |
+| Rejection | Invalid bearer on command, status, query and hub negotiation returned 401 on all four routes. The runner stopped the owned host and removed private containers and configuration. |
+
+The old inventory required one never-used stream even when Redis was empty. The runner now accepts either a consistent zero-key inventory or the one strictly verified unused stream. A separate retry exposed a collision between Docker and Dapr metrics on 11934. The runner now selects private ports from 20000–29999.
+
+I ran `FrontComposerVerification__Enabled=true dotnet build "$A" -c Debug -m:3` and the ordinary Debug build without that flag. Both finished with zero warnings and errors. The following focused checks passed.
+
+- `python3 -B tests/e2e/scripts/verify-isolated-readiness.test.py` passed 86/86.
+- `python3 -B tests/eng/test_apphost_dependency_modes.py` passed four selected cases covering the opt-in sample, Debug source selection, canonical mTLS source and Release restore. Only opted-in Debug source builds reference the catalog owner.
+- `python3 -B tests/eng/test_dependency_graph.py ConsumerProjectionTests` passed 36/36. Graph validation passed on the committed base only. The proposed consumer configuration digest covers the AppHost project change. FrontComposer still owns seal activation and replay under the preceding policy.
+
+The scoped driver `python3 -B "$TMPDIR/replay.py" 125` exited 0. It called `create_configuration`, `owned_apphost(build=False)`, `activate`, then a fresh `owned_apphost` with maintenance false and `verify_gateway` followed by the four HTTP probes. The driver limited the EventStore wait to 125 seconds. Both starts used `aspire start --isolated --no-build` against the verification build. The full mTLS graph, Epic 9 browser proof and hosted CI were outside this replay. The SDK sample emitted a scratch cleanup warning about missing `IReadModelStore` during diagnosis. Its projection cleanup remains unverified. No production owner, deployed route or story status changed.
+
+## Verification of the activation commit, 2026-12-27
+
+**Dependency checks passed. Live qualification remains blocked.** I validated the committed graph and compared it with its parent using existing local objects. I did not perform the separate remote acquisition replay or a hosted Quality check. It uses FrontComposer `97f09a0f2969d4a59719fcf261ea8ee3bf4c1243`, the immediate child of `f060cf08786854c23704608cbde5b8cf9cdf60de`. The [hosted CI run](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52142735365) passed on the committed **8.0.0 catalog**. It does not establish hosted 8.1.0 acceptance.
+
+The ten local submodule checkouts differed from the committed revisions. I used disposable, revision-specific local clones under `run-with-temp`. The candidate selected the merged Builds catalog `03c4106ee81a09161a16dc63940cc9a95d08ae7a` and EventStore tag `v8.1.0` at `9a7bdde3d0a35aca1f08101754628cdf54eaeacf`. Other FrontComposer references came from the activation commit's gitlinks. The disposable Projects copy used the JWT edits and hashes recorded below. For the mapped integration build its private index selected these two revisions, the same EventStore tag for PackageMode and the FrontComposer activation commit.
+
+| ID | Check on the exact candidate | Result |
+| --- | --- | --- |
+| REQ-01 | Direct Shell target in the unchanged Projects checkout | Exit 1 at the older guard on line 92 for 8.0.0. |
+| REQ-02 | Read all 13 NuGet archive manifests and run `Tools/validate-central-package-versions.ps1` and `Tools/validate-package-version-audit.ps1` | All 13 named the 8.1.0 release commit. Catalog and audit passed for 339 entries and 159 families. |
+| REQ-03 | Repeat the mapped Debug build, standalone AppHost build, CI Release solution build and Release AppHost restore below | All passed. One MSB3026 retry for Parties.Contracts in Debug. AppHost assets contained the same four 8.1.0 projects in Debug and packages in Release. |
+| REQ-04 | Repeat the focused Shell, UI, Projects and isolated runtime checks below | Shell 464 passed, one live two-tenant skip for missing credentials. Catalog test passed separately. FrontComposer UI 33/33. Projects Debug UI 313/313. Projects Release solution clean, UI authentication 13/13, server authentication 153/153, integration configuration 40/40. Eight Release EventStore DLLs matched their package entries. Projects Release still consumes FrontComposer 6.6.1. |
+| REQ-05 | Run the exact-version matrix and five focused AppHost dependency mode tests | 6/6 passed, including explicit downgrade refusal, renamed package detection, single Release selection, Debug propagation and Tenants edges. |
+| INV-1 | Run `python3 -B eng/dependency_graph.py --root . validate --commit "$candidate"` and `python3 -B eng/dependency_graph.py --root . diff --event push --event-base "$seal" --candidate "$candidate"` on the committed graph | Both returned `ok: true`, 76 edges, nine selectors, zero changes and zero affected modules. ConsumerProjectionTests passed 36/36. This seal covers the committed pins only. |
+| INV-2 | Repeat the Projects Debug integration build with the 8.1.0 source mapping | The mapper rejected the old index with HXW004. Matching the four gitlinks inside the disposable clone resolved it. HXW011 and HXW009 remain. The build passed with zero warnings and errors, nine EventStore 8.1.0 project entries and 40/40 configuration tests. |
+
+The first Debug authentication invocation found no Server.Tests assembly after building Integration.Tests. I built `tests/Hexalith.Projects.Server.Tests/Hexalith.Projects.Server.Tests.csproj` with `dotnet build -c Debug -m:3` in the same source mapping. `ProjectsAuthenticationContractTests` passed 153/153. Against a separate private Dapr 1.19.3 and Redis 7.4 instance, `dotnet "$serverTests" -method Hexalith.Projects.Server.Tests.Queries.SupportedProjectAuthorityHttpTests.RealBrokerAndBothRs256ReceiversAuthorizeListOpenAndContinuationWithoutDomainWrites` passed 1/1. This verifies signed two-hop queries with synthetic identities and unchanged domain state. The live FrontComposer gateway remains a separate check.
+
+I used the [isolated readiness helper](../../eng/verify-isolated-readiness.py#L1116) with the audited Debug AppHost, `build=False`, the gateway maintenance profile, a private home and daprd 1.18.7. The helper waited for Redis, placement, scheduler and Keycloak. All four passed. The EventStore process ran. After the sidecar and placement became healthy, `GET /health` returned 503 with ten healthy components including JWT. All four invalid-bearer probes listed below returned 401. The writer marker was inactive as required. The extra unhealthy component was `route-catalog`. `aspire wait eventstore --status healthy --timeout 300 --apphost "$A" --non-interactive --nologo` timed out and the probe exited 1. The helper stopped its AppHost and the probe removed the private containers and configuration.
+
+At the activation commit the gateway-only topology supplied no domain owner. The [8.1.0 SDK](https://github.com/Hexalith/Hexalith.EventStore/blob/9a7bdde3d0a35aca1f08101754628cdf54eaeacf/src/Hexalith.EventStore.Aspire/DevelopmentRouteCatalogAspireExtensions.cs#L153) requires actual owners and receivers. FrontComposer, EventStore and Platform must identify the compiled owner, approved receiver identities and private catalog custody before the authorized live query and two-tenant proof can run. No readiness condition was relaxed.
+
+The remaining owner decisions below still apply. The [latest published Builds release](https://github.com/Hexalith/Hexalith.Builds/releases/tag/v6.25.1) at verification time still selected EventStore 8.0.0. The merged 8.1.0 catalog passed its audit. CiCd delivery, FrontComposer source approval and a seal for the new dependency selection are separate steps. I left Projects approvals, production routes, dependency pins and story status unchanged.
+
+### Review
+
+An independent medium review checked the initial replay record, asset selection, tests, guard and gateway callers. I narrowed the graph claim to the local objects used. I verified the subsequent Debug server test XML, gateway timeout and cleanup separately.
+
+## Original local candidate
+
+**Epic 7 remains NOT_READY.** The original committed FrontComposer selection was 8.0.0. The guard addition covers dependency compatibility only. The proposed Builds catalog and the exact 8.1.0 source ran in disposable workspaces. No hosted CI, release, enrollment or deployment took place.
 
 ## Inputs
 
@@ -136,5 +190,5 @@ The independent review found no code defect. The timed-out build was rerun and t
 
 1. **Builds** owns release of the merged catalog and audit through its normal process.
 2. **CiCd** owns delivery of the audited Builds gitlink. No workflow edit was identified. **FrontComposer** must approve the corresponding EventStore source revision, reconcile the dependency seal with delivered inputs and validate the committed candidate under the preceding policy and AD-13. This work grants no release approval.
-3. **FrontComposer, EventStore and Platform** must agree on an isolated owner and receiver topology and the authorized catalog provisioning path. Prove health, writer activation, readiness, authorized dispatch and the provisioned two-tenant scenario before claiming live compatibility.
+3. **FrontComposer, EventStore and Platform** must agree on the full owner and receiver topology and authorized catalog provisioning path. The isolated sample passed health, writer activation and readiness. Authorized dispatch and the provisioned two-tenant scenario still require live proof.
 4. **Projects and Identity/Security** retain their own dependency selection and provider verification. Platform and Builds still own HXW011 and HXW009. The Folders and Conversations authority proofs, Setup and Archive G-4 decisions and exact-source G-6 remain with the named owners in the Projects records. No Projects pins, production authority, deployed routes or planning status changed. **Epic 7 remains NOT_READY.**

@@ -31,6 +31,9 @@ internal sealed class LocalReadinessConfiguration
     /// <summary>Gets a runner-allocated loopback port.</summary>
     internal int Port(string name) => _settings.GetProperty("ports").GetProperty(name).GetInt32();
 
+    /// <summary>Gets the digest key provisioned once for this disposable backend.</summary>
+    internal string CatalogDigestKey => _settings.GetProperty("catalogDigestKey").GetString()!;
+
     /// <summary>Gets the installed Dapr runtime version used by the owned infrastructure.</summary>
     internal string DaprVersion => _settings.GetProperty("daprVersion").GetString()!;
 
@@ -85,15 +88,18 @@ internal sealed class LocalReadinessConfiguration
     /// <summary>Validates all generated component and discovery files before infrastructure is composed.</summary>
     internal void ValidateIsolation(string appHostDirectory)
     {
-        string password = _settings.GetProperty("redisPassword").GetString() ?? string.Empty;
-        if (!System.Text.RegularExpressions.Regex.IsMatch(password, "^[0-9a-f]{64}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant))
-        {
-            throw new InvalidOperationException("Disposable verification requires its private Redis credential.");
-        }
-        RequirePrivate(FilePath("redis.conf"));
-        string redisConfiguration = $"bind 0.0.0.0\nprotected-mode yes\nrequirepass {password}\nsave \"\"\ndir /data\ndbfilename dump.rdb\n";
-        if (File.ReadAllText(FilePath("redis.conf")).Replace("\r\n", "\n", StringComparison.Ordinal) != redisConfiguration)
-            throw new InvalidOperationException("Disposable verification refuses altered Redis configuration.");
+        string password = ValidateRedis("redis");
+        string catalogPassword = ValidateRedis("catalog");
+        if (password == catalogPassword || Convert.FromBase64String(CatalogDigestKey).Length != 32)
+            throw new InvalidOperationException("Disposable catalog requires separate owner credentials.");
+        string catalogPath = FilePath("catalog.yaml");
+        RequirePrivate(catalogPath);
+        using JsonDocument catalog = JsonDocument.Parse(File.ReadAllText(catalogPath));
+        var metadataItems = new[] { new { name = "redisHost", value = "127.0.0.1:" + Port("catalog") },
+            new { name = "redisPassword", value = catalogPassword } };
+        if (!JsonElement.DeepEquals(catalog.RootElement, JsonSerializer.SerializeToElement(new
+            { kind = "Component", spec = new { type = "state.redis", metadata = metadataItems } })))
+            throw new InvalidOperationException("Disposable verification refuses a shared or altered catalog.");
         foreach (string name in new[] { "components", "runtime", "empty" }) RequirePrivate(FilePath(name));
         if (FullTopology) RequirePrivate(FilePath("mtls"));
         if (Directory.EnumerateFileSystemEntries(FilePath("empty")).Any()
@@ -143,6 +149,18 @@ internal sealed class LocalReadinessConfiguration
         foreach (string path in Directory.EnumerateFileSystemEntries(FilePath("runtime"))) RequirePrivate(path);
     }
 
+    private string ValidateRedis(string name)
+    {
+        string password = _settings.GetProperty(name + "Password").GetString() ?? string.Empty;
+        string path = FilePath(name + ".conf");
+        RequirePrivate(path);
+        string expected = $"bind 0.0.0.0\nprotected-mode yes\nrequirepass {password}\nsave \"\"\ndir /data\ndbfilename dump.rdb\n";
+        if (password.Length != 64 || !password.All(char.IsAsciiHexDigitLower)
+            || File.ReadAllText(path).Replace("\r\n", "\n", StringComparison.Ordinal) != expected)
+            throw new InvalidOperationException("Disposable verification refuses altered Redis configuration.");
+        return password;
+    }
+
     /// <summary>Validates canonical issuer/run paths without reading or deleting credentials.</summary>
     /// <param name="runDirectory">The canonical helper's fresh run directory.</param>
     /// <param name="certificateDirectory">The issuer directory under this run's private parent.</param>
@@ -183,11 +201,11 @@ internal sealed class LocalReadinessConfiguration
             || topology is not "gateway" and not "full"
             || (topology == "full" && (!settings.TryGetProperty("instance", out JsonElement instance)
                 || !System.Text.RegularExpressions.Regex.IsMatch(instance.GetString() ?? string.Empty, "^[0-9a-f]{32}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant)))
-            || ports.Length != 4 || ports.Distinct().Count() != 4 || ports.Any(port => port < 10000 || port > 65535))
+            || ports.Length != 5 || ports.Distinct().Count() != 5 || ports.Any(port => port < 10000 || port > 65535))
         {
             throw new InvalidOperationException("Disposable verification configuration is invalid.");
         }
-        foreach (string name in new[] { "redis", "placement", "scheduler", "daprHttp" })
+        foreach (string name in new[] { "redis", "catalog", "placement", "scheduler", "daprHttp" })
         {
             _ = settings.GetProperty("ports").GetProperty(name).GetInt32();
         }

@@ -11,19 +11,20 @@ namespace Hexalith.FrontComposer.AppHost;
 /// <summary>Composes an opt-in disposable gateway using the selected platform's existing isolation seams.</summary>
 internal static class LocalReadinessTopology
 {
-    /// <summary>Creates only owned infrastructure and the gateway required by the readiness rehearsal.</summary>
+    /// <summary>Composes the private gateway and its SDK sample catalog owner for the readiness rehearsal.</summary>
     /// <returns>The gateway whose application health gates the verification Counter resource.</returns>
     internal static IResourceBuilder<ProjectResource> Add(
         IDistributedApplicationBuilder builder,
         LocalReadinessConfiguration configuration,
         HexalithEventStoreSecurityResources security,
         LocalWorkloadRealm realm,
-        bool maintenance)
+        bool maintenance,
+        out DevelopmentRouteCatalogComposition catalog)
     {
         AddInfrastructure(builder, configuration);
         IResourceBuilder<ProjectResource> gateway = builder.AddProject<HexalithEventStore>("eventstore");
         WaitForInfrastructure(builder, gateway);
-        _ = builder.AddHexalithEventStore(gateway, adminServer: null, adminUI: null,
+        HexalithEventStoreResources resources = builder.AddHexalithEventStore(gateway, adminServer: null, adminUI: null,
             eventStoreDaprConfigPath: configuration.FilePath("accesscontrol.yaml"),
             adminServerDaprConfigPath: null, resiliencyConfigPath: null,
             stateStoreComponentPath: configuration.FilePath("components/statestore.yaml"),
@@ -43,8 +44,27 @@ internal static class LocalReadinessTopology
             // Post-activation runs omit the override and use the selected gateway's ordinary workers.
             _ = gateway.WithEnvironment("EventStore__Projections__WorkersEnabled", "false");
         }
+#if FRONTCOMPOSER_VERIFICATION
+        IResourceBuilder<ProjectResource> sample = builder.AddProject<VerificationSample>("sample")
+            .AddEventStoreDomainModule(resources, "sample", configuration.FilePath("accesscontrol.sample.yaml"),
+                isolatedDaprResourcesPath: configuration.FilePath("empty"));
+        _ = sample.WithJwtBearerSecurity(security);
+        WaitForInfrastructure(builder, sample);
         IsolateSidecars(builder, configuration);
+        var owner = typeof(Hexalith.EventStore.Sample.Counter.SampleCatalog).Assembly;
+        var calls = Hexalith.EventStore.DomainService.EventStoreDomainServiceRoutes.Operational
+            .Select(route => new DevelopmentRouteCatalogInvocation(gateway, route.Route, ["POST"])).ToArray();
+        catalog = builder.AddEventStoreDevelopmentRouteCatalog(gateway,
+            [new(sample, owner, owner)],
+            [new(gateway, []) { TechnicalHttp = true }, new(sample, calls)],
+            configuration.FilePath("catalog.yaml"),
+            new DevelopmentRouteCatalogCompositionOptions(configuration.FilePath("custody"),
+                "route-catalog", "frontcomposer-verification", "run-key",
+                new Dictionary<string, string> { ["run-key"] = configuration.CatalogDigestKey }, "run-map"));
         return WithGatewayHealth(builder, gateway, maintenance);
+#else
+        throw new InvalidOperationException("Rebuild the Debug AppHost with FrontComposerVerification__Enabled=true.");
+#endif
     }
 
     /// <summary>Adds only the gateway's private configuration-store reference.</summary>
@@ -64,6 +84,10 @@ internal static class LocalReadinessTopology
             .WithEntrypoint("redis-server")
             .WithArgs("/usr/local/etc/redis/verification.conf");
         if (!includeControlPlane) return;
+        _ = Container(builder, configuration, "catalog", "redis", "7.4-alpine", 6379)
+            .WithBindMount(configuration.FilePath("catalog.conf"), "/usr/local/etc/redis/verification.conf", isReadOnly: true)
+            .WithEntrypoint("redis-server")
+            .WithArgs("/usr/local/etc/redis/verification.conf");
         _ = Container(builder, configuration, "placement", "daprio/dapr", configuration.DaprVersion, 50005)
             .WithEntrypoint("./placement");
         _ = Container(builder, configuration, "scheduler", "daprio/dapr", configuration.DaprVersion, 50006)

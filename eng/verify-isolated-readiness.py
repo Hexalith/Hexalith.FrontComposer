@@ -30,9 +30,9 @@ MARKER = "projection-delivery-writer-protocol"
 WORKERS = "EventStore__Projections__WorkersEnabled"
 # ProjectionNotificationTopicAttribute in the exact selected gateway source.
 INFRASTRUCTURE_STREAM = "*.*.projection-changed"
-TARGETS = {"redis": 6379, "placement": 50005, "scheduler": 50006}
+TARGETS = {"redis": 6379, "catalog": 6379, "placement": 50005, "scheduler": 50006}
 REQUIRED_HEALTH = {"self", "dapr-sidecar", "dapr-actor-placement", "dapr-statestore", "dapr-pubsub",
-                   "dapr-configstore", "dapr-app-channel-token", MARKER, "projection-delivery-unresolved-conflict"}
+                   "dapr-configstore", "dapr-app-channel-token", "jwt-contract", "route-catalog", MARKER, "projection-delivery-unresolved-conflict"}
 NATIVE_RUNTIME = Path.home() / ".dapr/bin/daprd"
 PROC_ROOT = Path("/proc")
 INSTANCE_LABEL = LABEL + ".instance"
@@ -193,7 +193,7 @@ def load_configuration(directory):
     require(re.fullmatch(r"1\.18\.\d+", config["daprVersion"]), "Unsupported installed Dapr runtime.")
     require(set(config["ports"]) == {*TARGETS, "daprHttp"}, "Incomplete verification port inventory.")
     ports = list(config["ports"].values())
-    require(len(set(ports)) == 4 and all(type(port) is int and 10000 <= port <= 65535 for port in ports),
+    require(len(set(ports)) == len(TARGETS) + 1 and all(type(port) is int and 10000 <= port <= 65535 for port in ports),
             "Invalid verification port inventory.")
     require(config.get("topology", "gateway") in {"gateway", "full"}, "Unsupported verification topology.")
     if config.get("topology") == "full":
@@ -580,7 +580,10 @@ def verify_gateway(directory, env, maintenance):
         print("Direct /health and /ready: HTTP 200 / Healthy; ordinary gateway workers restored.", flush=True)
     code, metadata = request(sidecar_base + "/v1.0/metadata")
     require(code == 200 and metadata.get("id") == "eventstore", "Unknown Dapr application.")
-    require({item["name"] for item in metadata.get("components", [])} == {"statestore", "pubsub", "configstore"},
+    expected = {"statestore", "pubsub", "configstore"}
+    if not native:
+        expected.add("route-catalog")
+    require({item["name"] for item in metadata.get("components", [])} == expected,
             "Unexpected Dapr component inventory; refusing shared resources.")
     verify_workload_identity(env, config)
     return base
@@ -799,7 +802,11 @@ def ensure_administrator_membership(directory, env, endpoints):
     # the real pristine cutover proof and no native aggregate history/read model.
     maintenance = json.loads(Path(directory).parent.joinpath("maintenance-result.json").read_text())
     require(maintenance.get("owner") == config["owner"] and maintenance.get("backupVerifiedNoDomainOrControlData") is True
-            and maintenance.get("verifiedBackupKeyCount") == 1, "Bootstrap refuses an unverified or historical store.")
+            and type(maintenance.get("verifiedBackupKeyCount")) is int
+            and maintenance["verifiedBackupKeyCount"] in (0, 1)
+            and type(maintenance.get("neverPublishedInfrastructureStreams")) is int
+            and maintenance["neverPublishedInfrastructureStreams"] == maintenance["verifiedBackupKeyCount"],
+            "Bootstrap refuses an unverified or historical store.")
     # Under EventStore 6.0.0 AD-27, "system" remains the retained internal storage
     # partition (TenantCanonicalizer.ReservedStorageTenant) mapped from platform:global-administrators.
     keys = json.loads(redis(config, "--json", "KEYS", "*system:global-administrators:global-administrators*"))
@@ -964,6 +971,9 @@ def redis_fields(value):
 def verify_pristine_store(config):
     count = redis(config, "DBSIZE")
     keys = json.loads(redis(config, "--json", "KEYS", "*"))
+    # EventStore can defer the subscription until normal workers start.
+    if count == "0" and keys == []:
+        return 0
     require(count == "1" and keys == [INFRASTRUCTURE_STREAM]
             and redis(config, "TYPE", INFRASTRUCTURE_STREAM) == "stream",
             "Disposable store contains unexpected state; activation refused.")
@@ -1061,8 +1071,7 @@ def activate(directory, env, source_commit):
     base = verify_gateway(directory, env, True)
     verify_source_commit(source_commit)
     backup_key_count = verify_pristine_store(config)
-    # The only server connected to this new password-protected store is this owned gateway.
-    # Its four background projection effects are disabled; no command or domain clients are composed.
+    # Only the gateway can access this store. The sample receives only the separate catalog component.
     require(redis(config, "SAVE") == "OK", "Native Redis backup failed.")
     identifier = inspect_container(config, "redis", config["containerIds"]["redis"])["Id"]
     backup = Path(directory).parent / "pre-cutover.rdb"
@@ -1100,7 +1109,7 @@ def activate(directory, env, source_commit):
               "daprRuntimeVersion": config["daprVersion"], "containerImageIds": config["images"],
               "redisServerVersion": server_version.group(1), "stateComponent": {"type": "state.redis", "version": "v1"},
               "backupReference": backup_reference, "backupVerifiedNoDomainOrControlData": True,
-              "verifiedBackupKeyCount": backup_key_count, "neverPublishedInfrastructureStreams": 1,
+              "verifiedBackupKeyCount": backup_key_count, "neverPublishedInfrastructureStreams": backup_key_count,
               "workersDisabledDuringMaintenance": True,
               "marker": marker, "activationHttpStatus": code}
     private_file(Path(directory) / "activation.json", json.dumps({"owner": config["owner"], "freshStoreVerified": True, **marker}))
@@ -1125,7 +1134,7 @@ def owned_apphost(directory, env, *, build=False, applications=None, isolated=Tr
             prepare_instance(directory)
         if build:
             invoke(["dotnet", "build", str(APPHOST), "--configuration", "Debug", "--disable-build-servers", "-m:1",
-                    "-p:BuildInParallel=false", "-p:NuGetAudit=false", "-p:CentralPackageTransitivePinningEnabled=false"], env=env,
+                    "-p:BuildInParallel=false"], env=env,
                    log=Path(directory).parent / "source-build.log", timeout=1200)
             require(not any(item["appHostPath"].endswith("/Hexalith.FrontComposer.AppHost/Hexalith.FrontComposer.AppHost.csproj") for item in processes(env)),
                     "A FrontComposer AppHost appeared during the build; refusing startup.")
@@ -1148,7 +1157,7 @@ def owned_apphost(directory, env, *, build=False, applications=None, isolated=Tr
             matching = [item for item in processes(env) if item["appHostPath"] == str(APPHOST)]
             rejected = len(matching) != 1 or matching[0]["appHostPid"] != pid
             require(not rejected, "Started AppHost identity was not confirmed.")
-            control_plane = ["dapr-sentry", "dapr-placement-mtls", "dapr-scheduler-mtls"] if full and env.get("FrontComposerVerification__Maintenance") == "false" else ["verification-placement", "verification-scheduler"]
+            control_plane = ["dapr-sentry", "dapr-placement-mtls", "dapr-scheduler-mtls"] if full and env.get("FrontComposerVerification__Maintenance") == "false" else ["verification-catalog", "verification-placement", "verification-scheduler"]
             for name in ["verification-redis", *control_plane, "security", *(applications or ("eventstore",))]:
                 timeout = "90" if name.startswith("verification-") else "300"
                 invoke(["aspire", "wait", name, "--status", "healthy", "--timeout", timeout, "--apphost", str(APPHOST), "--non-interactive", "--nologo"],
@@ -1172,13 +1181,14 @@ def owned_apphost(directory, env, *, build=False, applications=None, isolated=Tr
 def create_configuration(directory, topology="gateway"):
     sockets = []
     try:
-        for _ in range(4):
+        for _ in range(len(TARGETS) + 1):
             for attempt in range(100):
                 connection = socket.socket()
                 try:
                     # Docker Desktop may reserve high Windows host ports even when the
-                    # corresponding Linux socket is free. Use the AppHost's low-port approach.
-                    connection.bind(("127.0.0.1", 10000 + secrets.randbelow(10000)))
+                    # corresponding Linux socket is free. Stay above the low ports Aspire
+                    # allocates for sidecars before Docker binds the published ports.
+                    connection.bind(("127.0.0.1", 20000 + secrets.randbelow(10000)))
                     sockets.append(connection)
                     break
                 except OSError:
@@ -1194,9 +1204,10 @@ def create_configuration(directory, topology="gateway"):
     require(topology in {"gateway", "full"}, "Unsupported verification topology.")
     redis_nonce = os.urandom(32).hex()
     config = {"owner": secrets.token_hex(16), "instance": secrets.token_hex(16), "ports": ports, "daprVersion": version, "topology": topology,
-              "redisPassword": redis_nonce, "images": {}}
+              "redisPassword": redis_nonce, "catalogPassword": secrets.token_hex(32),
+              "catalogDigestKey": base64.b64encode(secrets.token_bytes(32)).decode(), "images": {}}
     for name in TARGETS:
-        image = "redis:7.4-alpine" if name == "redis" else "daprio/dapr:" + version
+        image = "redis:7.4-alpine" if name in {"redis", "catalog"} else "daprio/dapr:" + version
         try:
             config["images"][name] = json.loads(invoke(["docker", "image", "inspect", image]))[0]["Id"]
         except VerificationCancelled:
@@ -1208,7 +1219,14 @@ def create_configuration(directory, topology="gateway"):
         config["images"]["sentry"] = json.loads(invoke(["docker", "image", "inspect", "daprio/sentry:" + version]))[0]["Id"]
         (directory / "mtls").mkdir(mode=0o700)
     private_file(directory / "configuration.json", json.dumps(config))
-    private_file(directory / "redis.conf", f"bind 0.0.0.0\nprotected-mode yes\nrequirepass {redis_nonce}\nsave \"\"\ndir /data\ndbfilename dump.rdb\n")
+    for store in ("redis", "catalog"):
+        password = config[store + "Password"]
+        private_file(directory / (store + ".conf"), f"bind 0.0.0.0\nprotected-mode yes\nrequirepass {password}\nsave \"\"\ndir /data\ndbfilename dump.rdb\n")
+    # Keep catalog traffic off the store whose native backup must prove no previous writes.
+    private_file(directory / "catalog.yaml", json.dumps({
+        "kind": "Component", "spec": {"type": "state.redis", "metadata": [
+            {"name": "redisHost", "value": "127.0.0.1:" + str(ports["catalog"])},
+            {"name": "redisPassword", "value": config["catalogPassword"]}]}}))
     components = directory / "components"
     runtime = directory / "runtime"
     components.mkdir(mode=0o700)
