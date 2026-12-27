@@ -45,6 +45,11 @@ Migration creates no implementation, approval, release authorization or reopened
 
 ## Notes
 
+### 27 December 2026 replan for Builds v6.25.0
+
+- Decision: 2026-12-27 Keep [17.32 integrated review](tickets/story-review-the-integrated-accessibility-corrections.md#27-december-2026-replan-for-builds-v6250) blocked. [Main at `c5452b1d3`](tickets/story-review-the-integrated-accessibility-corrections-result.md#27-december-2026-main-and-builds-v6250) includes the Shell timeout and WebKit focus changes. [CI attempt 1](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52123212819/attempts/1) passed. The push still fails F13 under the prior dependency policy. Require the governed activation, fresh verification, F8 owner coverage, green matching CI and favorable hosted F7 review on one unchanged pair. Preserve the decisions and evidence below. No scope, dependency order or review status changes.
+- Keep [17.33 native verification](tickets/story-recheck-the-reviewed-candidate-with-native-nvda-and-firefox.md) in the backlog until all prerequisites pass and separate authorization is given. OI-16 stays open. [17.25 Product acceptance](tickets/story-decide-oi-16-accessibility-acceptance.md) awaits a passing native receipt and 17.16 final readiness remains pending. No release authorization.
+
 ### 27 December 2026 owner decisions
 
 **[Hosted CI 52080233100, attempt 1](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52080233100/job/161034986592) failed.** Shell and QA own the Stage 3 timeout (6,797.71 s). All 9,480 local Release tests passed on rerun. Framework and QA must examine the [WebKit focus retry](tickets/story-review-the-integrated-accessibility-corrections-result.md#browser-and-accessibility-results-on-the-replacement) in 17.29. Require green CI on the verified pair before F7 can clear the hold. The independent reviewer must disposition F34, F35, F39 and the 17.27 timing comparison. Keep 17.33 in the backlog pending separate authorization.

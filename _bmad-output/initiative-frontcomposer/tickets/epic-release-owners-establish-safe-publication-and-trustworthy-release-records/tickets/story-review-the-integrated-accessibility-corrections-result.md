@@ -2,11 +2,57 @@
 title: "Local corrections from the integrated accessibility review"
 evidence_for: "17.32"
 status: blocked
-blocked_reason: "CI 52080233100 attempt 1 failed in Shell.Tests on 2f3e33125. Require green hosted CI and independent F7 review including F34, F35, F39 and 17.27. Hold 17.33. F25 resolved and F8 acknowledged."
+blocked_reason: "CI 52123212819 passed on c5452b1d3. F13 push comparison failed. Require activation, fresh verification, F8 coverage, matching green CI and hosted independent F7 review including F34, F35, F39 and 17.27. Hold 17.33 for separate authorization."
 interactive: true
 review: medium
 baseline_revision: "8d465f30b33fe77e21a8948b430c13735efa2045"
 ---
+
+## 27 December 2026 main and Builds v6.25.0
+
+**17.32 blocked.** [Verification and independent review prompts](story-review-the-integrated-accessibility-corrections.md#27-december-2026-replan-for-builds-v6250) govern the next pickup. This is a PO reconciliation with targeted checks. The earlier failed [52080233100](#hosted-ci-on-the-replacement), successful [51967603068](#26-december-2026-verification) and native [17.24 baseline](../../../review-oi-16-story-17-24.md) retain their original scope.
+
+### Dependency policy and provenance
+
+| Input | Observation |
+| --- | --- |
+| [Main push 56964628009](https://github.com/Hexalith/Hexalith.FrontComposer/activity?ref=main) at 14:31:24 UTC | [Three commits](https://github.com/Hexalith/Hexalith.FrontComposer/compare/8f890d2531b7ec65e228459d8c0277b71fc9d8c9...c5452b1d325d2df32677649a430eb75595533c2b) from `8f890d2531b7ec65e228459d8c0277b71fc9d8c9` to `c5452b1d325d2df32677649a430eb75595533c2b`. Immediate parent `8253fe2a4` is inside the push. |
+| [Builds v6.25.0](https://github.com/Hexalith/Hexalith.Builds/commit/4abb324547789db4f304f0a56fda67b3f90f1866) | Tag, checkout, gitlink and Actions reusable workflow match `4abb324547789db4f304f0a56fda67b3f90f1866`. CiCd delivered this pin in `8f890d253`. The [new seal](../../../../../eng/dependency-governance.md#2026-12-27-builds-v6250-eventstore-800-cohort) qualifies EventStore 8.0.0 after the v6.24.5 cohort and source refresh. Runtime approval stays with 16.3. |
+| Local 17.24 bundle | All seven inputs matched. `git diff --check` passed across `src samples tests`, 147 files (+11,971 / −1,918). With the [same additional build and policy paths](#27-december-2026-replacement-verification), binary diff SHA-256 `93ebac3894d5215ca6a1347db081cf822ed07e594a4db73747d39a1515059530`. Rechecked the previous 2,047-file manifest successfully. |
+
+**F13 remains blocking.** The committed graph validates under its own policy. The actual push comparison fails under the previous policy. These checks are independent of the hosted product jobs.
+
+```bash
+c=c5452b1d325d2df32677649a430eb75595533c2b
+base=8f890d2531b7ec65e228459d8c0277b71fc9d8c9
+run-with-temp python3 eng/dependency_graph.py --root . validate --commit "$c"
+# Exit 0, 76 edges
+run-with-temp python3 eng/dependency_graph.py --root . diff --event push --event-base "$base" --candidate "$c"
+# Exit 1, consumer projection root source selectors changed
+```
+
+Dependency governance and Release own [activation and replay](../../../../../eng/dependency-governance.md#activating-and-replaying-this-seal). Keep the seal as both immediate parent and actual push base of a separate documentation-only child. Preserve policy, selectors, configuration and pins. If main advances first, return the actual history to those owners. Qualification, review and CI must converge on one successor. No activation or workflow dispatch occurred here.
+
+### CI and focused checks on c5452b1d3
+
+[CI 52123212819, attempt 1](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52123212819/attempts/1) **succeeded** on main, 14:31:26–15:38:48 UTC. Six jobs passed, conditional owned-content restore skipped. [Test source router](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52123212819/job/161182024533) passed. [Epic 9 live fresh-row acceptance](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52123212819/job/161182024557) passed on retry 2 after two `net::ERR_NETWORK_CHANGED` errors at `page.goto('/counter')`. QA should retain this flake separately from F27 and the matrix.
+
+| Hosted engine | Selected | First pass | Skipped | Failed / retries | Held rejection |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Chromium](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52123212819/job/161182024543) | 862 | 858 | 4 | 0 / 0 | 6/6 |
+| [Firefox](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52123212819/job/161182024654) | 862 | 833 | 29 | 0 / 0 | 6/6 |
+| [WebKit](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52123212819/job/161182024544) | 862 | 833 | 29 | 0 / 0 | 6/6 |
+
+All three archive digests matched GitHub. Playwright JSON matched the SHA and attempt, JUnit counts agreed and both output roots per engine stayed under 50 MiB. All engines skipped the separately run live case and three full-topology cases. Firefox and WebKit each skipped 24 Chromium-specific cases and one unsupported capability (bevel corners and expanded overflow clip margins respectively). The 18 held cases are included in these counts.
+
+- **Shell and QA.** [605d9af0b](https://github.com/Hexalith/Hexalith.FrontComposer/commit/605d9af0b4d76f3a0c32b62a4ad8f5fbc0747009) bounds process, pipe and acknowledgement waits, uses GovernanceProcessRunner, disables MSBuild reuse for affected subprocesses and waits for timer registration before advancing fake time. [Build and tests](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52123212819/job/161172651301) passed. Stage 3 ran 14:35:17–14:40:38 UTC, 7,333 passed, zero failed. Shell took 3m32.699s with 5,146 passes and one provisioned two-tenant skip. Testing then passed 208/208. The prior 6,797.71 s timeout did not recur. Its cause remains unproven. Preserve the seed replay and original limits.
+- **Framework and QA, 17.29.** [8253fe2a4](https://github.com/Hexalith/Hexalith.FrontComposer/commit/8253fe2a42c807182cf159e5d021c43c4a628e93) observes the focused refresh action’s prompt alongside its connection host when AM-17 wraps. The [earlier WebKit retry](#browser-and-accessibility-results-on-the-replacement) showed a 16 px shift before rejection. The [focused WebKit command](story-review-the-integrated-accessibility-corrections.md#verification-prompt) passed 6/6 locally with no skips or retries. All six `command-focus` attachments had matching histories, no missing observations and a terminal contrast bound of 11.42:1. WebKit exercised media rules only. At 320×225 with forced colors off and on, check same form, 14 px lower-edge clearance and Shift+Tab away. Require the whole Start over ring or preserved View active command through the warning, View at removal, focus contrast ≥3:1, Tab to Edit and retry, Amount 2, Note OI16 and matching owner/form histories. Scripted alignment and held rejection cannot prove unheld or native behavior.
+- **F8, dependency owner.** Both lockfile hashes match the [written acknowledgement](#f8--written-dependency-acknowledgement). Fresh `npm ci`, `npm audit --json` and dependency listings on Node 24.22.1 / npm 11.19.1 gave zero vulnerabilities in both workspaces. E2E retains Playwright 1.64.1 and cross-spawn 7.1.2. Shell EndToEnd retains Playwright 1.65.1 without cross-spawn. Jérôme Piquot named `4486ef32b` and `2f3e33125` with Builds v6.24.3 only. Confirm coverage on the final pair.
+- **F25 resolved.** [Deployment, HTTP 200 and both live Firefox sizes](story-verify-projection-recovery-and-diagnostic-help-result.md#27-december-2026-published-help) closed CiCd #46 and FrontComposer #141. Recheck the public article as a regression. The earlier [Product qualification](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52087520195) finished with failed happy-1, happy-2 and aggregate mutation jobs on `2f3e33125`. Keep that and the [Release failure](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52084039913) separate.
+
+**F7 missing.** At 15:40 UTC the run and commit lookup returned no associated PR and the commit had no comments. Require a hosted independent verdict on [F34, F35, F39 and the 17.27 timing comparison](#evidence-awaiting-independent-disposition). [F27, F36, F38 and F47](#open-follow-ups) remain open and individually non-blocking under the owner decision. Neither the Shell run nor the focus change closes them. Maintain the native hold pending all gates and separate authorization.
+
+**Evidence outside Git.** `~/.local/state/fc-1732-replan-c5452b1d3-3HBt8wH0/` holds 30 files verified against `SHA256SUMS`, manifest SHA-256 `f15df8ef903862588bbec9b0092f2e56e42c10795dc5f53e9b662f2a9a961e20`. Initial `npx playwright test --list --reporter=list` exited 1 in an incomplete copy missing Builds and the generated descriptor. After restoring the pinned root checkouts and building Counter.Web Release with `-p:EmitCompilerGeneratedFiles=true`, discovery returned 862 per engine. No full local matrix or serial Release rerun in this replan. Concurrent uncommitted EventStore 8.1 work is outside this candidate.
 
 ## 27 December 2026 replacement verification
 

@@ -14,7 +14,7 @@ lenses_ran: [quick]
 review_loop_iteration: 0
 context: ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-responsive-navigation.html"]
 blocked_at: "2026-12-27"
-blocked_reason: "CI 52080233100 attempt 1 failed in Shell.Tests on 2f3e33125. Require green hosted CI and independent F7 review including F34, F35, F39 and 17.27. Hold 17.33. F25 resolved and F8 acknowledged."
+blocked_reason: "CI 52123212819 passed on c5452b1d3. F13 push comparison failed. Require activation, fresh verification, F8 coverage, matching green CI and hosted independent F7 review including F34, F35, F39 and 17.27. Hold 17.33 for separate authorization."
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
