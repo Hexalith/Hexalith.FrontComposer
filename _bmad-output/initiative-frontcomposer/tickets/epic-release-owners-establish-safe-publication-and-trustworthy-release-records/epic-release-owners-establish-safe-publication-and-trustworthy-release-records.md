@@ -45,6 +45,11 @@ Migration creates no implementation, approval, release authorization or reopened
 
 ## Notes
 
+### 27 December 2026 replan after EventStore 8.1.0 activation
+
+- Decision: 2026-12-27 Keep [17.32 integrated review](tickets/story-review-the-integrated-accessibility-corrections.md#27-december-2026-replan-for-the-eventstore-810-activation) blocked. The [activation comparison](tickets/story-review-the-integrated-accessibility-corrections-result.md#27-december-2026-eventstore-810-activation) passed F13 from `f060cf087` to `97f09a0f2`. [Push CI 52142735365, attempt 1](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52142735365/attempts/1) passed with Builds v6.25.0. That catalog still selects EventStore 8.0.0. This supersedes the earlier activation request only.
+- Framework and QA can [verify this pair](tickets/story-review-the-integrated-accessibility-corrections.md#verification-prompt) now. Require written F8 coverage from the dependency owner and a favorable independent hosted F7 review on this same pair, including F34, F35, F39 and 17.27 timing. Keep [17.33 native verification](tickets/story-recheck-the-reviewed-candidate-with-native-nvda-and-firefox.md) blocked in the backlog until all prerequisites pass and separate authorization follows. Preserve the owner decisions below. OI-16 stays open, 17.25 awaits a fresh passing native receipt and 17.16 remains pending. No scope or ordering change, rollback, drop or release approval.
+
 ### 27 December 2026 replan for Builds v6.25.0
 
 - Decision: 2026-12-27 Keep [17.32 integrated review](tickets/story-review-the-integrated-accessibility-corrections.md#27-december-2026-replan-for-builds-v6250) blocked. [Main at `c5452b1d3`](tickets/story-review-the-integrated-accessibility-corrections-result.md#27-december-2026-main-and-builds-v6250) includes the Shell timeout and WebKit focus changes. [CI attempt 1](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52123212819/attempts/1) passed. The push still fails F13 under the prior dependency policy. Require the governed activation, fresh verification, F8 owner coverage, green matching CI and favorable hosted F7 review on one unchanged pair. Preserve the decisions and evidence below. No scope, dependency order or review status changes.

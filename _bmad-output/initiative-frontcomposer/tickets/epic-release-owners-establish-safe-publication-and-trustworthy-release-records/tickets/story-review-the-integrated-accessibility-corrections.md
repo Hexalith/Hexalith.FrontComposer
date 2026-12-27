@@ -39,7 +39,7 @@ Review integrated fixes after all six correction and coverage stories. Keep veri
 | Scope | Inspect the integrated diff against the 17.24 baseline, including prior 17.19–23 behavior, specimens, generated paths, localization, focus and observer changes. | Each High, Medium and gap maps to an owner, evidence and disposition. Require a failing-before and passing-after demonstration for reproduced defects. Separate unverified risks from confirmed defects. | Independent code review |
 | Regression | Run focused lifecycle, polling, surface status, grid, generated output, focus, filter and fresh-row tests. Run browser typecheck, palette, route, sidebar, speech, authorization, table, reconnect, projection and accessibility suites. | Record exact commands, environments, pass/fail/skip/retry counts and overlap. Include Chromium and Firefox, supported WebKit coverage and the governed CI lanes. No weakened checks or unexplained omissions. | Test records and hosted CI |
 | Accessibility | Check AE-01–09 on changed states in light and dark themes. Include spacing overrides, 24 px targets, focus paint, contrast, forced colors, reduced motion, semantic keyboard checks and axe with wcag22aa. | No serious or critical axe impact. Identify unclassified results and capability limits. Remeasure each exception including density radios and breadcrumb spacing. | State matrix and visual review |
-| Release to QA | Match review URL, reviewer, date, findings and resolutions to successful hosted CI run and attempt and both SHAs. Reconcile the unresolved critical npm audit report with the dependency owner. | Only a reviewed candidate with passing regressions and applicable gates goes to 17.33. No suppressed audit, inherited approval or unsupported waiver. Residual Medium items have named owners and impact. | Signed or attributed review record |
+| Release to QA | Match review URL, reviewer, date, findings and resolutions to successful hosted CI run and attempt and both SHAs. Reconcile the historical critical npm audit with fresh results and written dependency-owner coverage for both lockfiles on this pair. | Only a reviewed candidate with passing regressions and applicable gates goes to 17.33. No suppressed audit, inherited approval or unsupported waiver. Residual Medium items have named owners and impact. | Signed or attributed review record |
 
 Verify: Match full source and Builds revisions to review and green hosted CI. Check the regression matrix, resolve blocking findings and document each residual.
 
@@ -58,40 +58,48 @@ Verify: Match full source and Builds revisions to review and green hosted CI. Ch
 
 ## Notes
 
-### 27 December 2026 replan for Builds v6.25.0
+### 27 December 2026 replan for the EventStore 8.1.0 activation
 
-**17.32 stays blocked. Do not start 17.33.** Use the [current evidence](story-review-the-integrated-accessibility-corrections-result.md#27-december-2026-main-and-builds-v6250) and the two prompts below in order. Earlier instructions and counts apply to their dated revisions. Preserve all earlier receipts, controls and failed attempts.
+**17.32 remains blocked. Only verification is ready.** Use the [activation receipt](story-review-the-integrated-accessibility-corrections-result.md#27-december-2026-eventstore-810-activation) and [matching push CI](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52142735365/attempts/1). This checklist supersedes the [legacy plan’s pickup instructions](story-review-the-integrated-accessibility-corrections-plan.md#implementation-notes) and earlier requests to arrange activation. Do not push another child.
 
-1. **Dependency governance and Release** must resolve the [F13 push comparison](story-review-the-integrated-accessibility-corrections-result.md#dependency-policy-and-provenance). The landed seal is `c5452b1d325d2df32677649a430eb75595533c2b`. Arrange the separate documentation-only activation under [the repository procedure](../../../../../eng/dependency-governance.md#activating-and-replaying-this-seal). Return the actual push event and both revisions. A local note cannot activate policy.
-2. **Framework and QA** verify that exact successor. The [Shell timeout mitigation](https://github.com/Hexalith/Hexalith.FrontComposer/commit/605d9af0b4d76f3a0c32b62a4ad8f5fbc0747009) and [17.29 WebKit fix](https://github.com/Hexalith/Hexalith.FrontComposer/commit/8253fe2a42c807182cf159e5d021c43c4a628e93) are present. Review their behavior and any new failures. Confirm F8 scope with the dependency owner. F25 publication remains resolved.
-3. **Release Owner and QA** arrange a hosted PR review tied to the verified source and Builds SHAs. Establish that review path early. A push to main with no associated PR leaves F7 open. Any changed head, including a documentation-only child, needs its own verification, green hosted CI and independent review. Return failures to their owners.
+1. Framework and QA repeat the integrated checks below. The [compatibility seal](../../../../../eng/dependency-governance.md#2026-12-27-eventstore-810-compatibility) admits a matching 8.1.0 catalog. The pinned catalog still selects 8.0.0. Preserve the [Shell and WebKit controls](story-review-the-integrated-accessibility-corrections-result.md#ci-and-focused-checks-on-c5452b1d3) and recheck resolved F25 as a regression.
+2. In parallel, the dependency owner must explicitly cover both lockfiles on this pair for F8. Release Owner and QA must identify a hosted PR with this exact head for F7. No associated PR was found. If a replacement is necessary, return its actual history for replan and repeat verification, CI and review. Even a documentation-only successor changes the candidate.
+3. After verification, use the [independent review prompt](#independent-f7-review-prompt). Hold 17.33 until all blockers clear and separate authorization follows a favorable verdict. Keep OI-16 open, 17.25 pending a fresh passing native receipt and 17.16 pending Product readiness.
 
 #### Verification prompt
 
 ```text
-$bmad-agent-dev Verify blocked Story 17.32 only. Read its 27 December replan, result,
-owner decisions and 17.24 baseline. Preserve history. Do not change product, tests,
-dependencies, policy or CI, dispatch or rerun workflows, commit, push or approve.
+$bmad-agent-dev Verify blocked Story 17.32 only. Read the working-tree story,
+result and owner decisions. Follow “Verification checklist for 97f09a0f2”.
+Use run-with-temp and clean detached copies of these exact revisions.
+FrontComposer 97f09a0f2969d4a59719fcf261ea8ee3bf4c1243
+Builds v6.25.0 4abb324547789db4f304f0a56fda67b3f90f1866
+F13 push base f060cf08786854c23704608cbde5b8cf9cdf60de
+Match push CI 52142735365 attempt 1. Never substitute HEAD.
+Replay F13, run the full checklist and append a dated verification receipt.
+Preserve all prior evidence. Flag any missing F8 owner confirmation and
+prepare the independent F7 handoff. No tracked changes beyond the receipt,
+workflow dispatches or reruns, commits, pushes or self-approval.
+Keep 17.33 blocked pending favorable independent review and separate authorization.
+```
 
-Freeze the actual documentation-only activation child of FrontComposer
-c5452b1d325d2df32677649a430eb75595533c2b with Hexalith.Builds v6.25.0
-4abb324547789db4f304f0a56fda67b3f90f1866. Verify GitHub main activity, both full
-SHAs, gitlink, checkout, tag and referenced workflow. The seal push 52123212819
-is comparison evidence only. If no qualifying child exists, return F13 blocked.
-If another change intervened, report the new inputs for replan. Never substitute HEAD.
+#### Verification checklist for 97f09a0f2
 
-Use run-with-temp with clean detached FrontComposer copies under $TMPDIR, only
+**1. Freeze the inputs and replay F13.** Read the [17.24 baseline](../../../review-oi-16-story-17-24.md), [original findings](../../../review-oi-16-story-17-32.md#finding-register), [additional findings](../../../review-oi-16-story-17-32-recheck.md#delta-finding-register) and dated receipts. Read the instructions in the shared checkout and append the receipt there. Run all checks in disposable copies. Check GitHub main activity 56985490827, the immediate parent, latest first-parent policy commit and actual push base against the seal in the prompt. Confirm only `eng/dependency-governance.md` changed. Match the Builds gitlink, detached checkout, tag and reusable workflow to the prompt. Stop on identity drift and report it for replan.
+
+Use `run-with-temp` with clean detached FrontComposer copies under `$TMPDIR`, only
 root-declared pins, SDK 11.0.101 and Node 24. Save logs outside Git in a new directory.
-For GitHub use GH_CONFIG_DIR="$HOME/.config/gh" per command, unset GH_TOKEN and
-GITHUB_TOKEN, verify gh api user --jq .login returns jpiquot and use gh auth
-git-credential for HTTPS. Stop on denial. Verify all seven 17.24 inputs and hash
-the integrated diff. Run eng/dependency-governance.md “Activating and replaying this
-seal” with the actual base equal to the immediate parent and latest seal. Use a fresh
-nonexistent $TMPDIR/objects destination. Require validation, catalog acquisition,
+For GitHub use `GH_CONFIG_DIR="$HOME/.config/gh"` per command, unset `GH_TOKEN` and
+`GITHUB_TOKEN`, verify `gh api user --jq .login` returns `jpiquot` and use `gh auth git-credential` for HTTPS. Stop on denial. Verify all seven 17.24 inputs and hash
+the integrated diff using the [recorded path list](story-review-the-integrated-accessibility-corrections-result.md#27-december-2026-replacement-verification). Run the [replay procedure](../../../../../eng/dependency-governance.md#activating-and-replaying-this-seal) with the actual base equal to the immediate parent and latest seal. Use a fresh
+nonexistent `$TMPDIR/objects` destination. Require validation, catalog acquisition,
 object acquisition and push diff on both local and acquired objects to succeed with
-76 edges, no changes or affected modules. Never reuse the old qualify.sh base.
+76 edges, no changes or affected modules. Compare the evidence digest with the activation receipt. Never reuse the old
+`qualify.sh` base. Recheck the AppHost guard matrix for matching 8.0.0 and 8.1.0
+catalogs, rejected mismatches in both directions and unqualified versions.
+Keep the isolated route-catalog gap and live dispatch outside this proof.
 
-Run the 17.32 result “Reproduction” Release commands and December 27 “Verification & AC Proof”
+**2. Run the local checks.** Repeat the [Release commands](story-review-the-integrated-accessibility-corrections-result.md#reproduction) and [December 27 verification](story-review-the-integrated-accessibility-corrections-result.md#verification--ac-proof)
 on this pair. Use the prior Shell.args, SourceTools.args and Testing.args from
 ~/.local/state/fc-1732-2f3e33125-20261227-091403/ as selectors only. Include
 GovernanceProcessRunnerTests, AppHostNuGetAuditPolicyTests, ProductBuildContractTests,
@@ -101,40 +109,52 @@ method. Check bounded waits, timer registration and 249/250 ms and
 29,999/30,000 ms boundaries. Run the clean Builds guard, serial Release default
 lane with all eight TRX/Cobertura pairs, identifier seal, Python graph and AppHost
 tests, tool audit, Stryker compatibility and DocFX. Keep all limits and the five default trait exclusions.
-Run npm ci, npm audit --json and npm ls playwright cross-spawn --all in both browser
-workspaces. Record lock hashes and obtain explicit F8 coverage for this pair.
+Run `npm ci`, `npm audit --json` and `npm ls playwright cross-spawn --all` in both browser
+workspaces. Record lock hashes and check for written F8 coverage naming this pair.
+If missing, return the precise owner request. Do not post externally or infer consent.
 
-Follow .github/actions/browser-regressions/action.yml and the result “Browser runs”.
+**3. Run the browser matrix.** Follow the [browser action](../../../../../.github/actions/browser-regressions/action.yml) and [browser runs](story-review-the-integrated-accessibility-corrections-result.md#browser-runs).
 Use fresh IDs, one engine at a time, two workers, CI retries and 60 min including
-setup per full engine. Recount with --list after building Counter.Web with generated
-files. Expect 862 cases per engine on unchanged inputs. Run Chromium, Firefox and
+setup per full engine. Recount with `--list` after building Counter.Web in Release with `-p:EmitCompilerGeneratedFiles=true`. Expect 862 cases per engine on unchanged inputs. Run Chromium, Firefox and
 WebKit specs, helpers, typecheck, legacy Chromium
 and artifact validators. Preserve JSON, JUnit, HTML and final-attempt attachments
 before separate probes. Explain every skip and retry, require zero final failures,
 interruptions and unrun cases and keep each output root within 50 MiB.
-From tests/e2e run separately
+
+Run these separately from `tests/e2e`.
+
+```bash
 npx playwright test specs/projection-command-announcements.spec.ts --project=webkit --grep 'in-flight Rejected blocked (same form|lower edge|move away)' --workers=1 --retries=0
 FC_VERIFY_PUBLISHED_HELP=1 npx playwright test specs/responsive-accessibility.spec.ts --project=firefox --grep 'published HFC1002' --workers=1 --retries=0
+```
+
 Check the six held cases against “CI and focused checks on c5452b1d3” in the result.
 Retain unheld outcomes, expiry, grid, navigation, Metadata and recovery controls.
-Replay the disposable F34/F35 probes, F39 partial seeds and 17.27 timing comparison
+
+**4. Prepare the four independent decisions.** Replay the disposable F34/F35 probes, F39 partial seeds and 17.27 timing comparison
 apart from unchanged suites. Use the retained held.cs and providers.sh procedure in
-a separate scratch copy with new output paths. Check RestoredBadgeFilter_PartialSeed_WaitsForProvider
+a separate scratch copy. Copy held.cs, providers.sh and setup-long.sh from the
+selector directory to a new external `$r`. Set `$c` and `$b` to the full source and Builds
+SHAs in the prompt. Never write into an earlier evidence directory. Check RestoredBadgeFilter_PartialSeed_WaitsForProvider
 before adding ReplanHeldProvider. Use the 17.27 owner probe and config from
-~/.local/state/fc-1732-owners-2f3e33125-pEcquKF7/ in a separate disposable copy.
+~/.local/state/fc-1732-owners-2f3e33125-pEcquKF7/ in a separate disposable copy under `tests/e2e/specs` and `tests/e2e` respectively.
+
+```bash
 npx playwright test -c owner.config.ts specs/owner-timing.spec.ts --project=webkit --workers=1 --retries=0 --repeat-each=6
+```
+
 Report actual focus/input order, completed search revision and selected option.
 Reconcile AE-01–09 and AM-01–32, light/dark, spacing,
 24 px exceptions, keyboard, contrast, forced colors, motion and wcag22aa. Report
 unknowns, platform limits, live topology and native gaps separately. Require zero
 serious or critical axe results. Compare 116 states and 36 axe reports per engine.
 
-Match every applicable hosted job and artifact to this push and attempt. Track
-the Epic 9 live navigation retries separately from browser matrix skips. Return
+**5. Record the result.** Match all jobs and six artifact digests to CI 52142735365 attempt 1. Compare
+the hosted matrix with the activation receipt. Keep the prior Epic 9 navigation
+retries separate from this first-pass live result and the matrix skips. Return
 commands, versions, pass/fail/skip/retry/unrun counts, overlaps, links, digests,
 owners and limitations in a new dated receipt. Hold on any failure or missing proof.
 No self-review, 17.33, Product decision or release.
-```
 
 #### Independent F7 review prompt
 
@@ -146,8 +166,11 @@ inherited CI, self-approval or a local-only review. Without that evidence return
 
 Compare the complete delta from local 17.24 candidate.bundle
 2d2a135cfc749ae7ca920707bdab8073b2c98dcd / Builds 3702ce2dfe9a505339def782e7c5871205cea3b4
-through c5452b1d325d2df32677649a430eb75595533c2b to the verified activation child
-with Builds 4abb324547789db4f304f0a56fda67b3f90f1866. Check all seven hashes.
+through seal f060cf08786854c23704608cbde5b8cf9cdf60de to FrontComposer
+97f09a0f2969d4a59719fcf261ea8ee3bf4c1243 with Builds v6.25.0
+4abb324547789db4f304f0a56fda67b3f90f1866 and push CI 52142735365 attempt 1.
+Check all seven hashes. Inspect the EventStore guard, tests and reseal.
+Distinguish 8.1.0 compatibility from the pinned 8.0.0 selection.
 Trace 17.19–23 regressions and 17.26–31 corrections through both finding registers
 F1–F47 and the dated receipts. Inspect product, generated paths, localization,
 specimens, observers, tests and dependencies. Require a discriminating negative
@@ -175,6 +198,14 @@ and a reasoned recommendation or HOLD. Route blockers to owners. Reserve F10,
 F26 actual zoom and F29–F33 for separately authorized Windows NVDA with Firefox
 at 100%, actual 400% and the 900 px cases. Do not start 17.33 or grant acceptance.
 ```
+
+### 27 December 2026 replan for Builds v6.25.0
+
+**Historical pickup order for `c5452b1d3`.** The [earlier evidence](story-review-the-integrated-accessibility-corrections-result.md#27-december-2026-main-and-builds-v6250) and [original prompts](https://github.com/Hexalith/Hexalith.FrontComposer/blob/625ea8ed1624750bb2662338c4add6a72457aa3a/_bmad-output/initiative-frontcomposer/tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-review-the-integrated-accessibility-corrections.md#verification-prompt) apply only to that replan.
+
+1. **Dependency governance and Release** must resolve the [F13 push comparison](story-review-the-integrated-accessibility-corrections-result.md#dependency-policy-and-provenance). The landed seal is `c5452b1d325d2df32677649a430eb75595533c2b`. Arrange the separate documentation-only activation under [the repository procedure](../../../../../eng/dependency-governance.md#activating-and-replaying-this-seal). Return the actual push event and both revisions. A local note cannot activate policy.
+2. **Framework and QA** verify that exact successor. The [Shell timeout mitigation](https://github.com/Hexalith/Hexalith.FrontComposer/commit/605d9af0b4d76f3a0c32b62a4ad8f5fbc0747009) and [17.29 WebKit fix](https://github.com/Hexalith/Hexalith.FrontComposer/commit/8253fe2a42c807182cf159e5d021c43c4a628e93) are present. Review their behavior and any new failures. Confirm F8 scope with the dependency owner. F25 publication remains resolved.
+3. **Release Owner and QA** arrange a hosted PR review tied to the verified source and Builds SHAs. Establish that review path early. A push to main with no associated PR leaves F7 open. Any changed head, including a documentation-only child, needs its own verification, green hosted CI and independent review. Return failures to their owners.
 
 ### 27 December 2026 owner decisions
 
