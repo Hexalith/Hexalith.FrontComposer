@@ -1049,7 +1049,9 @@ for (const [name, state, message] of terminals) for (const blocked of state === 
   test.describe(`in-flight ${name}`, () => {
     const host = useDeadlineHost(1000, 25, name, blocked);
     for (const forcedColors of ['none', 'active'] as const) {
-      const paths = blocked ? ['blocked same form'] : ['Start over', 'surviving submit', 'late move', 'late field'];
+      const paths = blocked
+        ? ['blocked same form', 'blocked lower edge', 'blocked move away']
+        : ['Start over', 'surviving submit', 'late move', 'late field'];
       for (const path of paths) {
         test(`${path}, forced colors ${forcedColors}`, async ({ page, lifecycle }, info) => {
           await page.setViewportSize({ width: 320, height: 225 });
@@ -1087,7 +1089,22 @@ for (const [name, state, message] of terminals) for (const blocked of state === 
             await Promise.all([expect(start).toHaveText('Start over'), expect(submit).toBeFocused()]);
             if (blocked) await expectKeyboardFocus(view, 'Tab');
             if (path !== 'surviving submit') captures.push(await captureKeyboardFocus(start, 'Tab'));
+            const movedAway = path === 'blocked move away';
             if (blocked) {
+              if (path === 'blocked lower edge' || movedAway) {
+                // Recreate the lower-edge Tab alignment independently of the browser's
+                // native scroll position. One extra 16px line can clip just the ring.
+                const gap = await start.evaluate((node, ringBottom) => {
+                  const port = node.closest('.fluent-layout')!;
+                  const edge = port.getBoundingClientRect().top + port.clientTop + port.clientHeight;
+                  port.scrollTop += Math.round(ringBottom + 14 - edge);
+                  return edge - node.getBoundingClientRect().bottom - 2;
+                }, captures[0].ring.bottom);
+                expect(Math.abs(gap - 14)).toBeLessThanOrEqual(0.5);
+                await expectFocusVisible(start);
+                if (movedAway) captures.push(await captureKeyboardFocus(view, 'Shift+Tab'));
+                await expect(wrapper).toHaveAttribute('data-lifecycle-state', 'syncing');
+              }
               // Keep the rejection queued through AM-17 regardless of how long
               // the two keyboard focus checks take. Verify focus again at release.
               const release = page.getByTestId('fc-release-rejection');
@@ -1098,7 +1115,7 @@ for (const [name, state, message] of terminals) for (const blocked of state === 
               const held = await owner.messages();
               expectCommandHistory(held, ...expected);
               expect(await writes()).toEqual(held);
-              await expectFocusVisible(start);
+              await expectFocusVisible(movedAway ? view : start);
               await release.dispatchEvent('click');
               await expect(release).toHaveCount(0);
             }
@@ -1128,7 +1145,7 @@ for (const [name, state, message] of terminals) for (const blocked of state === 
             const removal = await destination.evaluate((node, log) => ({
               focused: node === log.active, finalTabHere: node === log.stop, keys: log.completed,
             }), sample);
-            const reversed = lateField ? 4 : path === 'late move' ? 1 : 0;
+            const reversed = lateField ? 4 : path === 'late move' || movedAway ? 1 : 0;
             const forward = blocked ? 2 : path === 'surviving submit' ? 0 : 1;
             expect(removal.keys, 'Tab releases before Start over removal')
               .toEqual([...Array(forward).fill('Tab'), ...Array(reversed).fill('Shift+Tab')]);

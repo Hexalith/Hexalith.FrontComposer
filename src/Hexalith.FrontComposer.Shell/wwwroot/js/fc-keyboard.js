@@ -490,23 +490,29 @@ export function registerShellKeyFilter(element) {
         resizeObserver.disconnect();
         resizeSizes.clear();
     };
+    const observeFocusOwner = (owner) => {
+        const box = owner.getBoundingClientRect();
+        resizeSizes.set(owner, { width: box.width, height: box.height });
+        resizeObserver.observe(owner);
+    };
     const watchFocusResize = (target) => {
         stopFocusResizeWatch();
         if (!target || target !== watchedTarget) return;
         resizeTarget = target;
         const connectionHost = connectionHostForAction(target);
         if (connectionHost) {
-            const box = connectionHost.getBoundingClientRect();
-            resizeSizes.set(connectionHost, { width: box.width, height: box.height });
-            resizeObserver.observe(connectionHost);
+            observeFocusOwner(connectionHost);
+            // The delay warning can wrap above Start over without resizing the connection notice.
+            if (target.matches('[data-testid="fc-refresh-action"]')) {
+                const prompt = target.closest('[data-testid="fc-action-prompt"]');
+                if (prompt) observeFocusOwner(prompt);
+            }
             return;
         }
         // Zoom can preserve focus while both the viewport and the later Fluent tier
         // layout change. Watch that focused target's owning boxes, without refocusing it.
         for (let owner = target; owner && element.contains(owner); owner = owner.parentElement) {
-            const box = owner.getBoundingClientRect();
-            resizeSizes.set(owner, { width: box.width, height: box.height });
-            resizeObserver.observe(owner);
+            observeFocusOwner(owner);
         }
     };
     const showFocusedTarget = (event) => {
