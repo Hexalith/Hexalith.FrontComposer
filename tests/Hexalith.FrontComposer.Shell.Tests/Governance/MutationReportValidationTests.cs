@@ -206,23 +206,22 @@ public sealed class MutationReportValidationTests {
     }
 
     private static (int Exit, string Output) RunValidator(string root) {
-        using Process process = new() {
-            StartInfo = new ProcessStartInfo("pwsh") {
-                WorkingDirectory = root, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
-            },
+        ProcessStartInfo startInfo = new("pwsh") {
+            WorkingDirectory = root,
         };
         foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-File", "eng/validate-stryker-reports.ps1", "-ManifestPath", "manifest.json", "-ReportRoot", "reports", "-OutputPath", "reports/job-summary.md" }) {
-            process.StartInfo.ArgumentList.Add(argument);
+            startInfo.ArgumentList.Add(argument);
         }
-        process.Start().ShouldBeTrue();
-        process.StandardInput.Close();
-        Task<string> stdout = process.StandardOutput.ReadToEndAsync();
-        Task<string> stderr = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(120_000)) {
-            process.Kill(entireProcessTree: true);
-            process.WaitForExit();
-            throw new TimeoutException("Report validator exceeded its native fixture deadline.");
+
+        try {
+            (int exitCode, string stdout, string stderr) = GovernanceProcessRunner
+                .RunAsync(startInfo, TimeSpan.FromSeconds(120), TestContext.Current.CancellationToken)
+                .GetAwaiter()
+                .GetResult();
+            return (exitCode, stdout + stderr);
         }
-        return (process.ExitCode, stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult());
+        catch (TimeoutException exception) {
+            throw new TimeoutException("Report validator exceeded its native fixture deadline.", exception);
+        }
     }
 }

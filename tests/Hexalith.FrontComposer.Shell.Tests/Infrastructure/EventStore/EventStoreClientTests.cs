@@ -712,7 +712,7 @@ public sealed class EventStoreClientTests {
 
     [Fact]
     public async Task CommandClient_PostAcceptReadFailure_RetriesOnceAfter250MillisecondsWithSameMessageId() {
-        FakeTimeProvider time = new();
+        TimerTrackingFakeTimeProvider time = new();
         FailingReadStream failingBody = new();
         int attempts = 0;
         RecordingHandler handler = new(_ => ++attempts == 1
@@ -735,14 +735,14 @@ public sealed class EventStoreClientTests {
             time);
 
         Task<CommandResult> dispatch = sut.DispatchAsync(new ShipOrderCommand(), TestContext.Current.CancellationToken);
-        await failingBody.ReadAttempted.Task.WaitAsync(TestContext.Current.CancellationToken);
-        await Task.Delay(20, TestContext.Current.CancellationToken);
+        await failingBody.ReadAttempted.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await time.WaitForTimerAsync(TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         handler.Bodies.Count.ShouldBe(1);
         time.Advance(TimeSpan.FromMilliseconds(249));
         handler.Bodies.Count.ShouldBe(1);
         time.Advance(TimeSpan.FromMilliseconds(1));
 
-        CommandResult result = await dispatch.WaitAsync(TestContext.Current.CancellationToken);
+        CommandResult result = await dispatch.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         result.Status.ShouldBe(CommandResultStatus.Accepted);
         result.CorrelationId.ShouldBe("corr-recovered");
         ids.Count.ShouldBe(1);
@@ -781,7 +781,7 @@ public sealed class EventStoreClientTests {
 
     [Fact]
     public async Task CommandClient_MalformedAcceptedBody_RetriesOnceWithSameMessageId() {
-        FakeTimeProvider time = new();
+        TimerTrackingFakeTimeProvider time = new();
         int attempts = 0;
         RecordingHandler handler = new(_ => ++attempts == 1
             ? new HttpResponseMessage(HttpStatusCode.Accepted) {
@@ -800,13 +800,13 @@ public sealed class EventStoreClientTests {
             }), time);
 
         Task<CommandResult> dispatch = sut.DispatchAsync(new ShipOrderCommand(), TestContext.Current.CancellationToken);
-        await Task.Delay(20, TestContext.Current.CancellationToken);
+        await time.WaitForTimerAsync(TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         handler.Bodies.Count.ShouldBe(1);
         time.Advance(TimeSpan.FromMilliseconds(249));
         handler.Bodies.Count.ShouldBe(1);
         time.Advance(TimeSpan.FromMilliseconds(1));
 
-        CommandResult result = await dispatch.WaitAsync(TestContext.Current.CancellationToken);
+        CommandResult result = await dispatch.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         result.CorrelationId.ShouldBe("corr-recovered");
         ids.Count.ShouldBe(1);
         handler.Bodies.Count.ShouldBe(2);
@@ -1029,7 +1029,7 @@ public sealed class EventStoreClientTests {
     [InlineData("[]")]
     [InlineData("{\"correlationId\":42}")]
     public async Task CommandClient_MalformedAcceptedShapeRetriesOnceWithOriginalMessageId(string body) {
-        FakeTimeProvider time = new();
+        TimerTrackingFakeTimeProvider time = new();
         int attempts = 0;
         RecordingHandler handler = new(_ => ++attempts == 1
             ? new HttpResponseMessage(HttpStatusCode.Accepted) {
@@ -1048,10 +1048,10 @@ public sealed class EventStoreClientTests {
             }), time);
 
         Task<CommandResult> dispatch = sut.DispatchAsync(new ShipOrderCommand(), TestContext.Current.CancellationToken);
-        await Task.Delay(20, TestContext.Current.CancellationToken);
+        await time.WaitForTimerAsync(TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         handler.Bodies.Count.ShouldBe(1);
         time.Advance(TimeSpan.FromMilliseconds(250));
-        CommandResult result = await dispatch.WaitAsync(TestContext.Current.CancellationToken);
+        CommandResult result = await dispatch.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         result.Status.ShouldBe(CommandResultStatus.Accepted);
         result.CorrelationId.ShouldBe("recovered");
@@ -1211,6 +1211,49 @@ public sealed class EventStoreClientTests {
     private sealed class SingleClientFactory(HttpMessageHandler handler) : IHttpClientFactory {
         public HttpClient CreateClient(string name)
             => new(handler, disposeHandler: false) { BaseAddress = new Uri("https://eventstore.test") };
+    }
+
+    private sealed class TimerTrackingFakeTimeProvider : FakeTimeProvider {
+        private readonly Lock _gate = new();
+        private readonly List<(TimeSpan DueTime, TaskCompletionSource Signal)> _waiters = [];
+        private readonly List<TimeSpan> _observed = [];
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) {
+            ITimer timer = base.CreateTimer(callback, state, dueTime, period);
+            lock (_gate) {
+                bool matched = false;
+                for (int i = 0; i < _waiters.Count; i++) {
+                    if (_waiters[i].DueTime == dueTime) {
+                        _waiters[i].Signal.TrySetResult();
+                        _waiters.RemoveAt(i);
+                        matched = true;
+                        break;
+                    }
+                }
+
+                if (!matched) {
+                    _observed.Add(dueTime);
+                }
+            }
+
+            return timer;
+        }
+
+        public Task WaitForTimerAsync(TimeSpan dueTime, TimeSpan timeout, CancellationToken cancellationToken) {
+            TaskCompletionSource signal;
+            lock (_gate) {
+                int index = _observed.IndexOf(dueTime);
+                if (index >= 0) {
+                    _observed.RemoveAt(index);
+                    return Task.CompletedTask;
+                }
+
+                signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                _waiters.Add((dueTime, signal));
+            }
+
+            return signal.Task.WaitAsync(timeout, cancellationToken);
+        }
     }
 
     private sealed class ThrowingTimeProvider : TimeProvider {

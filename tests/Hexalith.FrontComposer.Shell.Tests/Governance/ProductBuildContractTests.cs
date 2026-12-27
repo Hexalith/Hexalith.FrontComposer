@@ -163,7 +163,7 @@ public sealed class ProductBuildContractTests {
         }
 
         JsonDocument EvaluateItems(string path, IReadOnlyList<string> evaluationArguments, IReadOnlyList<string>? clearedEnvironment = null) {
-            TestRepository.ProcessResult result = TestRepository.RunProcess(root, "dotnet", ["msbuild", path, "-p:Configuration=Release", "-nologo", .. evaluationArguments],
+            TestRepository.ProcessResult result = TestRepository.RunProcess(root, "dotnet", ["msbuild", path, "-nr:false", "-p:Configuration=Release", "-nologo", .. evaluationArguments],
                 clearedEnvironment: clearedEnvironment);
             result.ExitCode.ShouldBe(0, $"MSBuild could not evaluate '{path}'. {result.Error}");
             return JsonDocument.Parse(result.Output);

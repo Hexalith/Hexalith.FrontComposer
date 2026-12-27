@@ -221,8 +221,13 @@ internal sealed class AnalyzerIdentifierInventory
                 $"git ls-files did not complete within {GitTimeoutMilliseconds} ms.");
         }
 
-        // The int overload can return before the redirected streams are flushed.
-        process.WaitForExit();
+        // The int overload can return before the redirected streams are flushed; bound the flush wait
+        // so a detached descendant retaining a pipe cannot hang indefinitely.
+        if (!Task.WhenAll(standardOutput, standardError).Wait(5_000, cancellationToken))
+        {
+            throw new InvalidOperationException("git ls-files redirected output did not close within 5000 ms after process exit.");
+        }
+
         string output = standardOutput.GetAwaiter().GetResult();
         string error = standardError.GetAwaiter().GetResult();
         if (process.ExitCode != 0)

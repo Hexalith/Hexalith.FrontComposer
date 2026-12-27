@@ -78,7 +78,7 @@ public sealed class CommandTargetGeneratedFormTests : CommandRendererTestBase {
         using IDisposable blocker = lifecycle.Subscribe(correlationId, transition => {
             if (transition.NewState == CommandLifecycleState.Acknowledged) {
                 acknowledgementEntered.Set();
-                releaseAcknowledgement.Wait(Xunit.TestContext.Current.CancellationToken);
+                _ = releaseAcknowledgement.Wait(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
             }
         });
         using SameSourceTargetCommandLifecycleBridge bridge = new(subscriber, dispatcher, lifecycle);
@@ -93,8 +93,8 @@ public sealed class CommandTargetGeneratedFormTests : CommandRendererTestBase {
                 .GetMethod("ForwardAction", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 .ShouldNotBeNull()
                 .Invoke(bridge, [correlationId, CommandLifecycleState.Acknowledged, AcceptedMessageId, null]));
-        acknowledgementEntered.Wait(Xunit.TestContext.Current.CancellationToken);
         try {
+            acknowledgementEntered.Wait(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken).ShouldBeTrue();
             lifecycle.Transition(correlationId, CommandLifecycleState.Confirmed, AcceptedMessageId);
 
             dispatcher.Received(1).Dispatch(Arg.Is<SameSourceTargetCommandActions.ConfirmedAction>(
@@ -102,7 +102,7 @@ public sealed class CommandTargetGeneratedFormTests : CommandRendererTestBase {
         }
         finally {
             releaseAcknowledgement.Set();
-            await forwardedAcknowledgement.ConfigureAwait(true);
+            await forwardedAcknowledgement.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
             await lifecycle.DisposeAsync().ConfigureAwait(true);
         }
     }

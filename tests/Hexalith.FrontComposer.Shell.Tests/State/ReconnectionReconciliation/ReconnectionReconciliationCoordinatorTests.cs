@@ -42,19 +42,21 @@ public sealed class ReconnectionReconciliationCoordinatorTests {
     [Fact]
     public async Task ReleasedLaneRecheckThatIgnoresCancellationCannotClaimRecoveryAfterDeadline()
     {
-        FakeTimeProvider time = new(FixedNow);
+        TimerTrackingFakeTimeProvider time = new(FixedNow);
         ReconnectionReconciliationStateService state = NewState();
         HeldIncompleteReadScheduler scheduler = new(holdRecheck: true);
         using ReconnectionReconciliationCoordinator sut = new(scheduler, state, new FakeDispatcher(), time,
             NullLogger<ReconnectionReconciliationCoordinator>.Instance);
 
         Task<ProjectionReconciliationRefreshResult> recovery = sut.ReconcileAsync(TestContext.Current.CancellationToken);
+        await time.WaitForTimerAsync(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         scheduler.Release();
-        await scheduler.RecheckStarted.Task.WaitAsync(TestContext.Current.CancellationToken);
+        await scheduler.RecheckStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await time.WaitForTimerAsync(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         time.Advance(TimeSpan.FromMilliseconds(29_999));
         recovery.IsCompleted.ShouldBeFalse();
         time.Advance(TimeSpan.FromMilliseconds(1));
-        ProjectionReconciliationRefreshResult expired = await recovery.WaitAsync(TestContext.Current.CancellationToken);
+        ProjectionReconciliationRefreshResult expired = await recovery.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         expired.HasIncompleteEligibleReads.ShouldBeTrue();
         state.Current.Status.ShouldBe(ReconnectionReconciliationStatus.Idle);
         scheduler.ReleaseRecheck();
@@ -611,6 +613,49 @@ public sealed class ReconnectionReconciliationCoordinatorTests {
 
     private sealed class Registration : IDisposable {
         public void Dispose() {
+        }
+    }
+
+    private sealed class TimerTrackingFakeTimeProvider(DateTimeOffset start) : FakeTimeProvider(start) {
+        private readonly Lock _gate = new();
+        private readonly List<(TimeSpan DueTime, TaskCompletionSource Signal)> _waiters = [];
+        private readonly List<TimeSpan> _observed = [];
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) {
+            ITimer timer = base.CreateTimer(callback, state, dueTime, period);
+            lock (_gate) {
+                bool matched = false;
+                for (int i = 0; i < _waiters.Count; i++) {
+                    if (_waiters[i].DueTime == dueTime) {
+                        _waiters[i].Signal.TrySetResult();
+                        _waiters.RemoveAt(i);
+                        matched = true;
+                        break;
+                    }
+                }
+
+                if (!matched) {
+                    _observed.Add(dueTime);
+                }
+            }
+
+            return timer;
+        }
+
+        public Task WaitForTimerAsync(TimeSpan dueTime, TimeSpan timeout, CancellationToken cancellationToken) {
+            TaskCompletionSource signal;
+            lock (_gate) {
+                int index = _observed.IndexOf(dueTime);
+                if (index >= 0) {
+                    _observed.RemoveAt(index);
+                    return Task.CompletedTask;
+                }
+
+                signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                _waiters.Add((dueTime, signal));
+            }
+
+            return signal.Task.WaitAsync(timeout, cancellationToken);
         }
     }
 

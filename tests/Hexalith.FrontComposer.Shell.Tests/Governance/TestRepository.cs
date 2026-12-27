@@ -89,22 +89,25 @@ internal static class TestRepository {
             }
         }
 
+        if (string.Equals(executable, "dotnet", StringComparison.OrdinalIgnoreCase)) {
+            startInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+            startInfo.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
+        }
+
         foreach ((string name, string value) in environment ?? new Dictionary<string, string>()) {
             startInfo.Environment[name] = value;
         }
 
-        using Process process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start governance process.");
-        Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
-        Task<string> errorTask = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(120_000)) {
-            process.Kill(entireProcessTree: true);
-            process.WaitForExit();
-            return new ProcessResult(-1, outputTask.GetAwaiter().GetResult(), $"{executable} timed out");
+        try {
+            (int exitCode, string output, string error) = GovernanceProcessRunner
+                .RunAsync(startInfo, TimeSpan.FromSeconds(120), CancellationToken.None)
+                .GetAwaiter()
+                .GetResult();
+            return new ProcessResult(exitCode, output, error);
         }
-
-        string output = outputTask.GetAwaiter().GetResult();
-        string error = errorTask.GetAwaiter().GetResult();
-        return new ProcessResult(process.ExitCode, output, error);
+        catch (TimeoutException exception) {
+            return new ProcessResult(-1, exception.Message, $"{executable} timed out");
+        }
     }
 
     internal sealed record ProcessResult(int ExitCode, string Output, string Error);

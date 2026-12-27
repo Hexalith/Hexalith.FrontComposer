@@ -35,6 +35,7 @@ public sealed class AppHostNuGetAuditPolicyTests {
         string evaluation = RunProcess(root, "dotnet", [
             "msbuild",
             project,
+            "-nr:false",
             "-p:Configuration=Release",
             "-getProperty:NoWarn,WarningsNotAsErrors,NuGetAudit,NuGetAuditMode,NuGetAuditLevel,TreatWarningsAsErrors",
             "-getItem:PackageReference,ProjectReference",
@@ -92,6 +93,7 @@ public sealed class AppHostNuGetAuditPolicyTests {
         string evaluation = RunProcess(root, "dotnet", [
             "msbuild",
             AppHostProject(root),
+            "-nr:false",
             "-p:Configuration=Release",
             "-getItem:NuGetAuditSuppress",
             "-nologo",
@@ -191,6 +193,7 @@ public sealed class AppHostNuGetAuditPolicyTests {
         RunProcess(root, "dotnet", [
             "msbuild",
             project,
+            "-nr:false",
             $"-preprocess:{preprocessedProject}",
             "-p:Configuration=Release",
             "-nologo",
@@ -302,32 +305,24 @@ public sealed class AppHostNuGetAuditPolicyTests {
     }
 
     private static string RunProcess(string workingDirectory, string fileName, IReadOnlyList<string> arguments) {
-        using Process process = new() {
-            StartInfo = new ProcessStartInfo {
-                FileName = fileName,
-                WorkingDirectory = workingDirectory,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            },
+        ProcessStartInfo startInfo = new() {
+            FileName = fileName,
+            WorkingDirectory = workingDirectory,
         };
+        if (string.Equals(fileName, "dotnet", StringComparison.OrdinalIgnoreCase)) {
+            startInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+            startInfo.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
+        }
+
         foreach (string argument in arguments) {
-            process.StartInfo.ArgumentList.Add(argument);
+            startInfo.ArgumentList.Add(argument);
         }
 
-        process.Start().ShouldBeTrue($"failed to start {fileName}.");
-        Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
-        Task<string> errorTask = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(120_000)) {
-            process.Kill(entireProcessTree: true);
-            process.WaitForExit();
-            throw new TimeoutException(
-                $"{fileName} {string.Join(' ', arguments)} timed out after 120s. stdout={outputTask.GetAwaiter().GetResult()} stderr={errorTask.GetAwaiter().GetResult()}");
-        }
-
-        string output = outputTask.GetAwaiter().GetResult();
-        string error = errorTask.GetAwaiter().GetResult();
-        process.ExitCode.ShouldBe(0, $"{fileName} {string.Join(' ', arguments)} failed. stdout={output} stderr={error}");
+        (int exitCode, string output, string error) = GovernanceProcessRunner
+            .RunAsync(startInfo, TimeSpan.FromSeconds(120), TestContext.Current.CancellationToken)
+            .GetAwaiter()
+            .GetResult();
+        exitCode.ShouldBe(0, $"{fileName} {string.Join(' ', arguments)} failed. stdout={output} stderr={error}");
         return output;
     }
 }
