@@ -60,6 +60,8 @@ Verify: Match full source and Builds revisions to review and green hosted CI. Ch
 
 ### 27 December 2026 owner decisions
 
+**[Hosted CI 52080233100, attempt 1](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52080233100/job/161034986592) failed.** Shell and QA own the Stage 3 timeout (6,797.71 s). All 9,480 local Release tests passed on rerun. Framework and QA must examine the [WebKit focus retry](story-review-the-integrated-accessibility-corrections-result.md#browser-and-accessibility-results-on-the-replacement) in 17.29. Require green CI on the verified pair before F7 can clear the hold. The independent reviewer must disposition F34, F35, F39 and the 17.27 timing comparison. Keep 17.33 in the backlog pending separate authorization.
+
 [Local acknowledgement and evidence](story-review-the-integrated-accessibility-corrections-result.md#27-december-2026-owner-decisions) supersede the outstanding owner requests below for both `4486ef32b` and replacement `2f3e33125`. Jérôme Piquot acknowledged F8. F34, F35, F39 and 17.27 await independent disposition. F27, F36, F38 and F47 remain open follow-ups that do not individually block 17.33.
 
 **Keep 17.32 blocked and 17.33 held.** [F25 publication and live QA](story-verify-projection-recovery-and-diagnostic-help-result.md#27-december-2026-published-help) resolved the earlier 404. See the [replacement verification and independent review handoff](story-review-the-integrated-accessibility-corrections-result.md#27-december-2026-replacement-verification). The December 26 CI result covers the earlier source only.

@@ -47,6 +47,8 @@ Migration creates no implementation, approval, release authorization or reopened
 
 ### 27 December 2026 owner decisions
 
+**[Hosted CI 52080233100, attempt 1](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52080233100/job/161034986592) failed.** Shell and QA own the Stage 3 timeout (6,797.71 s). All 9,480 local Release tests passed on rerun. Framework and QA must examine the [WebKit focus retry](tickets/story-review-the-integrated-accessibility-corrections-result.md#browser-and-accessibility-results-on-the-replacement) in 17.29. Require green CI on the verified pair before F7 can clear the hold. The independent reviewer must disposition F34, F35, F39 and the 17.27 timing comparison. Keep 17.33 in the backlog pending separate authorization.
+
 [17.32 owner record](tickets/story-review-the-integrated-accessibility-corrections-result.md#27-december-2026-owner-decisions) · Jérôme Piquot acknowledged F8 for both revisions, referred F34, F35, F39 and the 17.27 timing comparison for independent disposition, and retained F27, F36, F38 and F47 as open follow-ups. [F25](tickets/story-verify-projection-recovery-and-diagnostic-help-result.md#27-december-2026-published-help) passed on the replacement and both issues closed. See [replacement verification and F7](tickets/story-review-the-integrated-accessibility-corrections-result.md#27-december-2026-replacement-verification) for the current gates on `2f3e33125`. Keep 17.32 blocked and 17.33 held.
 
 ### 26 December 2026 board reconciliation
