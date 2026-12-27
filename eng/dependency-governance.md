@@ -1,5 +1,16 @@
 # Dependency governance source projection
 
+## 2026-12-27 Builds v6.25.0 EventStore 8.0.0 cohort
+
+This dependency seal aligns standalone FrontComposer with the CiCd-delivered
+Builds `v6.25.0` catalog (`4abb324547789db4f304f0a56fda67b3f90f1866`),
+qualifying EventStore `8.0.0` in `Directory.Build.targets` and
+`tests/eng/test_apphost_dependency_modes.py` while keeping standalone
+`Directory.Packages.props` pins (Memories `4.4.0`, Parties `4.2.0`, McpCli
+`6.0.5`, Commons `3.0.10`, Conversations `2.6.1`, Tenants `8.2.6`,
+PolymorphicSerializations `2.0.7`) and the nine synced non-Builds direct
+references unchanged across the 76-edge graph.
+
 ## 2026-12-27 Builds v6.24.5 cohort and source references
 
 This dependency seal aligns standalone FrontComposer with the CiCd-delivered
