@@ -50,16 +50,30 @@ public sealed class LifecycleStateService : ILifecycleStateService, IAsyncDispos
     private readonly TimeProvider _time;
     private readonly LifecycleOptions _options;
     private readonly ILogger<LifecycleStateService> _logger;
+    private readonly ActivitySource _activitySource;
 
     private int _disposed;
 
     public LifecycleStateService(
         IOptions<LifecycleOptions> options,
         TimeProvider? time = null,
-        ILogger<LifecycleStateService>? logger = null) {
+        ILogger<LifecycleStateService>? logger = null)
+        : this(options, time, logger, activitySource: null) {
+    }
+
+    /// <summary>
+    /// Initializes a new instance with an explicit <see cref="ActivitySource"/> for deterministic
+    /// telemetry isolation.
+    /// </summary>
+    internal LifecycleStateService(
+        IOptions<LifecycleOptions> options,
+        TimeProvider? time,
+        ILogger<LifecycleStateService>? logger,
+        ActivitySource? activitySource) {
         _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
         _time = time ?? TimeProvider.System;
         _logger = logger ?? NullLogger<LifecycleStateService>.Instance;
+        _activitySource = activitySource ?? FrontComposerTelemetry.Source;
     }
 
     /// <summary>
@@ -412,6 +426,7 @@ public sealed class LifecycleStateService : ILifecycleStateService, IAsyncDispos
         // F09 / 11.18c Decision 2 — digest CorrelationId / MessageId at the log boundary so
         // TransitionObserved joins HotPath lifecycle events on the same opaque sha256 key.
         using Activity? activity = FrontComposerTelemetry.StartLifecycleTransition(
+            _activitySource,
             applied.ToString(),
             correlationId,
             transition.MessageId,

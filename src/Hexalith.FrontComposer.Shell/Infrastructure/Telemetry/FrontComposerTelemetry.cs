@@ -122,13 +122,31 @@ internal static class FrontComposerTelemetry {
         string correlationId,
         string? messageId,
         bool idempotencyResolved)
-        => Start(
+        => StartLifecycleTransition(
+            Source,
+            state,
+            correlationId,
+            messageId,
+            idempotencyResolved);
+
+    /// <summary>Starts a lifecycle transition activity on the specified source.</summary>
+    public static Activity? StartLifecycleTransition(
+        ActivitySource source,
+        string state,
+        string correlationId,
+        string? messageId,
+        bool idempotencyResolved) {
+        ArgumentNullException.ThrowIfNull(source);
+
+        return Start(
+            source,
             LifecycleTransitionOperation,
             ActivityKind.Internal,
             (LifecycleStateTag, SafeTypeName(state)),
             (CorrelationIdTag, SafeIdentifier(correlationId)),
             (MessageIdTag, SafeIdentifier(messageId)),
             (IdempotencyResolvedTag, idempotencyResolved));
+    }
 
     public static Activity? StartPendingCommandOutcome(string outcome, string? commandType, string messageId, string correlationId)
         => Start(
@@ -180,8 +198,15 @@ internal static class FrontComposerTelemetry {
     public static string? BoundCategory(string? value)
         => SanitizeBounded(value, 64);
 
-    private static Activity? Start(string name, ActivityKind kind, params (string Key, object? Value)[] tags) {
-        Activity? activity = Source.StartActivity(name, kind);
+    private static Activity? Start(string name, ActivityKind kind, params (string Key, object? Value)[] tags)
+        => Start(Source, name, kind, tags);
+
+    private static Activity? Start(
+        ActivitySource source,
+        string name,
+        ActivityKind kind,
+        params (string Key, object? Value)[] tags) {
+        Activity? activity = source.StartActivity(name, kind);
         if (activity is null) {
             return null;
         }
