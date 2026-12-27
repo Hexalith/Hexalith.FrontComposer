@@ -1,5 +1,19 @@
 # Dependency governance source projection
 
+## 2026-12-27 Builds v6.24.5 cohort and source references
+
+This dependency seal aligns standalone FrontComposer with the CiCd-delivered
+Builds `v6.24.5` catalog (`0818c1c0401f41507392b5a58382f57395c9d5c3`),
+qualifying EventStore `7.7.0` in `Directory.Build.targets`, updating standalone
+`Directory.Packages.props` pins to Memories `4.4.0`, Parties `4.2.0`, and
+McpCli `6.0.5` (with Commons `3.0.10`, Conversations `2.6.1`, Tenants `8.2.6`,
+and PolymorphicSerializations `2.0.7` unchanged), and aligning
+`Hexalith.FrontComposer.AppHost` to `Aspire.AppHost.Sdk/17.0.2`. The nine
+non-Builds direct references advance to their synced `origin/main` commits
+(including Platform `f311290218fb7758b4c37e293f2c0b99165e7077`), retaining both
+canonical Platform source-file digests and the 18-edge Platform inventory
+structure.
+
 ## 2026-12-26 Builds v6.24.3 cohort and SDK 11.0.101
 
 [The dependency seal](https://github.com/Hexalith/Hexalith.FrontComposer/commit/884e24f06300f8c71ffe807345c97d3636196179)
