@@ -1,5 +1,19 @@
 # Dependency governance source projection
 
+## 2026-12-27 EventStore 8.1.0 compatibility
+
+This documentation-only child activates the [dependency seal](https://github.com/Hexalith/Hexalith.FrontComposer/commit/f060cf08786854c23704608cbde5b8cf9cdf60de)
+using the [replay procedure](#activating-and-replaying-this-seal).
+The previous policy rejected the changed consumer configuration on the
+initial push comparison. The new seal keeps all ten direct references and
+binds the updated version guard to the existing Builds and Platform revisions.
+
+Standalone and umbrella builds can use a matching 8.1.0 catalog. Builds
+v6.25.0 still selects EventStore 8.0.0, so forwarding 8.1.0 alone fails.
+The [qualification results](../_bmad-output/initiative-frontcomposer/eventstore-8-1-compatibility-result.md)
+cover both selections and the isolated gateway readiness failure shared
+by both versions. Live dispatch and release approval remain open.
+
 ## 2026-12-27 Builds v6.25.0 EventStore 8.0.0 cohort
 
 This dependency seal aligns standalone FrontComposer with the CiCd-delivered
