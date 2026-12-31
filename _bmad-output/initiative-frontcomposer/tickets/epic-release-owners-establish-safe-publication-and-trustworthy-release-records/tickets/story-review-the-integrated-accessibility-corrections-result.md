@@ -820,3 +820,82 @@ Return insufficient proof to Framework and QA. Retain [open follow-ups and impac
 | `tests/Hexalith.FrontComposer.Shell.Tests/EndToEnd/package-lock.json` | `99c0c8a1e2c9e84e99e98daaa7f25b3c61577eaad693ff15c8ffbb6e8b1a92fe` | Playwright 1.65.1, no cross-spawn | 0 |
 
 **F7 remains open and 17.32 stays blocked.** Release Owner and QA still need a hosted PR at the verified head and an independent verdict covering F34, F35, F39 and the 17.27 timing comparison. Keep 17.33 on hold pending favorable review and separate authorization.
+
+## 31 December 2026 · Independent F7 review of 97f09a0f2
+
+**F7 recommendation · HOLD.** The lifecycle reviewer reproduced one medium-severity test gap that blocks R3. Grid, palette and provenance reviews were favorable within their scopes. All four requested decisions below were favorable.
+
+**Owner amendment for this pair only.** The sole contributor and project owner replied “I authorize” to the proposal for fresh independent AI reviewers in place of the hosted F7 verdict. The owner retains final acceptance. This local review supersedes only the hosted-review format in the [F7 instructions](story-review-the-integrated-accessibility-corrections.md#independent-f7-review-prompt) for the frozen pair below. [PR #142](https://github.com/Hexalith/Hexalith.FrontComposer/pull/142) closed unmerged at 08:40:04 UTC on 31 December with zero reviews. It supplies historical context only.
+
+Four independent Codex sessions started without the implementation conversation. Their review identities are `/root/grid`, `/root/palette`, `/root/lifecycle` and `/root/provenance`. The coordinating session checked provenance, reran targeted controls and recorded the reviewers’ conclusions. No reviewer granted owner acceptance.
+
+### Blocking finding under R3 · Shell and QA
+
+**The concurrency regression can pass without overlap.** In [CommandTargetGeneratedFormTests.cs, lines 71–107](https://github.com/Hexalith/Hexalith.FrontComposer/blob/97f09a0f2969d4a59719fcf261ea8ee3bf4c1243/tests/Hexalith.FrontComposer.Shell.Tests/Generated/CommandTargetGeneratedFormTests.cs#L71-L107), the acknowledgement callback discards the result of its 10-second wait. Once that expires, [ForwardAction](https://github.com/Hexalith/Hexalith.FrontComposer/blob/97f09a0f2969d4a59719fcf261ea8ee3bf4c1243/src/Hexalith.FrontComposer.SourceTools/Emitters/CommandLifecycleBridgeEmitter.cs#L113-L145) can remove its suppression entry before confirmation arrives. The dispatch assertion then tests sequential behavior.
+
+The recorded Release case passed in 115 ms. The false pass was reproduced separately. Lifecycle waited for forwarding to finish before sending confirmation and verified the release event was still unset. The original assertions passed 1/1 in 10.465 s. This demonstrates a regression-test gap. No production loss of confirmation was observed.
+
+**Return to Shell and QA.** Keep the timeout, capture its Boolean result and assert it after awaiting the forwarding task. [Subscriber exceptions are caught](https://github.com/Hexalith/Hexalith.FrontComposer/blob/97f09a0f2969d4a59719fcf261ea8ee3bf4c1243/src/Hexalith.FrontComposer.Shell/Services/Lifecycle/LifecycleStateService.cs#L462-L471), so the assertion belongs outside the callback. In a disposable copy the proposed assertion passed the ordinary schedule in 0.420 s and rejected the forced sequential schedule in 10.374 s. See `ack.diff`, `guard.diff`, `guard-with-probe.diff` and the matching logs in the lifecycle evidence below. The other timer checks still wait for registration and preserve the 249/250 ms and 29,999/30,000 ms boundaries.
+
+### Candidate and evidence
+
+- FrontComposer [`97f09a0f2969d4a59719fcf261ea8ee3bf4c1243`](https://github.com/Hexalith/Hexalith.FrontComposer/commit/97f09a0f2969d4a59719fcf261ea8ee3bf4c1243) with Hexalith.Builds v6.25.0 [`4abb324547789db4f304f0a56fda67b3f90f1866`](https://github.com/Hexalith/Hexalith.Builds/commit/4abb324547789db4f304f0a56fda67b3f90f1866). The tag, gitlink, detached checkout and reusable workflow agree. Main push `56985490827` started at `f060cf08786854c23704608cbde5b8cf9cdf60de`. [Push CI 52142735365, attempt 1](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52142735365/attempts/1) succeeded. Six jobs passed, conditional restore skipped. All six GitHub artifact digests match the retained ZIPs.
+- Clean detached copies under `run-with-temp` reproduced the [17.24 baseline](../../../review-oi-16-story-17-24.md) from `candidate.bundle` at `2d2a135cfc749ae7ca920707bdab8073b2c98dcd` with Builds `3702ce2dfe9a505339def782e7c5871205cea3b4`. All seven input hashes matched. The 147-file product comparison and extended binary diff matched the [verification receipt](#28-december-2026--verification-receipt-for-97f09a0f2) byte for byte.
+- Rechecked the 2,081-file and 2,025-file evidence manifests from 28 December. Recounted 9,480 passes in eight Release TRX files with eight Cobertura files. The review reused these full runs. Fresh checks below are separate and overlap earlier coverage.
+- **F8 and F13.** Both lock hashes match the [owner confirmation](#28-december-2026--f8-owner-confirmation) and both archived audits report zero vulnerabilities. The seal changed only the consumer configuration digest in graph policy. Its activation child changed only dependency documentation. Reviewed both byte-identical [push replays](#f13-dependency-comparison-passed) with 76 edges per side, nine validated selectors and no affected modules. The fresh AppHost catalog guard test passed 1/1, rejecting both mismatch directions and unqualified versions. Builds still selects 8.0.0. Matching 8.1.0 is compatible. Isolated route readiness and live dispatch remain separate.
+- **F25, F45 and F46.** A new GET of [HFC1002](https://hexalith.github.io/FrontComposer/diagnostics/HFC1002) returned 200 and matched the retained article digest. The two live Firefox keyboard activations are distinct from the intercepted Metadata popup. The remount check verifies that the old table detaches and keyboard traversal resumes on the replacement. The co-mounted scroll control advances 32 then 1 ms around disposal and checks each instance separately.
+
+### Four reviewer decisions
+
+| Question | Disposition and discriminating evidence |
+| --- | --- |
+| F34 · Late B after A → held B → A | **Favorable.** Grid waited for a late B success action through a Fluxor subscriber. This removes ambiguity from an already cancelled wait. A retained its record, its zero count and its two AM-27 notices. No late B row appeared. |
+| F35 · Second mount during a refresh | **Favorable.** Grid tested both a retained zero and a positive result changing to its first zero. No premature empty state or announcement appeared while held. The same generation settled in both views with exactly one cumulative AM-27 in each scenario. |
+| F39 · Restored partial seed | **Favorable for the supported paths examined.** The 500-row cases and extended 501-row matching and nonmatching seeds kept the generated provider mounted. The held loader received the restored Success filter and returned the remote match. No false zero. Grid ran 15 Release cases across these questions and related regressions using real Fluxor and substitute loaders. All passed. |
+| 17.27 · Input timing | **Favorable for editor input.** All 24 earlier trials entered text after focus. In four fresh WebKit cases, a key before the dialog opened reached the trigger, leaving the editor empty. Setting the value without an input event recreated the stale selection at revision 3 with valid ARIA links. Real input in both immediate and focus-ready paths completed revision 4 with CounterProjection selected. No extra pre-focus test is needed for editor input. This makes no claim about buffering keys before focus. Framework and QA retain the earlier retry as unexplained because its snapshot lacks event order and revision. |
+
+### Coverage and limits
+
+The reviewers traced the [original](../../../review-oi-16-story-17-32.md#finding-register) and [delta](../../../review-oi-16-story-17-32-recheck.md#delta-finding-register) registers against the [before and after controls](#returned-findings-and-negative-controls-r2-r3-r5) and [patch results](#verification--ac-proof-1).
+
+- **Grid and generated views · F1–F6, F12, F14–F24, F37.** Offset totals, cache eviction and the exact versus capped count controls distinguish exclusion from missing data. Pending and failed reads stay silent. Fresh Reset checks the remote row. Clear checks exact focus and next Tab. Same-key remount and later focus controls use DOM fixtures alongside separate generated-grid tests. English and French AM-22 and AM-27 resources are present. The request parser bounds the remaining length before addition.
+- **Speech, commands and navigation · F9, F11, F28, F40–F44.** Both queued callback orders at 17 and 120 seconds require AM-24 alone on expiry. Reviewers checked submitted commands separately from fixed mounts, nested alert capture, keyboard readiness, poll sampling and the dedicated 3-second recovery host versus the 30-second visual host. Each of six local and hosted engine reports contains 40 unheld and six held command cases with matching owner and form histories.
+- **F26 and [AE-01–09 and AM-01–32](#journey-and-accessibility-reconciliation).** The primary local and hosted matrices each show 2,524 passes, 62 documented skips and no retries. The other local receipt records one recovered Chromium logo-order retry. Across both primary matrices each engine had 116 states per run, 58 per theme, and 36 axe reports per run. Zero blocking, report-only or unknown axe findings. Rechecked the density radio and breadcrumb spacing exceptions. WebKit exercised forced-color media rules only. Full-topology readiness remains unverified. Epic 9 live acceptance passed separately on this push.
+- **WebKit and telemetry controls.** With only the older keyboard observer restored in scratch, both lower-edge cases failed on clipping after AM-17. The candidate passed all six held cases with one worker and zero retries, including move-away. The clean Release lifecycle service and telemetry classes passed 39/39. Substituting the shared activity source in the isolated allocation probe failed as expected at 10,420,264 bytes against 7,680,000 for 10,000 transitions. The 768-byte limit measures disabled logging with no listener on that source. Active sampling has a separate cost.
+
+### Handoff
+
+Keep [F27, F36, F38 and F47](#open-follow-ups) open with their recorded owners and impacts. The owner considers each individually non-blocking. Reserve F10, actual zoom for F26 and F29–F33 for separately authorized Windows NVDA and Firefox testing. Keep OI-16 open, 17.25 pending a fresh passing native receipt and 17.16 pending Product readiness.
+
+**Hold 17.32 and 17.33.** Return the R3 finding to Shell and QA. A corrected candidate needs its own full identity, verification, matching green CI, applicable owner coverage and favorable independent review. The owner retains final acceptance and must separately authorize 17.33. No shared source or test correction, hosted approval, native run or release occurred in this review.
+
+Evidence under `~/.local/state/` includes the following directories. Each contains a verified `SHA256SUMS` manifest.
+
+| Review scope | Evidence directory |
+| --- | --- |
+| Lifecycle, overlap reproduction and proposed test change | `fc-1732-focus-97f09a0f2-RaCSy7nt` |
+| Provider and grid controls | `fc-1732-independent-grid-97f09a0f2-fQTCEsOH` |
+| Palette and input controls | `fc-1732-palette-97f09a0f2-PDqNVwlo` |
+| Live provenance, manifest checks, AppHost guard and telemetry controls | `fc-1732-independent-97f09a0f2-fmJ5zjIx` |
+
+## 31 December 2026 · R3 correction and replacement verification
+
+**HOLD 17.32 and 17.33.** The owner authorized the test correction and replacement verification. Applied the [reviewed change](#blocking-finding-under-r3--shell-and-qa) to `CommandTargetGeneratedFormTests.cs` only. The callback records whether the release event arrived within ten seconds. The test asserts the result after joining the task, outside the subscriber exception handler. No production behavior, time limit or dependency changed.
+
+**Focused proof on the reviewed base.** A clean detached `run-with-temp` copy started at `97f09a0f2969d4a59719fcf261ea8ee3bf4c1243` with Builds v6.25.0 `4abb324547789db4f304f0a56fda67b3f90f1866`. The unmodified test file was identical on this and the newer base. The applied diff matched the proposed patch and both test workspaces byte for byte (SHA-256 `573afe1e93f2bdfb10c28ca72c784b5bb27438a5821c3b64a438d8df777bb50f`).
+
+| Release DLL selection | Result |
+| --- | --- |
+| `LifecycleBridge_ConcurrentDifferentTerminalIsNotSuppressedByForwardedAcknowledgement` with confirmation forced after forwarding ended | Original assertions passed incorrectly in 10.506 s. The new assertion rejected the same schedule in 10.594 s because `released` was false. Ordinary overlap passed in 0.619 s. |
+| Correction alone, scheduling probe removed | Method passed 3/3 in separate processes. The overlapping `-class Hexalith.FrontComposer.Shell.Tests.Generated.CommandTargetGeneratedFormTests` selection passed 78/78 with zero failures, skips or unrun cases. |
+
+**Replacement blocked before test execution.** Main at `37761cacdb390f7c2abd9dc070d826541db340d9` pins Builds v6.27.1 `2d3665a65ca6647b57537dffa4351f0e4e8e659d`. The Shell build used that base plus the local patch. Graph validation used the unchanged base commit. No immutable replacement or matching push CI exists yet.
+
+1. `dotnet build tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj -c Release -m:1` exited 1. [Directory.Build.targets line 90](https://github.com/Hexalith/Hexalith.FrontComposer/blob/37761cacdb390f7c2abd9dc070d826541db340d9/Directory.Build.targets#L90) permits 8.0.0 or 8.1.0. The catalog selects EventStore 8.2.0. [Base push CI 52951936799, attempt 1](https://github.com/Hexalith/Hexalith.FrontComposer/actions/runs/52951936799/job/163943477150) failed at the same guard before this edit. The AppHost baseline and the DocFX source build for the .NET tool audit also stopped there.
+2. Catalog acquisition succeeded. `python3 -B eng/dependency_graph.py validate --commit 37761cacdb390f7c2abd9dc070d826541db340d9` exited 1 with `consumer projection root source selectors changed`. The [policy](https://github.com/Hexalith/Hexalith.FrontComposer/blob/37761cacdb390f7c2abd9dc070d826541db340d9/eng/dependency-graph-policy.json#L3760) still records Builds `4abb32454`.
+
+**Checks that could run on the newer base.** The AppHost catalog guard test passed 1/1, including its explicit rejection of 8.2.0. Stryker compatibility passed 28/28. TypeScript, 55 Node helper tests, four FC-NIP checks, one settings key check, 32 accessibility evidence tests and six legacy runner tests passed. Both unchanged lockfiles matched the December 28 hashes. Both clean installs, dependency listings and npm audits succeeded with zero reported vulnerabilities.
+
+**Owner return.** Dependency governance and FrontComposer maintainers need to reconcile the supported EventStore catalog and graph policy with the delivered Builds pin. Leave both guards intact. The clean Builds check, full Release and browser runs, F13 push replay, matching hosted CI, pair-specific F8 confirmation and independent F7 verdict remain outstanding for a replacement. The earlier review amendment and owner coverage were specific to the earlier pair. No commit, push, dispatch, rerun, acceptance or native authorization occurred.
+
+Logs and scripts are under `~/.local/state/fc-1732-r3-naTwL8tU/`. See `verified-base/overlap.log`, `verified-base/class.log`, `current-build.log`, `current-guard.log`, `base-validate.json`, `parent-ci-failures.log`, `independent/exits` and `locks/exits`.

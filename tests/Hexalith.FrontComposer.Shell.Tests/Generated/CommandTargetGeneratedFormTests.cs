@@ -73,12 +73,13 @@ public sealed class CommandTargetGeneratedFormTests : CommandRendererTestBase {
         LifecycleStateService lifecycle = new(Microsoft.Extensions.Options.Options.Create(new LifecycleOptions()));
         IActionSubscriber subscriber = Substitute.For<IActionSubscriber>();
         IDispatcher dispatcher = Substitute.For<IDispatcher>();
+        bool released = false;
         using ManualResetEventSlim acknowledgementEntered = new(initialState: false);
         using ManualResetEventSlim releaseAcknowledgement = new(initialState: false);
         using IDisposable blocker = lifecycle.Subscribe(correlationId, transition => {
             if (transition.NewState == CommandLifecycleState.Acknowledged) {
                 acknowledgementEntered.Set();
-                _ = releaseAcknowledgement.Wait(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+                released = releaseAcknowledgement.Wait(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
             }
         });
         using SameSourceTargetCommandLifecycleBridge bridge = new(subscriber, dispatcher, lifecycle);
@@ -105,6 +106,8 @@ public sealed class CommandTargetGeneratedFormTests : CommandRendererTestBase {
             await forwardedAcknowledgement.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken).ConfigureAwait(true);
             await lifecycle.DisposeAsync().ConfigureAwait(true);
         }
+
+        released.ShouldBeTrue();
     }
 
     [Fact]
