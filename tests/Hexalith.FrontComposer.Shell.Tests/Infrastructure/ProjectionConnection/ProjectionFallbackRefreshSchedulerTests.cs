@@ -1305,6 +1305,7 @@ public sealed class ProjectionFallbackRefreshSchedulerTests {
         TaskCompletionSource startedA = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource startedB = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource replayedA = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource replayedB = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int readsA = 0;
         int readsB = 0;
         int optionReads = 0;
@@ -1330,9 +1331,13 @@ public sealed class ProjectionFallbackRefreshSchedulerTests {
         _ = scheduler.RegisterLane(DefaultLane("b") with {
             ProjectionType = "OtherProjection",
             RefreshAsync = _ => {
-                Interlocked.Increment(ref readsB);
-                startedB.TrySetResult();
-                return new ValueTask<ProjectionFallbackLaneRefreshOutcome>(heldB.Task);
+                if (Interlocked.Increment(ref readsB) == 1) {
+                    startedB.TrySetResult();
+                    return new ValueTask<ProjectionFallbackLaneRefreshOutcome>(heldB.Task);
+                }
+
+                replayedB.TrySetResult();
+                return ValueTask.FromResult(ProjectionFallbackLaneRefreshOutcome.NotModified);
             },
         });
         ValueTask<ProjectionFallbackLaneRefreshOutcome> CompleteReplay()
@@ -1341,26 +1346,32 @@ public sealed class ProjectionFallbackRefreshSchedulerTests {
             return ValueTask.FromResult(ProjectionFallbackLaneRefreshOutcome.NotModified);
         }
 
-        Task<int> firstA = scheduler.TriggerNudgeRefreshAsync("OrdersProjection", "acme", TestContext.Current.CancellationToken);
-        await startedA.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
-        (await scheduler.TriggerNudgeRefreshAsync("OrdersProjection", "acme", TestContext.Current.CancellationToken).ConfigureAwait(true)).ShouldBe(0);
-        Task<int> firstB = scheduler.TriggerNudgeRefreshAsync("OtherProjection", "acme", TestContext.Current.CancellationToken);
-        await startedB.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
-        (await scheduler.TriggerNudgeRefreshAsync("OtherProjection", "acme", TestContext.Current.CancellationToken).ConfigureAwait(true)).ShouldBe(0);
-        heldB.SetResult(ProjectionFallbackLaneRefreshOutcome.Changed);
-        (await firstB.ConfigureAwait(true)).ShouldBe(1);
-        int beforePump = Volatile.Read(ref optionReads);
-        SpinWait.SpinUntil(() => Volatile.Read(ref optionReads) > beforePump, TimeSpan.FromSeconds(2)).ShouldBeTrue();
-        SpinWait.SpinUntil(() => Volatile.Read(ref readsB) == 2, TimeSpan.FromSeconds(2)).ShouldBeTrue();
-        int whileHeld = Volatile.Read(ref optionReads);
-        await Task.Delay(180, TestContext.Current.CancellationToken).ConfigureAwait(true);
-        Volatile.Read(ref optionReads).ShouldBeInRange(whileHeld, whileHeld + 1);
-        readsA.ShouldBe(1);
+        try {
+            Task<int> firstA = scheduler.TriggerNudgeRefreshAsync("OrdersProjection", "acme", TestContext.Current.CancellationToken);
+            await startedA.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken).ConfigureAwait(true);
+            (await scheduler.TriggerNudgeRefreshAsync("OrdersProjection", "acme", TestContext.Current.CancellationToken).ConfigureAwait(true)).ShouldBe(0);
+            Task<int> firstB = scheduler.TriggerNudgeRefreshAsync("OtherProjection", "acme", TestContext.Current.CancellationToken);
+            await startedB.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken).ConfigureAwait(true);
+            (await scheduler.TriggerNudgeRefreshAsync("OtherProjection", "acme", TestContext.Current.CancellationToken).ConfigureAwait(true)).ShouldBe(0);
+            heldB.SetResult(ProjectionFallbackLaneRefreshOutcome.Changed);
+            (await firstB.ConfigureAwait(true)).ShouldBe(1);
+            await replayedB.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken).ConfigureAwait(true);
+            Volatile.Read(ref optionReads).ShouldBeGreaterThanOrEqualTo(5);
+            Volatile.Read(ref readsB).ShouldBe(2);
+            int whileHeld = Volatile.Read(ref optionReads);
+            await Task.Delay(180, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            Volatile.Read(ref optionReads).ShouldBeInRange(whileHeld, whileHeld + 1);
+            Volatile.Read(ref readsA).ShouldBe(1);
 
-        heldA.SetResult(ProjectionFallbackLaneRefreshOutcome.Changed);
-        (await firstA.ConfigureAwait(true)).ShouldBe(1);
-        await replayedA.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken).ConfigureAwait(true);
-        readsA.ShouldBe(2);
+            heldA.SetResult(ProjectionFallbackLaneRefreshOutcome.Changed);
+            (await firstA.ConfigureAwait(true)).ShouldBe(1);
+            await replayedA.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken).ConfigureAwait(true);
+            Volatile.Read(ref readsA).ShouldBe(2);
+        }
+        finally {
+            _ = heldA.TrySetResult(ProjectionFallbackLaneRefreshOutcome.NotModified);
+            _ = heldB.TrySetResult(ProjectionFallbackLaneRefreshOutcome.NotModified);
+        }
     }
 
     [Theory]

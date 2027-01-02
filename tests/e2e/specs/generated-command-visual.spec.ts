@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures/index.js';
 import { waitForGeneratedFormReady } from '../helpers/fluent-fields.js';
+import { pinFooterCopyrightYearForVisualBaseline } from '../helpers/visual-baseline.js';
 
 test('visual baseline for a generated full-page command', async ({ page }) => {
   test.skip(process.platform !== 'linux', 'The three-engine Linux lane owns this baseline.');
@@ -14,6 +15,7 @@ test('visual baseline for a generated full-page command', async ({ page }) => {
   await expect(form).toBeVisible();
   await waitForGeneratedFormReady(form);
   await expect(form.getByRole('button', { name: 'Configure Counter', exact: true })).toBeVisible();
+  await pinFooterCopyrightYearForVisualBaseline(page);
 
   await expect(page).toHaveScreenshot('configure-counter-command.png', { animations: 'disabled' });
 });

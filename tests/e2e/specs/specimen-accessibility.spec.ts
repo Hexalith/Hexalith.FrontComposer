@@ -2,6 +2,7 @@ import { expect, test } from '../fixtures/index.js';
 import { expectNoBlockingAxeViolations } from '../helpers/a11y.js';
 import { expectSurfaceContrast, expectTargetSizes } from '../helpers/responsive-accessibility.js';
 import { fieldEditorByLabel, waitForGeneratedFormReady } from '../helpers/fluent-fields.js';
+import { pinFooterCopyrightYearForVisualBaseline } from '../helpers/visual-baseline.js';
 import { spawn } from 'node:child_process';
 import {
   getSpecimenRoute,
@@ -767,6 +768,7 @@ const prepareSpecimenVisualBaseline = async (page: import('@playwright/test').Pa
     .filter((element) => element.localName.includes('-'))
     .every((element) => customElements.get(element.localName) !== undefined));
   await page.evaluate(() => document.fonts.ready);
+  await pinFooterCopyrightYearForVisualBaseline(page);
 
   await page.addStyleTag({
     content: `
