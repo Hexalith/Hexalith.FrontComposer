@@ -7,6 +7,7 @@
        global property must stop before the self-contained Commons source project;
        otherwise two identities overwrite the same bin/obj outputs in one build. -->
   <PropertyGroup>
+    <_FrontComposerSourceSolutionPath>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', 'Hexalith.FrontComposer.slnx'))</_FrontComposerSourceSolutionPath>
     <_FrontComposerExpectedCommonsRoot>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', 'references', 'Hexalith.Commons'))</_FrontComposerExpectedCommonsRoot>
     <_FrontComposerUniqueIdsProject>$([MSBuild]::NormalizePath('$(_FrontComposerExpectedCommonsRoot)', 'src', 'libraries', 'Hexalith.Commons.UniqueIds', 'Hexalith.Commons.UniqueIds.csproj'))</_FrontComposerUniqueIdsProject>
     <_FrontComposerSelectedCommonsRoot Condition="'$(HexalithCommonsRoot)' != ''">$([MSBuild]::NormalizePath('$(HexalithCommonsRoot)'))</_FrontComposerSelectedCommonsRoot>
@@ -26,6 +27,33 @@
     <ItemGroup>
       <ProjectReference Update="@(ProjectReference-&gt;WithMetadataValue('FullPath', '$(_FrontComposerUniqueIdsProject)'))">
         <GlobalPropertiesToRemove>%(ProjectReference.GlobalPropertiesToRemove);Version</GlobalPropertiesToRemove>
+      </ProjectReference>
+    </ItemGroup>
+  </Target>
+
+  <!-- EventStore's embedded FrontComposer path includes references/ in this
+       solution. Its non-root flag should reach FrontComposer, but propagating
+       it to sibling modules builds the same DLL under two MSBuild identities. -->
+  <Target Name="NormalizeFrontComposerSolutionModuleReferences"
+          AfterTargets="IncludeTransitiveProjectReferences"
+          Condition="'$(Configuration)' == 'Debug' and '$(SolutionPath)' == '$(_FrontComposerSourceSolutionPath)'
+                     and '$(HexalithSourceMappingMode)' != 'source' and '$(HEXALITH_SOURCE_MAPPING_HASH)' == ''">
+    <PropertyGroup>
+      <_FrontComposerModules>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', 'references'))</_FrontComposerModules>
+      <_FrontComposerEventStoreModule>$([MSBuild]::NormalizeDirectory('$(_FrontComposerModules)', 'Hexalith.EventStore'))</_FrontComposerEventStoreModule>
+      <_FrontComposerCommonsModule>$([MSBuild]::NormalizeDirectory('$(_FrontComposerModules)', 'Hexalith.Commons'))</_FrontComposerCommonsModule>
+      <_FrontComposerUiHook>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', 'src', 'Hexalith.FrontComposer.UI', 'DropPublishedFrontComposerAssemblies.targets'))</_FrontComposerUiHook>
+    </PropertyGroup>
+    <ItemGroup>
+      <ProjectReference Condition="$([System.String]::Copy('%(ProjectReference.FullPath)').StartsWith('$(_FrontComposerModules)'))">
+        <GlobalPropertiesToRemove>%(ProjectReference.GlobalPropertiesToRemove);FrontComposerRoot</GlobalPropertiesToRemove>
+      </ProjectReference>
+      <!-- Stop the UI hook at the shared SDK boundary.
+           Preserve any other caller-supplied CustomAfterMicrosoftCommonTargets. -->
+      <ProjectReference Condition="'$(CustomAfterMicrosoftCommonTargets)' == '$(_FrontComposerUiHook)'
+                                   and ($([System.String]::Copy('%(ProjectReference.FullPath)').StartsWith('$(_FrontComposerEventStoreModule)'))
+                                     or $([System.String]::Copy('%(ProjectReference.FullPath)').StartsWith('$(_FrontComposerCommonsModule)')))">
+        <GlobalPropertiesToRemove>%(ProjectReference.GlobalPropertiesToRemove);CustomAfterMicrosoftCommonTargets</GlobalPropertiesToRemove>
       </ProjectReference>
     </ItemGroup>
   </Target>

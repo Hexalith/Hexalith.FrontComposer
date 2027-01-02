@@ -82,7 +82,7 @@
       "selected_catalog_required_properties": {},
       "selected_catalog_required_packages": {
         "BenchmarkDotNet": "0.15.8",
-        "FsCheck.Xunit.v3": "3.6.0",
+        "FsCheck.Xunit.v3": "3.6.1",
         "Microsoft.CodeAnalysis.Workspaces.Common": "5.12.0",
         "Microsoft.Extensions.Localization": "11.0.1",
         "Microsoft.Extensions.TimeProvider.Testing": "11.1.0",
@@ -3760,7 +3760,7 @@
       "builds_commit": "2d3665a65ca6647b57537dffa4351f0e4e8e659d",
       "builds_project": "src/libraries/Hexalith.Builds.Tooling/Hexalith.Builds.Tooling.csproj",
       "root_selectors_sha256": "649ddfbeb9c8abe0c61fcb8785b3b3e5f8213258a6f237d3c8734ff8f82d9486",
-      "consumer_configuration_sha256": "e21c103e1607d6bba0c274c1d3e34b605c4646190a1127077d06ba230722d2de"
+      "consumer_configuration_sha256": "22a65a5a09b68a31a58e00c28ec5d920248305e0ac9b6e8ae87e60564e37a586"
     }
   }
 }

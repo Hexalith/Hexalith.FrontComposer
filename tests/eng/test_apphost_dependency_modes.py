@@ -25,7 +25,7 @@ def evaluate(project: Path, configuration: str | None, properties: dict[str, str
     command = [
         "dotnet", "msbuild", str(project), "-nologo",
         "-getProperty:HexalithMemoriesFromSource,ProjectAssetsFile,RestoreUseStaticGraphEvaluation,FrontComposerCallerHookObserved,"
-        "HexalithEventStoreVersion,HexalithFrontComposerFromSource,Version",
+        "HexalithEventStoreVersion,HexalithMcpCliVersion,HexalithFrontComposerFromSource,Version",
         "-getItem:ProjectReference,PackageReference,Compile",
     ]
     if configuration is not None:
@@ -185,11 +185,11 @@ class AppHostDependencyModeTests(unittest.TestCase):
                 ("HexalithCommonsVersion", "Hexalith.Commons", "3.0.10", "3.1.0"),
                 ("HexalithConversationsVersion", "Hexalith.Conversations.Client", "2.6.1", "2.6.2"),
                 ("HexalithPolymorphicSerializationsVersion", "Hexalith.PolymorphicSerializations", "2.0.7", "2.1.0"),
-                ("HexalithMemoriesVersion", "Hexalith.Memories.Contracts", "4.4.0", "4.4.1"),
+                ("HexalithMemoriesVersion", "Hexalith.Memories.Contracts", "4.6.0", "4.4.1"),
                 ("HexalithTenantsVersion", "Hexalith.Tenants.Contracts", "8.2.6", "8.3.0"),
                 ("HexalithPartiesVersion", "Hexalith.Parties.Contracts", "4.2.0", "4.3.0"),
                 ("HexalithEventStoreVersion", "Hexalith.EventStore.Contracts", "8.0.0", "7.4.0"),
-                ("HexalithMcpCliVersion", "Hexalith.McpCli.Abstractions", "6.0.5", "6.1.0"),
+                ("HexalithMcpCliVersion", "Hexalith.McpCli.Abstractions", "6.0.6", "6.1.0"),
             )
 
             for catalog in (standalone, umbrella):
@@ -516,6 +516,72 @@ class AppHostDependencyModeTests(unittest.TestCase):
             contracts = ROOT / "references/Hexalith.EventStore/src/Hexalith.EventStore.Contracts/Hexalith.EventStore.Contracts.csproj"
             child = evaluate(contracts, "Debug", properties)
             self.assertEqual(child["Properties"]["FrontComposerCallerHookObserved"], "true")
+
+    def test_debug_solution_restores_shared_projects_with_apphost_source_selection(self) -> None:
+        # The solution also restores module projects directly, into the same assets files
+        # as the AppHost graph. A package-mode entry can overwrite a correct source restore.
+        with tempfile.TemporaryDirectory(prefix="frontcomposer-solution-restore-") as artifacts:
+            result = subprocess.run(
+                ["dotnet", "restore", str(ROOT / "Hexalith.FrontComposer.slnx"), "--artifacts-path", artifacts,
+                 "-p:Configuration=Debug", "-m:1", "--nologo"],
+                cwd=ROOT, capture_output=True, text=True, timeout=240,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            apphost = evaluate(APPHOST, "Debug")
+            host = apphost["Properties"]
+            for project, expected in (
+                ("Hexalith.EventStore.Contracts", {"Hexalith.Commons.UniqueIds"}),
+                ("Hexalith.Tenants.Contracts", {"Hexalith.EventStore.Contracts"}),
+                ("Hexalith.Tenants.UI", {"Hexalith.FrontComposer.Shell", "Hexalith.EventStore.ServiceDefaults", *MEMORIES_IDS}),
+            ):
+                with self.subTest(project=project):
+                    path = Path(artifacts) / "obj" / project / "project.assets.json"
+                    libraries = json.loads(path.read_text())["libraries"]
+                    self.assertCountEqual(
+                        [(name.split("/")[0], item["type"]) for name, item in libraries.items()
+                         if name.split("/")[0] in expected],
+                        [(name, "project") for name in expected],
+                    )
+                    for name in expected:
+                        if is_eventstore_identity(name):
+                            self.assertIn(f"{name}/{host['HexalithEventStoreVersion']}", libraries)
+                    if project == "Hexalith.Tenants.Contracts":
+                        self.assertIn(f"Hexalith.McpCli.Abstractions/{host['HexalithMcpCliVersion']}", libraries)
+
+            # The UI and non-UI paths must agree on the SDK build identity.
+            # Only the FrontComposer UI import belongs to that boundary.
+            contracts = EVENTSTORE_SOURCE_ROOT / "src/Hexalith.EventStore.Contracts/Hexalith.EventStore.Contracts.csproj"
+            client = EVENTSTORE_SOURCE_ROOT / "src/Hexalith.EventStore.Client/Hexalith.EventStore.Client.csproj"
+            ui_tests = evaluate(ROOT / "tests/Hexalith.FrontComposer.UI.Tests/Hexalith.FrontComposer.UI.Tests.csproj", "Debug")
+            self.assertIn("CustomAfterMicrosoftCommonTargets", forwarded_properties(module_reference(ui_tests)))
+            for sdk_project in (contracts, client):
+                with self.subTest(sdk=sdk_project.name):
+                    forwarded = forwarded_properties(module_reference(ui_tests, sdk_project))
+                    self.assertNotIn("CustomAfterMicrosoftCommonTargets", forwarded)
+                    self.assertEqual(forwarded["HexalithEventStoreVersion"], host["HexalithEventStoreVersion"])
+
+            tenants = ROOT / "references/Hexalith.Tenants/src/Hexalith.Tenants.Contracts/Hexalith.Tenants.Contracts.csproj"
+            caller = Path(artifacts) / "caller.targets"
+            caller.write_text("<Project />")
+            ui_hook = UI.parent / "DropPublishedFrontComposerAssemblies.targets"
+            for hook in (ui_hook, caller):
+                with self.subTest(hook=hook.name):
+                    properties = forwarded_properties(module_reference(apphost)) | {
+                        "SolutionPath": ROOT / "Hexalith.FrontComposer.slnx",
+                        "ArtifactsPath": artifacts,
+                        "CustomAfterMicrosoftCommonTargets": hook,
+                    }
+                    result = subprocess.run(
+                        ["dotnet", "msbuild", str(tenants), "-nologo", "-p:Configuration=Debug",
+                         "-t:IncludeTransitiveProjectReferences", "-getItem:ProjectReference",
+                         *[f"-p:{key}={value}" for key, value in properties.items()]],
+                        cwd=ROOT, capture_output=True, text=True, timeout=90,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    edge = module_reference(json.loads(result.stdout), contracts)
+                    removed = edge.get("GlobalPropertiesToRemove", "").split(";")
+                    self.assertIn("FrontComposerRoot", removed)
+                    self.assertEqual("CustomAfterMicrosoftCommonTargets" in removed, hook == ui_hook)
 
     def test_debug_apphost_restore_uses_source_recovery_and_unique_ids(self) -> None:
         with tempfile.TemporaryDirectory(prefix="frontcomposer-apphost-restore-") as artifacts:

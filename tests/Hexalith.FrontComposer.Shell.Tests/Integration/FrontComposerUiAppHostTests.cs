@@ -413,21 +413,25 @@ public sealed class FrontComposerUiAppHostTests {
         }
     }
 
+    private static readonly string[] _requiredHealthComponents =
+    [
+        "self", "dapr-sidecar", "dapr-actor-placement", "dapr-statestore", "dapr-pubsub", "dapr-configstore",
+        "dapr-app-channel-token", "jwt-contract", "route-catalog", "projection-delivery-writer-protocol", "projection-delivery-unresolved-conflict",
+    ];
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task DisposableReadinessRequiresEveryPlatformComponentAsync(bool maintenance)
     {
-        string[] names = ["self", "dapr-sidecar", "dapr-actor-placement", "dapr-statestore", "dapr-pubsub", "dapr-configstore",
-            "dapr-app-channel-token", "projection-delivery-writer-protocol", "projection-delivery-unresolved-conflict"];
-        Dictionary<string, object> entries = names.ToDictionary(name => name,
+        Dictionary<string, object> entries = _requiredHealthComponents.ToDictionary(name => name,
             name => (object)new { status = maintenance && name == "projection-delivery-writer-protocol" ? "Unhealthy" : "Healthy" });
         entries["additional-component"] = new { status = "Healthy" };
         int statusCode = maintenance ? 503 : 200;
         string status = maintenance ? "Unhealthy" : "Healthy";
         (await ObserveReadinessAsync(maintenance, statusCode, JsonSerializer.Serialize(new { status, results = entries })).ConfigureAwait(true))
             .ShouldBe(Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Healthy);
-        foreach (string missing in names)
+        foreach (string missing in _requiredHealthComponents)
         {
             Dictionary<string, object> incomplete = new(entries);
             _ = incomplete.Remove(missing);
@@ -446,9 +450,9 @@ public sealed class FrontComposerUiAppHostTests {
     [InlineData(200, "not-json")]
     public async Task DisposableReadinessRejectsInvalidReadyResponsesAsync(int readyStatus, string readyBody)
     {
-        string[] names = ["self", "dapr-sidecar", "dapr-actor-placement", "dapr-statestore", "dapr-pubsub", "dapr-configstore",
-            "dapr-app-channel-token", "projection-delivery-writer-protocol", "projection-delivery-unresolved-conflict"];
-        string health = JsonSerializer.Serialize(new { status = "Healthy", results = names.ToDictionary(name => name, _ => new { status = "Healthy" }) });
+        string health = JsonSerializer.Serialize(new { status = "Healthy", results = _requiredHealthComponents.ToDictionary(name => name, _ => new { status = "Healthy" }) });
+        (await ObserveReadinessAsync(false, 200, health).ConfigureAwait(true))
+            .ShouldBe(Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Healthy);
         (await ObserveReadinessAsync(false, 200, health, readyStatus, readyBody).ConfigureAwait(true))
             .ShouldBe(Microsoft.Extensions.Diagnostics.HealthChecks.HealthStatus.Unhealthy);
     }
@@ -542,19 +546,13 @@ public sealed class FrontComposerUiAppHostTests {
 
     [Theory]
     [InlineData(6379, "1.18.7")]
+    [InlineData(41005, "1.18.7")]
     [InlineData(41001, "untrusted:latest")]
     public void DisposableReadinessRefusesSharedPortsOrUnknownRuntime(int redisPort, string version)
     {
-        string directory = Directory.CreateTempSubdirectory("fc-readiness-test-").FullName;
+        string directory = CreateReadinessConfiguration(null, redisPort, version);
         try
         {
-            string path = Path.Combine(directory, "configuration.json");
-            File.WriteAllText(path, JsonSerializer.Serialize(new
-            {
-                owner = new string('a', 32), daprVersion = version,
-                ports = new { redis = redisPort, placement = 41002, scheduler = 41003, daprHttp = 41004 },
-            }));
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             Should.Throw<InvalidOperationException>(() => LocalReadinessConfiguration.Load(directory));
         }
         finally { Directory.Delete(directory, recursive: true); }
@@ -701,6 +699,8 @@ public sealed class FrontComposerUiAppHostTests {
     [InlineData("pubsub", "redisHost", "localhost:6379")]
     [InlineData("configstore", "redisHost", "localhost:6379")]
     [InlineData("statestore", "redisPassword", "shared")]
+    [InlineData("catalog", "redisHost", "127.0.0.1:41001")]
+    [InlineData("catalog", "redisPassword", "shared")]
     public void DisposableIsolationRefusesEverySharedComponentPath(string component, string metadataName, string value)
     {
         string directory = CreateReadinessConfiguration("full");
@@ -710,7 +710,9 @@ public sealed class FrontComposerUiAppHostTests {
             string appHost = Path.Combine(FindRepoRoot(), "src", "Hexalith.FrontComposer.AppHost");
             LocalReadinessConfiguration configuration = LocalReadinessConfiguration.Load(directory);
             configuration.ValidateIsolation(appHost);
-            string path = Path.Combine(directory, "components", component + ".yaml");
+            string path = component == "catalog"
+                ? Path.Combine(directory, "catalog.yaml")
+                : Path.Combine(directory, "components", component + ".yaml");
             System.Text.Json.Nodes.JsonObject document = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
             System.Text.Json.Nodes.JsonNode entry = document["spec"]!["metadata"]!.AsArray().Single(item => item!["name"]!.GetValue<string>() == metadataName)!;
             entry["value"] = value;
@@ -734,22 +736,28 @@ public sealed class FrontComposerUiAppHostTests {
         {
             WriteReadinessIsolationFiles(directory);
             string appHost = Path.Combine(FindRepoRoot(), "src", "Hexalith.FrontComposer.AppHost");
+            LocalReadinessConfiguration configuration = LocalReadinessConfiguration.Load(directory);
+            configuration.ValidateIsolation(appHost);
             File.Copy(Path.Combine(appHost, "DaprComponents", file), Path.Combine(directory, file), overwrite: true);
-            Should.Throw<InvalidOperationException>(() => LocalReadinessConfiguration.Load(directory).ValidateIsolation(appHost));
+            Should.Throw<InvalidOperationException>(() => configuration.ValidateIsolation(appHost));
         }
         finally { Directory.Delete(directory, recursive: true); }
     }
 
-    [Fact]
-    public void DisposableIsolationRefusesRedisConfigurationEscapes()
+    [Theory]
+    [InlineData("redis.conf")]
+    [InlineData("catalog.conf")]
+    public void DisposableIsolationRefusesRedisConfigurationEscapes(string file)
     {
         string directory = CreateReadinessConfiguration("full");
         try
         {
             WriteReadinessIsolationFiles(directory);
-            File.AppendAllText(Path.Combine(directory, "redis.conf"), "replicaof shared.invalid 6379\n");
-            Should.Throw<InvalidOperationException>(() => LocalReadinessConfiguration.Load(directory)
-                .ValidateIsolation(Path.Combine(FindRepoRoot(), "src", "Hexalith.FrontComposer.AppHost")));
+            string appHost = Path.Combine(FindRepoRoot(), "src", "Hexalith.FrontComposer.AppHost");
+            LocalReadinessConfiguration configuration = LocalReadinessConfiguration.Load(directory);
+            configuration.ValidateIsolation(appHost);
+            File.AppendAllText(Path.Combine(directory, file), "replicaof shared.invalid 6379\n");
+            Should.Throw<InvalidOperationException>(() => configuration.ValidateIsolation(appHost));
         }
         finally { Directory.Delete(directory, recursive: true); }
     }
@@ -786,14 +794,16 @@ public sealed class FrontComposerUiAppHostTests {
         }
     }
 
-    private static string CreateReadinessConfiguration(string? topology)
+    private static string CreateReadinessConfiguration(string? topology, int redisPort = 41001, string version = "1.18.7")
     {
         string directory = Directory.CreateTempSubdirectory("fc-full-readiness-").FullName;
         string path = Path.Combine(directory, "configuration.json");
         Dictionary<string, object> configuration = new()
         {
-            ["owner"] = new string('a', 32), ["instance"] = new string('b', 32), ["daprVersion"] = "1.18.7", ["redisPassword"] = new string('d', 64),
-            ["ports"] = new { redis = 41001, placement = 41002, scheduler = 41003, daprHttp = 41004 },
+            ["owner"] = new string('a', 32), ["instance"] = new string('b', 32), ["daprVersion"] = version,
+            ["redisPassword"] = new string('d', 64), ["catalogPassword"] = new string('e', 64),
+            ["catalogDigestKey"] = Convert.ToBase64String(new byte[32]),
+            ["ports"] = new { redis = redisPort, placement = 41002, scheduler = 41003, daprHttp = 41004, catalog = 41005 },
         };
         if (topology is not null) configuration["topology"] = topology;
         File.WriteAllText(path, JsonSerializer.Serialize(configuration));
@@ -803,9 +813,16 @@ public sealed class FrontComposerUiAppHostTests {
 
     private static void WriteReadinessIsolationFiles(string directory)
     {
-        string redisPath = Path.Combine(directory, "redis.conf");
-        File.WriteAllText(redisPath, $"bind 0.0.0.0\nprotected-mode yes\nrequirepass {new string('d', 64)}\nsave \"\"\ndir /data\ndbfilename dump.rdb\n");
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(redisPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        foreach ((string file, char character) in new[] { ("redis.conf", 'd'), ("catalog.conf", 'e') })
+        {
+            string path = Path.Combine(directory, file);
+            File.WriteAllText(path, $"bind 0.0.0.0\nprotected-mode yes\nrequirepass {new string(character, 64)}\nsave \"\"\ndir /data\ndbfilename dump.rdb\n");
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        string catalog = Path.Combine(directory, "catalog.yaml");
+        var catalogMetadata = new[] { new { name = "redisHost", value = "127.0.0.1:41005" }, new { name = "redisPassword", value = new string('e', 64) } };
+        File.WriteAllText(catalog, JsonSerializer.Serialize(new { kind = "Component", spec = new { type = "state.redis", metadata = catalogMetadata } }));
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(catalog, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         foreach (string name in new[] { "components", "runtime", "empty", "mtls" })
         {
             string path = Path.Combine(directory, name);

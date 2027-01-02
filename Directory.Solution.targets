@@ -1,0 +1,23 @@
+<Project>
+  <!-- Solution builds enter dependency projects directly and through FrontComposer.
+       Both paths write the same assets files, so they need the same source selection. -->
+  <PropertyGroup Condition="'$(SolutionPath)' == '$(MSBuildThisFileDirectory)Hexalith.FrontComposer.slnx'
+                            and '$(Configuration)' == 'Debug'
+                            and '$(UseHexalithProjectReferences)' != 'false' and '$(UseNuGetDeps)' != 'true'
+                            and '$(HexalithSourceMappingMode)' != 'source' and '$(HEXALITH_SOURCE_MAPPING_HASH)' == ''">
+    <_FrontComposerSourceSolution>true</_FrontComposerSourceSolution>
+  </PropertyGroup>
+  <Import Project="deps.local.props" Condition="'$(_FrontComposerSourceSolution)' == 'true'" />
+  <Import Project="Directory.Packages.props" Condition="'$(_FrontComposerSourceSolution)' == 'true'" />
+
+  <!-- MSBuild supplies solution entries after imports. Keep their configuration and
+       platform and pass the catalog versions to transitive module consumers too. -->
+  <Target Name="SelectFrontComposerSolutionSources" BeforeTargets="ValidateSolutionConfiguration;Restore;Build"
+          Condition="'$(_FrontComposerSourceSolution)' == 'true'">
+    <ItemGroup>
+      <ProjectReference>
+        <AdditionalProperties>%(ProjectReference.AdditionalProperties);$(_HexalithSourceReferenceProperties);HexalithEventStoreVersion=$(HexalithEventStoreVersion);HexalithMcpCliVersion=$(HexalithMcpCliVersion);HexalithCatalogMcpCliVersion=$(HexalithMcpCliVersion);HexalithMemoriesVersion=$(HexalithMemoriesVersion)</AdditionalProperties>
+      </ProjectReference>
+    </ItemGroup>
+  </Target>
+</Project>
