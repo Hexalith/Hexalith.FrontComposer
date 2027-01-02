@@ -1,5 +1,34 @@
 # Dependency governance source projection
 
+## 2027-01-02 Builds v6.27.2 EventStore 8.2.0 cohort and source selection
+
+This dependency seal aligns standalone FrontComposer with the CiCd-delivered
+Builds `v6.27.2` catalog (`a075c39633016a6fd249d6afef4a844c9b009f50`),
+qualifying EventStore `8.2.0` alongside `8.0.0` and `8.1.0` in
+`Directory.Build.targets`, aligning standalone `Directory.Packages.props` pins
+to Memories `4.6.0` and McpCli `6.0.6` (keeping Commons `3.0.10`,
+Conversations `2.6.1`, PolymorphicSerializations `2.0.7`, Tenants `8.2.6`, and
+Parties `4.2.0` unchanged), and requiring `FsCheck.Xunit.v3` `3.6.1` in
+`frontcomposer-catalog-v1`.
+
+The consumer source projection binds the ten direct references (root selector
+digest `f1114ebc97419938f2137c9ad0f0242a6a5eb07590019f1ad7ce43ffb8cd485f`) and
+the 46-file MSBuild/source-reference configuration (consumer configuration
+digest `22a65a5a09b68a31a58e00c28ec5d920248305e0ac9b6e8ae87e60564e37a586`),
+including `Directory.Solution.targets`,
+`eng/FrontComposer.SourceReferences.targets`,
+`src/Hexalith.FrontComposer.AppHost/Hexalith.FrontComposer.AppHost.csproj`,
+and `tests/Hexalith.FrontComposer.UI.Tests/Hexalith.FrontComposer.UI.Tests.csproj`.
+Platform `f311290218fb7758b4c37e293f2c0b99165e7077`, both canonical Platform
+source-file digests, and the 18-edge Platform inventory remain unchanged across
+the 76-edge graph.
+
+Per CI's previous-commit policy rule, this seal cannot authorize its own
+changed selectors or consumer configuration in a single push; after it lands on
+`main`, publish a separate documentation-only child following the
+[replay procedure](#activating-and-replaying-this-seal). Live dispatch,
+independent review, native verification, and release approval remain open.
+
 ## 2026-12-27 EventStore 8.1.0 compatibility
 
 This documentation-only child activates the [dependency seal](https://github.com/Hexalith/Hexalith.FrontComposer/commit/f060cf08786854c23704608cbde5b8cf9cdf60de)
