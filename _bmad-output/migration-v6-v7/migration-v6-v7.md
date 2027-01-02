@@ -1,7 +1,7 @@
 ---
 type: migration
 title: FrontComposer BMad Method v6 to v7 migration plan
-status: draft
+status: done
 created: 2026-12-04
 previous_run_status: done
 follow_up: 2027-01-02
@@ -1488,11 +1488,22 @@ The December migration is complete. This follow-up covers the one standalone spe
 
 The user requested the remaining migration. Keep the existing repository, store, initiative, configuration, ticket IDs, statuses and baselines. No story conversion, workspace change or publication is involved. Before editing, a byte comparison verified all 289 files in `_bmad/` and 1,162 in `_bmad-output/` against the ignored backup `.v6-v7-migration-backup-20270102-0929/` at revision `4a4af02b8`. Keep that backup out of Git.
 
-### Proposed changes
+### Approved changes
 
 1. Merge `initiative-frontcomposer/spec-gov-1/spec-gov-1.md` into `initiative-frontcomposer/initiative-frontcomposer.md`. Map capabilities 1–6 in order to R39–R44, preserving intent, success criteria, the authority of the original contract, constraints, exclusions and owner questions.
 2. Append the specification history to the initiative's `.memlog.md` in order. Move `owner-decisions.md` beside the initiative and remove the superseded folder only after preserving all three files' content.
 3. Replace live references in the initiative, GOV-1 architecture and reviews, PRD validation documents, release epic and two story plans. Preserve historical source identities and the December move table. Remove the generated self-reference. Resolve the four obsolete companion paths using the December mappings for the GOV-1 architecture, project architecture, G2 gate request and PRD.
 4. Check for broken links, unresolved capability references and external readers. Compare all 157 initiative tickets and the single backlog ticket against the backup. Record the results here and commit the migration locally.
 
-A repository search found no code, tests, scripts, CI or external documentation reading the old paths. Archives, party-mode history, other module output and unrelated documents remain in place. The dry run detected one specification, six capabilities and no folder conflicts. The user approved the merge, removal of the superseded folder, link repairs and local commits on 2027-01-02. Verification is pending.
+A repository search found no code, tests, scripts, CI or external documentation reading the old paths. Archives, party-mode history, other module output and unrelated documents remain in place. The dry run detected one specification, six capabilities and no folder conflicts. The user approved the merge, removal of the superseded folder, link repairs and local commits on 2027-01-02.
+
+### Verification on 2027-01-02
+
+| Check | Result |
+| --- | --- |
+| Specification | Passed. Compared all six intents and success criteria, 13 constraints, four non-goals and five open questions with the backup. The original source IDs remain on R39–R44. The purpose, success signal and both logs appear in order in the initiative history. The owner register differs only in relative links. |
+| Paths | Passed. Verified 28 local links including 11 anchors, seven metadata references and seven historical citations against Git. The four obsolete planning paths now resolve. The PRD HTML report links to the moved register. November reviews cite the corresponding committed source lines. Historical paths in the December inventory and logs remain unchanged. |
+| External readers | Passed. A second search found no consumers outside the store. No new broken references or unmapped capability IDs remain. |
+| Ticket state | Passed. The ticket status command returned the same 157 initiative tickets (129 done, 12 in review, 11 planned, three in backlog and two in progress) and one separate backlog ticket in review. Only the initiative's companions, unadopted documents and open question count changed. The count rose from three to eight. All existing story plans match the backup apart from the two plans with updated owner links. No new baseline gaps arose. |
+| Remaining migrations | Passed. The second specification scan reported zero folds and zero problems. The initiative and epic breakdowns already use the current ticket layout. |
+| Scope and recovery | Passed. All 1,451 backup files remain outside Git. Configuration and archives stayed in place. The December checks for workspace moves, story conversion, epic reconciliation, plan generation and archival do not apply to this follow-up. |
