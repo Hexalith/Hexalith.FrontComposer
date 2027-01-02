@@ -1,5 +1,33 @@
 # Dependency governance source projection
 
+## 2027-01-02 Builds v6.28.0 EventStore 8.2.2 cohort and DocFX output seal
+
+This dependency seal aligns standalone FrontComposer with the CiCd-delivered
+Builds `v6.28.0` catalog (`50bc1e26ce3771775bb7be1ad49bb38692de382a`),
+qualifying EventStore `8.2.2` alongside `8.0.0`, `8.1.0`, and `8.2.0` in
+`Directory.Build.targets` and `tests/eng/test_apphost_dependency_modes.py`,
+keeping standalone `Directory.Packages.props` pins (Commons `3.0.10`,
+Conversations `2.6.1`, PolymorphicSerializations `2.0.7`, Memories `4.6.0`,
+Tenants `8.2.6`, Parties `4.2.0`, and McpCli `6.0.6`) and all fourteen
+`frontcomposer-catalog-v1` required catalog package pins unchanged, and sealing
+the `eng/docfx/FrontComposer.Docfx.csproj` targets that omit unused
+`Microsoft.Playwright` build output files while preserving lockfile and audit
+coverage.
+
+The consumer source projection binds the ten direct references (root selector
+digest `0283c84e98d8dfc2a86ca85248c98b7ea04df4e75775279572af9a106cdb984d`) and
+the 46-file MSBuild/source-reference configuration (consumer configuration
+digest `8a51fd02b67f817d72486c49fe30988dcde458a779209442db7f96cfb91152e7`).
+Platform `f311290218fb7758b4c37e293f2c0b99165e7077`, both canonical Platform
+source-file digests, and the 18-edge Platform inventory remain unchanged across
+the 76-edge graph.
+
+Per CI's previous-commit policy rule, this seal cannot authorize its own
+changed selectors or consumer configuration in a single push; after it lands on
+`main`, publish a separate documentation-only child following the
+[replay procedure](#activating-and-replaying-this-seal). Live dispatch,
+independent review, native verification, and release approval remain open.
+
 ## 2027-01-02 Builds v6.27.2 EventStore 8.2.0 cohort and source selection
 
 This dependency seal aligns standalone FrontComposer with the CiCd-delivered
