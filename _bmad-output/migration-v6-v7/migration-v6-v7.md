@@ -1,8 +1,10 @@
 ---
 type: migration
 title: FrontComposer BMad Method v6 to v7 migration plan
-status: done
+status: draft
 created: 2026-12-04
+previous_run_status: done
+follow_up: 2027-01-02
 ---
 
 # FrontComposer BMad Method v6 to v7 migration plan
@@ -1477,3 +1479,20 @@ revision was guessed for them.
 | `_bmad-output/planning-artifacts/prd.md` | `../../references/Hexalith.AI.Tools/hexalith-mcpcli-migration-instructions.md#named-local-tooling-exemptions-120-amendment` |
 
 The ignored backup is the owner’s to retain or delete once satisfied. Sofia (`bmad-agent-po`) is the v7 entry point for initiative, epic and story planning. Use `bmad-build` with the next eligible ticket ref, no pulled story file required. Existing standalone intent remains valid build input.
+
+## GOV-1 follow-up on 2027-01-02
+
+The December migration is complete. This follow-up covers the one standalone specification in the current v7 initiative. The original move table above records where files went in December.
+
+### Scope and recovery
+
+The user requested the remaining migration. Keep the existing repository, store, initiative, configuration, ticket IDs, statuses and baselines. No story conversion, workspace change or publication is involved. Before editing, a byte comparison verified all 289 files in `_bmad/` and 1,162 in `_bmad-output/` against the ignored backup `.v6-v7-migration-backup-20270102-0929/` at revision `4a4af02b8`. Keep that backup out of Git.
+
+### Proposed changes
+
+1. Merge `initiative-frontcomposer/spec-gov-1/spec-gov-1.md` into `initiative-frontcomposer/initiative-frontcomposer.md`. Map capabilities 1–6 in order to R39–R44, preserving intent, success criteria, the authority of the original contract, constraints, exclusions and owner questions.
+2. Append the specification history to the initiative's `.memlog.md` in order. Move `owner-decisions.md` beside the initiative and remove the superseded folder only after preserving all three files' content.
+3. Replace live references in the initiative, GOV-1 architecture and reviews, PRD validation documents, release epic and two story plans. Preserve historical source identities and the December move table. Remove the generated self-reference. Resolve the four obsolete companion paths using the December mappings for the GOV-1 architecture, project architecture, G2 gate request and PRD.
+4. Check for broken links, unresolved capability references and external readers. Compare all 157 initiative tickets and the single backlog ticket against the backup. Record the results here and commit the migration locally.
+
+A repository search found no code, tests, scripts, CI or external documentation reading the old paths. Archives, party-mode history, other module output and unrelated documents remain in place. The dry run detected one specification, six capabilities and no folder conflicts. The user approved the merge, removal of the superseded folder, link repairs and local commits on 2027-01-02. Verification is pending.
