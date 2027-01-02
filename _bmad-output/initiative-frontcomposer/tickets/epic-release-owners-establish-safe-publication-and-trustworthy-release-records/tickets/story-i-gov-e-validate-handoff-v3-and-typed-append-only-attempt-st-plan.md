@@ -14,7 +14,7 @@ lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-frontcomposer/architecture-gov-1-2026-07-19/architecture-gov-1-2026-07-19.md
-  - _bmad-output/initiative-frontcomposer/spec-gov-1/owner-decisions.md
+  - _bmad-output/initiative-frontcomposer/owner-decisions.md
   - _bmad-output/initiative-frontcomposer/sprint-change-proposal-2026-11-29-epic-17-handoff-and-approval/sprint-change-proposal-2026-11-29-epic-17-handoff-and-approval.md
 ---
 

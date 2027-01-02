@@ -79,15 +79,15 @@ Migration creates no implementation, approval, release authorization or reopened
 
 ### Parallel approval handoffs
 
-Route these decisions separately under the [readiness gates](../../prd-frontcomposer/prd-frontcomposer.md#01-v10-readiness-milestone-gates) and [publication owner register](../../spec-gov-1/owner-decisions.md). They do not change the prerequisites for native verification or authorize publication.
+Route these decisions separately under the [readiness gates](../../prd-frontcomposer/prd-frontcomposer.md#01-v10-readiness-milestone-gates) and [publication owner register](../../owner-decisions.md). They do not change the prerequisites for native verification or authorize publication.
 
 | Decision | Owner and required return |
 | --- | --- |
 | [16.3 runtime migration](../epic-maintainers-verify-and-approve-exact-runtime-compatibility/epic-maintainers-verify-and-approve-exact-runtime-compatibility.md#notes) | EventStore and FrontComposer maintainers and Release Owner retain the separate G-3 evidence and decision process. |
-| 17.3 and 17.7 split publication | Builds and Release owners must jointly accept the immutable Actions revision and lineage under [EXT-BUILDS-1](../../spec-gov-1/owner-decisions.md#od-3-builds-implementation-base-nomination). The Builds pin verified for push CI leaves this decision open. |
+| 17.3 and 17.7 split publication | Builds and Release owners must jointly accept the immutable Actions revision and lineage under [EXT-BUILDS-1](../../owner-decisions.md#od-3-builds-implementation-base-nomination). The Builds pin verified for push CI leaves this decision open. |
 | 17.11 publication boundary and 17.12 governance sources | Product Owner, Release Owner and Architect record the dated accept or reject decision on the boundary, halt and incident posture. Product Owner and Release Owner separately reproduce and accept or reject the [nine source digests](tickets/story-i-gov-src-1-reconcile-publication-governance-sources-plan.md#source-digests-after-the-2026-11-29-readiness-reconciliation). |
 | 17.8 incident preservation and 17.10 conformance | Release and Security independently verify preservation beyond the [closed 17.2 runbook](tickets/story-i-gov-i-publish-and-exercise-the-release-incident-runbook-plan.md#product-owner-closure-receipt--2026-12-06). Architect, Release and Security review one unchanged candidate after 17.3–5 and 17.7–9 clear. |
-| 17.14 ledger and 17.15 sample host | Release Owner returns protection and incident evidence, ledger rows based on downloaded bytes and sign-off under the [accepted model](../../spec-gov-1/owner-decisions.md#rel-ledger-1-release-ledger-state-model-acceptance). Separately accept, revise or reject the A3 container boundary. |
+| 17.14 ledger and 17.15 sample host | Release Owner returns protection and incident evidence, ledger rows based on downloaded bytes and sign-off under the [accepted model](../../owner-decisions.md#rel-ledger-1-release-ledger-state-model-acceptance). Separately accept, revise or reject the A3 container boundary. |
 | 17.16 final readiness | Product Owner verifies the exact document digests and evidence for Epics 12–16. Stories 17.17 and 17.18 are done. The board still waits on 17.25. |
 
 ### Earlier decisions

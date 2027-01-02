@@ -14,7 +14,7 @@ lenses_ran: [quick]
 review_loop_iteration: 0
 context:
   - _bmad-output/initiative-frontcomposer/architecture-gov-1-2026-07-19/architecture-gov-1-2026-07-19.md
-  - _bmad-output/initiative-frontcomposer/spec-gov-1/owner-decisions.md
+  - _bmad-output/initiative-frontcomposer/owner-decisions.md
   - _bmad-output/initiative-frontcomposer/sprint-change-proposal-2026-11-29-epic-17-handoff-and-approval/sprint-change-proposal-2026-11-29-epic-17-handoff-and-approval.md
   - _bmad-output/initiative-frontcomposer/tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-i-gov-e-validate-handoff-v3-and-typed-append-only-attempt-st-plan.md
 ---
@@ -33,7 +33,7 @@ context:
 - **Disposition (`REL-LEDGER-1`):** **Accept** the implemented `17.6` offline release-ledger state model (`eng/release_handoff_v3.py`, `eng/release_attempt_ledger.py`, commit `1280d77803a71ea1ecec8e7272eeb5228dee4435`, merged via `d88ba1b3bc1ccd08fc9508e0ae5216b50be733e8`, 33/33 tests passing in Gate 2b), unblocking `17.14` (`REL-LEDGER-2`).
 - **Named Approvers:** **Release Owner:** Jérôme Piquot (`jpiquot`; local git author `Jérôme Piquot <jpiquot@itaneo.com>`, session user `administrator`), explicitly confirmed on `2026-12-07`. **Architect:** Jérôme Piquot (`jpiquot`; local git author `Jérôme Piquot <jpiquot@itaneo.com>`, session user `administrator`), explicitly confirmed separately on `2026-12-07`. No additional governance role is inferred.
 - **Scope Boundary:** Accepts the offline `17.6` implementation and AD-15/AD-18 `post_release` evaluator contract with disclosed limits: live `.github/workflows/{release,release-evidence}.yml` and `eng/dependency-graph-policy.json` cutover remains gated on `17.3`/`17.7`/`17.8`/`EXT-BUILDS-1`/`OD-3`, sign-off PRs remain ineligible pending `OD-5`, and 4 helper functions (`append_approval`, `append_signoff`, `summarize_attempt`, `summarize_run`) are Python-API-only today.
-- **Storage Footprint:** Canonical signed receipt in this story plan file + concise dated pointer section in `_bmad-output/initiative-frontcomposer/spec-gov-1/owner-decisions.md` (preserving `OD-1`–`OD-6` untouched; `_bmad-output/implementation-artifacts/rel-ai-1-release-evidence-ledger.md` left untouched for `17.14`).
+- **Storage Footprint:** Canonical signed receipt in this story plan file + concise dated pointer section in `_bmad-output/initiative-frontcomposer/owner-decisions.md` (preserving `OD-1`–`OD-6` untouched; `_bmad-output/implementation-artifacts/rel-ai-1-release-evidence-ledger.md` left untouched for `17.14`).
 
 ## Boundaries & Constraints
 
@@ -68,13 +68,13 @@ context:
 - `tests/eng/test_release_attempt_ledger.py` (blob `ee690c757cd150f1ff607c6e518265aa90b50695`, SHA-256 `8ee91b47ab893a6431a304c23f7fb4233361d4eee274108da0a743c1a493c57a`) -- 17 unit/CLI tests (`ReleaseAttemptLedgerTests`) in `.github/workflows/quality.yml` Gate 2b (`L226`). Cite and re-verify; do not modify.
 - `_bmad-output/initiative-frontcomposer/architecture-gov-1-2026-07-19/architecture-gov-1-2026-07-19.md` (`L783-1260` AD-15, `L1359-1508` AD-18) -- Normative state-model specification (part of 9-source `GOV-ACCEPT-2` set). Cite only; do not modify.
 - `_bmad-output/initiative-frontcomposer/tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-a-rel-ledger-1-accept-the-release-ledger-state-model-plan.md` -- Primary canonical `REL-LEDGER-1` decision receipt (this file).
-- `_bmad-output/initiative-frontcomposer/spec-gov-1/owner-decisions.md` (`L1-30`) -- Append concise dated `REL-LEDGER-1` cross-reference section below `OD-3` (outside 9-source `GOV-ACCEPT-2` set; preserve `OD-1`–`OD-6` untouched).
+- `_bmad-output/initiative-frontcomposer/owner-decisions.md` (`L1-30`) -- Append concise dated `REL-LEDGER-1` cross-reference section below `OD-3` (outside 9-source `GOV-ACCEPT-2` set; preserve `OD-1`–`OD-6` untouched).
 
 ## Tasks & Acceptance
 
 **Execution:**
 - [x] `_bmad-output/initiative-frontcomposer/tickets/epic-release-owners-establish-safe-publication-and-trustworthy-release-records/tickets/story-a-rel-ledger-1-accept-the-release-ledger-state-model-plan.md` -- Append a `## Release-Ledger State Model Decision Receipt (REL-LEDGER-1)` section recording the 2026-12-07 **Accept** decision signed separately as Release Owner and Architect (`Jérôme Piquot` / `jpiquot`), citing exact schema/classifier versions, evaluator identity contract, all 8 dispositions & AD-15 Priority 1→6 ordering, deferred-sentinel/Priority-1/Priority-3 rules, immutable attempt & observation keys, append-only incident monotonicity, required evidence per disposition, exact `17.6` commit/blob/SHA-256 & Gate 2b test citations, disclosed offline-vs-live scope limits, and non-authorization boundaries -- Satisfies `17.13` as the canonical `[A · REL-LEDGER-1]` acceptance record without copying schemas or tests.
-- [x] `_bmad-output/initiative-frontcomposer/spec-gov-1/owner-decisions.md` -- Append a concise `## REL-LEDGER-1 Release-Ledger State Model Acceptance` section below `OD-3` linking to the canonical receipt, stating the 2026-12-07 Accept disposition (unblocking `17.14` / `REL-LEDGER-2` only), and confirming `OD-1`–`OD-6`, `EXT-BUILDS-1`, `GOV-I`, `G-8`, and publication authorization remain unchanged -- Makes the decision immediately discoverable alongside GOV-1 owner tracking without altering `OD-1`–`OD-6` or any reconciled `GOV-ACCEPT-2` source.
+- [x] `_bmad-output/initiative-frontcomposer/owner-decisions.md` -- Append a concise `## REL-LEDGER-1 Release-Ledger State Model Acceptance` section below `OD-3` linking to the canonical receipt, stating the 2026-12-07 Accept disposition (unblocking `17.14` / `REL-LEDGER-2` only), and confirming `OD-1`–`OD-6`, `EXT-BUILDS-1`, `GOV-I`, `G-8`, and publication authorization remain unchanged -- Makes the decision immediately discoverable alongside GOV-1 owner tracking without altering `OD-1`–`OD-6` or any reconciled `GOV-ACCEPT-2` source.
 
 **Acceptance Criteria:**
 - R6: WHEN the `REL-LEDGER-1` decision receipt is stored, it shall identify the exact schema and classifier versions, evaluator identity contract, permitted dispositions and append-only transitions, immutable attempt/observation keys, append-only incident monotonicity rule, and required evidence for every disposition covering all failed, cancelled, deferred, no-releasable, partial-publication, blocked, and successful paths.
@@ -84,7 +84,7 @@ context:
 
 ## Implementation Notes
 
-- Appended the canonical dated `REL-LEDGER-1` decision receipt (`## Release-Ledger State Model Decision Receipt (REL-LEDGER-1)`) below and added the concise `## REL-LEDGER-1 Release-Ledger State Model Acceptance` cross-reference pointer to [`_bmad-output/initiative-frontcomposer/spec-gov-1/owner-decisions.md`](../../../spec-gov-1/owner-decisions.md#rel-ledger-1-release-ledger-state-model-acceptance) without modifying `OD-1`–`OD-6`, `eng/`, `tests/`, `.github/workflows/`, `docs/`, `rel-ai-1-release-evidence-ledger.md`, or any of the 9 reconciled `GOV-ACCEPT-2` source files.
+- Appended the canonical dated `REL-LEDGER-1` decision receipt (`## Release-Ledger State Model Decision Receipt (REL-LEDGER-1)`) below and added the concise `## REL-LEDGER-1 Release-Ledger State Model Acceptance` cross-reference pointer to [`_bmad-output/initiative-frontcomposer/owner-decisions.md`](../../../owner-decisions.md#rel-ledger-1-release-ledger-state-model-acceptance) without modifying `OD-1`–`OD-6`, `eng/`, `tests/`, `.github/workflows/`, `docs/`, `rel-ai-1-release-evidence-ledger.md`, or any of the 9 reconciled `GOV-ACCEPT-2` source files.
 - Re-verified all four `17.6` (`GOV-E`) implementation/test blob and SHA-256 hashes, all 33/33 Gate 2b offline tests, and `bash eng/check-committed-files.sh`.
 
 ## Plan Change Log
@@ -111,7 +111,7 @@ context:
 - `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests/eng/test_release_handoff_v3.py tests/eng/test_release_attempt_ledger.py -v` -- expected: 33/33 tests pass (exit 0).
 - `for f in eng/release_handoff_v3.py eng/release_attempt_ledger.py tests/eng/test_release_handoff_v3.py tests/eng/test_release_attempt_ledger.py; do printf "%s %s %s\n" "$f" "$(git hash-object "$f")" "$(sha256sum "$f" | awk '{print $1}')"; done` -- expected: all 4 blob and SHA-256 hashes match the values cited in the decision receipt.
 - `bash eng/check-committed-files.sh` -- expected: exit 0 (no `evidence/` dirs or files > 1 MiB).
-- `git status --short` -- expected: only this story plan and `_bmad-output/initiative-frontcomposer/spec-gov-1/owner-decisions.md` modified/added (zero edits to workflows, `eng/`, `tests/`, `docs/`, `rel-ai-1-release-evidence-ledger.md`, or the 9 `GOV-ACCEPT-2` sources).
+- `git status --short` -- expected: only this story plan and `_bmad-output/initiative-frontcomposer/owner-decisions.md` modified/added (zero edits to workflows, `eng/`, `tests/`, `docs/`, `rel-ai-1-release-evidence-ledger.md`, or the 9 `GOV-ACCEPT-2` sources).
 
 **Manual checks (if no CLI):**
 - Confirm the receipt records dated Release Owner and Architect identities separately, explicit Accept disposition, all 8 dispositions and required evidence, deferred-sentinel/Priority-1/Priority-3 rules, immutable keys & append-only monotonicity, exact `17.6` commit/file/test citations, disclosed scope limits, and non-authorization boundaries; confirm `owner-decisions.md` preserves `OD-1`–`OD-6` verbatim.
@@ -214,4 +214,4 @@ Total ordered precedence (`classify_attempt`, `eng/release_attempt_ledger.py:731
   - `REL-LEDGER-1` does **not** close `EXT-BUILDS-1`, `GOV-I`, or `G-8`.
   - `REL-LEDGER-1` does **not** enable ledger sign-off PRs (blocked on `OD-5`) or authorize production publication / re-enablement of `HEXALITH_RELEASE_PUBLISH_ENABLED`.
   - `REL-LEDGER-1` does **not** absorb or close sibling Epic 17 stories (`17.3`, `17.4`, `17.5`, `17.7`, `17.8`, `17.9`, `17.10`, `17.11`, `17.12`, `17.14`, `17.15`, `17.16`).
-- **Cross-reference:** Concise dated pointer recorded at [`owner-decisions.md#rel-ledger-1-release-ledger-state-model-acceptance`](../../../spec-gov-1/owner-decisions.md#rel-ledger-1-release-ledger-state-model-acceptance) with `OD-1`–`OD-6` preserved verbatim.
+- **Cross-reference:** Concise dated pointer recorded at [`owner-decisions.md#rel-ledger-1-release-ledger-state-model-acceptance`](../../../owner-decisions.md#rel-ledger-1-release-ledger-state-model-acceptance) with `OD-1`–`OD-6` preserved verbatim.
