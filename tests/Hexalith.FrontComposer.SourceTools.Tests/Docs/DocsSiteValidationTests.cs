@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -21,6 +22,32 @@ namespace Hexalith.FrontComposer.SourceTools.Tests.Docs;
 public sealed partial class DocsSiteValidationTests {
     private static readonly string[] RequiredFields =
         ["title", "description", "genre", "audience", "ownerStory", "status", "reviewed"];
+
+    private static readonly string[] PublicationInputs =
+    [
+        "eng/validate-docs.ps1", "global.json", ".gitmodules", "eng/docfx/packages.lock.json", "docs",
+        "src/Hexalith.FrontComposer.Cli/MigrationCatalog.cs",
+        "src/Hexalith.FrontComposer.Shell/Components",
+        "src/Hexalith.FrontComposer.Shell/State/ProjectionConnection/ProjectionConnectionStatus.cs",
+        "src/Hexalith.FrontComposer.Contracts", "src/Hexalith.FrontComposer.Contracts.UI/Rendering",
+        "_bmad-output/project-docs/component-inventory.md",
+        "_bmad-output/contracts/fc-doc-component-documentation-2026-06-03.md",
+    ];
+
+    private static readonly ConcurrentBag<DocsPwshWorker> _pwshWorkers = [];
+
+    private static readonly Lazy<Task<string>> _emptyGitTemplateRoot = new(
+        CreateEmptyGitTemplateAsync,
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private static readonly Lazy<Task<string>> _publicationTemplateRoot = new(
+        CreatePublicationTemplateAsync,
+        LazyThreadSafetyMode.ExecutionAndPublication);
+
+    static DocsSiteValidationTests()
+    {
+        AppDomain.CurrentDomain.ProcessExit += static (_, _) => CleanupSharedTestResources();
+    }
 
     [Fact]
     public void ToolManifestPinsDocfxVersion() {
@@ -951,10 +978,11 @@ public sealed partial class DocsSiteValidationTests {
             await File.WriteAllTextAsync(runner, script, CancellationToken.None);
             string[] arguments = windows ? ["-NoProfile", "-File", runner, pidFile] : [runner, pidFile];
 
+            int timeoutSeconds = windows ? 10 : 2;
             TimeoutException exception = await Should.ThrowAsync<TimeoutException>(() => RunFluentProcessWithTimeoutAsync(
-                root, executable, null, TimeSpan.FromSeconds(10), arguments));
+                root, executable, null, TimeSpan.FromSeconds(timeoutSeconds), arguments));
 
-            exception.Message.ShouldBe($"{executable} did not exit within 10 seconds.");
+            exception.Message.ShouldBe($"{executable} did not exit within {timeoutSeconds} seconds.");
             File.Exists(pidFile).ShouldBeTrue("the child must have started before the deadline");
             int childId = int.Parse(await File.ReadAllTextAsync(pidFile, CancellationToken.None), System.Globalization.CultureInfo.InvariantCulture);
             try
@@ -972,23 +1000,8 @@ public sealed partial class DocsSiteValidationTests {
         string root = NewFluentFixtureRoot();
         try
         {
-            foreach (string relative in new[]
-            {
-                "eng/validate-docs.ps1", "global.json", ".gitmodules", "eng/docfx/packages.lock.json", "docs",
-                "src/Hexalith.FrontComposer.Cli/MigrationCatalog.cs",
-                "src/Hexalith.FrontComposer.Shell/Components",
-                "src/Hexalith.FrontComposer.Shell/State/ProjectionConnection/ProjectionConnectionStatus.cs",
-                "src/Hexalith.FrontComposer.Contracts", "src/Hexalith.FrontComposer.Contracts.UI/Rendering",
-                "_bmad-output/project-docs/component-inventory.md",
-                "_bmad-output/contracts/fc-doc-component-documentation-2026-06-03.md",
-            })
-            {
-                CopyFluentPublicationInput(Path.Combine(ProjectRoot(), relative), Path.Combine(root, relative));
-            }
-            string selection = await RunFluentGitAsync(ProjectRoot(), "ls-tree", "HEAD", "--", "references/Hexalith.Builds").ConfigureAwait(false);
-            string selected = selection.Split(' ', '\t')[2];
-            string catalog = await RunFluentGitAsync(Path.Combine(ProjectRoot(), "references", "Hexalith.Builds"), "show", selected + ":Props/Directory.Packages.props").ConfigureAwait(false);
-            await SeedFluentAuthorityAsync(root, catalog).ConfigureAwait(false);
+            string templateRoot = await _publicationTemplateRoot.Value.ConfigureAwait(false);
+            CopyDirectoryRecursive(templateRoot, root);
             string page = Path.Combine(root, "docs", "fluent-ui-v5-contingency.md");
             if (scenario is "ComponentsDrift" or "IconsDrift")
             {
@@ -1119,11 +1132,16 @@ public sealed partial class DocsSiteValidationTests {
                 _ = Directory.CreateDirectory(cache);
                 environment = new Dictionary<string, string> { ["NUGET_PACKAGES"] = cache };
             }
-            string[] arguments = useDocfx
-                ? ["-NoProfile", "-File", "eng/validate-docs.ps1", "-SkipSnippetBuild"]
-                : ["-NoProfile", "-File", "eng/validate-docs.ps1", "-SkipDocFx", "-SkipSnippetBuild"];
-            TimeSpan deadline = TimeSpan.FromSeconds(useDocfx ? 180 : 90);
-            (int exitCode, string output, string error) = await RunFluentProcessWithTimeoutAsync(root, "pwsh", environment, deadline, arguments).ConfigureAwait(false);
+            (int exitCode, string output, string error) = (!useDocfx && environment is null)
+                ? await RunValidateDocsSkipInWorkerAsync(root).ConfigureAwait(false)
+                : await RunFluentProcessWithTimeoutAsync(
+                    root,
+                    "pwsh",
+                    environment,
+                    TimeSpan.FromSeconds(useDocfx ? 180 : 90),
+                    useDocfx
+                        ? ["-NoProfile", "-File", "eng/validate-docs.ps1", "-SkipSnippetBuild"]
+                        : ["-NoProfile", "-File", "eng/validate-docs.ps1", "-SkipDocFx", "-SkipSnippetBuild"]).ConfigureAwait(false);
             string manifestPath = Path.Combine(root, "artifacts", "docs", "validation-manifest.json");
             File.Exists(manifestPath).ShouldBeTrue(output + error);
             using var manifest = JsonDocument.Parse(File.ReadAllText(manifestPath));
@@ -1263,20 +1281,115 @@ public sealed partial class DocsSiteValidationTests {
         return root;
     }
 
+    private static async Task<string> CreateEmptyGitTemplateAsync()
+    {
+        string template = NewFluentFixtureRoot();
+        _ = await RunFluentGitAsync(template, "init", "--quiet").ConfigureAwait(false);
+        return template;
+    }
+
+    private static async Task<string> CreatePublicationTemplateAsync()
+    {
+        string template = NewFluentFixtureRoot();
+        foreach (string relative in PublicationInputs)
+        {
+            CopyFluentPublicationInput(Path.Combine(ProjectRoot(), relative), Path.Combine(template, relative));
+        }
+
+        string selection = await RunFluentGitAsync(ProjectRoot(), "ls-tree", "HEAD", "--", "references/Hexalith.Builds").ConfigureAwait(false);
+        string selected = selection.Split(' ', '\t')[2];
+        string catalog = await RunFluentGitAsync(Path.Combine(ProjectRoot(), "references", "Hexalith.Builds"), "show", selected + ":Props/Directory.Packages.props").ConfigureAwait(false);
+        await SeedFluentAuthorityAsync(template, catalog).ConfigureAwait(false);
+        return template;
+    }
+
+    private static void CopyDirectoryRecursive(string source, string destination)
+    {
+        _ = Directory.CreateDirectory(destination);
+        foreach (string file in Directory.EnumerateFiles(source))
+        {
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), overwrite: true);
+        }
+
+        foreach (string directory in Directory.EnumerateDirectories(source))
+        {
+            CopyDirectoryRecursive(directory, Path.Combine(destination, Path.GetFileName(directory)));
+        }
+    }
+
+    private static void CleanupSharedTestResources()
+    {
+        while (_pwshWorkers.TryTake(out DocsPwshWorker? worker))
+        {
+            worker.Dispose();
+        }
+
+        TryDeleteCachedTemplate(_emptyGitTemplateRoot);
+        TryDeleteCachedTemplate(_publicationTemplateRoot);
+    }
+
+    private static void TryDeleteCachedTemplate(Lazy<Task<string>> template)
+    {
+        if (!template.IsValueCreated || !template.Value.IsCompletedSuccessfully)
+        {
+            return;
+        }
+
+        try
+        {
+            string path = template.Value.Result;
+            if (Directory.Exists(path))
+            {
+                DeleteFluentFixture(path);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
     private static async Task SeedFluentAuthorityAsync(string root, string catalog, bool missingGitlink = false, bool missingObject = false)
     {
+        string emptyGitTemplate = await _emptyGitTemplateRoot.Value.ConfigureAwait(false);
         string builds = Path.Combine(root, "references", "Hexalith.Builds");
         _ = Directory.CreateDirectory(Path.Combine(builds, "Props"));
-        await RunFluentGitAsync(builds, "init", "--quiet").ConfigureAwait(false);
+        CopyDirectoryRecursive(Path.Combine(emptyGitTemplate, ".git"), Path.Combine(builds, ".git"));
         await File.WriteAllTextAsync(Path.Combine(builds, "Props", "Directory.Packages.props"), catalog, CancellationToken.None).ConfigureAwait(false);
         await CommitFluentFixtureAsync(builds).ConfigureAwait(false);
-        string selected = (await RunFluentGitAsync(builds, "rev-parse", "HEAD").ConfigureAwait(false)).Trim();
-        await RunFluentGitAsync(root, "init", "--quiet").ConfigureAwait(false);
+        string selected = await ReadGitHeadAsync(builds).ConfigureAwait(false);
+        CopyDirectoryRecursive(Path.Combine(emptyGitTemplate, ".git"), Path.Combine(root, ".git"));
         if (!missingGitlink)
         {
             await RunFluentGitAsync(root, "update-index", "--add", "--cacheinfo", "160000," + (missingObject ? new string('1', 40) : selected) + ",references/Hexalith.Builds").ConfigureAwait(false);
         }
         await RunFluentGitAsync(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=", "commit", "--quiet", "--allow-empty", "-m", "test: seed catalog fixture").ConfigureAwait(false);
+    }
+
+    private static async Task<string> ReadGitHeadAsync(string repositoryRoot)
+    {
+        string gitDir = Path.Combine(repositoryRoot, ".git");
+        string headFile = Path.Combine(gitDir, "HEAD");
+        if (File.Exists(headFile))
+        {
+            string headText = (await File.ReadAllTextAsync(headFile, CancellationToken.None).ConfigureAwait(false)).Trim();
+            if (headText.StartsWith("ref: ", StringComparison.Ordinal))
+            {
+                string refPath = Path.Combine(gitDir, headText[5..].Replace('/', Path.DirectorySeparatorChar));
+                if (File.Exists(refPath))
+                {
+                    return (await File.ReadAllTextAsync(refPath, CancellationToken.None).ConfigureAwait(false)).Trim();
+                }
+            }
+            else if (headText.Length is 40 or 64)
+            {
+                return headText;
+            }
+        }
+
+        return (await RunFluentGitAsync(repositoryRoot, "rev-parse", "HEAD").ConfigureAwait(false)).Trim();
     }
 
     private static async Task CommitFluentFixtureAsync(string root)
@@ -1287,6 +1400,17 @@ public sealed partial class DocsSiteValidationTests {
 
     private static async Task<string[]> RunDocsCheckAsync(string root, string check, IReadOnlyDictionary<string, string>? environment = null)
     {
+        if (environment is null)
+        {
+            DocsWorkerResponse response = await InvokePwshWorkerAsync(new DocsWorkerRequest(
+                "check",
+                root,
+                check,
+                Path.Combine(DocfxHostDirectory(), "FrontComposer.Docfx.dll"))).ConfigureAwait(false);
+            response.ExitCode.ShouldBe(0, response.Error + response.Output);
+            return response.Failures ?? [];
+        }
+
         string runner = Path.Combine(root, "docs-check.ps1");
         await File.WriteAllTextAsync(runner, """
             param([string]$Validator, [string]$FixtureRoot, [string]$Check, [string]$DocfxHost)
@@ -1308,6 +1432,225 @@ public sealed partial class DocsSiteValidationTests {
         (int exitCode, string output, string error) = await RunFluentProcessWithEnvironmentAsync(root, "pwsh", environment, "-NoProfile", "-File", runner, Path.Combine(ProjectRoot(), "eng", "validate-docs.ps1"), root, check, Path.Combine(DocfxHostDirectory(), "FrontComposer.Docfx.dll")).ConfigureAwait(false);
         exitCode.ShouldBe(0, error + output);
         return JsonSerializer.Deserialize<string[]>(output)!;
+    }
+
+    private static async Task<(int ExitCode, string Output, string Error)> RunValidateDocsSkipInWorkerAsync(string root)
+    {
+        DocsWorkerResponse response = await InvokePwshWorkerAsync(new DocsWorkerRequest(
+            "validate-skip",
+            root,
+            string.Empty,
+            string.Empty)).ConfigureAwait(false);
+        return (response.ExitCode, response.Output ?? string.Empty, response.Error ?? string.Empty);
+    }
+
+    private static async Task<DocsWorkerResponse> InvokePwshWorkerAsync(DocsWorkerRequest request)
+    {
+        DocsPwshWorker worker = _pwshWorkers.TryTake(out DocsPwshWorker? pooled) && pooled.IsAlive
+            ? pooled
+            : DocsPwshWorker.Start(ProjectRoot());
+
+        bool healthy = false;
+        try
+        {
+            DocsWorkerResponse response = await worker.SendAsync(request, TimeSpan.FromSeconds(90)).ConfigureAwait(false);
+            healthy = worker.IsAlive;
+            return response;
+        }
+        finally
+        {
+            if (healthy)
+            {
+                _pwshWorkers.Add(worker);
+            }
+            else
+            {
+                worker.Dispose();
+            }
+        }
+    }
+
+    private sealed record DocsWorkerRequest(string Mode, string Root, string Check, string DocfxHost);
+
+    private sealed record DocsWorkerResponse(int ExitCode, string[]? Failures, string? Output, string? Error);
+
+    private sealed class DocsPwshWorker : IDisposable
+    {
+        private const string WorkerScript = """
+            param([string]$Validator)
+            $ErrorActionPreference = 'Stop'
+            Set-StrictMode -Version Latest
+            $tokens = $null; $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($Validator, [ref]$tokens, [ref]$errors)
+            if ($errors.Count) { throw 'Publication validator has parse errors.' }
+            foreach ($statement in $ast.EndBlock.Statements) {
+                if ($statement -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                    . ([scriptblock]::Create($statement.Extent.Text))
+                }
+            }
+            $origOut = [Console]::Out
+            $origErr = [Console]::Error
+            while ($null -ne ($line = [Console]::In.ReadLine())) {
+                if ([string]::IsNullOrWhiteSpace($line)) { continue }
+                $req = $line | ConvertFrom-Json
+                $mode = [string]$req.Mode
+                $root = [string]$req.Root
+                $outWriter = [System.IO.StringWriter]::new()
+                $errWriter = [System.IO.StringWriter]::new()
+                $failures = [System.Collections.Generic.List[string]]::new()
+                $code = 0
+                $capturedText = ''
+                Push-Location -LiteralPath $root
+                try {
+                    [Console]::SetOut($outWriter)
+                    [Console]::SetError($errWriter)
+                    if ($mode -ceq 'check') {
+                        $check = [string]$req.Check
+                        $docfxHost = [string]$req.DocfxHost
+                        if ($check -ceq 'Build-DocsSite') { & $check $root $failures $docfxHost }
+                        else { & $check $root $failures }
+                    }
+                    elseif ($mode -ceq 'validate-skip') {
+                        $scriptPath = Join-Path $root 'eng/validate-docs.ps1'
+                        $global:LASTEXITCODE = 0
+                        $captured = & $scriptPath -SkipDocFx -SkipSnippetBuild 6>&1
+                        $lines = [System.Collections.Generic.List[string]]::new()
+                        foreach ($item in @($captured)) { if ($null -ne $item) { $lines.Add($item.ToString()) } }
+                        $capturedText = $lines -join "`n"
+                        if ($null -ne $global:LASTEXITCODE) { $code = [int]$global:LASTEXITCODE }
+                    }
+                    else {
+                        throw "Unknown docs worker mode: $mode"
+                    }
+                }
+                catch {
+                    $code = 1
+                    $errWriter.WriteLine($_.Exception.Message)
+                }
+                finally {
+                    [Console]::SetOut($origOut)
+                    [Console]::SetError($origErr)
+                    Pop-Location
+                }
+                $combinedOut = $outWriter.ToString()
+                if (-not [string]::IsNullOrEmpty($capturedText)) {
+                    $combinedOut = if ([string]::IsNullOrEmpty($combinedOut)) { $capturedText } else { $combinedOut + "`n" + $capturedText }
+                }
+                $resp = [ordered]@{
+                    ExitCode = $code
+                    Failures = @($failures.ToArray())
+                    Output = $combinedOut
+                    Error = $errWriter.ToString()
+                } | ConvertTo-Json -Compress -Depth 5
+                $origOut.WriteLine($resp)
+                $origOut.Flush()
+            }
+            """;
+
+        private readonly Process _process;
+        private readonly string _scriptPath;
+
+        private DocsPwshWorker(Process process, string scriptPath)
+        {
+            _process = process;
+            _scriptPath = scriptPath;
+        }
+
+        public bool IsAlive => !_process.HasExited;
+
+        public static DocsPwshWorker Start(string repoRoot)
+        {
+            string scriptPath = Path.Combine(Path.GetTempPath(), "hfc-docs-worker-" + Guid.NewGuid().ToString("N") + ".ps1");
+            File.WriteAllText(scriptPath, WorkerScript, Encoding.UTF8);
+
+            ProcessStartInfo start = new("pwsh")
+            {
+                WorkingDirectory = repoRoot,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            };
+            start.ArgumentList.Add("-NoProfile");
+            start.ArgumentList.Add("-NonInteractive");
+            start.ArgumentList.Add("-File");
+            start.ArgumentList.Add(scriptPath);
+            start.ArgumentList.Add(Path.Combine(repoRoot, "eng", "validate-docs.ps1"));
+
+            Process process = Process.Start(start)
+                ?? throw new InvalidOperationException("Failed to start persistent pwsh docs worker.");
+            return new DocsPwshWorker(process, scriptPath);
+        }
+
+        public async Task<DocsWorkerResponse> SendAsync(DocsWorkerRequest request, TimeSpan deadline)
+        {
+            string payload = JsonSerializer.Serialize(request);
+            await _process.StandardInput.WriteLineAsync(payload.AsMemory(), CancellationToken.None).ConfigureAwait(false);
+            await _process.StandardInput.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+
+            using CancellationTokenSource timeout = new(deadline);
+            string? responseLine;
+            try
+            {
+                responseLine = await _process.StandardOutput.ReadLineAsync(timeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                if (!_process.HasExited)
+                {
+                    _process.Kill(entireProcessTree: true);
+                }
+
+                throw new TimeoutException($"Persistent pwsh docs worker did not respond within {deadline.TotalSeconds} seconds.");
+            }
+
+            if (string.IsNullOrEmpty(responseLine))
+            {
+                string stderr = await _process.StandardError.ReadToEndAsync(CancellationToken.None).ConfigureAwait(false);
+                throw new InvalidOperationException("Persistent pwsh docs worker exited unexpectedly: " + stderr);
+            }
+
+            return JsonSerializer.Deserialize<DocsWorkerResponse>(responseLine)
+                ?? throw new InvalidOperationException("Persistent pwsh docs worker returned null response.");
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                if (!_process.HasExited)
+                {
+                    _process.StandardInput.Close();
+                    if (!_process.WaitForExit(3000))
+                    {
+                        _process.Kill(entireProcessTree: true);
+                    }
+                }
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            catch (IOException)
+            {
+            }
+            finally
+            {
+                _process.Dispose();
+                try
+                {
+                    if (File.Exists(_scriptPath))
+                    {
+                        File.Delete(_scriptPath);
+                    }
+                }
+                catch (IOException)
+                {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+            }
+        }
     }
 
     private static async Task<string> RunFluentGitAsync(string root, params string[] arguments)

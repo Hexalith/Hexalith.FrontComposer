@@ -82,12 +82,18 @@ async function gotoInteractivePage(page, url, expectedTitle) {
 }
 
 function startServer(spawnProcess = spawn) {
+  const counterProjectDir = path.join(repoRoot, 'samples', 'Counter', 'Counter.Web');
+  const counterAssembly = path.join(counterProjectDir, 'bin', 'Release', 'net11.0', 'Counter.Web.dll');
+  const reusePrebuilt = (process.env.CI === 'true' || process.env.FC_STORY_2_2_NO_BUILD === 'true')
+    && process.env.FC_STORY_2_2_FORCE_BUILD !== 'true'
+    && fs.existsSync(counterAssembly);
   const args = [
     'run',
     '--project',
-    path.join(repoRoot, 'samples', 'Counter', 'Counter.Web', 'Counter.Web.csproj'),
+    path.join(counterProjectDir, 'Counter.Web.csproj'),
     '--configuration',
     'Release',
+    ...(reusePrebuilt ? ['--no-build', '--no-restore'] : []),
     '--no-launch-profile',
     '--urls',
     baseUrl,

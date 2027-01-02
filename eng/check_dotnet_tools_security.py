@@ -27,6 +27,7 @@ This script closes that gap (DW-1584) by enforcing:
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import gzip
 import hashlib
@@ -928,15 +929,22 @@ def build_source_dependencies(tools: tuple[ToolEntry, ...]) -> dict[str, tuple[s
             env = dict(os.environ, TMPDIR=work, TMP=work, TEMP=work)
             if env.get("GITHUB_ACTIONS") == "true":
                 env["RUNNER_TEMP"] = work
-            for command in (
+            commands = (
                 ["dotnet", "build", "eng/docfx/FrontComposer.Docfx.csproj", "-c", "Release",
                  "--artifacts-path", str(scratch / "docs")],
                 [sys.executable, "-B", "eng/stryker_compat.py", "prepare"],
-            ):
-                result = subprocess.run(command, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
-                                        capture_output=True, text=True, timeout=900, check=False)
-                if result.returncode:
-                    raise DotnetToolsSecurityError(f"Source tool build failed: {(result.stdout + result.stderr)[-3000:]}")
+            )
+
+            def _run_source_build(command: list[str]) -> subprocess.CompletedProcess[str]:
+                return subprocess.run(command, cwd=ROOT, env=env, stdin=subprocess.DEVNULL,
+                                      capture_output=True, text=True, timeout=900, check=False)
+
+            with ThreadPoolExecutor(max_workers=len(commands)) as executor:
+                for result in executor.map(_run_source_build, commands):
+                    if result.returncode:
+                        raise DotnetToolsSecurityError(
+                            f"Source tool build failed: {(result.stdout + result.stderr)[-3000:]}"
+                        )
             # Preparation authenticates the upstream version, lockfiles, patched sources and build receipt.
             stryker, = scratch.glob("hfcst-*/runtime")
             docs = scratch / "docs/bin/FrontComposer.Docfx/release"

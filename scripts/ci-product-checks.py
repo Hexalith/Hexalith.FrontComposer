@@ -4,7 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import ast
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -90,85 +93,51 @@ def _resolve_aspnetcore_11_runtime() -> str:
     return versions[-1]
 
 
-def run_offline() -> None:
-    completed: list[str] = []
-    env = _test_env()
-
-    # 1. Delegated SourceTools.Tests (blocking non-Performance + isolated Performance).
-    subprocess.run(
-        [
-            "dotnet", "test", "--project", SOURCE_TOOLS_TESTS,
-            "--configuration", "Release", "--no-build",
-            "--filter-not-trait", "Category=Performance",
-            "--results-directory", str(ROOT / "TestResults/offline/source-tools"),
-            "--report-xunit-trx", "--report-xunit-trx-filename", "source-tools-default.trx",
-        ],
-        cwd=ROOT,
+def _run_buffered(
+    label: str,
+    args: list[str],
+    *,
+    cwd: Path = ROOT,
+    env: dict[str, str] | None = None,
+) -> tuple[str, subprocess.CompletedProcess[str]]:
+    result = subprocess.run(
+        args,
+        cwd=cwd,
         env=env,
-        check=True,
-    )
-    subprocess.run(
-        [
-            "dotnet", "test", "--project", SOURCE_TOOLS_TESTS,
-            "--configuration", "Release", "--no-build",
-            "--filter-trait", "Category=Performance",
-            "--results-directory", str(ROOT / "TestResults/offline/source-tools"),
-            "--report-xunit-trx", "--report-xunit-trx-filename", "source-tools-performance.trx",
-        ],
-        cwd=ROOT,
-        env=env,
-        check=True,
-    )
-    completed.append("source-tools-tests")
-
-    # 2. Gate 1: Contracts netstandard2.0 isolation build.
-    subprocess.run(
-        [
-            "dotnet", "build", CONTRACTS_PROJECT,
-            "-f", "netstandard2.0", "--configuration", "Release", "--no-restore",
-        ],
-        cwd=ROOT,
-        check=True,
-    )
-    completed.append("contracts-netstandard20")
-
-    # 3. Resolve authoritative published ApiCompat baseline.
-    baseline = subprocess.run(
-        [sys.executable, "eng/release_compatibility.py", "published-baseline"],
-        cwd=ROOT,
         text=True,
         capture_output=True,
-        check=True,
-    ).stdout.strip()
-    if not baseline:
-        raise RuntimeError("Failed to resolve published package-validation baseline from eng/release_compatibility.py.")
+        check=False,
+    )
+    return label, result
 
-    # 4. Gate 2a: CLI tool package smoke.
+
+def _emit_buffered_results(results: list[tuple[str, subprocess.CompletedProcess[str]]]) -> None:
+    failures: list[str] = []
+    for label, result in results:
+        if result.stdout:
+            sys.stdout.write(result.stdout)
+        if result.stderr:
+            sys.stderr.write(result.stderr)
+        sys.stdout.flush()
+        sys.stderr.flush()
+        if result.returncode != 0:
+            failures.append(f"{label} (exit {result.returncode})")
+    if failures:
+        raise RuntimeError("Parallel product check failed: " + ", ".join(failures))
+
+
+def _run_cli_tool_smoke(nupkg_source: Path, package_version: str) -> None:
     with tempfile.TemporaryDirectory(prefix="fc-cli-smoke-") as scratch:
         scratch_path = Path(scratch)
-        cli_nupkgs = scratch_path / "nupkgs"
         tool_home = scratch_path / "tool-home"
         fixture = scratch_path / "fixture"
         tool_home.mkdir()
-        subprocess.run(
-            [
-                "dotnet", "pack", CLI_PROJECT,
-                "--configuration", "Release", "--no-build",
-                "--output", str(cli_nupkgs),
-                "-p:PackageVersion=0.0.0-ci",
-                "-p:EnableFrontComposerPackageValidation=true",
-                f"-p:FrontComposerPackageValidationBaselineVersion={baseline}",
-                "-p:FrontComposerPackageValidationSkipBaseline=false",
-            ],
-            cwd=ROOT,
-            check=True,
-        )
         subprocess.run(["dotnet", "new", "tool-manifest", "--force", "--output", str(tool_home)], cwd=ROOT, check=True)
         subprocess.run(
             [
                 "dotnet", "tool", "install", "Hexalith.FrontComposer.Cli",
-                "--add-source", str(cli_nupkgs),
-                "--version", "0.0.0-ci",
+                "--add-source", str(nupkg_source),
+                "--version", package_version,
                 "--ignore-failed-sources",
             ],
             cwd=tool_home,
@@ -215,22 +184,141 @@ def run_offline() -> None:
             cwd=tool_home,
             check=True,
         )
-    completed.append("cli-tool-smoke")
 
-    # 5. Gate 2b: Kept product Python suites and local .NET tool security audit.
-    subprocess.run([sys.executable, "-m", "unittest", *PYTHON_PRODUCT_SUITES], cwd=ROOT, check=True)
+
+def _python_product_tasks() -> list[tuple[str, list[str]]]:
+    """Build balanced unittest commands, splitting the slowest dependency-graph suite by class."""
+    dg_suite = "tests/eng/test_dependency_graph.py"
+    tree = ast.parse((ROOT / dg_suite).read_text(encoding="utf-8-sig"), filename=dg_suite)
+    dg_classes = [
+        node.name
+        for node in tree.body
+        if isinstance(node, ast.ClassDef)
+        and any(
+            (isinstance(base, ast.Attribute) and base.attr == "TestCase")
+            or (isinstance(base, ast.Name) and base.id == "TestCase")
+            for base in node.bases
+        )
+    ]
+    if len(dg_classes) < 8:
+        raise RuntimeError(f"Expected >=8 TestCase classes in {dg_suite}; found {dg_classes}")
+
+    heavy_classes = ("PolicyShapeTests", "ConsumerProjectionTests")
+    tasks: list[tuple[str, list[str]]] = []
+    for cls_name in heavy_classes:
+        if cls_name in dg_classes:
+            tasks.append((
+                f"{dg_suite}::{cls_name}",
+                [sys.executable, "-m", "unittest", f"tests.eng.test_dependency_graph.{cls_name}"],
+            ))
+    other_dg_classes = [cls_name for cls_name in dg_classes if cls_name not in heavy_classes]
+    if other_dg_classes:
+        tasks.append((
+            f"{dg_suite}::other",
+            [
+                sys.executable, "-m", "unittest",
+                *(f"tests.eng.test_dependency_graph.{cls_name}" for cls_name in other_dg_classes),
+            ],
+        ))
+
+    priority_order = (
+        "tests/eng/test_mutation_triage.py",
+        "tests/eng/test_pack_release_packages.py",
+        "tests/eng/test_stryker_compat.py",
+    )
+    remaining = [suite for suite in PYTHON_PRODUCT_SUITES if suite != dg_suite]
+    ordered_remaining = [
+        *[suite for suite in priority_order if suite in remaining],
+        *[suite for suite in remaining if suite not in priority_order],
+    ]
+    for suite in ordered_remaining:
+        tasks.append((suite, [sys.executable, "-m", "unittest", suite]))
+    return tasks
+
+
+def run_offline() -> None:
+    completed: list[str] = []
+    env = _test_env()
+
+    # 1. Isolated SourceTools Performance tests first (zero concurrent CPU contention).
     subprocess.run(
-        [sys.executable, "eng/check_dotnet_tools_security.py", "--manifest", ".config/dotnet-tools.json", "--audit"],
+        [
+            "dotnet", "test", "--project", SOURCE_TOOLS_TESTS,
+            "--configuration", "Release", "--no-build",
+            "--filter-trait", "Category=Performance",
+            "--results-directory", str(ROOT / "TestResults/offline/source-tools"),
+            "--report-xunit-trx", "--report-xunit-trx-filename", "source-tools-performance.trx",
+        ],
+        cwd=ROOT,
+        env=env,
+        check=True,
+    )
+
+    # 2. Run non-Performance SourceTools.Tests concurrently with the isolated .NET tool security audit.
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        source_tools_future = executor.submit(
+            _run_buffered,
+            "source-tools-default",
+            [
+                "dotnet", "test", "--project", SOURCE_TOOLS_TESTS,
+                "--configuration", "Release", "--no-build",
+                "--filter-not-trait", "Category=Performance",
+                "--results-directory", str(ROOT / "TestResults/offline/source-tools"),
+                "--report-xunit-trx", "--report-xunit-trx-filename", "source-tools-default.trx",
+            ],
+            env=env,
+        )
+        tool_audit_future = executor.submit(
+            _run_buffered,
+            "dotnet-tools-security-audit",
+            [sys.executable, "eng/check_dotnet_tools_security.py", "--manifest", ".config/dotnet-tools.json", "--audit"],
+        )
+        _emit_buffered_results([source_tools_future.result(), tool_audit_future.result()])
+    completed.append("source-tools-tests")
+
+    # 3. Gate 1: Contracts netstandard2.0 isolation build (kept disjoint from Wave 3 docs-validation
+    #    whose Prepare-DocFxReferences inspects Contracts/bin/Release/netstandard2.0/).
+    subprocess.run(
+        [
+            "dotnet", "build", CONTRACTS_PROJECT,
+            "-f", "netstandard2.0", "--configuration", "Release", "--no-restore",
+        ],
         cwd=ROOT,
         check=True,
     )
-    completed.append("product-python-and-tool-audit")
+    completed.append("contracts-netstandard20")
 
-    # 6. Gate 2d: DocFX documentation validation.
-    subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", "eng/validate-docs.ps1"], cwd=ROOT, check=True)
+    # 4. Gates 2b and 2d concurrently: balanced product Python suites and DocFX documentation
+    #    validation (-NoBuild reuses Stage 2).
+    workers = min(4, os.cpu_count() or 4)
+    wave_tasks: list[tuple[str, list[str]]] = [
+        (
+            "docs-validation",
+            ["pwsh", "-NoProfile", "-NonInteractive", "-File", "eng/validate-docs.ps1", "-NoBuild"],
+        ),
+        *_python_product_tasks(),
+    ]
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures = [
+            executor.submit(_run_buffered, label, command)
+            for label, command in wave_tasks
+        ]
+        _emit_buffered_results([future.result() for future in futures])
+    completed.append("product-python-and-tool-audit")
     completed.append("docs-validation")
 
-    # 7. Gate 4 (ApiCompat baseline on all 7 packable libraries) + Gate 4a (Adopter Proof Kit smoke).
+    # 5. Resolve authoritative published ApiCompat baseline.
+    baseline = subprocess.run(
+        [sys.executable, "eng/release_compatibility.py", "published-baseline"],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=True,
+    ).stdout.strip()
+    if not baseline:
+        raise RuntimeError("Failed to resolve published package-validation baseline from eng/release_compatibility.py.")
+
+    # 6. Unified 8-package ApiCompat pack + CLI smoke + Adopter Proof Kit + Consumer Validation.
     sys.path.insert(0, str(ROOT / "eng"))
     from release_compatibility import packable_library_projects  # noqa: PLC0415
 
@@ -245,76 +333,107 @@ def run_offline() -> None:
         check=True,
     ).stdout.strip()
     runtime_version = _resolve_aspnetcore_11_runtime()
+    ci_package_version = "6.4.0-ci"
 
     with tempfile.TemporaryDirectory(prefix="fc-lib-apicompat-") as scratch:
         scratch_path = Path(scratch)
         nupkgs_validation = scratch_path / "nupkgs-validation"
-        for project in library_projects:
-            name = Path(project).stem
-            base_output = str(scratch_path / "lib-bin" / name / "bin") + os.sep
-            subprocess.run(
+        nupkgs_validation.mkdir(parents=True, exist_ok=True)
+        with ThreadPoolExecutor(max_workers=2) as pack_executor:
+            cli_pack_future = pack_executor.submit(
+                _run_buffered,
+                "pack-cli",
                 [
-                    "dotnet", "pack", project,
-                    "--configuration", "Release",
+                    "dotnet", "pack", CLI_PROJECT,
+                    "--configuration", "Release", "--no-build",
                     "--output", str(nupkgs_validation),
-                    "-p:Version=6.4.0-ci",
-                    "-p:PackageVersion=6.4.0-ci",
+                    f"-p:PackageVersion={ci_package_version}",
                     "-p:EnableFrontComposerPackageValidation=true",
                     f"-p:FrontComposerPackageValidationBaselineVersion={baseline}",
                     "-p:FrontComposerPackageValidationSkipBaseline=false",
-                    f"-p:BaseOutputPath={base_output}",
                 ],
-                cwd=ROOT,
-                check=True,
             )
+            plan_future = pack_executor.submit(
+                _run_buffered,
+                "pack-release-plan",
+                [sys.executable, "scripts/pack-release-packages.py", "--plan", str(nupkgs_validation), "0.0.0-ci-test"],
+            )
+            for project in library_projects:
+                name = Path(project).stem
+                base_output = str(scratch_path / "lib-bin" / name / "bin") + os.sep
+                subprocess.run(
+                    [
+                        "dotnet", "pack", project,
+                        "--configuration", "Release", "--no-restore",
+                        "--output", str(nupkgs_validation),
+                        f"-p:Version={ci_package_version}",
+                        f"-p:PackageVersion={ci_package_version}",
+                        "-p:EnableFrontComposerPackageValidation=true",
+                        f"-p:FrontComposerPackageValidationBaselineVersion={baseline}",
+                        "-p:FrontComposerPackageValidationSkipBaseline=false",
+                        f"-p:BaseOutputPath={base_output}",
+                    ],
+                    cwd=ROOT,
+                    check=True,
+                )
+            _emit_buffered_results([cli_pack_future.result(), plan_future.result()])
+
+        pack_spec = importlib.util.spec_from_file_location(
+            "pack_release_packages",
+            ROOT / "scripts/pack-release-packages.py",
+        )
+        if pack_spec is None or pack_spec.loader is None:
+            raise RuntimeError("Failed to load scripts/pack-release-packages.py for output inventory validation.")
+        pack_module = importlib.util.module_from_spec(pack_spec)
+        pack_spec.loader.exec_module(pack_module)
+        pack_module.validate_output_inventory(nupkgs_validation, ci_package_version)
+
         adopter_result = ROOT / "TestResults/offline/adopter-proof/result.json"
         adopter_result.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            [
-                sys.executable, "eng/adopter_proof.py",
-                "--candidate-sha", candidate_sha,
-                "--package-version", "6.4.0-ci",
-                "--package-source", str(nupkgs_validation),
-                "--runtime-version", runtime_version,
-                "--eventstore-endpoint", "http://127.0.0.1:1",
-                "--result", str(adopter_result),
-            ],
-            cwd=ROOT,
-            check=True,
-        )
-    completed.append("library-apicompat-and-adopter-proof")
 
-    # 8. Eight-package inventory & Contracts-only vs Shell/UI consumer validation.
-    with tempfile.TemporaryDirectory(prefix="fc-consumer-validation-") as scratch:
-        package_dir = Path(scratch) / "nupkgs"
-        subprocess.run(
-            [sys.executable, "scripts/pack-release-packages.py", str(package_dir), "0.0.0-ci-test"],
-            cwd=ROOT,
-            check=True,
-        )
-        subprocess.run([sys.executable, "scripts/validate-nuget-packages.py", str(package_dir)], cwd=ROOT, check=True)
-        subprocess.run(
-            [sys.executable, "scripts/validate-consumer-package-references.py", str(package_dir)],
-            cwd=ROOT,
-            check=True,
-        )
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            cli_future = executor.submit(_run_cli_tool_smoke, nupkgs_validation, ci_package_version)
+            adopter_future = executor.submit(
+                _run_buffered,
+                "adopter-proof",
+                [
+                    sys.executable, "eng/adopter_proof.py",
+                    "--candidate-sha", candidate_sha,
+                    "--package-version", ci_package_version,
+                    "--package-source", str(nupkgs_validation),
+                    "--runtime-version", runtime_version,
+                    "--eventstore-endpoint", "http://127.0.0.1:1",
+                    "--result", str(adopter_result),
+                ],
+            )
+            nuget_future = executor.submit(
+                _run_buffered,
+                "validate-nuget-packages",
+                [sys.executable, "scripts/validate-nuget-packages.py", str(nupkgs_validation)],
+            )
+            consumer_future = executor.submit(
+                _run_buffered,
+                "validate-consumer-package-references",
+                [sys.executable, "scripts/validate-consumer-package-references.py", str(nupkgs_validation)],
+            )
+            cli_future.result()
+            _emit_buffered_results([adopter_future.result(), nuget_future.result(), consumer_future.result()])
+
+    completed.append("cli-tool-smoke")
+    completed.append("library-apicompat-and-adopter-proof")
     completed.append("package-and-consumer-validation")
 
     _write_summary("offline", completed)
 
 
-def run_integration() -> None:
-    completed: list[str] = []
-    env = _test_env()
-
-    # 1. Gate 2c: Live EventStore provider verification + contract artifact validation + stale pact guard.
+def _run_eventstore_provider_verification() -> None:
     subprocess.run(
         ["dotnet", "restore", PROVIDER_TESTS_CSPROJ, "-p:Configuration=Release"],
         cwd=ROOT,
         check=True,
     )
     subprocess.run(
-        ["dotnet", "build", PROVIDER_TESTS_CSPROJ, "--configuration", "Release", "--no-restore", "-m:1"],
+        ["dotnet", "build", PROVIDER_TESTS_CSPROJ, "--configuration", "Release", "--no-restore"],
         cwd=ROOT,
         check=True,
     )
@@ -394,11 +513,15 @@ def run_integration() -> None:
         cwd=ROOT,
         check=True,
     )
-    completed.append("eventstore-provider-verification")
 
-    # 2. DEBUG-gated Shell test classes.
+
+def _run_debug_gated_shell_tests(env: dict[str, str]) -> None:
     subprocess.run(
-        ["dotnet", "build", SHELL_TESTS, "--configuration", "Debug", "--disable-build-servers", "-m:1"],
+        [
+            "dotnet", "build", SHELL_TESTS,
+            "--configuration", "Debug", "--no-restore",
+            "-p:UseHexalithProjectReferences=false",
+        ],
         cwd=ROOT,
         check=True,
     )
@@ -417,9 +540,19 @@ def run_integration() -> None:
         env=env,
         check=True,
     )
-    completed.append("debug-gated-shell-tests")
 
-    _write_summary("integration", completed)
+
+def run_integration() -> None:
+    env = _test_env()
+
+    # Run independent EventStore provider verification concurrently with DEBUG-gated Shell tests.
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        provider_future = executor.submit(_run_eventstore_provider_verification)
+        debug_future = executor.submit(_run_debug_gated_shell_tests, env)
+        provider_future.result()
+        debug_future.result()
+
+    _write_summary("integration", ["eventstore-provider-verification", "debug-gated-shell-tests"])
 
 
 def run_nightly() -> None:

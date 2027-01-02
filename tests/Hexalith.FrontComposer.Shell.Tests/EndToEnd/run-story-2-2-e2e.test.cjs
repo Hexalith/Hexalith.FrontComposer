@@ -91,3 +91,58 @@ test('server startup monitors spawn errors', async () => {
   const termination = await terminationPromise;
   assert.equal(termination.error, expected);
 });
+
+test('server startup builds by default locally and reuses prebuilt binary only when CI or FC_STORY_2_2_NO_BUILD opts in', () => {
+  const saved = {
+    CI: process.env.CI,
+    FC_STORY_2_2_NO_BUILD: process.env.FC_STORY_2_2_NO_BUILD,
+    FC_STORY_2_2_FORCE_BUILD: process.env.FC_STORY_2_2_FORCE_BUILD,
+  };
+  const originalExistsSync = fs.existsSync;
+  fs.existsSync = () => true;
+
+  const captureArgs = () => {
+    let captured;
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    startServer((_cmd, args) => {
+      captured = args;
+      return child;
+    });
+    return captured;
+  };
+
+  try {
+    delete process.env.CI;
+    delete process.env.FC_STORY_2_2_NO_BUILD;
+    delete process.env.FC_STORY_2_2_FORCE_BUILD;
+    const localArgs = captureArgs();
+    assert.equal(localArgs.includes('--no-build'), false);
+    assert.equal(localArgs.includes('--no-restore'), false);
+
+    process.env.CI = 'true';
+    const ciArgs = captureArgs();
+    assert.equal(ciArgs.includes('--no-build'), true);
+    assert.equal(ciArgs.includes('--no-restore'), true);
+
+    process.env.FC_STORY_2_2_FORCE_BUILD = 'true';
+    const forcedArgs = captureArgs();
+    assert.equal(forcedArgs.includes('--no-build'), false);
+    assert.equal(forcedArgs.includes('--no-restore'), false);
+
+    delete process.env.CI;
+    delete process.env.FC_STORY_2_2_FORCE_BUILD;
+    process.env.FC_STORY_2_2_NO_BUILD = 'true';
+    const optInArgs = captureArgs();
+    assert.equal(optInArgs.includes('--no-build'), true);
+    assert.equal(optInArgs.includes('--no-restore'), true);
+  }
+  finally {
+    fs.existsSync = originalExistsSync;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});

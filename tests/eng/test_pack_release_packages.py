@@ -9,6 +9,7 @@ import io
 import json
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -95,6 +96,80 @@ EXPIRED_CP0008_XML = """<?xml version="1.0" encoding="utf-8"?>
 
 
 class PackReleasePackagesTests(unittest.TestCase):
+    _runtime_fixture_tmp: tempfile.TemporaryDirectory[str] | None = None
+    _runtime_fixture_work: pathlib.Path | None = None
+    _runtime_fixture_snapshot: pathlib.Path | None = None
+    _runtime_fixture_original: str = (
+        "namespace Example; public class RetainedApi { public void Stable(int originalName) {} }"
+        " public class UnrelatedRemovedApi {}"
+    )
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if cls._runtime_fixture_tmp is not None:
+            cls._runtime_fixture_tmp.cleanup()
+            cls._runtime_fixture_tmp = None
+            cls._runtime_fixture_work = None
+            cls._runtime_fixture_snapshot = None
+
+    def _ensure_runtime_pack_template(self) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path, list[str], str]:
+        cls = type(self)
+        original = cls._runtime_fixture_original
+        if cls._runtime_fixture_work is None:
+            cls._runtime_fixture_tmp = tempfile.TemporaryDirectory(prefix="fc-runtime-pack-fixture-")
+            base = pathlib.Path(cls._runtime_fixture_tmp.name)
+            work = base / "work"
+            snapshot = base / "snapshot"
+            baseline = work / "baseline"
+            candidate = work / "candidate"
+            baseline.mkdir(parents=True)
+            candidate.mkdir(parents=True)
+            baseline_package = work / "baseline-packages" / "Hexalith.FrontComposer.Mcp.6.0.1.nupkg"
+            for location in (baseline, candidate):
+                project = f"""<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <PackageId>Hexalith.FrontComposer.Mcp</PackageId>
+    <AssemblyName>Hexalith.FrontComposer.Mcp</AssemblyName>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+  <Import Project="{ROOT / 'Directory.Build.targets'}" />
+</Project>
+"""
+                (location / "Runtime.csproj").write_text(project)
+                (location / "Api.cs").write_text(original)
+            (candidate / "CompatibilitySuppressions.xml").write_bytes(
+                (ROOT / "src/Hexalith.FrontComposer.Mcp/CompatibilitySuppressions.xml").read_bytes()
+            )
+            result = subprocess.run([
+                "dotnet", "pack", str(baseline / "Runtime.csproj"), "-c", "Release",
+                "-o", str(baseline_package.parent), "-p:Version=6.0.1",
+            ], capture_output=True, text=True, timeout=90)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            command = [
+                "dotnet", "pack", str(candidate / "Runtime.csproj"), "-c", "Release",
+                "-o", str(work / "candidate-packages"), "-p:Version=6.1.0",
+                "-p:EnableFrontComposerPackageValidation=true",
+                f"-p:PackageValidationBaselinePath={baseline_package}",
+            ]
+            result = subprocess.run(command, capture_output=True, text=True, timeout=90)
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertIn("public runtime API: published net11.0 to candidate net11.0", result.stdout)
+            shutil.copytree(work, snapshot)
+            cls._runtime_fixture_work = work
+            cls._runtime_fixture_snapshot = snapshot
+
+        assert cls._runtime_fixture_work is not None and cls._runtime_fixture_snapshot is not None
+        work = cls._runtime_fixture_work
+        baseline_package = work / "baseline-packages" / "Hexalith.FrontComposer.Mcp.6.0.1.nupkg"
+        command = [
+            "dotnet", "pack", str(work / "candidate" / "Runtime.csproj"), "-c", "Release", "--no-restore",
+            "-o", str(work / "candidate-packages"), "-p:Version=6.1.0",
+            "-p:EnableFrontComposerPackageValidation=true",
+            f"-p:PackageValidationBaselinePath={baseline_package}",
+        ]
+        return work, cls._runtime_fixture_snapshot, baseline_package, command, original
+
     def run_plan(self, version: str, *, release_policy: bool) -> subprocess.CompletedProcess[str]:
         command = [sys.executable, str(SCRIPT), str(ROOT / "unused-plan-output"), version]
         if release_policy:
@@ -932,48 +1007,12 @@ class PackReleasePackagesTests(unittest.TestCase):
     @contextlib.contextmanager
     def runtime_pack_fixture(self) -> Iterator[tuple[pathlib.Path, pathlib.Path, list[str], str]]:
         """Build and successfully qualify the same-TFM net11.0 runtime comparison."""
-        with tempfile.TemporaryDirectory() as directory:
-            root = pathlib.Path(directory)
-            baseline = root / "baseline"
-            candidate = root / "candidate"
-            baseline.mkdir()
-            candidate.mkdir()
-            baseline_package = root / "baseline-packages" / "Hexalith.FrontComposer.Mcp.6.0.1.nupkg"
-            original = (
-                "namespace Example; public class RetainedApi { public void Stable(int originalName) {} }"
-                " public class UnrelatedRemovedApi {}"
-            )
-            for location in (baseline, candidate):
-                project = f"""<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
-    <PackageId>Hexalith.FrontComposer.Mcp</PackageId>
-    <AssemblyName>Hexalith.FrontComposer.Mcp</AssemblyName>
-    <IsPackable>true</IsPackable>
-  </PropertyGroup>
-  <Import Project="{ROOT / 'Directory.Build.targets'}" />
-</Project>
-"""
-                (location / "Runtime.csproj").write_text(project)
-                (location / "Api.cs").write_text(original)
-            (candidate / "CompatibilitySuppressions.xml").write_bytes(
-                (ROOT / "src/Hexalith.FrontComposer.Mcp/CompatibilitySuppressions.xml").read_bytes()
-            )
-            result = subprocess.run([
-                "dotnet", "pack", str(baseline / "Runtime.csproj"), "-c", "Release",
-                "-o", str(baseline_package.parent), "-p:Version=6.0.1", "-m:1", "-nr:false",
-            ], capture_output=True, text=True, timeout=90)
-            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-            command = [
-                "dotnet", "pack", str(candidate / "Runtime.csproj"), "-c", "Release",
-                "-o", str(root / "candidate-packages"), "-p:Version=6.1.0",
-                "-p:EnableFrontComposerPackageValidation=true",
-                f"-p:PackageValidationBaselinePath={baseline_package}", "-m:1", "-nr:false",
-            ]
-            result = subprocess.run(command, capture_output=True, text=True, timeout=90)
-            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-            self.assertIn("public runtime API: published net11.0 to candidate net11.0", result.stdout)
+        root, snapshot, baseline_package, command, original = self._ensure_runtime_pack_template()
+        try:
             yield root, baseline_package, command, original
+        finally:
+            shutil.rmtree(root)
+            shutil.copytree(snapshot, root)
 
     def test_net10_to_net11_runtime_pack_refuses_unrelated_api_removal(self) -> None:
         with self.runtime_pack_fixture() as (root, _, command, original):
@@ -1038,7 +1077,7 @@ class PackReleasePackagesTests(unittest.TestCase):
                     "dotnet", "msbuild", str(project), "-t:ValidateFrontComposerRuntimeApiCompatibility",
                     "-p:Configuration=Release", "-p:Version=6.1.0",
                     "-p:EnableFrontComposerPackageValidation=true",
-                    f"-p:PackageValidationBaselinePath={baseline_package}", "-m:1", "-nr:false",
+                    f"-p:PackageValidationBaselinePath={baseline_package}",
                 ], capture_output=True, text=True, timeout=90)
                 output = result.stdout + result.stderr
                 self.assertNotEqual(0, result.returncode, output)

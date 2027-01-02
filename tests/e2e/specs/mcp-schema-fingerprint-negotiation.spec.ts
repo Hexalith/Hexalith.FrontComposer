@@ -9,7 +9,8 @@ import {
 const schemaHeaderName = 'x-frontcomposer-schema-fingerprint';
 const visibleCommand = 'Counter.BatchIncrementCommand.Execute';
 const hiddenPolicyCommand = 'Specimens.PolicyDeniedSpecimenCommand.Execute';
-const exactCommandFingerprint = getGeneratedSchemaFingerprintHeader(visibleCommand);
+let cachedExactCommandFingerprint: string | undefined;
+const getExactCommandFingerprint = () => (cachedExactCommandFingerprint ??= getGeneratedSchemaFingerprintHeader(visibleCommand));
 const malformedFingerprint = 'frontcomposer.schema.sha256.v1.sourcetools-blob:' + 'A'.repeat(64);
 const commandArguments = {
   Amount: 4,
@@ -18,6 +19,8 @@ const commandArguments = {
 };
 
 test.describe('generated MCP fingerprints', () => {
+  test.skip(({ browserName }) => browserName !== 'chromium', 'MCP fingerprint parser coverage is browser-independent and runs once in Chromium.');
+
   const algorithm = 'frontcomposer.schema.sha256.v1.sourcetools-blob';
   const hash = 'a'.repeat(64);
   const fingerprint = `Fingerprint: new SchemaFingerprint(AlgorithmId: "${algorithm}", Value: "${hash}", CanonicalizerVersion: "v1", TestVectorId: "test")),`;
@@ -44,9 +47,11 @@ test.describe('generated MCP fingerprints', () => {
 });
 
 test.describe('Story 5.5: MCP schema fingerprint negotiation', () => {
+  test.skip(({ browserName }) => browserName !== 'chromium', 'MCP schema negotiation coverage is browser-independent and runs once in Chromium.');
+
   test('allows a generated command call with the exact descriptor fingerprint', async ({ request }) => {
     const client = new McpClient(request, undefined, {
-      [schemaHeaderName]: exactCommandFingerprint,
+      [schemaHeaderName]: getExactCommandFingerprint(),
     });
     await client.initialize();
 
@@ -90,7 +95,7 @@ test.describe('Story 5.5: MCP schema fingerprint negotiation', () => {
     request,
   }) => {
     const client = new McpClient(request, undefined, {
-      [schemaHeaderName]: exactCommandFingerprint,
+      [schemaHeaderName]: getExactCommandFingerprint(),
     });
     await client.initialize();
 

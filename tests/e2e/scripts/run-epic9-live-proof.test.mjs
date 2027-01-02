@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import test from 'node:test';
+import test, { describe } from 'node:test';
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PROOF_SCRIPT = join(REPOSITORY_ROOT, 'eng', 'run-epic9-live-proof.sh');
@@ -397,6 +397,7 @@ const readInvocations = async (path) => {
 
 const lifecycleNames = (invocations) => invocations.map((invocation) => invocation.split(' ')[0]);
 
+describe('run-epic9-live-proof', { concurrency: 4 }, () => {
 test('Epic 9 strict proof rejects a dirty candidate before Aspire is invoked', async (t) => {
   const harness = await createHarness(t, { dirty: true });
   const result = await runProof(harness.environment);
@@ -725,4 +726,5 @@ test('Epic 9 proof fails with a fixed diagnostic if its owned flock cannot be un
   assert.ok(checks.every(check => check.endsWith(' 1')), checks.join('\n'));
   assert.equal(await lockAvailable(harness.lockFile), false, 'the rejected unlock leaves the inherited descriptor locked until owned fixture teardown');
   assert.equal((await readInvocations(harness.flockLog)).filter(call => call.startsWith('-u ')).length, 1);
+});
 });

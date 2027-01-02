@@ -222,7 +222,10 @@ test.describe('Story 6.4: override accessibility safety diagnostics', () => {
 });
 
 const buildDebugCounter = async (accessibilityFixture: boolean): Promise<void> => {
-  const args = ['build', 'Counter.Web.csproj', '--configuration', 'Debug', '--disable-build-servers', '-m:1'];
+  const args = ['build', 'Counter.Web.csproj', '--configuration', 'Debug', '--disable-build-servers'];
+  if (process.env.CI) {
+    args.push('--no-restore', '-p:UseHexalithProjectReferences=false');
+  }
   if (accessibilityFixture) {
     args.push('-p:DefineConstants=COUNTER_ACCESSIBILITY_WARNING_FIXTURE', '-p:WarningsNotAsErrors=HFC1050');
   }

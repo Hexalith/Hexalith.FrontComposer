@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import ast
+import atexit
 import copy
 import hashlib
 import io
@@ -11,6 +12,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -31,13 +33,30 @@ def _run(args: list[str], cwd: pathlib.Path) -> bytes:
     return proc.stdout
 
 
-class TempGitRepo:
-    def __init__(self, root: pathlib.Path) -> None:
-        self.root = root
+_EMPTY_GIT_REPO_TMP: tempfile.TemporaryDirectory[str] | None = None
+_EMPTY_GIT_REPO_PATH: pathlib.Path | None = None
+
+
+def _empty_git_repo() -> pathlib.Path:
+    global _EMPTY_GIT_REPO_TMP, _EMPTY_GIT_REPO_PATH
+    if _EMPTY_GIT_REPO_PATH is None or not _EMPTY_GIT_REPO_PATH.is_dir():
+        _EMPTY_GIT_REPO_TMP = tempfile.TemporaryDirectory(prefix="fc-empty-git-template-")
+        atexit.register(_EMPTY_GIT_REPO_TMP.cleanup)
+        root = pathlib.Path(_EMPTY_GIT_REPO_TMP.name) / "repo"
         root.mkdir(parents=True, exist_ok=True)
         _run(["init", "--quiet", "-b", "main"], root)
         _run(["config", "user.email", "test@example.com"], root)
         _run(["config", "user.name", "Test"], root)
+        _run(["config", "commit.gpgsign", "false"], root)
+        _EMPTY_GIT_REPO_PATH = root
+    return _EMPTY_GIT_REPO_PATH
+
+
+class TempGitRepo:
+    def __init__(self, root: pathlib.Path, *, init: bool = True) -> None:
+        self.root = root
+        if init:
+            shutil.copytree(_empty_git_repo(), root, dirs_exist_ok=True)
         self._gitmodules_entries: list[str] = []
 
     def write_text(self, relative: str, content: str) -> pathlib.Path:
@@ -63,6 +82,16 @@ class TempGitRepo:
         return self.head()
 
     def head(self) -> str:
+        git_dir = self.root / ".git"
+        head_file = git_dir / "HEAD"
+        if head_file.is_file():
+            head_text = head_file.read_text(encoding="ascii").strip()
+            if head_text.startswith("ref: "):
+                ref_file = git_dir / head_text[5:]
+                if ref_file.is_file():
+                    return ref_file.read_text(encoding="ascii").strip()
+            elif len(head_text) in (40, 64):
+                return head_text
         return _run(["rev-parse", "HEAD"], self.root).decode("ascii").strip()
 
 
@@ -2436,6 +2465,40 @@ class PolicyShapeTests(unittest.TestCase):
     renamed or misspelled key validated nothing while `validate` still reported ok: true.
     """
 
+    _frontcomposer_profile_cache: dict | None = None
+    _fc_eval_tmp: tempfile.TemporaryDirectory[str] | None = None
+    _fc_eval_fx: GraphFixture | None = None
+    _fc_eval_frontcomposer: TempGitRepo | None = None
+    _fc_eval_builds: TempGitRepo | None = None
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if cls._fc_eval_tmp is not None:
+            cls._fc_eval_tmp.cleanup()
+            cls._fc_eval_tmp = None
+            cls._fc_eval_fx = None
+            cls._fc_eval_frontcomposer = None
+            cls._fc_eval_builds = None
+
+    @classmethod
+    def _ensure_fc_eval_repos(cls) -> tuple[GraphFixture, TempGitRepo, TempGitRepo]:
+        if cls._fc_eval_fx is None:
+            cls._fc_eval_tmp = tempfile.TemporaryDirectory(prefix="fc-policy-shape-eval-")
+            fx = GraphFixture(pathlib.Path(cls._fc_eval_tmp.name))
+            frontcomposer = fx.add_repo("FrontComposer")
+            frontcomposer.write_text("Directory.Packages.props", OWNER_SHIM)
+            builds = fx.add_repo("Builds")
+            builds.write_text(".gitattributes", "Props/Directory.Packages.props text eol=crlf\n")
+            builds.write_bytes("Props/Directory.Packages.props", BASELINE_CATALOG)
+            seed_commit = builds.commit()
+            fx.link("FrontComposer", "references/Hexalith.Builds", "Builds", seed_commit)
+            frontcomposer.commit()
+            cls._fc_eval_fx = fx
+            cls._fc_eval_frontcomposer = frontcomposer
+            cls._fc_eval_builds = builds
+        assert cls._fc_eval_frontcomposer is not None and cls._fc_eval_builds is not None
+        return cls._fc_eval_fx, cls._fc_eval_frontcomposer, cls._fc_eval_builds
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp_path = pathlib.Path(self._tmp.name)
@@ -2448,12 +2511,14 @@ class PolicyShapeTests(unittest.TestCase):
         path.write_text(json.dumps(policy), encoding="utf-8")
         return dg.load_policy(path)
 
-    @staticmethod
-    def _frontcomposer_profile() -> dict:
-        policy = json.loads(
-            (ROOT / "eng" / "dependency-graph-policy.json").read_text(encoding="utf-8-sig")
-        )
-        return copy.deepcopy(policy["profiles"]["frontcomposer-catalog-v1"])
+    @classmethod
+    def _frontcomposer_profile(cls) -> dict:
+        if cls._frontcomposer_profile_cache is None:
+            policy = json.loads(
+                (ROOT / "eng" / "dependency-graph-policy.json").read_text(encoding="utf-8-sig")
+            )
+            cls._frontcomposer_profile_cache = policy["profiles"]["frontcomposer-catalog-v1"]
+        return copy.deepcopy(cls._frontcomposer_profile_cache)
 
     @staticmethod
     def _minimal_validate_policy(root_identity: str, builds_identity: str) -> dict:
@@ -2830,34 +2895,42 @@ class PolicyShapeTests(unittest.TestCase):
         self, catalog: bytes, profile_name: str = "frontcomposer-catalog-v1",
         *, logging_target: bytes | None = None, compat_props: bytes | None = None,
     ) -> dict:
-        with tempfile.TemporaryDirectory(dir=self.tmp_path) as fixture_directory:
-            fx = GraphFixture(pathlib.Path(fixture_directory))
+        fx, frontcomposer, builds = self._ensure_fc_eval_repos()
 
-            frontcomposer = fx.add_repo("FrontComposer")
-            frontcomposer.write_text("Directory.Packages.props", OWNER_SHIM)
+        props_dir = builds.root / "Props"
+        props_dir.mkdir(parents=True, exist_ok=True)
+        (props_dir / "Directory.Packages.props").write_bytes(catalog)
+        logging_path = props_dir / "Logging.Build.targets"
+        if logging_target is not None:
+            logging_path.write_bytes(logging_target)
+        elif logging_path.exists():
+            logging_path.unlink()
+        compat_path = props_dir / "Projects.PackageCompatibility.props"
+        if compat_props is not None:
+            compat_path.write_bytes(compat_props)
+        elif compat_path.exists():
+            compat_path.unlink()
 
-            builds = fx.add_repo("Builds")
-            builds.write_text(".gitattributes", "Props/Directory.Packages.props text eol=crlf\n")
-            builds.write_bytes("Props/Directory.Packages.props", catalog)
-            if logging_target is not None:
-                builds.write_bytes("Props/Logging.Build.targets", logging_target)
-            if compat_props is not None:
-                builds.write_bytes("Props/Projects.PackageCompatibility.props", compat_props)
-            builds_commit = builds.commit()
+        _run(["add", "-A"], builds.root)
+        _run(["commit", "--quiet", "--allow-empty", "-m", "commit"], builds.root)
+        builds_commit = builds.head()
 
-            fx.link("FrontComposer", "references/Hexalith.Builds", "Builds", builds_commit)
-            frontcomposer_commit = frontcomposer.commit()
-            frontcomposer_identity = fx.identity("FrontComposer")
-            fx.policy["semantic_profiles"][frontcomposer_identity] = profile_name
-            fx.policy["profiles"][profile_name] = self._frontcomposer_profile()
+        frontcomposer.link_gitlink("references/Hexalith.Builds", builds_commit)
+        _run(["commit", "--quiet", "--allow-empty", "-m", "commit"], frontcomposer.root)
+        frontcomposer_commit = frontcomposer.head()
 
-            envelope = dg.collect_graph(
-                frontcomposer.root,
-                frontcomposer_identity,
-                frontcomposer_commit,
-                fx.policy,
-            )
-            return dg.evaluate_semantics(frontcomposer.root, fx.policy, envelope)
+        frontcomposer_identity = fx.identity("FrontComposer")
+        policy = copy.deepcopy(fx.policy)
+        policy["semantic_profiles"][frontcomposer_identity] = profile_name
+        policy["profiles"][profile_name] = self._frontcomposer_profile()
+
+        envelope = dg.collect_graph(
+            frontcomposer.root,
+            frontcomposer_identity,
+            frontcomposer_commit,
+            policy,
+        )
+        return dg.evaluate_semantics(frontcomposer.root, policy, envelope)
 
     def _assert_frontcomposer_profile_failure(
         self, catalog: bytes, expected_diagnostic: str,
@@ -4488,83 +4561,126 @@ class PolicyShapeTests(unittest.TestCase):
 
 
 class ConsumerProjectionTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.fixture = GraphFixture(pathlib.Path(self.temp.name))
-        fx = self.fixture
-        identities = {"Root": "github.com/hexalith/hexalith.frontcomposer",
-                      "Builds": "github.com/hexalith/hexalith.builds",
-                      "Source": "github.com/hexalith/hexalith.platform"}
+    _IDENTITIES = {
+        "Root": "github.com/hexalith/hexalith.frontcomposer",
+        "Builds": "github.com/hexalith/hexalith.builds",
+        "Source": "github.com/hexalith/hexalith.platform",
+    }
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._template_temp = tempfile.TemporaryDirectory(prefix="fc-consumer-proj-template-")
+        template_base = pathlib.Path(cls._template_temp.name)
+        fx = GraphFixture(template_base)
+        identities = cls._IDENTITIES
         fx.identity = lambda name: identities[name]
         fx.url = lambda name: "https://" + identities[name] + ".git"
         fx.policy["builds_identity"] = identities["Builds"]
-        self.root = fx.add_repo("Root")
+        root = fx.add_repo("Root")
         fx.policy["trusted_identities"][0]["local_path"] = "."
-        self.root.write_text(".gitignore", "references/\n")
+        root.write_text(".gitignore", "references/\n")
         for name in ("Builds", "Source"):
-            repo = TempGitRepo(self.root.root / "references" / name)
+            repo = TempGitRepo(root.root / "references" / name)
             fx.repos[name] = repo
             fx.policy["trusted_identities"].append({"identity": fx.identity(name), "local_path": "references/" + name})
-        self.builds = fx.repos["Builds"]
-        self.builds.write_bytes("Props/Directory.Packages.props", BASELINE_CATALOG)
-        self.builds.write_text("src/Tooling.csproj", "<Project />\n")
-        self.nested_builds = self.builds.commit()
-        self.builds.write_bytes("Props/Directory.Packages.props", BASELINE_CATALOG.replace(b'1.0.0', b'2.0.0'))
-        self.root_builds = self.builds.commit()
-        self.source = fx.repos["Source"]
-        self.source.write_text("Directory.Packages.props", OWNER_SHIM)
+        builds = fx.repos["Builds"]
+        builds.write_bytes("Props/Directory.Packages.props", BASELINE_CATALOG)
+        builds.write_text("src/Tooling.csproj", "<Project />\n")
+        cls._template_nested_builds = builds.commit()
+        builds.write_bytes("Props/Directory.Packages.props", BASELINE_CATALOG.replace(b'1.0.0', b'2.0.0'))
+        cls._template_root_builds = builds.commit()
+        source = fx.repos["Source"]
+        source.write_text("Directory.Packages.props", OWNER_SHIM)
         for name in ("One.cs", "Two.cs"):
-            self.source.write_text(name, "// unchanged canonical " + name + "\n")
-        fx.link("Source", "references/Builds", "Builds", self.nested_builds)
-        self.untrusted = []
+            source.write_text(name, "// unchanged canonical " + name + "\n")
+        fx.link("Source", "references/Builds", "Builds", cls._template_nested_builds)
+        untrusted = []
         for number in range(7):
             identity = f"github.com/untrusted/inventory{number}"
-            self.untrusted.append(identity)
-            self.source.add_submodule("Inventory" + str(number), "references/Inventory" + str(number),
-                                      "https://" + identity + ".git", f"{number + 1:040x}")
-        self.owner = self.source.commit()
-        self.root.write_text("Directory.Packages.props", OWNER_SHIM)
-        self.root.write_text("Root.slnx", "<Solution />\n")
-        self.root.write_text("global.json", '{"sdk":{"version":"10.0.402"}}\n')
-        self.root.write_text("nuget.config", "<configuration />\n")
-        self.project = "src/AppHost.csproj"
-        self.project_xml = ('<Project><ItemGroup>'
+            untrusted.append(identity)
+            source.add_submodule("Inventory" + str(number), "references/Inventory" + str(number),
+                                 "https://" + identity + ".git", f"{number + 1:040x}")
+        cls._template_untrusted = untrusted
+        cls._template_owner = source.commit()
+        root.write_text("Directory.Packages.props", OWNER_SHIM)
+        root.write_text("Root.slnx", "<Solution />\n")
+        root.write_text("global.json", '{"sdk":{"version":"10.0.402"}}\n')
+        root.write_text("nuget.config", "<configuration />\n")
+        cls._template_project = "src/AppHost.csproj"
+        cls._template_project_xml = ('<Project><ItemGroup>'
             '<Compile Include="$(CanonicalSourceRoot)/One.cs" Link="Canonical/One.cs" />'
             '<Compile Include="$(CanonicalSourceRoot)/Two.cs" Link="Canonical/Two.cs" />'
             '<ProjectReference Include="$(HexalithBuildsRoot)/src/Tooling.csproj" IsAspireProjectResource="false" />'
             '</ItemGroup></Project>\n')
-        self.root.write_text(self.project, self.project_xml)
-        fx.link("Root", "references/Source", "Source", self.owner)
-        fx.link("Root", "references/Builds", "Builds", self.root_builds)
-        self.commit = self.root.commit()
+        root.write_text(cls._template_project, cls._template_project_xml)
+        fx.link("Root", "references/Source", "Source", cls._template_owner)
+        fx.link("Root", "references/Builds", "Builds", cls._template_root_builds)
+        cls._template_commit = root.commit()
         for name in ("Root", "Builds", "Source"):
             fx.policy["semantic_profiles"][fx.identity(name)] = "fixture"
             fx.register_module(name, evidence_only=name == "Source")
         fx.policy["profiles"]["fixture"] = {"owner_checks": {}, "selected_catalog_required_properties": {},
-                                               "selected_catalog_required_packages": {}}
-        raw = dg.read_gitmodules(self.source.root, self.owner, 1048576)
-        links = dg.list_gitlinks(self.source.root, self.owner, 67108864)
+                                            "selected_catalog_required_packages": {}}
+        raw = dg.read_gitmodules(source.root, cls._template_owner, 1048576)
+        links = dg.list_gitlinks(source.root, cls._template_owner, 67108864)
         by_path = {entry["path"]: dg.normalize_identity(entry["url"], "fixture") for entry in raw.values()}
-        inventory = [{"owner_repository": fx.identity("Source"), "owner_commit": self.owner,
+        inventory = [{"owner_repository": fx.identity("Source"), "owner_commit": cls._template_owner,
                       "path": path, "repository": by_path[path], "commit": sha, "depth": 2}
                      for path, sha in sorted(links.items())]
-        direct = dg._owner_edges(self.root.root, self.commit, fx.identity("Root"), 1, fx.policy, self.root.root)
-        row = {"owner_commit": self.owner,
-               "gitmodules_sha256": hashlib.sha256(dg.read_blob(self.source.root, self.owner, ".gitmodules", 1048576, "fixture")).hexdigest(),
+        direct = dg._owner_edges(root.root, cls._template_commit, fx.identity("Root"), 1, fx.policy, root.root)
+        row = {"owner_commit": cls._template_owner,
+               "gitmodules_sha256": hashlib.sha256(dg.read_blob(source.root, cls._template_owner, ".gitmodules", 1048576, "fixture")).hexdigest(),
                "inventory_sha256": dg.canonical_digest(inventory),
-               "inventory_only_identities": self.untrusted,
-               "source_files": {name: hashlib.sha256(dg.read_blob(self.source.root, self.owner, name, 1048576, "fixture")).hexdigest()
+               "inventory_only_identities": untrusted,
+               "source_files": {name: hashlib.sha256(dg.read_blob(source.root, cls._template_owner, name, 1048576, "fixture")).hexdigest()
                                 for name in ("One.cs", "Two.cs")},
-               "consumer_repository": fx.identity("Root"), "consumer_project": self.project,
+               "consumer_repository": fx.identity("Root"), "consumer_project": cls._template_project,
                "source_root_property": "CanonicalSourceRoot",
                "compile_links": {name: "Canonical/" + name for name in ("One.cs", "Two.cs")},
-               "builds_commit": self.root_builds, "builds_project": "src/Tooling.csproj",
+               "builds_commit": cls._template_root_builds, "builds_project": "src/Tooling.csproj",
                "root_selectors_sha256": dg.canonical_digest([{key: edge[key] for key in ("path", "repository", "commit")} for edge in direct]),
-               "consumer_configuration_sha256": dg.canonical_digest(dg.consumer_configuration(self.root.root, self.commit, fx.policy))}
+               "consumer_configuration_sha256": dg.canonical_digest(dg.consumer_configuration(root.root, cls._template_commit, fx.policy))}
         fx.policy["consumer_source_projections"] = {fx.identity("Source"): row}
-        self.row = row
         dg.assert_policy_well_formed(fx.policy)
+        cls._template_root_dir = root.root
+        cls._template_policy = fx.policy
+        cls._template_gitmodules = {
+            "Root": list(root._gitmodules_entries),
+            "Builds": list(builds._gitmodules_entries),
+            "Source": list(source._gitmodules_entries),
+        }
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls._template_temp.cleanup()
+
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        tmp_path = pathlib.Path(self.temp.name)
+        root_dir = tmp_path / "Root"
+        shutil.copytree(self._template_root_dir, root_dir)
+        self.fixture = GraphFixture(tmp_path)
+        fx = self.fixture
+        identities = self._IDENTITIES
+        fx.identity = lambda name: identities[name]
+        fx.url = lambda name: "https://" + identities[name] + ".git"
+        fx.policy = copy.deepcopy(self._template_policy)
+        self.root = TempGitRepo(root_dir, init=False)
+        self.root._gitmodules_entries = list(self._template_gitmodules["Root"])
+        self.builds = TempGitRepo(root_dir / "references" / "Builds", init=False)
+        self.builds._gitmodules_entries = list(self._template_gitmodules["Builds"])
+        self.source = TempGitRepo(root_dir / "references" / "Source", init=False)
+        self.source._gitmodules_entries = list(self._template_gitmodules["Source"])
+        fx.repos = {"Root": self.root, "Builds": self.builds, "Source": self.source}
+        self.nested_builds = self._template_nested_builds
+        self.root_builds = self._template_root_builds
+        self.untrusted = list(self._template_untrusted)
+        self.owner = self._template_owner
+        self.project = self._template_project
+        self.project_xml = self._template_project_xml
+        self.commit = self._template_commit
+        self.row = fx.policy["consumer_source_projections"][fx.identity("Source")]
 
     def graph(self, commit: str | None = None) -> dict:
         return dg.collect_graph(self.root.root, self.fixture.identity("Root"), commit or self.commit, self.fixture.policy)

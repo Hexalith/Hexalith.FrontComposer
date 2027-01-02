@@ -651,14 +651,15 @@ public sealed partial class AnalyzerPolicyGovernanceTests
         JsonObject hiddenControlProbes = RequiredObject(RequiredObject(ledger, "story1122Census"), "hiddenControlProbes");
         hiddenControlProbes.Count.ShouldBe(2);
 
-        await AssertNegativeControlProbeCleanAsync(
-            root,
-            RequiredObject(hiddenControlProbes, "ASP0006"),
-            "tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj").ConfigureAwait(true);
-        await AssertNegativeControlProbeCleanAsync(
-            root,
-            RequiredObject(hiddenControlProbes, "CA2007"),
-            "tests/Hexalith.FrontComposer.Testing.Tests/Hexalith.FrontComposer.Testing.Tests.csproj").ConfigureAwait(true);
+        await Task.WhenAll(
+            AssertNegativeControlProbeCleanAsync(
+                root,
+                RequiredObject(hiddenControlProbes, "ASP0006"),
+                "tests/Hexalith.FrontComposer.Shell.Tests/Hexalith.FrontComposer.Shell.Tests.csproj"),
+            AssertNegativeControlProbeCleanAsync(
+                root,
+                RequiredObject(hiddenControlProbes, "CA2007"),
+                "tests/Hexalith.FrontComposer.Testing.Tests/Hexalith.FrontComposer.Testing.Tests.csproj")).ConfigureAwait(true);
     }
 
     [Fact]
@@ -2290,8 +2291,8 @@ public sealed partial class AnalyzerPolicyGovernanceTests
             "-c",
             "Release",
             "--no-restore",
+            "--no-dependencies",
             "--no-incremental",
-            "-m:1",
             "-p:NuGetAudit=false",
             "-p:MinVerVersionOverride=4.0.0",
             "-p:AnalysisMode=Recommended",
@@ -3306,7 +3307,6 @@ public sealed partial class AnalyzerPolicyGovernanceTests
             "Release",
             "--no-restore",
             "--no-incremental",
-            "-m:1",
             "/nr:false",
             "-p:NuGetAudit=false",
             "-p:MinVerVersionOverride=4.0.0",

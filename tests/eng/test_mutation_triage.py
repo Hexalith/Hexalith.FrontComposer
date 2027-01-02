@@ -22,6 +22,34 @@ class FiniteTriageTests(unittest.TestCase):
         cls.ledger,cls.manifest,cls.rows,cls.sources=check.load_metadata(OWNER)
         cls.history=json.loads((OWNER/check.HISTORICAL_LEDGER).read_text())
         cls.historical_rows={row['id']:row for row in cls.history['mutations']}
+        cls._base_source_files=None
+        cls._base_reports={}
+
+    @classmethod
+    def _segment_template(cls,segment):
+        if cls._base_source_files is None:
+            source_files={}
+            for root in cls.manifest['approvedTargetRoots']:
+                for path in (OWNER/root).rglob('*.cs'):
+                    relative=path.relative_to(OWNER).as_posix()
+                    source_files[relative]=path.read_text()
+            cls._base_source_files=source_files
+        template=cls._base_reports.get(segment)
+        if template is None:
+            files={relative:{'language':'cs','source':source,'mutants':[]}
+                   for relative,source in cls._base_source_files.items()}
+            for expected in cls.rows.values():
+                if segment in expected['allowedRemaining']:
+                    files[expected['path']]['mutants'].append({'id':expected['id'],'status':'Killed','mutatorName':expected['mutator'],
+                        'location':check.location(expected['span']),'replacement':expected['replacement']})
+            for index,file in enumerate(files.values()):
+                if not file['mutants']:
+                    file['mutants'].append({'id':str(90000000+index),'status':'Killed','mutatorName':'synthetic filler','location':{},'replacement':''})
+            index_by_path={relative:{mutant['id']:idx for idx,mutant in enumerate(file['mutants'])}
+                           for relative,file in files.items()}
+            template=(files,index_by_path)
+            cls._base_reports[segment]=template
+        return template
 
     def current_row_for_historical_id(self, ident):
         if 'currentIdentityLedger' not in self.manifest:
@@ -51,25 +79,22 @@ class FiniteTriageTests(unittest.TestCase):
 
     def report(self,row,status,segment=None):
         segment=segment or next(iter(row['allowedRemaining']))
-        files={}
+        base_files,index_by_path=self._segment_template(segment)
         # Complete realistic inventory: removing a reviewed mutant still leaves every
         # approved source file and many live mutants, satisfying the old shallow checks.
-        for root in self.manifest['approvedTargetRoots']:
-            for path in (OWNER/root).rglob('*.cs'):
-                relative=path.relative_to(OWNER).as_posix()
-                files[relative]={'language':'cs','source':path.read_text(),'mutants':[]}
-        for expected in self.rows.values():
-            if segment in expected['allowedRemaining']:
-                files[expected['path']]['mutants'].append({'id':expected['id'],'status':'Killed','mutatorName':expected['mutator'],
-                    'location':check.location(expected['span']),'replacement':expected['replacement']})
-        for index,file in enumerate(files.values()):
-            if not file['mutants']:
-                file['mutants'].append({'id':str(90000000+index),'status':'Killed','mutatorName':'synthetic filler','location':{},'replacement':''})
-        target=next((mutant for mutant in files[row['path']]['mutants'] if mutant['id']==row['id']),None)
-        if target is None:
-            target={'id':row['id'],'mutatorName':row['mutator'],'location':check.location(row['span']),'replacement':row['replacement']}
-            files[row['path']]['mutants'].append(target)
-        target['status']=status
+        files=dict(base_files)
+        row_path=row['path']
+        base_entry=base_files[row_path]
+        mutants=list(base_entry['mutants'])
+        files[row_path]={'language':base_entry['language'],'source':base_entry['source'],'mutants':mutants}
+        idx=index_by_path[row_path].get(row['id'])
+        if idx is None:
+            target={'id':row['id'],'mutatorName':row['mutator'],'location':check.location(row['span']),'replacement':row['replacement'],'status':status}
+            mutants.append(target)
+        else:
+            target=copy.deepcopy(mutants[idx])
+            target['status']=status
+            mutants[idx]=target
         return {'files':files}
 
     def selected_mutant(self,report,row):
@@ -433,9 +458,86 @@ class MutationInventoryTests(unittest.TestCase):
             (reports/(segment['artifactPrefix']+'.json')).write_text(json.dumps({'files':files}))
         (root/'manifest.json').write_text(json.dumps(manifest))
 
+    _PWSH_WORKER_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+  if ([string]::IsNullOrWhiteSpace($line)) { continue }
+  $req = $line | ConvertFrom-Json
+  $root = [string]$req.root
+  $stdout = [System.Collections.Generic.List[string]]::new()
+  $stderr = [System.Collections.Generic.List[string]]::new()
+  $code = 0
+  Push-Location -LiteralPath $root
+  try {
+    $script = Join-Path $root 'eng/validate-stryker-reports.ps1'
+    $captured = & $script -ManifestPath 'manifest.json' -ReportRoot 'reports' -OutputPath 'reports/job-summary.md' 6>&1
+    foreach ($item in @($captured)) { if ($null -ne $item) { $stdout.Add($item.ToString()) } }
+  }
+  catch {
+    $code = 1
+    $stderr.Add($_.Exception.Message)
+  }
+  finally {
+    Pop-Location
+  }
+  $payload = @{ returncode = $code; stdout = ($stdout -join "`n"); stderr = ($stderr -join "`n") } | ConvertTo-Json -Compress
+  [Console]::Out.WriteLine($payload)
+  [Console]::Out.Flush()
+}
+"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._pwsh_worker = None
+
+    @classmethod
+    def tearDownClass(cls):
+        worker = getattr(cls, '_pwsh_worker', None)
+        if worker is not None:
+            cls._pwsh_worker = None
+            try:
+                if worker.stdin is not None:
+                    worker.stdin.close()
+                worker.wait(timeout=10)
+            except Exception:
+                worker.kill()
+                worker.wait(timeout=5)
+            finally:
+                if worker.stdout is not None:
+                    worker.stdout.close()
+                if worker.stderr is not None:
+                    worker.stderr.close()
+
+    @classmethod
+    def _get_pwsh_worker(cls):
+        if cls._pwsh_worker is None or cls._pwsh_worker.poll() is not None:
+            cls._pwsh_worker = subprocess.Popen(
+                ['pwsh', '-NoProfile', '-NonInteractive', '-Command', cls._PWSH_WORKER_SCRIPT],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                bufsize=1,
+            )
+        return cls._pwsh_worker
+
     def validate(self,root):
-        result=subprocess.run(['pwsh','-NoProfile','-File',str(root/'eng/validate-stryker-reports.ps1'),
-            '-ManifestPath','manifest.json','-ReportRoot','reports','-OutputPath','reports/job-summary.md'],cwd=root,capture_output=True,text=True)
+        worker = self._get_pwsh_worker()
+        assert worker.stdin is not None and worker.stdout is not None
+        worker.stdin.write(json.dumps({'root': str(root)}) + '\n')
+        worker.stdin.flush()
+        response_line = worker.stdout.readline()
+        if not response_line:
+            stderr_tail = worker.stderr.read() if worker.stderr is not None else ''
+            raise RuntimeError(f'Persistent pwsh validator worker exited unexpectedly: {stderr_tail}')
+        payload = json.loads(response_line)
+        result = subprocess.CompletedProcess(
+            args=['pwsh', '-NoProfile', '-File', str(root/'eng/validate-stryker-reports.ps1'),
+                  '-ManifestPath', 'manifest.json', '-ReportRoot', 'reports', '-OutputPath', 'reports/job-summary.md'],
+            returncode=int(payload['returncode']),
+            stdout=str(payload.get('stdout', '')),
+            stderr=str(payload.get('stderr', '')),
+        )
         refusal=root/'reports/mutation-validation-errors.txt'
         return result,refusal.read_text() if refusal.exists() else ''
 

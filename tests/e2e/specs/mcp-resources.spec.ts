@@ -2,6 +2,8 @@ import { expect, test } from '../fixtures/index.js';
 import { McpClient, type McpResource, type McpTextResourceContents } from '../helpers/mcp-client.js';
 
 test.describe('Story 5.3: MCP projection and skill resources', () => {
+  test.skip(({ browserName }) => browserName !== 'chromium', 'MCP protocol coverage is browser-independent and runs once in Chromium.');
+
   test('lists projection resources and framework skill resources with Markdown metadata', async ({ request }) => {
     const client = new McpClient(request);
     await client.initialize();

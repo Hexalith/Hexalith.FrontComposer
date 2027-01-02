@@ -9,8 +9,18 @@ namespace Hexalith.FrontComposer.SourceTools.Tests;
 
 internal static class CompilationHelper {
     private static readonly MetadataReference[] _baseReferences = CreateBaseReferences();
-
-    private static MetadataReference[] GetBaseReferences() => _baseReferences;
+    private static readonly CSharpCompilation _baseNullableCompilation = CSharpCompilation.Create(
+        "TestAssembly",
+        [],
+        _baseReferences,
+        new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+            .WithNullableContextOptions(NullableContextOptions.Enable));
+    private static readonly CSharpCompilation _baseNonNullableCompilation = CSharpCompilation.Create(
+        "TestAssembly",
+        [],
+        _baseReferences,
+        new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+            .WithNullableContextOptions(NullableContextOptions.Disable));
 
     private static MetadataReference[] CreateBaseReferences() {
         List<MetadataReference> refs =
@@ -74,20 +84,8 @@ internal static class CompilationHelper {
         bool enableNullable = true,
         bool allowUnsafe = false,
         IEnumerable<MetadataReference>? additionalReferences = null,
-        string assemblyName = "TestAssembly") {
-        CSharpCompilationOptions options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
-            .WithNullableContextOptions(enableNullable ? NullableContextOptions.Enable : NullableContextOptions.Disable)
-            .WithAllowUnsafe(allowUnsafe);
-        IEnumerable<MetadataReference> references = additionalReferences is null
-            ? GetBaseReferences()
-            : GetBaseReferences().Concat(additionalReferences);
-
-        return CSharpCompilation.Create(
-            assemblyName,
-            [CreateSyntaxTree(source, "Test0.cs")],
-            references,
-            options);
-    }
+        string assemblyName = "TestAssembly")
+        => CreateCompilation([source], enableNullable, allowUnsafe, additionalReferences, assemblyName);
 
     internal static CSharpCompilation CreateCompilation(
         string[] sources,
@@ -95,18 +93,21 @@ internal static class CompilationHelper {
         bool allowUnsafe = false,
         IEnumerable<MetadataReference>? additionalReferences = null,
         string assemblyName = "TestAssembly") {
-        CSharpCompilationOptions options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
-            .WithNullableContextOptions(enableNullable ? NullableContextOptions.Enable : NullableContextOptions.Disable)
-            .WithAllowUnsafe(allowUnsafe);
-        IEnumerable<MetadataReference> references = additionalReferences is null
-            ? GetBaseReferences()
-            : GetBaseReferences().Concat(additionalReferences);
+        // Reuse the immutable base compilation so Roslyn shares bound metadata symbols across tests.
+        CSharpCompilation compilation = enableNullable ? _baseNullableCompilation : _baseNonNullableCompilation;
+        if (!string.Equals(assemblyName, "TestAssembly", StringComparison.Ordinal)) {
+            compilation = compilation.WithAssemblyName(assemblyName);
+        }
 
-        return CSharpCompilation.Create(
-            assemblyName,
-            sources.Select((source, index) => CreateSyntaxTree(source, $"Test{index}.cs")),
-            references,
-            options);
+        if (allowUnsafe) {
+            compilation = compilation.WithOptions(compilation.Options.WithAllowUnsafe(true));
+        }
+
+        if (additionalReferences is not null) {
+            compilation = compilation.AddReferences(additionalReferences);
+        }
+
+        return compilation.AddSyntaxTrees(sources.Select((source, index) => CreateSyntaxTree(source, $"Test{index}.cs")));
     }
 
     internal static ParseResult ParseProjection(string source, string metadataName, bool enableNullable = true)

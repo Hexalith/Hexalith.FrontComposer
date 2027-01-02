@@ -26,6 +26,8 @@ const nonAdmittedIdentity = ['probe-tenant', 'probe-user'];
 const admittedIdentity = ['demo-tenant', 'demo-user'];
 
 test.describe('Story 5.4: MCP fail-closed security gates', () => {
+  test.skip(({ browserName }) => browserName !== 'chromium', 'MCP security gate coverage is browser-independent and runs once in Chromium.');
+
   test('lists only admitted tools plus lifecycle for an authenticated tenant context', async ({ request }) => {
     const client = new McpClient(request);
     await client.initialize();
@@ -154,6 +156,8 @@ test.describe('Story 5.4: MCP fail-closed security gates', () => {
 
 
 test.describe('Counter sample Development HTTP authentication', () => {
+  test.skip(({ browserName }) => browserName !== 'chromium', 'MCP security gate coverage is browser-independent and runs once in Chromium.');
+
   let host: OwnedProcess | undefined;
   let baseUrl: string;
   test.afterEach(async () => {

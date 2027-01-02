@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
-import test from 'node:test';
+import test, { describe } from 'node:test';
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const script = join(repository, 'eng/verify-apphost-invalid-bearer.sh');
@@ -300,6 +300,7 @@ if (options.readinessFailure) { console.error(privateText); process.exit(1); }
   return { code, output, evidence, artifact, diagnostics, lockFile, flockLog, survivorPidFile, cleanupLockLog, ...final, probes: final.calls.filter(call => call[0] === 'curl') };
 }
 
+describe('verify-apphost-invalid-bearer', { concurrency: 4 }, () => {
 for (const httpStatus of [401, 403]) {
   test(`all four endpoints require completed HTTP ${httpStatus}, readiness and owned cleanup`, async t => {
     const result = await run(t, { httpStatus });
@@ -695,4 +696,5 @@ test('invalid-bearer helper fails with a fixed diagnostic if its owned flock can
   assert.ok(checks.every(check => check.endsWith(' 1')), checks.join('\n'));
   assert.equal(await lockAvailable(result.lockFile), false, 'the rejected unlock leaves the inherited descriptor locked until owned fixture teardown');
   assert.equal((await readFile(result.flockLog, 'utf8')).split('\n').filter(call => call.startsWith('-u ')).length, 1);
+});
 });

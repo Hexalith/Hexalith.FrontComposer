@@ -5,7 +5,7 @@ import { fillFieldByLabel } from '../helpers/fluent-fields.js';
 import { writeFile } from 'node:fs/promises';
 import { expect, test } from '../fixtures/index.js';
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { applyTextSpacing, focusGeometry, expectFocusVisible, expectNoPageOverflow, expectNoTextClipping, expectSurfaceContrast, expectTargetSizes, measureSurfaceContrast, screenshotPreservingScroll, settlePaint } from '../helpers/responsive-accessibility.js';
+import { applyTextSpacing, focusGeometry, expectFocusVisible, expectMeasuredSurfaceContrast, expectNoPageOverflow, expectNoTextClipping, expectSurfaceContrast, expectTargetSizes, measureSurfaceContrast, screenshotPreservingScroll, settlePaint } from '../helpers/responsive-accessibility.js';
 import { expectNoBlockingAxeViolations } from '../helpers/a11y.js';
 import { LIFECYCLE_STATES } from '../fixtures/lifecycle.fixture.js';
 
@@ -97,21 +97,41 @@ async function evidence(page: Page, root: Locator, state: string, info: TestInfo
   const targets = await measureCurrentState(() => expectTargetSizes(page, exceptions));
   const text = await measureCurrentState(() => expectSurfaceContrast(root));
   const paintedIcons = await measureCurrentState(() => measureSurfaceContrast(icons ?? root, 'icon'));
-  const icon = paintedIcons.length ? await measureCurrentState(() => expectSurfaceContrast(icons ?? root, 'icon')) : [];
+  const icon = paintedIcons.length ? expectMeasuredSurfaceContrast(paintedIcons, 'icon') : [];
   const collectBoundaries = async () => {
-    const boundaries = [];
-    for (const control of await root.locator('fluent-text-input:not([disabled]),fluent-number-input:not([disabled]),fluent-dropdown:not([disabled]),fluent-combobox:not([disabled])').all()) {
-      if (!await control.isVisible()) continue;
-      // isVisible includes controls fully outside a scrollport. Native intersection
-      // geometry excludes only those whose boundaries currently paint no pixels.
-      const painted = await control.evaluate(node => new Promise<boolean>(resolve => {
-        const observer = new IntersectionObserver(([entry]) => {
-          observer.disconnect();
-          resolve(entry.intersectionRect.width > 0 && entry.intersectionRect.height > 0);
+    const controlSelector = 'fluent-text-input:not([disabled]),fluent-number-input:not([disabled]),fluent-dropdown:not([disabled]),fluent-combobox:not([disabled])';
+    const controlsLocator = root.locator(controlSelector);
+    const paintedIndices = await root.evaluate((container, selector) => {
+      const nodes = [...container.querySelectorAll(selector)];
+      if (!nodes.length) return Promise.resolve<number[]>([]);
+      const visibleCandidates: { index: number; node: Element }[] = [];
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        const rect = node.getBoundingClientRect();
+        const style = getComputedStyle(node);
+        if (rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none') {
+          visibleCandidates.push({ index: i, node });
+        }
+      }
+      if (!visibleCandidates.length) return Promise.resolve<number[]>([]);
+      return new Promise<number[]>(resolve => {
+        const seen = new Map<Element, boolean>();
+        const observer = new IntersectionObserver(entries => {
+          for (const entry of entries) {
+            seen.set(entry.target, entry.intersectionRect.width > 0 && entry.intersectionRect.height > 0);
+          }
+          if (seen.size >= visibleCandidates.length) {
+            observer.disconnect();
+            resolve(visibleCandidates.filter(({ node }) => seen.get(node)).map(({ index }) => index));
+          }
         });
-        observer.observe(node);
-      }));
-      if (painted) boundaries.push(await expectSurfaceContrast(control, 'border'));
+        for (const { node } of visibleCandidates) observer.observe(node);
+      });
+    }, controlSelector);
+    const boundaries = [];
+    for (const index of paintedIndices) {
+      const control = controlsLocator.nth(index);
+      if (await control.isVisible()) boundaries.push(await expectSurfaceContrast(control, 'border'));
     }
     return boundaries;
   };

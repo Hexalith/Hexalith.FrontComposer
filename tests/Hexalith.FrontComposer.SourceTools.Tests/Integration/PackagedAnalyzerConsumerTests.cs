@@ -27,10 +27,11 @@ public sealed class PackagedAnalyzerConsumerTests {
         _ = Directory.CreateDirectory(packageOutput);
         _ = Directory.CreateDirectory(consumer);
 
-        await RunDotnetAsync(root, TestContext.Current.CancellationToken, "pack", "src/Hexalith.FrontComposer.Contracts/Hexalith.FrontComposer.Contracts.csproj", "-c", "Release", "-o", packageOutput, "--no-build", "-m:1", "/nr:false", $"-p:Version={packageVersion}").ConfigureAwait(true);
-        await RunDotnetAsync(root, TestContext.Current.CancellationToken, "pack", "src/Hexalith.FrontComposer.Contracts.UI/Hexalith.FrontComposer.Contracts.UI.csproj", "-c", "Release", "-o", packageOutput, "--no-build", "-m:1", "/nr:false", $"-p:Version={packageVersion}").ConfigureAwait(true);
-        await RunDotnetAsync(root, TestContext.Current.CancellationToken, "pack", "src/Hexalith.FrontComposer.Shell/Hexalith.FrontComposer.Shell.csproj", "-c", "Release", "-o", packageOutput, "--no-build", "-m:1", "/nr:false", $"-p:Version={packageVersion}").ConfigureAwait(true);
-        await RunDotnetAsync(root, TestContext.Current.CancellationToken, "pack", "src/Hexalith.FrontComposer.SourceTools/Hexalith.FrontComposer.SourceTools.csproj", "-c", "Release", "-o", packageOutput, "--no-build", "-m:1", "/nr:false", $"-p:Version={packageVersion}").ConfigureAwait(true);
+        await Task.WhenAll(
+            RunDotnetAsync(root, TestContext.Current.CancellationToken, "pack", "src/Hexalith.FrontComposer.Contracts/Hexalith.FrontComposer.Contracts.csproj", "-c", "Release", "-o", packageOutput, "--no-build", "-m:1", "/nr:false", $"-p:Version={packageVersion}"),
+            RunDotnetAsync(root, TestContext.Current.CancellationToken, "pack", "src/Hexalith.FrontComposer.Contracts.UI/Hexalith.FrontComposer.Contracts.UI.csproj", "-c", "Release", "-o", packageOutput, "--no-build", "-m:1", "/nr:false", $"-p:Version={packageVersion}"),
+            RunDotnetAsync(root, TestContext.Current.CancellationToken, "pack", "src/Hexalith.FrontComposer.Shell/Hexalith.FrontComposer.Shell.csproj", "-c", "Release", "-o", packageOutput, "--no-build", "-m:1", "/nr:false", $"-p:Version={packageVersion}"),
+            RunDotnetAsync(root, TestContext.Current.CancellationToken, "pack", "src/Hexalith.FrontComposer.SourceTools/Hexalith.FrontComposer.SourceTools.csproj", "-c", "Release", "-o", packageOutput, "--no-build", "-m:1", "/nr:false", $"-p:Version={packageVersion}")).ConfigureAwait(true);
 
         AssertPackageDependencyVersion(packageOutput, "Hexalith.FrontComposer.Contracts.UI", "Microsoft.FluentUI.AspNetCore.Components", FluentV5Version);
         AssertPackageDependencyVersion(packageOutput, "Hexalith.FrontComposer.Shell", "Microsoft.FluentUI.AspNetCore.Components", FluentV5Version);
@@ -156,18 +157,7 @@ public sealed partial class CreateOrderCommand
         => Path.Combine(consumer, "obj", configuration, ConsumerTargetFramework, "generated");
 
     private static async Task VerifyConsumerConfigurationAsync(string consumer, string configuration) {
-        await RunDotnetAsync(
-            consumer,
-            TestContext.Current.CancellationToken,
-            "clean",
-            "-c",
-            configuration,
-            "-m:1",
-            "/nr:false").ConfigureAwait(true);
-
-        // Start this leg from no emitted source at all. Anything found under the configuration's
-        // own generated root afterwards must therefore come from this configuration's analyzer
-        // run, so a passing leg can never be satisfied by the other leg's stale output.
+        // Start this leg from no emitted source at all in a fresh per-configuration output.
         string generatedRoot = GeneratedRoot(consumer, configuration);
         if (Directory.Exists(generatedRoot)) {
             Directory.Delete(generatedRoot, recursive: true);
@@ -182,9 +172,7 @@ public sealed partial class CreateOrderCommand
             "build",
             "-c",
             configuration,
-            "--no-incremental",
-            "-m:1",
-            "/nr:false").ConfigureAwait(true);
+            "--no-incremental").ConfigureAwait(true);
         CollectCaAspDiagnostics(buildLog).ShouldBeEmpty();
 
         Directory.Exists(generatedRoot).ShouldBeTrue(
@@ -228,8 +216,7 @@ public sealed class Ca1822Probe
                 "build",
                 "-c",
                 configuration,
-                "-m:1",
-                "/nr:false").ConfigureAwait(true);
+                "--no-restore").ConfigureAwait(true);
             recommendedExit.ShouldNotBe(0, $"injected CA1822 must fail the {configuration} Recommended + TWAE consumer build");
             CollectCaAspDiagnostics(recommendedProbeLog)
                 .ShouldContain(static line => line.Contains("CA1822", StringComparison.Ordinal));
@@ -240,8 +227,7 @@ public sealed class Ca1822Probe
                 "build",
                 "-c",
                 configuration,
-                "-m:1",
-                "/nr:false",
+                "--no-restore",
                 "-p:AnalysisMode=Default").ConfigureAwait(true);
             defaultExit.ShouldBe(0, $"the same {configuration} CA1822 probe must stay silent under AnalysisMode=Default");
             CollectCaAspDiagnostics(defaultProbeLog)

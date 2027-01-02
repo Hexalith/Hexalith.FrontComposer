@@ -82,12 +82,53 @@ export async function inventoryTargets(page: Page, exceptions: TargetException[]
       root.querySelectorAll('*').forEach(element => { all.push(element); if (element.shadowRoot) visit(element.shadowRoot); });
     };
     visit(document);
+    const styleCache = new Map<Element, CSSStyleDeclaration>();
+    const styleOf = (element: Element): CSSStyleDeclaration => {
+      let cached = styleCache.get(element);
+      if (!cached) { cached = getComputedStyle(element); styleCache.set(element, cached); }
+      return cached;
+    };
+    const parentCache = new Map<Element, Element | null>();
+    const parentOf = (node: Element): Element | null => {
+      if (parentCache.has(node)) return parentCache.get(node)!;
+      const resolved = parent(node);
+      parentCache.set(node, resolved);
+      return resolved;
+    };
+    const childrenMap = new Map<Element, Element[]>();
+    const roots: Element[] = [];
+    for (const element of all) {
+      const p = parentOf(element);
+      if (p) {
+        let kids = childrenMap.get(p);
+        if (!kids) { kids = []; childrenMap.set(p, kids); }
+        kids.push(element);
+      } else {
+        roots.push(element);
+      }
+    }
+    const tin = new Map<Element, number>();
+    const tout = new Map<Element, number>();
+    let timer = 0;
+    const dfsStack: [Element, boolean][] = [];
+    for (let i = roots.length - 1; i >= 0; i--) dfsStack.push([roots[i], false]);
+    while (dfsStack.length) {
+      const [node, leaving] = dfsStack.pop()!;
+      if (leaving) {
+        tout.set(node, timer);
+      } else {
+        tin.set(node, ++timer);
+        dfsStack.push([node, true]);
+        const kids = childrenMap.get(node);
+        if (kids) for (let i = kids.length - 1; i >= 0; i--) dfsStack.push([kids[i], false]);
+      }
+    }
     const visible = (element: Element) => {
       const rect = element.getBoundingClientRect();
-      const style = getComputedStyle(element);
+      const style = styleOf(element);
       if (rect.width <= 0 || rect.height <= 0 || style.pointerEvents === 'none' || element.matches('.fc-skip-link:not(:focus)')) return false;
-      for (let current: Element | null = element; current; current = parent(current)) {
-        const css = getComputedStyle(current);
+      for (let current: Element | null = element; current; current = parentOf(current)) {
+        const css = styleOf(current);
         // Computed visibility inherits, yet a visible descendant still paints inside a hidden ancestor.
         if (current.hasAttribute('inert') || current === element && css.visibility === 'hidden' || css.display === 'none' || Number(css.opacity) === 0) return false;
       }
@@ -104,15 +145,43 @@ export async function inventoryTargets(page: Page, exceptions: TargetException[]
       return !(root instanceof ShadowRoot && candidates.includes(root.host))
         && !candidates.some(ancestor => ancestor !== element && ancestor.tagName.startsWith('FLUENT-') && ancestor.contains(element));
     });
-    const containsComposed = (owner: Element, child: Element) => { for (let current: Element | null = child; current; current = parent(current)) if (current === owner) return true; return false; };
+    const containsComposed = (owner: Element, child: Element) => {
+      const ownerIn = tin.get(owner), childIn = tin.get(child);
+      if (ownerIn !== undefined && childIn !== undefined) {
+        return ownerIn <= childIn && tout.get(child)! <= tout.get(owner)!;
+      }
+      for (let current: Element | null = child; current; current = parentOf(current)) if (current === owner) return true;
+      return false;
+    };
     const hit = (x: number, y: number) => {
       let element = document.elementFromPoint(x, y);
       while (element?.shadowRoot) { const inner = element.shadowRoot.elementFromPoint(x, y); if (!inner || inner === element) break; element = inner; }
       return element;
     };
-    const paintBounds = all.flatMap(element => {
+    const paintBounds: {
+      element: Element;
+      css: CSSStyleDeclaration;
+      box: PaintBox;
+      elementBox: DOMRect;
+      clipKind: 'none' | 'hidden' | 'box' | 'unsupported';
+      painted: PaintBox | null;
+      measure: () => DOMRect;
+    }[] = [];
+    for (const element of all) {
+      const css = styleOf(element);
+      if (css.pointerEvents === 'none' || css.visibility === 'hidden' || css.display === 'none') continue;
       const elementBox = element.getBoundingClientRect();
-      const bounds = [{ element, box: elementBox, elementBox, measure: () => element.getBoundingClientRect() }];
+      const clip = audit.clip(css, elementBox);
+      const clipKind: 'none' | 'hidden' | 'box' | 'unsupported' =
+        clip.kind === 'unsupported' ? 'unsupported' : clip.kind === 'hidden' ? 'hidden' : clip.box ? 'box' : 'none';
+      const computePainted = (rect: PaintBox): PaintBox | null => {
+        if (clipKind === 'hidden') return null;
+        if (clipKind === 'box' && clip.box) {
+          return { left: Math.max(rect.left, clip.box.left), top: Math.max(rect.top, clip.box.top), right: Math.min(rect.right, clip.box.right), bottom: Math.min(rect.bottom, clip.box.bottom) };
+        }
+        return rect;
+      };
+      paintBounds.push({ element, css, box: elementBox, elementBox, clipKind, painted: computePainted(elementBox), measure: () => element.getBoundingClientRect() });
       // Native table hit testing includes text that overflows into the next cell.
       // Split at its painted fragments so a covered midpoint cannot erase a usable strip.
       for (const node of element.childNodes) {
@@ -123,18 +192,26 @@ export async function inventoryTargets(page: Page, exceptions: TargetException[]
           if (fragment.width <= 0 || fragment.height <= 0
             || fragment.left >= elementBox.left && fragment.right <= elementBox.right
               && fragment.top >= elementBox.top && fragment.bottom <= elementBox.bottom) continue;
-          bounds.push({ element, box: fragment, elementBox, measure: () => range.getClientRects()[index] ?? range.getBoundingClientRect() });
+          paintBounds.push({ element, css, box: fragment, elementBox, clipKind, painted: computePainted(fragment), measure: () => range.getClientRects()[index] ?? range.getBoundingClientRect() });
         }
       }
-      return bounds;
-    });
+    }
     const pointerArea = (element: Element, box: PaintBox, fresh = false): PaintBox => {
       const xs = new Set([box.left, box.right]), ys = new Set([box.top, box.bottom]);
       for (const candidate of paintBounds) {
+        if (!fresh) {
+          const painted = candidate.painted;
+          if (!painted || painted.left >= box.right || painted.right <= box.left || painted.top >= box.bottom || painted.bottom <= box.top) continue;
+          if (containsComposed(element, candidate.element) || containsComposed(candidate.element, element)) continue;
+          if (candidate.clipKind === 'unsupported') throw new Error('Clipped pointer occlusion needs pixel evidence');
+          xs.add(Math.max(box.left, painted.left)); xs.add(Math.min(box.right, painted.right));
+          ys.add(Math.max(box.top, painted.top)); ys.add(Math.min(box.bottom, painted.bottom));
+          continue;
+        }
+        const rect = candidate.measure();
+        if (rect.left >= box.right || rect.right <= box.left || rect.top >= box.bottom || rect.bottom <= box.top) continue;
         if (containsComposed(element, candidate.element) || containsComposed(candidate.element, element)) continue;
-        const css = getComputedStyle(candidate.element), rect = fresh ? candidate.measure() : candidate.box;
-        if (css.pointerEvents === 'none' || css.visibility === 'hidden' || css.display === 'none' || rect.left >= box.right || rect.right <= box.left || rect.top >= box.bottom || rect.bottom <= box.top) continue;
-        const clip = audit.clip(css, fresh ? candidate.element.getBoundingClientRect() : candidate.elementBox);
+        const clip = audit.clip(candidate.css, candidate.element.getBoundingClientRect());
         if (clip.kind === 'unsupported') throw new Error('Clipped pointer occlusion needs pixel evidence');
         if (clip.kind === 'hidden') continue;
         const painted = clip.box ? { left: Math.max(rect.left, clip.box.left), top: Math.max(rect.top, clip.box.top), right: Math.min(rect.right, clip.box.right), bottom: Math.min(rect.bottom, clip.box.bottom) } : rect;
@@ -148,7 +225,7 @@ export async function inventoryTargets(page: Page, exceptions: TargetException[]
       // Spacing exception, verify that complete circle instead of mistaking its
       // transparent square corners for an occluding cover. The 24px-square
       // conformity test and all other target shapes still use the rectangle below.
-      const native = element.getBoundingClientRect(), css = getComputedStyle(element);
+      const native = element.getBoundingClientRect(), css = styleOf(element);
       const width = box.right - box.left, height = box.bottom - box.top;
       const nativeCircle = element.matches('fluent-radio') && width < 24 && height < 24 && Math.abs(width - height) < .5
         && records.some(record => record.kind === 'Spacing' && element.matches(record.selector))
@@ -1972,8 +2049,10 @@ export async function measureSurfaceContrast(root: Locator, kind: ContrastKind =
   }, kind);
 }
 
-export async function expectSurfaceContrast(root: Locator, kind: ContrastKind = 'text') {
-  const samples = await measureSurfaceContrast(root, kind);
+export function expectMeasuredSurfaceContrast(
+  samples: Awaited<ReturnType<typeof measureSurfaceContrast>>,
+  kind: ContrastKind = 'text',
+) {
   expect(samples.length, `Nonempty ${kind} contrast inventory`).toBeGreaterThan(0);
   // A Fluent control may paint a contrasting edge plus a two-color separator.
   // Alternatives belong to that unique control; another control cannot mask a failure.
@@ -1982,6 +2061,11 @@ export async function expectSurfaceContrast(root: Locator, kind: ContrastKind = 
   const failures = samples.filter(sample => sample.ratio < sample.minimum && (!(kind === 'focus' || kind === 'cue' || kind === 'border') || !passingOwners.has(sample.owner)));
   expect(failures, `${kind} contrast failures`).toEqual([]);
   return samples;
+}
+
+export async function expectSurfaceContrast(root: Locator, kind: ContrastKind = 'text') {
+  const samples = await measureSurfaceContrast(root, kind);
+  return expectMeasuredSurfaceContrast(samples, kind);
 }
 
 /** Diagnostic element captures must leave the operator's scroll/focus geometry unchanged. */

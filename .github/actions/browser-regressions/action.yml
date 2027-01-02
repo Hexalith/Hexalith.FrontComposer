@@ -18,20 +18,22 @@ runs:
         PY
 
     - name: Build Counter browser host and CLI fixture
+      if: steps.params.outputs.engine == 'chromium'
       shell: bash
       run: |
         set -euo pipefail
-        dotnet build samples/Counter/Counter.Web/Counter.Web.csproj --configuration Release -m:1 -p:EmitCompilerGeneratedFiles=true
-        dotnet build src/Hexalith.FrontComposer.Cli/Hexalith.FrontComposer.Cli.csproj --configuration Release -m:1
-        dotnet build samples/Counter/Counter.Web/Counter.Web.csproj --configuration Debug --disable-build-servers -m:1
+        dotnet build samples/Counter/Counter.Web/Counter.Web.csproj --configuration Release --no-restore -p:EmitCompilerGeneratedFiles=true
+        dotnet build src/Hexalith.FrontComposer.Cli/Hexalith.FrontComposer.Cli.csproj --configuration Release --no-restore
+        dotnet build samples/Counter/Counter.Web/Counter.Web.csproj --configuration Debug --disable-build-servers --no-restore -p:UseHexalithProjectReferences=false
 
     - name: Run browserless contract and helper regression tests
+      if: steps.params.outputs.engine == 'chromium'
       shell: bash
       working-directory: tests/e2e
       run: |
         set -euo pipefail
         npm run typecheck
-        node --test scripts/owned-process.test.mjs scripts/expand-in-row.test.mjs scripts/run-epic9-live-proof.test.mjs
+        node --test scripts/owned-process.test.mjs scripts/expand-in-row.test.mjs scripts/run-epic9-live-proof.test.mjs scripts/visual-baseline-footer.test.mjs
         npm run test:fc-nip
         npm run test:settings-persistence-storage-key
 
@@ -45,7 +47,7 @@ runs:
         Hexalith__FrontComposer__Specimens__Enabled: 'true'
         Hexalith__Shell__ProjectionReconnectedNoticeDurationMs: '30000'
         ENGINE: ${{ steps.params.outputs.engine }}
-      run: npx playwright test "--project=$ENGINE" --workers 2
+      run: npx playwright test "--project=$ENGINE" --workers 4
 
     - name: Run legacy Story 2.2 browser contract on Chromium
       if: steps.params.outputs.engine == 'chromium'
@@ -59,6 +61,7 @@ runs:
         npm run story2.2:e2e
 
     - name: Test accessibility evidence attempt validation
+      if: steps.params.outputs.engine == 'chromium'
       shell: bash
       working-directory: tests/e2e
       run: node --test scripts/a11y-state-evidence.test.mjs
@@ -70,13 +73,25 @@ runs:
       env:
         FC_A11Y_EVIDENCE_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-linux-${{ steps.params.outputs.engine }}
         FC_A11Y_EVIDENCE_ENGINE: ${{ steps.params.outputs.engine }}
+        ENGINE: ${{ steps.params.outputs.engine }}
       run: |
         set -euo pipefail
         npm run validate:a11y-artifacts
-        if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
-          git -c submodule.recurse=false fetch --no-recurse-submodules --unshallow origin
+        if [ "$ENGINE" = "chromium" ]; then
+          if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+            if [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ -n "${GITHUB_EVENT_PATH:-}" ]; then
+              before_sha="$(python3 -c 'import json, os; data = json.load(open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8")); print(data.get("before", ""))')"
+              if [[ "$before_sha" =~ ^[0-9a-f]{40}$ ]] && [[ ! "$before_sha" =~ ^0{40}$ ]]; then
+                git -c submodule.recurse=false fetch --no-tags --no-recurse-submodules --depth=1 origin "$before_sha"
+              else
+                git -c submodule.recurse=false fetch --no-tags --no-recurse-submodules --filter=blob:none --unshallow origin
+              fi
+            else
+              git -c submodule.recurse=false fetch --no-tags --no-recurse-submodules --filter=blob:none --unshallow origin
+            fi
+          fi
+          npm run validate:visual-governance
         fi
-        npm run validate:visual-governance
 
     - name: Upload browser regression artifacts
       if: always()

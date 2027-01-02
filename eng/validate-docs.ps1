@@ -1,6 +1,7 @@
 param(
     [switch]$SkipDocFx,
-    [switch]$SkipSnippetBuild
+    [switch]$SkipSnippetBuild,
+    [switch]$NoBuild
 )
 
 $ErrorActionPreference = 'Stop'
@@ -1477,7 +1478,7 @@ function Prepare-DocFxReferences {
     # than a net10 input. Adding SDK facades or one runtime's assemblies to every input mixes
     # core libraries and makes Roslyn lose predefined types such as System.Object.
     $config = Get-Content -LiteralPath (Join-Path $DocsRoot 'docfx.json') -Raw | ConvertFrom-Json
-    $references = @{}
+    $inputs = New-Object System.Collections.Generic.List[object]
     foreach ($metadata in $config.metadata) {
         foreach ($source in $metadata.src) {
             $sourceRoot = [System.IO.Path]::GetFullPath((Join-Path $DocsRoot $source.src))
@@ -1486,28 +1487,60 @@ function Prepare-DocFxReferences {
                 if ($normalized -notmatch '^(?<project>.+)/bin/(?<configuration>[^/]+)/(?<framework>[^/]+)/(?<assembly>[^/]+)\.dll$') {
                     throw "Cannot resolve DocFx assembly references for input '$file'."
                 }
-                $project = Join-Path $sourceRoot "$($Matches.project)/$($Matches.assembly).csproj"
-                $configuration = $Matches.configuration
-                $framework = $Matches.framework
-                $resolved = Invoke-Process 'dotnet' @(
-                    'msbuild', $project, '-target:ResolveReferences', '-getItem:ReferencePath',
-                    "-property:Configuration=$configuration", "-property:TargetFramework=$framework",
-                    '-property:BuildProjectReferences=false', '-maxcpucount:1', '-nodeReuse:false'
-                ) $RepoRoot | ConvertFrom-Json
-                foreach ($reference in $resolved.Items.ReferencePath) {
-                    $frameworkReference = $reference.PSObject.Properties['FrameworkReferenceName']
-                    $packageId = $reference.PSObject.Properties['NuGetPackageId']
-                    if (($frameworkReference -and -not [string]::IsNullOrWhiteSpace($frameworkReference.Value)) -or
-                        ($packageId -and $packageId.Value -eq 'NETStandard.Library')) {
-                        continue
-                    }
-                    $path = [string]$reference.Identity
-                    $identity = [System.Reflection.AssemblyName]::GetAssemblyName($path)
-                    $name = [System.IO.Path]::GetFileName($path)
-                    if (-not $references.ContainsKey($name) -or $identity.Version -gt $references[$name].Identity.Version) {
-                        $references[$name] = @{ Path = $path; Identity = $identity }
-                    }
-                }
+                $inputs.Add([pscustomobject]@{
+                    Index = $inputs.Count
+                    Project = Join-Path $sourceRoot "$($Matches.project)/$($Matches.assembly).csproj"
+                    Configuration = $Matches.configuration
+                    Framework = $Matches.framework
+                }) | Out-Null
+            }
+        }
+    }
+
+    $repoRootValue = $RepoRoot
+    $resolvedBatches = @($inputs | ForEach-Object -ThrottleLimit 4 -Parallel {
+        $item = $_
+        $start = [System.Diagnostics.ProcessStartInfo]::new('dotnet')
+        $start.WorkingDirectory = $using:repoRootValue
+        $start.RedirectStandardOutput = $true
+        $start.RedirectStandardError = $true
+        $start.UseShellExecute = $false
+        foreach ($arg in @(
+            'msbuild', $item.Project, '-target:ResolveReferences', '-getItem:ReferencePath',
+            "-property:Configuration=$($item.Configuration)", "-property:TargetFramework=$($item.Framework)",
+            '-property:BuildProjectReferences=false', '-maxcpucount:1', '-nodeReuse:false'
+        )) {
+            $start.ArgumentList.Add($arg) | Out-Null
+        }
+        $proc = [System.Diagnostics.Process]::Start($start)
+        $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+        $stderrTask = $proc.StandardError.ReadToEndAsync()
+        $proc.WaitForExit()
+        $stdout = $stdoutTask.GetAwaiter().GetResult()
+        $stderr = $stderrTask.GetAwaiter().GetResult()
+        if ($proc.ExitCode -ne 0) {
+            throw "Command failed ($($proc.ExitCode)): dotnet msbuild $($item.Project)`n$stdout`n$stderr"
+        }
+        [pscustomobject]@{
+            Index = $item.Index
+            Resolved = ($stdout | ConvertFrom-Json)
+        }
+    } | Sort-Object Index)
+
+    $references = @{}
+    foreach ($batch in $resolvedBatches) {
+        foreach ($reference in $batch.Resolved.Items.ReferencePath) {
+            $frameworkReference = $reference.PSObject.Properties['FrameworkReferenceName']
+            $packageId = $reference.PSObject.Properties['NuGetPackageId']
+            if (($frameworkReference -and -not [string]::IsNullOrWhiteSpace($frameworkReference.Value)) -or
+                ($packageId -and $packageId.Value -eq 'NETStandard.Library')) {
+                continue
+            }
+            $path = [string]$reference.Identity
+            $identity = [System.Reflection.AssemblyName]::GetAssemblyName($path)
+            $name = [System.IO.Path]::GetFileName($path)
+            if (-not $references.ContainsKey($name) -or $identity.Version -gt $references[$name].Identity.Version) {
+                $references[$name] = @{ Path = $path; Identity = $identity }
             }
         }
     }
@@ -1527,8 +1560,15 @@ function Test-Snippets([array]$ContentFiles, [System.Collections.Generic.List[st
 
     if (Test-Path -LiteralPath $SnippetRoot) { Remove-Item -LiteralPath $SnippetRoot -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $SnippetRoot | Out-Null
-    $results = New-Object System.Collections.Generic.List[object]
+    $jobs = New-Object System.Collections.Generic.List[object]
     $index = 0
+
+    $requiredReleaseLibs = @(
+        'src/Hexalith.FrontComposer.Contracts/bin/Release/net11.0/Hexalith.FrontComposer.Contracts.dll',
+        'src/Hexalith.FrontComposer.Contracts.UI/bin/Release/net11.0/Hexalith.FrontComposer.Contracts.UI.dll',
+        'src/Hexalith.FrontComposer.Shell/bin/Release/net11.0/Hexalith.FrontComposer.Shell.dll',
+        'src/Hexalith.FrontComposer.Testing/bin/Release/net11.0/Hexalith.FrontComposer.Testing.dll'
+    )
 
     foreach ($file in $ContentFiles) {
         $text = Get-Content -LiteralPath $file -Raw
@@ -1546,33 +1586,14 @@ function Test-Snippets([array]$ContentFiles, [System.Collections.Generic.List[st
                 $index++
                 $dir = Join-Path $SnippetRoot ("snippet-{0:D3}" -f $index)
                 New-Item -ItemType Directory -Force -Path $dir | Out-Null
-                Set-Content -LiteralPath (Join-Path $dir 'Snippet.cs') -Value $code
-                $csproj = @"
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-  </PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="../../../../src/Hexalith.FrontComposer.Contracts/Hexalith.FrontComposer.Contracts.csproj" />
-    <ProjectReference Include="../../../../src/Hexalith.FrontComposer.Shell/Hexalith.FrontComposer.Shell.csproj" />
-    <ProjectReference Include="../../../../src/Hexalith.FrontComposer.Testing/Hexalith.FrontComposer.Testing.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
-  </ItemGroup>
-</Project>
-"@
-                Set-Content -LiteralPath (Join-Path $dir 'Snippet.csproj') -Value $csproj
-                try {
-                    Invoke-Process 'dotnet' @('build', 'Snippet.csproj', '--nologo', '-v:minimal', '-p:UseSharedCompilation=false') $dir | Out-Null
-                    $results.Add([ordered]@{ source = $rel; snippet = $index; result = 'passed' }) | Out-Null
-                }
-                catch {
-                    Add-Failure $Failures "$rel compile snippet $index failed: $($_.Exception.Message)"
-                }
+                $snippetFile = Join-Path $dir 'Snippet.cs'
+                Set-Content -LiteralPath $snippetFile -Value $code
+                $jobs.Add([pscustomobject]@{
+                    Source = $rel
+                    Snippet = $index
+                    Directory = $dir
+                    SnippetFile = $snippetFile
+                }) | Out-Null
             }
             else {
                 Add-Failure $Failures "$rel has csharp snippet without compile or no-compile reason."
@@ -1585,13 +1606,159 @@ function Test-Snippets([array]$ContentFiles, [System.Collections.Generic.List[st
         }
     }
 
+    if ($jobs.Count -eq 0) { return @() }
+
+    if ($NoBuild) {
+        $missingLibs = @($requiredReleaseLibs | Where-Object { -not (Test-Path -LiteralPath (Join-Path $RepoRoot $_) -PathType Leaf) })
+        if ($missingLibs.Count -gt 0) {
+            throw "Required Release snippet reference assemblies are missing while -NoBuild was requested: $($missingLibs -join ', ')"
+        }
+    }
+    elseif ($SkipDocFx) {
+        # When -SkipDocFx skips the solution build above, always refresh the referenced Release
+        # libraries once so parallel snippet workers never compile against stale DLLs on disk.
+        foreach ($libProj in @(
+            'src/Hexalith.FrontComposer.Contracts/Hexalith.FrontComposer.Contracts.csproj',
+            'src/Hexalith.FrontComposer.Contracts.UI/Hexalith.FrontComposer.Contracts.UI.csproj',
+            'src/Hexalith.FrontComposer.Shell/Hexalith.FrontComposer.Shell.csproj',
+            'src/Hexalith.FrontComposer.Testing/Hexalith.FrontComposer.Testing.csproj'
+        )) {
+            Invoke-Process 'dotnet' @('build', $libProj, '--configuration', 'Release', '--nologo', '-v:minimal') $RepoRoot | Out-Null
+        }
+    }
+    else {
+        $missingLibs = @($requiredReleaseLibs | Where-Object { -not (Test-Path -LiteralPath (Join-Path $RepoRoot $_) -PathType Leaf) })
+        if ($missingLibs.Count -gt 0) {
+            throw "Required Release snippet reference assemblies were not produced by the solution build: $($missingLibs -join ', ')"
+        }
+    }
+
+    $workersRoot = Join-Path $SnippetRoot '_workers'
+    New-Item -ItemType Directory -Force -Path $workersRoot | Out-Null
+    $workerCount = [Math]::Min(4, $jobs.Count)
+    $buckets = for ($w = 0; $w -lt $workerCount; $w++) {
+        [pscustomobject]@{
+            WorkerDir = Join-Path $workersRoot ("worker-{0}" -f $w)
+            Jobs = [System.Collections.Generic.List[object]]::new()
+        }
+    }
+    for ($i = 0; $i -lt $jobs.Count; $i++) {
+        $buckets[$i % $workerCount].Jobs.Add($jobs[$i]) | Out-Null
+    }
+
+    $contractsProj = Join-Path $RepoRoot 'src/Hexalith.FrontComposer.Contracts/Hexalith.FrontComposer.Contracts.csproj'
+    $shellProj = Join-Path $RepoRoot 'src/Hexalith.FrontComposer.Shell/Hexalith.FrontComposer.Shell.csproj'
+    $testingProj = Join-Path $RepoRoot 'src/Hexalith.FrontComposer.Testing/Hexalith.FrontComposer.Testing.csproj'
+    $workerCsproj = @"
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="`$(SnippetSourceFile)" Condition="'`$(SnippetSourceFile)' != ''" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="$contractsProj" />
+    <ProjectReference Include="$shellProj" />
+    <ProjectReference Include="$testingProj" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+</Project>
+"@
+
+    try {
+        $outcomes = @($buckets | ForEach-Object -ThrottleLimit 4 -Parallel {
+            $bucket = $_
+            New-Item -ItemType Directory -Force -Path $bucket.WorkerDir | Out-Null
+            Set-Content -LiteralPath (Join-Path $bucket.WorkerDir 'Snippet.csproj') -Value $using:workerCsproj
+
+            $runDotnet = {
+                param([string[]]$Arguments)
+                $start = [System.Diagnostics.ProcessStartInfo]::new('dotnet')
+                $start.WorkingDirectory = $bucket.WorkerDir
+                $start.RedirectStandardOutput = $true
+                $start.RedirectStandardError = $true
+                $start.UseShellExecute = $false
+                foreach ($arg in $Arguments) {
+                    $start.ArgumentList.Add($arg) | Out-Null
+                }
+                $proc = [System.Diagnostics.Process]::Start($start)
+                $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+                $stderrTask = $proc.StandardError.ReadToEndAsync()
+                $proc.WaitForExit()
+                $stdout = $stdoutTask.GetAwaiter().GetResult()
+                $stderr = $stderrTask.GetAwaiter().GetResult()
+                [pscustomobject]@{
+                    ExitCode = $proc.ExitCode
+                    Output = ($stdout + "`n" + $stderr).Trim()
+                }
+            }
+
+            # Avoid writing to referenced src/*/obj/ caches across parallel snippet workers
+            # or concurrent CI builds (Contracts netstandard2.0, Shell StaticWebAssets cache).
+            $restore = & $runDotnet @('restore', 'Snippet.csproj', '--nologo', '-v:minimal', '-p:Configuration=Release', '-p:RestoreRecursive=false')
+            foreach ($job in $bucket.Jobs) {
+                if ($restore.ExitCode -ne 0) {
+                    [pscustomobject]@{
+                        Source = $job.Source
+                        Snippet = $job.Snippet
+                        ExitCode = $restore.ExitCode
+                        Output = $restore.Output
+                    }
+                    continue
+                }
+                $build = & $runDotnet @(
+                    'build', 'Snippet.csproj', '--configuration', 'Release', '--no-restore', '--no-incremental',
+                    '--nologo', '-v:minimal', '-p:BuildProjectReferences=false',
+                    '-p:StaticWebAssetsCacheDefineStaticWebAssetsEnabled=false',
+                    "-p:SnippetSourceFile=$($job.SnippetFile)"
+                )
+                [pscustomobject]@{
+                    Source = $job.Source
+                    Snippet = $job.Snippet
+                    ExitCode = $build.ExitCode
+                    Output = $build.Output
+                }
+            }
+        } | Sort-Object Snippet)
+    }
+    finally {
+        if (Test-Path -LiteralPath $workersRoot) {
+            Remove-Item -LiteralPath $workersRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    $results = New-Object System.Collections.Generic.List[object]
+    foreach ($outcome in $outcomes) {
+        if ($outcome.ExitCode -eq 0) {
+            $results.Add([ordered]@{ source = $outcome.Source; snippet = $outcome.Snippet; result = 'passed' }) | Out-Null
+        }
+        else {
+            Add-Failure $Failures "$($outcome.Source) compile snippet $($outcome.Snippet) failed: Command failed ($($outcome.ExitCode)): dotnet build Snippet.csproj`n$($outcome.Output)"
+        }
+    }
+
     return $results
 }
 
 New-Item -ItemType Directory -Force -Path $ArtifactsRoot | Out-Null
 $docfxHost = Join-Path $RepoRoot 'eng/docfx/bin/Release/net11.0/FrontComposer.Docfx.dll'
 if (-not $SkipDocFx) {
-    Invoke-Process 'dotnet' @('build', 'Hexalith.FrontComposer.slnx', '--configuration', 'Release') $RepoRoot | Out-Null
+    if ($NoBuild) {
+        if (-not (Test-Path -LiteralPath $docfxHost -PathType Leaf)) {
+            throw "DocFX host binary is missing at '$docfxHost' while -NoBuild was requested."
+        }
+    }
+    else {
+        Invoke-Process 'dotnet' @('build', 'Hexalith.FrontComposer.slnx', '--configuration', 'Release') $RepoRoot | Out-Null
+    }
 }
 
 $failures = New-Object System.Collections.Generic.List[string]

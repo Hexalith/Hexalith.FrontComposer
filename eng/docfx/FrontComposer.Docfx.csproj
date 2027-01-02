@@ -6,6 +6,7 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <RestoreLockedMode>true</RestoreLockedMode>
     <NuGetAuditMode>all</NuGetAuditMode>
+    <PlaywrightPlatform>none</PlaywrightPlatform>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Docfx.App" Version="2.82.0" />
@@ -16,4 +17,17 @@
     <PackageReference Include="Docfx.Dotnet" />
     <PackageReference Include="YamlDotNet" />
   </ItemGroup>
+  <!-- Docfx.App references Microsoft.Playwright solely for PDF export, which FrontComposer never uses.
+       Omitting unused Playwright runtime/script files from build output prevents CI browser setup from
+       downloading a duplicate Playwright browser bundle while keeping NuGet lock/audit coverage intact. -->
+  <Target Name="OmitUnusedDocfxPlaywrightOutput" AfterTargets="CopyPlaywrightFilesToOutput">
+    <ItemGroup>
+      <Content Remove="@(Content)" Condition="'%(Content.NuGetPackageId)' == 'Microsoft.Playwright'" />
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'Microsoft.Playwright'" />
+    </ItemGroup>
+  </Target>
+  <Target Name="CleanStaleDocfxPlaywrightOutput" AfterTargets="CopyFilesToOutputDirectory">
+    <Delete Files="$(OutDir)playwright.ps1;$(OutDir)Microsoft.Playwright.dll" />
+    <RemoveDir Directories="$(OutDir).playwright" />
+  </Target>
 </Project>
