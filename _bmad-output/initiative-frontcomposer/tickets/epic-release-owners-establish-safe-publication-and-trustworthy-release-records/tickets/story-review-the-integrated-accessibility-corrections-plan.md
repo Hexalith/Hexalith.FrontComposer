@@ -13,8 +13,8 @@ review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
 context: ["_bmad-output/initiative-frontcomposer/ux-frontcomposer/ux-frontcomposer.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/DESIGN.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/EXPERIENCE.md", "_bmad-output/initiative-frontcomposer/architecture-frontcomposer/architecture-frontcomposer.md", "_bmad-output/initiative-frontcomposer/review-oi-16-story-17-24.md", "_bmad-output/initiative-frontcomposer/deferred-work.md", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-command-lifecycle.html", "_bmad-output/initiative-frontcomposer/ux-frontcomposer-2026-09-09/mockups/key-responsive-navigation.html"]
-blocked_at: "2026-12-27"
-blocked_reason: "97f09a0f2 with Builds v6.25.0 passed F13 activation replay and push CI 52142735365 attempt 1. Await fresh integrated verification, explicit F8 owner coverage and independent hosted F7 review of this pair including F34, F35, F39 and 17.27 timing. Hold 17.33 for separate authorization."
+blocked_at: "2027-01-02"
+blocked_reason: "0d8a7a6fd with Builds v6.28.0 passed F13 activation replay and push CI 53299252235 attempt 1 (Firefox and WebKit each had 1 retry). Await fresh integrated verification, fresh written F8 coverage for both lockfiles (EndToEnd changed in beaa21079), exact-head hosted PR, and independent hosted F7 review covering R3, visual/helper changes, and F34/F35/F39/17.27. Hold 17.33 for separate authorization."
 ---
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">

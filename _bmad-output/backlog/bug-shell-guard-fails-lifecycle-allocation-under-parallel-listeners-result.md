@@ -1,7 +1,7 @@
 ---
 title: "Shell pre-push guard fails lifecycle allocation test under parallel telemetry listeners"
 ticket: "bug-shell-guard-fails-lifecycle-allocation-under-parallel-listeners"
-status: built
+status: done
 interactive: true
 review: "medium"
 baseline_revision: "4486ef32b385927f674c2fc0e76ed4459dd3ec5a"
