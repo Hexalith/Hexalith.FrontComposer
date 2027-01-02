@@ -29,6 +29,15 @@ changed selectors or consumer configuration in a single push; after it lands on
 [replay procedure](#activating-and-replaying-this-seal). Live dispatch,
 independent review, native verification, and release approval remain open.
 
+This documentation-only child activates the landed
+[dependency seal](https://github.com/Hexalith/Hexalith.FrontComposer/commit/36c5efb9c79fc455e3437606698fe8543d64a13d)
+from its immediate parent and actual push base
+`36c5efb9c79fc455e3437606698fe8543d64a13d` using the
+[replay procedure](#activating-and-replaying-this-seal). All ten direct
+references, the 46-file consumer configuration, and
+`eng/dependency-graph-policy.json` are unchanged. Hosted push CI, independent
+review, native verification, and release approval remain required.
+
 ## 2026-12-27 EventStore 8.1.0 compatibility
 
 This documentation-only child activates the [dependency seal](https://github.com/Hexalith/Hexalith.FrontComposer/commit/f060cf08786854c23704608cbde5b8cf9cdf60de)
